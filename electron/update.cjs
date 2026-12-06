@@ -102,6 +102,7 @@ exit [int]$r.ReturnValue`;
 // Läuft in einem kleinen Konsolenfenster, damit man sieht, dass noch kopiert wird (Stick nicht abziehen).
 const SCRIPT = String.raw`param([string]$Src, [string]$Dst, [string]$Work, [string]$Version, [int]$AppPid = 0, [switch]$Quiet)
 $Host.UI.RawUI.WindowTitle = "OpenSuite Update"
+$t0 = Get-Date
 $exe = Join-Path $Dst 'OpenSuite.exe'
 function Say($t) { if (-not $Quiet) { Write-Host $t } }
 Say "OpenSuite wird auf Version $Version aktualisiert."
@@ -120,12 +121,12 @@ Start-Sleep -Milliseconds 800
 Say "Kopiere neue Dateien ..."
 $log = Join-Path $Work 'kopieren.log'
 # alles ausser Daten ueberschreiben, alte Dateien neben der exe bleiben liegen
-robocopy $Src $Dst /E /XD (Join-Path $Src 'resources') (Join-Path $Src 'locales') (Join-Path $Src 'Daten') /R:3 /W:2 /NP /NFL /NDL /LOG:$log | Out-Null
+robocopy $Src $Dst /E /XD (Join-Path $Src 'resources') (Join-Path $Src 'locales') (Join-Path $Src 'Daten') /FFT /R:3 /W:2 /NP /NFL /NDL /LOG:$log | Out-Null
 $a = $LASTEXITCODE
 # Programmteile genau spiegeln (alte Dateien weg)
-robocopy (Join-Path $Src 'resources') (Join-Path $Dst 'resources') /MIR /R:3 /W:2 /NP /NFL /NDL /LOG+:$log | Out-Null
+robocopy (Join-Path $Src 'resources') (Join-Path $Dst 'resources') /MIR /FFT /R:3 /W:2 /NP /NFL /NDL /LOG+:$log | Out-Null
 $b = $LASTEXITCODE
-robocopy (Join-Path $Src 'locales') (Join-Path $Dst 'locales') /MIR /R:3 /W:2 /NP /NFL /NDL /LOG+:$log | Out-Null
+robocopy (Join-Path $Src 'locales') (Join-Path $Dst 'locales') /MIR /FFT /R:3 /W:2 /NP /NFL /NDL /LOG+:$log | Out-Null
 $c = $LASTEXITCODE
 if ($a -ge 8 -or $b -ge 8 -or $c -ge 8) {
   $keep = Join-Path $Dst 'Daten\Update-Fehler.log'
@@ -137,6 +138,8 @@ if ($a -ge 8 -or $b -ge 8 -or $c -ge 8) {
   Start-Process $exe -WorkingDirectory $Dst
   exit 2
 }
+$sec = [int]((Get-Date) - $t0).TotalSeconds
+Add-Content -Path (Join-Path $Dst 'Daten\Update.log') -Value ("{0:yyyy-MM-dd HH:mm}  Version {1} eingespielt in {2} s" -f (Get-Date), $Version, $sec) -ErrorAction SilentlyContinue
 Say "Fertig. OpenSuite startet neu."
 Start-Process $exe -WorkingDirectory $Dst
 Start-Sleep 2
