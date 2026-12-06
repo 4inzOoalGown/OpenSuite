@@ -1,6 +1,6 @@
 {
   "name": "opensuite",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "OpenSuite: Launcher für Planung, Dateien, Technik und 3D. Portabel (USB-Stick) und im Browser.",
   "main": "electron/main.cjs",
   "license": "GPL-3.0-or-later",
@@ -120,6 +120,24 @@
           "!Tests.exe",
           "!Viewer.exe",
           "!*.log"
+        ]
+      },
+      {
+        "from": "vendor/whisper/Release",
+        "to": "whisper",
+        "filter": [
+          "whisper-cli.exe",
+          "*.dll",
+          "!SDL2.dll",
+          "!parakeet.dll",
+          "!llama.dll"
+        ]
+      },
+      {
+        "from": "vendor/whisper",
+        "to": "whisper-models",
+        "filter": [
+          "ggml-small-q5_1.bin"
         ]
       }
     ]

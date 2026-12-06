@@ -3,6 +3,7 @@ import { GROUPS, MODULES, type Group, type SuiteModule } from './modules';
 import { Icon } from './icons';
 import { applyTheme, getSettings, setSettings, useSettings } from './settings';
 import { desktop, isDesktop, type ProgramState } from './platform';
+import { dumpLocalStorage, restoreLocalStorage } from './backup';
 
 function useRoute(): [string, (r: string) => void] {
   const read = () => location.hash.replace(/^#\/?/, '') || 'home';
@@ -69,7 +70,7 @@ export function Shell() {
       <nav className="nav">
         <div className="brand" onClick={() => go('home')} title="Bibliothek">
           <img src="./icon.svg" alt="" />
-          <div><b>OpenSuite</b><small>{isDesktop ? 'Launcher' : 'Browser'} · v0.5</small></div>
+          <div><b>OpenSuite</b><small>{isDesktop ? 'Launcher' : 'Browser'} · v0.6</small></div>
         </div>
         <button className={'nl' + (route === 'home' ? ' on' : '')} onClick={() => go('home')}><Icon name="grid" /><span>Bibliothek</span></button>
         {!isDesktop && mod?.component && <button className="nl on" onClick={() => go(mod.id)}><Icon name={mod.icon} /><span>{mod.title}</span></button>}
@@ -78,9 +79,78 @@ export function Shell() {
         <button className="nl" onClick={() => setSettings({ navCollapsed: !s.navCollapsed })} title="Leiste ein-/ausklappen"><Icon name="menu" /><span>Leiste einklappen</span></button>
         <div style={{ height: 10 }} />
       </nav>
+      <AdminAsk />
       <main className="page">
         {route === 'settings' ? <SettingsPage /> : mod?.component && !isDesktop ? <ModulePage m={mod} back={() => go('home')} /> : <Library go={go} />}
       </main>
+    </div>
+  );
+}
+
+/** kleine Frage unten rechts: mit Administratorrechten neu starten? */
+function AdminAsk() {
+  const s = useSettings();
+  const [show, setShow] = useState(false);
+  useEffect(() => { if (desktop && s.adminAsk) desktop.sysAdmin().then((a) => setShow(!a)); }, []);
+  if (!show) return null;
+  return (
+    <div className="admin-ask card">
+      <b>Mit Administratorrechten neu starten?</b>
+      <p>Für Temperaturen, SSD-Zustand und andere geschützte Werte. Windows fragt danach nochmals nach.</p>
+      <div className="row">
+        <button className="btn sm pri" onClick={async () => { const ok = await desktop!.relaunchAdmin(); if (!ok) setShow(false); }}>Ja</button>
+        <button className="btn sm" onClick={() => setShow(false)}>Nein</button>
+        <button className="btn sm ghost" onClick={() => { setSettings({ adminAsk: false }); setShow(false); }}>Nicht mehr fragen</button>
+      </div>
+    </div>
+  );
+}
+
+function BackupCard() {
+  const [info, setInfo] = useState<{ scansMB: number; libKB: number } | null>(null);
+  const [scans, setScans] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { desktop?.backupInfo().then(setInfo); }, []);
+  if (!desktop) return null;
+  const err = (e: any) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+  return (
+    <div className="card">
+      <h3>Daten sichern</h3>
+      <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>Einstellungen, Notizen, Checklisten, Vorlagen, NAS-Zugänge (verschlüsselt) und die Leuchtenbibliothek als eine ZIP-Datei. Aufs NAS direkt: im Programm „NAS & Daten“.</p>
+      <label className="chk"><input type="checkbox" checked={scans} onChange={(e) => setScans(e.target.checked)} /> 3D-Scans mitsichern {info ? `(${info.scansMB} MB)` : ''}</label>
+      <div className="row">
+        <button className="btn sm pri" disabled={busy} onClick={async () => { const dir = await desktop!.chooseFolder(); if (!dir) return; setBusy(true); try { const z = await desktop!.backupCreate(dumpLocalStorage(), { scans, dir }); setMsg(`Gesichert: ${z}`); } catch (e) { setMsg(err(e)); } finally { setBusy(false); } }}>In Ordner sichern …</button>
+        <button className="btn sm" disabled={busy} onClick={async () => {
+          const z = await desktop!.chooseFile([{ name: 'OpenSuite-Sicherung', extensions: ['zip'] }]); if (!z) return;
+          if (!confirm('Die aktuellen Daten auf diesem Stick werden durch die Sicherung ersetzt. Fortfahren?')) return;
+          setBusy(true); try { restoreLocalStorage(await desktop!.backupRestore(z)); setMsg('Wiederhergestellt. OpenSuite startet neu …'); setTimeout(() => desktop!.relaunch(), 800); } catch (e) { setMsg(err(e)); setBusy(false); }
+        }}>Aus Sicherung wiederherstellen …</button>
+      </div>
+      {msg && <p className="hint" style={{ margin: 0 }}>{msg}</p>}
+    </div>
+  );
+}
+
+function UsbCard() {
+  const [u, setU] = useState<Awaited<ReturnType<NonNullable<typeof desktop>['usbInfo']>> | null>(null);
+  const [msg, setMsg] = useState('');
+  const load = () => desktop?.usbInfo().then(setU);
+  useEffect(() => { load(); }, []);
+  if (!desktop || !u) return null;
+  const err = (e: any) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+  return (
+    <div className="card">
+      <h3>USB-Stick</h3>
+      {u.removable ? <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>OpenSuite läuft vom Stick {u.drive} {u.name ? `(${u.name})` : ''}.</p>
+        : <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>OpenSuite läuft gerade nicht von einem USB-Stick. Diese Einstellungen gibt es, sobald du OpenSuite vom Stick startest.</p>}
+      <div className="srow"><div>Stick einrichten<p>Name „OpenSuite“ und Symbol im Explorer, dazu „OpenSuite starten“ ganz oben auf dem Stick (Doppelklick).</p></div>
+        <button className="btn sm" disabled={!u.removable || !u.packaged} onClick={async () => { try { await desktop!.usbSetup(); setMsg('Stick eingerichtet. Neu einstecken, dann erscheinen Name und Symbol.'); load(); } catch (e) { setMsg(err(e)); } }}>{u.autorun ? 'Erneut einrichten' : 'Einrichten'}</button>
+      </div>
+      <div className="srow"><div>Auf diesem PC beim Einstecken automatisch starten<p>Nur für diesen Stick (Seriennummer {u.serial || '–'}). Läuft im Benutzerkonto, ohne Administratorrechte, jederzeit abschaltbar. Auf fremden PCs startet nichts von selbst; das verhindert Windows absichtlich.</p></div>
+        <label className="chk"><input type="checkbox" disabled={!u.removable} checked={u.autostart} onChange={async (e) => { try { await desktop!.usbAutostart(e.target.checked); setMsg(e.target.checked ? 'Ab jetzt startet OpenSuite auf diesem PC, sobald dieser Stick eingesteckt wird.' : 'Automatischer Start auf diesem PC ausgeschaltet.'); load(); } catch (er) { setMsg(err(er)); } }} />{u.autostart ? 'an' : 'aus'}</label>
+      </div>
+      {msg && <p className="hint" style={{ margin: 0 }}>{msg}</p>}
     </div>
   );
 }
@@ -218,6 +288,14 @@ function SettingsPage() {
             <label className="chk"><input type="checkbox" checked={s.openAfterSave} onChange={(e) => setSettings({ openAfterSave: e.target.checked })} /> Ordner nach dem Speichern öffnen</label>
           </>) : <p className="muted" style={{ margin: 0 }}>Im Browser landen fertige Dateien im Download-Ordner des Browsers. In der Desktop-App kannst du einen festen Zielordner wählen.</p>}
         </div>
+        <UsbCard />
+        <BackupCard />
+        {isDesktop && (
+          <div className="card">
+            <h3>Start</h3>
+            <label className="chk"><input type="checkbox" checked={s.adminAsk} onChange={(e) => setSettings({ adminAsk: e.target.checked })} /> Beim Start fragen, ob mit Administratorrechten neu gestartet werden soll</label>
+          </div>
+        )}
         {isDesktop && info && (
           <div className="card">
             <h3>Daten</h3>
@@ -229,7 +307,7 @@ function SettingsPage() {
         )}
         <div className="card">
           <h3>Über</h3>
-          <p className="muted" style={{ margin: 0 }}>OpenSuite 0.5 · {isDesktop ? `Desktop-App (${desktop!.version})` : 'Browser-Version'} · Lizenz GPL-3.0. Dateien werden nur auf diesem Gerät verarbeitet und nirgends hochgeladen.</p>
+          <p className="muted" style={{ margin: 0 }}>OpenSuite 0.6 · {isDesktop ? `Desktop-App (${desktop!.version})` : 'Browser-Version'} · Lizenz GPL-3.0. Dateien werden nur auf diesem Gerät verarbeitet und nirgends hochgeladen.</p>
         </div>
       </div>
     </div>

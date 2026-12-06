@@ -3,6 +3,7 @@ import { Icon } from '../../suite/icons';
 import { desktop } from '../../suite/platform';
 import { moduleSettings, setModuleSettings } from '../../suite/settings';
 import { lock, unlock, type Conn, type Locked } from './vault';
+import { dumpLocalStorage, restoreLocalStorage } from '../../suite/backup';
 
 interface Entry { name: string; path: string; dir: boolean; size: number; date: string }
 const NEW: Conn = { id: '', name: '', kind: 'webdav', url: 'https://', user: '', pass: '', insecure: false };
@@ -105,6 +106,38 @@ export default function StorageModule() {
     try { for (const p of selected) await desktop!.davDelete(act, p); await list(act, cwd); } catch (e: any) { setMsg(err(e)); } finally { setBusy(false); }
   }
 
+  // ---------- Stick-Daten aufs NAS sichern / vom NAS holen ----------
+  const BK = 'OpenSuite-Sicherungen';
+  async function backupToNas() {
+    if (!act || act.kind !== 'webdav') return;
+    setBusy(true); setMsg('Sicherung wird erstellt …');
+    try {
+      const zip = await desktop!.backupCreate(dumpLocalStorage(), { scans: false });
+      try { await desktop!.davMkdir(act, BK); } catch { /* gibt es schon */ }
+      await desktop!.davUpload(act, BK, [{ name: zip.split(/[\\/]/).pop()!, path: zip }]);
+      // nur die letzten 5 behalten
+      const old = parseDav(await desktop!.davList(act, BK), act.url).filter((x) => !x.dir && /^OpenSuite-Sicherung/.test(x.name)).sort((a, b) => b.name.localeCompare(a.name)).slice(5);
+      for (const o of old) await desktop!.davDelete(act, o.path);
+      setMsg(`Aufs NAS gesichert: ${BK}/${zip.split(/[\\/]/).pop()}`);
+      if (cwd === '' || cwd === BK) await list(act, cwd);
+    } catch (e: any) { setMsg(err(e)); } finally { setBusy(false); setProg(null); }
+  }
+  async function restoreFromNas() {
+    if (!act || act.kind !== 'webdav') return;
+    setBusy(true); setMsg('');
+    try {
+      const all = parseDav(await desktop!.davList(act, BK), act.url).filter((x) => !x.dir && /\.zip$/i.test(x.name)).sort((a, b) => b.name.localeCompare(a.name));
+      if (!all.length) { setMsg('Auf diesem NAS gibt es noch keine OpenSuite-Sicherung.'); return; }
+      const newest = all[0];
+      if (!confirm(`Neueste Sicherung „${newest.name}“ vom NAS holen? Die Daten auf diesem Stick werden ersetzt.`)) return;
+      const tmp = await desktop!.backupTempDir();
+      const [zip] = (await desktop!.davDownload(act, [{ path: newest.path, name: newest.name }], tmp)) || [];
+      if (!zip) return;
+      restoreLocalStorage(await desktop!.backupRestore(zip));
+      setMsg('Wiederhergestellt. OpenSuite startet neu …'); setTimeout(() => desktop!.relaunch(), 800);
+    } catch (e: any) { setMsg(err(e)); } finally { setBusy(false); setProg(null); }
+  }
+
   // ---------- gesperrt / neu ----------
   if (!pw) return (
     <div className="nas-lock card">
@@ -163,6 +196,11 @@ export default function StorageModule() {
             <label className="btn sm"><Icon name="plus" />Hochladen<input type="file" hidden multiple onChange={(e) => { upload(Array.from(e.target.files || [])); e.target.value = ''; }} /></label>
             <button className="btn sm" disabled={!selected.size} onClick={download}><Icon name="download" />Herunterladen</button>
             <button className="btn sm ghost" disabled={!selected.size} onClick={remove}><Icon name="x" />Löschen</button>
+          </div>
+          <div className="row nas-backup">
+            <span className="muted" style={{ fontSize: 12.5 }}>Stick-Daten:</span>
+            <button className="btn sm" disabled={busy} onClick={backupToNas}>Aufs NAS sichern</button>
+            <button className="btn sm" disabled={busy} onClick={restoreFromNas}>Neueste Sicherung holen</button>
           </div>
           <div className="row"><input id="nas-new" className="p3-name" style={{ maxWidth: 240 }} placeholder="Neuer Ordner" /><button className="btn sm" onClick={mkdir}>Anlegen</button></div>
           {prog && <div className="scan-prog"><small>{prog.name} ({prog.i + 1}/{prog.n})</small><div className="prog"><div style={{ width: `${Math.max(3, prog.p * 100)}%` }} /></div></div>}

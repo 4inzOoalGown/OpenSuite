@@ -412,3 +412,79 @@ details .kv b{max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:n
 .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.4);display:grid;place-items:center;z-index:100}
 .modal{padding:16px;display:grid;gap:10px;width:min(760px,92vw)}
 .sign-pad{width:100%;aspect-ratio:3/1;background:#fff;border:1px dashed var(--line);border-radius:8px;touch-action:none;cursor:crosshair}
+.admin-ask{position:fixed;right:16px;bottom:16px;z-index:60;padding:12px 14px;max-width:340px;display:grid;gap:6px;box-shadow:0 8px 28px rgba(0,0,0,.25)}
+.admin-ask p{margin:0;font-size:12.5px;color:var(--mute)}
+
+/* ---------- Notizen ---------- */
+.notes{display:grid;grid-template-columns:280px minmax(0,1fr);gap:12px;height:calc(100vh - 120px);min-height:480px}
+.page.solo .notes{height:calc(100vh - 110px)}
+.notes-list{padding:10px;display:flex;flex-direction:column;gap:6px;overflow:auto}
+.note-item{display:grid;gap:1px;text-align:left;border:1px solid transparent;border-left:4px solid transparent;background:none;border-radius:6px;padding:6px 8px;cursor:pointer}
+.note-item:hover{background:var(--surface2)}
+.note-item.on{background:var(--accent-soft);border-color:var(--accent)}
+.note-item b{font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.note-item small{font-size:11.5px}
+.notes-edit{padding:12px;display:flex;flex-direction:column;gap:8px;min-height:0}
+.notes-text{flex:1;resize:none;border:1px solid var(--line);border-radius:7px;background:var(--surface);padding:10px 12px;font:14px/1.55 "Segoe UI",system-ui,sans-serif}
+.notes-view{flex:1;overflow:auto;border:1px solid var(--line2);border-radius:7px;padding:10px 12px;display:flex;flex-direction:column;gap:2px;font-size:14px}
+.notes-view .done{color:var(--mute);text-decoration:line-through}
+.nh1{font-size:20px;font-weight:700;margin:6px 0 2px}.nh2{font-size:17px;font-weight:650;margin:5px 0 2px}.nh3{font-size:15px;font-weight:650}
+.nli{padding-left:6px}
+
+/* ---------- Projekt-Checklisten ---------- */
+.chk-wrap{display:grid;grid-template-columns:270px minmax(0,1fr);gap:12px;height:calc(100vh - 120px);min-height:480px}
+.page.solo .chk-wrap{height:calc(100vh - 110px)}
+.chk-list{padding:10px;display:flex;flex-direction:column;gap:6px;overflow:auto}
+.chk-list .prog{margin-top:3px}
+.chk-main{padding:14px;display:flex;flex-direction:column;gap:9px;overflow:auto}
+.chk-items{display:grid;gap:12px}
+.chk-group{display:grid;gap:3px}
+.chk-gname{font-weight:650;font-size:13px;color:var(--mute);border:0;background:none;padding:2px 0;text-transform:uppercase;letter-spacing:.04em}
+.chk-item{display:grid;grid-template-columns:26px minmax(0,1fr) 140px auto auto auto;gap:6px;align-items:center;padding:3px 4px;border-radius:6px}
+.chk-item:hover{background:var(--surface2)}
+.chk-box{width:22px;height:22px;border:2px solid var(--line);border-radius:5px;background:var(--surface);cursor:pointer;font-weight:700;color:#fff;display:grid;place-items:center;padding:0}
+.chk-item.erledigt .chk-box{background:var(--ok);border-color:var(--ok)}
+.chk-item.na .chk-box{color:var(--mute)}
+.chk-item.erledigt .chk-text,.chk-item.na .chk-text{color:var(--mute);text-decoration:line-through}
+.chk-item.late .chk-due{color:var(--bad);border-color:var(--bad)}
+.chk-text,.chk-due,.chk-note{height:28px;border:1px solid transparent;border-radius:5px;background:none;padding:0 6px}
+.chk-text:focus,.chk-due:focus,.chk-note:focus,.chk-text:hover{border-color:var(--line);background:var(--surface)}
+.chk-due{border-color:var(--line2);font-size:12.5px}
+.chk-note{grid-column:2/-1;font-size:12.5px;color:var(--mute);border-color:var(--line2)}
+.chk-tpl{display:grid;gap:10px}
+.chk-tpl textarea{border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:7px 9px;width:100%}
+
+/* ---------- Baustellenfotos ---------- */
+.photos{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;height:calc(100vh - 120px);min-height:480px}
+.page.solo .photos{height:calc(100vh - 110px)}
+.photos-opts{padding:14px;display:flex;flex-direction:column;gap:10px;overflow:auto}
+.photos-prev{padding:14px;display:flex;flex-direction:column;gap:8px;min-height:0}
+.photos-prev h3{font-size:14px}
+@media (max-width:1000px){.photos{grid-template-columns:1fr;height:auto}.photos-prev{min-height:400px}}
+
+/* ---------- Netzwerk ---------- */
+.netw{display:grid;grid-template-columns:270px minmax(0,1fr);gap:12px;height:calc(100vh - 120px);min-height:480px}
+.page.solo .netw{height:calc(100vh - 110px)}
+.netw-side{padding:12px;display:flex;flex-direction:column;gap:6px;overflow:auto}
+.netw-side h3{font-size:14px}
+.netw-side .seg button{text-align:left}
+.netw-main{padding:14px;display:flex;flex-direction:column;gap:10px;min-height:0;overflow:auto}
+.port-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px}
+.port-grid span{display:flex;justify-content:space-between;gap:6px;padding:6px 9px;border-radius:6px;background:var(--surface2);border:1px solid var(--line2);font-size:13px}
+.port-grid span.open{background:color-mix(in srgb,var(--ok) 14%,transparent);border-color:var(--ok)}
+.port-grid b{font-weight:600}
+
+/* ---------- Sprache zu Text ---------- */
+.speech{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:12px;height:calc(100vh - 120px);min-height:480px}
+.page.solo .speech{height:calc(100vh - 110px)}
+.speech-in{padding:14px;display:flex;flex-direction:column;gap:12px;overflow:auto}
+.speech-out{padding:14px;display:flex;flex-direction:column;gap:8px;min-height:0}
+.speech-out h3{font-size:14px}
+.speech-rec{display:flex;gap:14px;align-items:center}
+.rec-btn{width:64px;height:64px;border-radius:50%;border:0;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;cursor:pointer;flex:none;box-shadow:var(--shadow)}
+.rec-btn svg{width:28px;height:28px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round}
+.rec-btn.on{background:#c01628;animation:pulse 1.2s infinite}
+.rec-btn .sq{width:20px;height:20px;background:#fff;border-radius:3px}
+.rec-btn:disabled{opacity:.4}
+@keyframes pulse{50%{box-shadow:0 0 0 10px rgba(192,22,40,.15)}}
+@media (max-width:1000px){.speech{grid-template-columns:1fr;height:auto}.speech-out{min-height:400px}}

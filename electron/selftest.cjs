@@ -6,7 +6,7 @@ const os = require('os');
 const { app } = require('electron');
 
 module.exports = (win, suite) => {
-  const FX = path.join(__dirname, '..', 'tests', 'fixtures');
+  const FX = process.env.OS_FIXTURES || path.join(__dirname, '..', 'tests', 'fixtures');
   // In der fertigen App fehlen die Testdateien: dann nur Launcher und Lichtplaner prüfen
   const HAVE_FX = fs.existsSync(path.join(FX, 'clip.mp4'));
   const files = HAVE_FX ? ['clip.mp4', 'ton.wav', 'offerte.docx', 'notiz.md', 'plan.pdf'].map((n) => ({ n, b64: fs.readFileSync(path.join(FX, n)).toString('base64') })) : [];
@@ -136,6 +136,7 @@ module.exports = (win, suite) => {
       } catch (e) { res.push({ fall: 'NAS über WebDAV', ok: false, info: String(e.message || e) }); }
       // Alle neuen Programme im eigenen Fenster
       const NEW = { print: ['.p3', "document.querySelector('.p3-info')?.innerText.includes('cm³')"], scan: ['.scan', 'true'], bim: ['.bim', 'true'], system: ['.sys', "document.querySelector('.sys-card')?.innerText.length > 10 && document.body.innerText.includes('/s') && (document.body.innerText.includes('°C') || !document.body.innerText.includes('NVIDIA')) && document.body.innerText.includes('Als Administrator neu starten')"],
+        notes: ['.notes', 'true'], checklist: ['.chk-wrap', 'true'], photos: ['.photos', 'true'], net: ['.netw', 'true'], speech: ['.speech', 'true'],
         calc: ['.calc', "document.querySelector('.calc-res')?.innerText.includes('A')"], pdf: ['.pdfe', 'true'], storage: ['.nas-lock', 'true'], cad: ['.cad-canvas', 'true'], circuit: ['.circ-svg', "!!document.querySelector('.circ-svg rect')"] };
       for (const [id, [selector, extra]] of Object.entries(NEW)) {
         try {
@@ -145,6 +146,43 @@ module.exports = (win, suite) => {
           w2.window.close();
         } catch (e) { res.push({ fall: `${id} startet`, ok: false, info: String(e.message || e) }); }
       }
+      // Sprache zu Text (whisper.cpp) mit einer erzeugten deutschen Sprachaufnahme
+      const wavPath = path.join(FX, 'diktat.wav');
+      if (fs.existsSync(wavPath)) {
+        const t2 = Date.now();
+        const sp = await win.webContents.executeJavaScript(`window.opensuite.speechRun({ model: 'ggml-small-q5_1.bin', lang: 'de', path: ${JSON.stringify(wavPath)} }).then((r) => r, (e) => ({ err: String(e.message || e) }))`);
+        const flat = (sp.text || '').toLowerCase().replace(/\s+/g, ''); const words = ['leitung', 'fertigverlegt', 'montieren', 'verteiler', 'fehlerstromschutzschalter']; const hit = words.filter((w) => flat.includes(w)).length;
+        res.push({ fall: 'Sprache zu Text (Deutsch)', ok: hit >= 4, info: sp.err || `${hit}/5 Wörter erkannt, ${Math.round((Date.now() - t2) / 1000)} s: „${(sp.text || '').replace(/\s+/g, ' ')}“` });
+      }
+      // Netzwerk: eigene Adressen und Ping ans Gateway
+      try {
+        const ni = await win.webContents.executeJavaScript('window.opensuite.netInfo()');
+        const gw = ni.adapters.find((x) => x.gateway);
+        const pg = gw ? await win.webContents.executeJavaScript(`window.opensuite.netPing(${JSON.stringify(gw.gateway)})`) : null;
+        res.push({ fall: 'Netzwerk: Adressen und Ping', ok: ni.adapters.length > 0 && (!gw || pg.ok), info: gw ? `${gw.ip} → Gateway ${gw.gateway}: ${pg.ms} ms` : 'kein Gateway' });
+      } catch (e) { res.push({ fall: 'Netzwerk', ok: false, info: String(e.message || e) }); }
+      // Baustellenfotos: nummerieren und rückgängig
+      if (fs.existsSync(path.join(FX, 'foto.jpg'))) try {
+        const pd = fs.mkdtempSync(path.join(os.tmpdir(), 'opensuite-fotos-'));
+        const jpg = fs.readFileSync(path.join(FX, 'foto.jpg'));
+        ['IMG_0003.jpg', 'IMG_0001.jpg', 'IMG_0002.jpg'].forEach((n, i) => { fs.writeFileSync(path.join(pd, n), jpg); fs.utimesSync(path.join(pd, n), new Date(2026, 0, 1 + i), new Date(2026, 0, 1 + i)); });
+        const list = await win.webContents.executeJavaScript(`window.opensuite.photosList(${JSON.stringify(pd)})`);
+        const sorted = list.sort((a, b) => a.mtime.localeCompare(b.mtime));
+        const pairs = sorted.map((f, i) => ({ from: f.name, to: `Test_${String(i + 1).padStart(2, '0')}_${f.mtime.slice(0, 10)}.jpg` }));
+        await win.webContents.executeJavaScript(`window.opensuite.photosRename(${JSON.stringify(pd)}, ${JSON.stringify(pairs)})`);
+        const after = fs.readdirSync(pd).filter((f) => f.endsWith('.jpg')).sort();
+        await win.webContents.executeJavaScript(`window.opensuite.photosUndo(${JSON.stringify(pd)})`);
+        const back = fs.readdirSync(pd).filter((f) => f.endsWith('.jpg')).sort();
+        res.push({ fall: 'Baustellenfotos: nummerieren und rückgängig', ok: after.join() === 'Test_01_2026-01-01.jpg,Test_02_2026-01-02.jpg,Test_03_2026-01-03.jpg' && back.join() === 'IMG_0001.jpg,IMG_0002.jpg,IMG_0003.jpg', info: after.join(', ') });
+        fs.rmSync(pd, { recursive: true, force: true });
+      } catch (e) { res.push({ fall: 'Baustellenfotos', ok: false, info: String(e.message || e) }); }
+      // Daten sichern und wiederherstellen
+      try {
+        const bd = fs.mkdtempSync(path.join(os.tmpdir(), 'opensuite-bk-'));
+        const r = await win.webContents.executeJavaScript(`(async () => { localStorage.setItem('selbsttest-marke', 'vorher'); const ls = JSON.stringify(Object.fromEntries(Object.keys(localStorage).map((k) => [k, localStorage.getItem(k)]))); const z = await window.opensuite.backupCreate(ls, { dir: ${JSON.stringify(bd)} }); localStorage.setItem('selbsttest-marke', 'nachher'); const back = JSON.parse(await window.opensuite.backupRestore(z)); localStorage.removeItem('selbsttest-marke'); return { zip: z, marke: back['selbsttest-marke'], keys: Object.keys(back).length }; })()`);
+        res.push({ fall: 'Daten sichern und wiederherstellen', ok: fs.existsSync(r.zip) && r.marke === 'vorher' && r.keys > 1, info: `${path.basename(r.zip)}, ${r.keys} Einträge` });
+        fs.rmSync(bd, { recursive: true, force: true });
+      } catch (e) { res.push({ fall: 'Daten sichern', ok: false, info: String(e.message || e) }); }
       lux.window.close(); await new Promise((r) => setTimeout(r, 300));
       res.push({ fall: 'Fenster schliessen meldet sich ab', ok: !suite.running.has('lux') });
       for (const r of res) console.log(`${r.ok ? 'OK  ' : 'FEHL'} ${r.fall}${r.info ? ': ' + r.info : ''}`);

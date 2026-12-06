@@ -41,6 +41,36 @@ export const MODULES: SuiteModule[] = [
     component: lazy(() => import('../modules/folders/FoldersModule')),
   },
   {
+    id: 'checklist', name: 'Projekt-Checklisten', title: 'Projekt-Checklisten', icon: 'check', group: 'Dateien',
+    blurb: 'Pro Projekt eine Liste, was erledigt und abgegeben werden muss. Eigene Vorlagen, Fälligkeiten, PDF.', hue: 100,
+    features: ['Eigene Vorlagen (Neubau, Umbau, PV …)', 'Abhaken, entfällt, fällig bis, Notiz', 'Überfällige Punkte rot', 'Projektordner gleich mit anlegen'],
+    component: lazy(() => import('../modules/checklist/ChecklistModule')),
+  },
+  {
+    id: 'photos', name: 'Baustellenfotos', title: 'Baustellenfotos', icon: 'photos', group: 'Dateien', desktopOnly: true,
+    blurb: 'Fotos in einem Ordner durchnummerieren, Datum in den Namen schreiben oder ins Bild stempeln, verkleinern.', hue: 30,
+    features: ['Nummerieren 1 bis n, nach Aufnahmezeit', 'Muster mit Projekt, Datum, Zeit', 'Datum ins Bild stempeln', 'Rückgängig nach dem Umbenennen'],
+    component: lazy(() => import('../modules/photos/PhotosModule')),
+  },
+  {
+    id: 'notes', name: 'Notizen', title: 'Notizen', icon: 'note', group: 'Alltag',
+    blurb: 'Schnelle Notizen und Merklisten mit Abhaken, Suche und Farben. Gespeichert auf dem Stick.', hue: 48,
+    features: ['Notizen und Checklisten', 'Abhaken in der Ansicht', 'Suchen, anheften, Farben', 'Als Datei speichern'],
+    component: lazy(() => import('../modules/notes/NotesModule')),
+  },
+  {
+    id: 'net', name: 'Netzwerk', title: 'Netzwerk', icon: 'net', group: 'Technik', desktopOnly: true,
+    blurb: 'Geräte im Netz finden (Wechselrichter, Kameras, NAS, ESPHome), Ping, Ports prüfen, Wake-on-LAN, Weg verfolgen.', hue: 175,
+    features: ['Alle Geräte mit IP, Hersteller, Diensten', 'Weboberfläche direkt öffnen', 'Ping mit Verlauf, Port-Prüfung', 'Wake-on-LAN, Traceroute, DNS'],
+    component: lazy(() => import('../modules/net/NetModule')),
+  },
+  {
+    id: 'speech', name: 'Sprache zu Text', title: 'Sprache zu Text', icon: 'mic', group: 'Alltag', desktopOnly: true,
+    blurb: 'Diktieren oder Aufnahmen (z. B. Sitzungen) in Text umwandeln. Offline auf dem PC, nichts geht ins Internet.', hue: 330,
+    features: ['Diktieren mit dem Mikrofon', 'Audio- und Videodateien beliebiger Länge', 'Fachbegriffe vorgeben', 'Text, Untertitel (SRT), als Notiz'],
+    component: lazy(() => import('../modules/speech/SpeechModule')),
+  },
+  {
     id: 'qr', name: 'QR-Code-Generator', title: 'QR-Codes', icon: 'qr', group: 'Alltag',
     blurb: 'QR-Codes mit Bild, Logo, Farben und runden Punkten. Für Links, WLAN, Kontakte, E-Mail und Telefon.', hue: 270,
     features: ['Bild im Code, Logo in der Mitte', 'Farben, runde Punkte, eigene Ecken', 'WLAN, Kontakt (vCard), Link, E-Mail', 'Prüft selbst, ob der Code lesbar ist'],

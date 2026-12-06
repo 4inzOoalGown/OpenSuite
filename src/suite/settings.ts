@@ -14,10 +14,12 @@ export interface SuiteSettings {
   /** Bibliothek: gewähltes Programm und wann welches zuletzt gestartet wurde */
   selected: string;
   launched: Record<string, string>;
+  /** beim Start fragen, ob mit Administratorrechten neu gestartet werden soll */
+  adminAsk: boolean;
 }
 
 const KEY = 'opensuite.settings.v1';
-const DEFAULTS: SuiteSettings = { theme: 'system', navCollapsed: false, outDir: '', openAfterSave: true, modules: {}, selected: 'lux', launched: {} };
+const DEFAULTS: SuiteSettings = { theme: 'system', navCollapsed: false, outDir: '', openAfterSave: true, modules: {}, selected: 'lux', launched: {}, adminAsk: true };
 
 function load(): SuiteSettings {
   try {
