@@ -69,7 +69,7 @@ export function Shell() {
       <nav className="nav">
         <div className="brand" onClick={() => go('home')} title="Bibliothek">
           <img src="./icon.svg" alt="" />
-          <div><b>OpenSuite</b><small>{isDesktop ? 'Launcher' : 'Browser'} · v0.4</small></div>
+          <div><b>OpenSuite</b><small>{isDesktop ? 'Launcher' : 'Browser'} · v0.5</small></div>
         </div>
         <button className={'nl' + (route === 'home' ? ' on' : '')} onClick={() => go('home')}><Icon name="grid" /><span>Bibliothek</span></button>
         {!isDesktop && mod?.component && <button className="nl on" onClick={() => go(mod.id)}><Icon name={mod.icon} /><span>{mod.title}</span></button>}
@@ -229,7 +229,7 @@ function SettingsPage() {
         )}
         <div className="card">
           <h3>Über</h3>
-          <p className="muted" style={{ margin: 0 }}>OpenSuite 0.4 · {isDesktop ? `Desktop-App (${desktop!.version})` : 'Browser-Version'} · Lizenz GPL-3.0. Dateien werden nur auf diesem Gerät verarbeitet und nirgends hochgeladen.</p>
+          <p className="muted" style={{ margin: 0 }}>OpenSuite 0.5 · {isDesktop ? `Desktop-App (${desktop!.version})` : 'Browser-Version'} · Lizenz GPL-3.0. Dateien werden nur auf diesem Gerät verarbeitet und nirgends hochgeladen.</p>
         </div>
       </div>
     </div>

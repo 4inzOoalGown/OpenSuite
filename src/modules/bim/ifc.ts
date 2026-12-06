@@ -18,6 +18,8 @@ export interface Model {
   storeyOf: Map<number, number>;
   typeOf: Map<number, string>;
   schema: string; elements: number;
+  /** IFC-Layer (IfcPresentationLayerAssignment) → Bauteile */
+  layers: Map<string, Set<number>>;
 }
 
 const val = (v: any) => (v && typeof v === 'object' && 'value' in v ? v.value : v);
@@ -83,10 +85,32 @@ export async function loadIfc(data: Uint8Array, onProgress?: (p: number) => void
   const tree = walk(raw, null);
   // Räume standardmässig ausblenden (sie verdecken sonst alles)
   for (const [eid, t] of typeOf) if (t === 'IFCSPACE') meshes.get(eid)!.forEach((m) => (m.visible = false));
+  // IFC-Layer: Layer → Darstellungen → Bauteile
+  const layers = new Map<string, Set<number>>();
+  try {
+    const repLayer = new Map<number, string>();
+    const ids = a.GetLineIDsWithType(id, WebIFC.IFCPRESENTATIONLAYERASSIGNMENT);
+    for (let i = 0; i < ids.size(); i++) {
+      const l = a.GetLine(id, ids.get(i));
+      const nm = str(l.Name) || 'Layer';
+      for (const r of l.AssignedItems || []) repLayer.set(val(r), nm);
+    }
+    if (repLayer.size) for (const eid of meshes.keys()) {
+      try {
+        const el = a.GetLine(id, eid);
+        const pds = el.Representation ? a.GetLine(id, val(el.Representation)) : null;
+        const reps: number[] = (pds?.Representations || []).map(val);
+        const hit = reps.map((r) => repLayer.get(r)).find(Boolean)
+          // manche Programme hängen den Layer an die Geometrie-Elemente statt an die Darstellung
+          || reps.flatMap((r) => { try { return (a.GetLine(id, r).Items || []).map(val); } catch { return []; } }).map((it: number) => repLayer.get(it)).find(Boolean);
+        if (hit) { let set = layers.get(hit); if (!set) layers.set(hit, (set = new Set())); set.add(eid); }
+      } catch { /* ohne Darstellung */ }
+    }
+  } catch { /* keine Layer */ }
   let schema = '';
   try { schema = a.GetModelSchema(id); } catch { /* alt */ }
   onProgress?.(1);
-  return { id, api: a, group, tree, meshes, storeyOf, typeOf, schema, elements: meshes.size };
+  return { id, api: a, group, tree, meshes, storeyOf, typeOf, schema, elements: meshes.size, layers };
 }
 
 export type Props = { title: string; rows: [string, string][] }[];

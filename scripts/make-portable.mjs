@@ -41,6 +41,7 @@ fs.writeFileSync(path.join(out, 'DRITTANBIETER.txt'), [
   'Electron (MIT) – Chromium (BSD und weitere, siehe LICENSES.chromium.html)',
   'FFmpeg über ffmpeg-static (GPL) – Audio und Video',
   'COLMAP 4.2.1 (BSD, Copyright ETH Zurich and UNC Chapel Hill) – 3D aus Fotos, Ordner resources/colmap',
+  'OpenMVS 2.4.0 (AGPL-3.0, Quellcode: https://github.com/cdcseacave/openMVS) – dichtes 3D-Netz, Ordner resources/openmvs (Prozessor) und resources/openmvs-cuda (NVIDIA), unverändert',
   'OpenCascade über occt-import-js (LGPL-2.1) – STEP/IGES lesen',
   'web-ifc (MPL-2.0) – IFC lesen',
   'manifold-3d (Apache-2.0) – Körper verrechnen im 3D-Druck',

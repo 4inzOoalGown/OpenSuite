@@ -101,11 +101,15 @@ module.exports = (win, suite) => {
       }
       if (process.env.OS_SELFTEST_SCAN) {
         // Fotos → 3D mit COLMAP (dauert einige Minuten)
-        const t0 = Date.now();
-        const sr = await win.webContents.executeJavaScript(`(async () => { const files = await window.__scanTest(); try { const r = await window.opensuite.scanRun({ name: 'Selbsttest', quality: 'schnell', order: 'frei', files }); return { ok: true, registered: r.registered, total: r.total, bytes: r.data.length, head: new TextDecoder().decode(r.data.slice(0, 60)), path: r.path }; } catch (e) { return { ok: false, err: String(e.message || e) }; } })()`);
-        const pts = sr.ok ? Number((sr.head.match(/element vertex (\d+)/) || [])[1] || 0) : 0;
-        res.push({ fall: 'Fotos → 3D (COLMAP)', ok: sr.ok && sr.registered >= 30 && pts > 500, info: sr.ok ? `${sr.registered} von ${sr.total} Fotos verwendet, ${pts} Punkte, ${Math.round((Date.now() - t0) / 1000)} s` : sr.err });
-        if (sr.ok) try { fs.rmSync(sr.path, { force: true }); } catch {}
+        const modes = (process.env.OS_SELFTEST_SCAN || '').split(',').map((x) => x.trim()).filter((x) => x === 'punkte' || x === 'netz');
+        for (const mode of modes.length ? modes : ['punkte']) {
+          const t1 = Date.now();
+          const sr = await win.webContents.executeJavaScript(`(async () => { const files = await window.__scanTest(); try { const r = await window.opensuite.scanRun({ name: 'Selbsttest', quality: 'schnell', order: 'frei', mode: '${mode}', timing: true, files }); const h = (d) => d ? new TextDecoder().decode(d.slice(0, 400)) : ''; return { ok: true, registered: r.registered, total: r.total, cloud: h(r.cloud), mesh: h(r.mesh), method: r.method, notes: r.notes, dir: r.dir }; } catch (e) { return { ok: false, err: String(e.message || e) }; } })()`);
+          const cnt = (h, k) => Number((h.match(new RegExp('element ' + k + ' (\\d+)')) || [])[1] || 0);
+          const pts = sr.ok ? cnt(sr.cloud, 'vertex') : 0, faces = sr.ok ? cnt(sr.mesh, 'face') : 0;
+          res.push({ fall: `Fotos → 3D, ${mode === 'netz' ? 'dichtes Netz' : 'Punktwolke'}`, ok: sr.ok && sr.registered >= 30 && (mode === 'netz' ? faces > 1000 : pts > 500), info: sr.ok ? `${sr.method}: ${sr.registered}/${sr.total} Fotos, ${pts} Punkte${faces ? `, ${faces} Dreiecke` : ''}, ${Math.round((Date.now() - t1) / 1000)} s ${sr.notes.join(' ')}` : sr.err });
+          if (sr.ok) try { fs.rmSync(sr.dir, { recursive: true, force: true }); } catch {}
+        }
       }
       // NAS: WebDAV gegen einen lokalen Testserver
       let webdavOk = true; try { require.resolve('webdav-server'); } catch { webdavOk = false; } // nur in der Entwicklung vorhanden
@@ -131,7 +135,7 @@ module.exports = (win, suite) => {
         srv.stop(() => {}); fs.rmSync(dl, { recursive: true, force: true });
       } catch (e) { res.push({ fall: 'NAS über WebDAV', ok: false, info: String(e.message || e) }); }
       // Alle neuen Programme im eigenen Fenster
-      const NEW = { print: ['.p3', "document.querySelector('.p3-info')?.innerText.includes('cm³')"], scan: ['.scan', 'true'], bim: ['.bim', 'true'], system: ['.sys', "document.querySelector('.sys-card')?.innerText.length > 10"],
+      const NEW = { print: ['.p3', "document.querySelector('.p3-info')?.innerText.includes('cm³')"], scan: ['.scan', 'true'], bim: ['.bim', 'true'], system: ['.sys', "document.querySelector('.sys-card')?.innerText.length > 10 && document.body.innerText.includes('/s') && (document.body.innerText.includes('°C') || !document.body.innerText.includes('NVIDIA')) && document.body.innerText.includes('Als Administrator neu starten')"],
         calc: ['.calc', "document.querySelector('.calc-res')?.innerText.includes('A')"], pdf: ['.pdfe', 'true'], storage: ['.nas-lock', 'true'], cad: ['.cad-canvas', 'true'], circuit: ['.circ-svg', "!!document.querySelector('.circ-svg rect')"] };
       for (const [id, [selector, extra]] of Object.entries(NEW)) {
         try {

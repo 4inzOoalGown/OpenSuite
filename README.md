@@ -10,19 +10,19 @@ Ein **Launcher** für Werkzeuge rund um Planung, Dateien, Technik und 3D, aufgeb
 |---|---|---|
 | Dateien | **Dateikonverter** | Bilder, Audio/Video, Dokumente, Daten, CAD (PDF/SVG → DXF), 3D |
 | Dateien | **Ordner-Vorlagen** | Projektordner aus eigener Vorlage direkt auf dem Stick |
-| Dateien | **Dokumente** | PDF: Seiten sortieren/drehen/löschen/zusammenfügen, Text, Stift, Markieren, Pfeile, Stempel, Unterschrift, Formulare |
+| Dateien | **Dokumente** | PDF: Seiten sortieren/drehen/löschen/zusammenfügen/teilen, leere Seite, Text (Helvetica/Times/Courier, fett), Notiz, Stift, Markieren, Linie, Pfeil, Rechteck, Ellipse, Stempel, Unterschrift zeichnen oder als Bild, Seitenzahlen, Wasserzeichen, Formulare, Zoom, Rückgängig |
 | Dateien | **NAS & Daten** | WebDAV (von überall) durchsuchen, hoch- und herunterladen; Netzlaufwerk verbinden; Zugänge verschlüsselt |
 | Planen & Bauen | **Lichtplaner** (OpenLux, eigenes Projekt) | Lichtberechnung mit DWG/DXF, LDT/IES, Radiosity, UGR |
 | Planen & Bauen | **Lichtberechnung**, **Beleuchtungsplaner** | einzelne Rechenseiten |
 | Planen & Bauen | **Zeichnen** | 2D-CAD: Linie, Polylinie, Rechteck, Kreis, Bogen, Text, Bemassung, Layer, Fang, Ortho, Masse tippen, DXF/PDF/SVG |
-| Planen & Bauen | **IFC-Modelle** | IFC2x3/IFC4 in 3D, Geschosse, Bauteiltypen, Eigenschaften, Schnitt, Messen, Mengen als CSV |
+| Planen & Bauen | **IFC-Modelle** | IFC2x3/IFC4 in 3D, Geschosse, Bauteiltypen und IFC-Layer ein/aus, einzelne Bauteile ausblenden/isolieren, Stockwerke auseinanderziehen, Röntgen, Eigenschaften, Schnitt, Messen, Mengen als CSV |
 | Technik | **Berechnungen** | Spannungsfall, Querschnitt, max. Leitungslänge (Abschaltung), Rohr-/Kanalbelegung, Motorstrom, Kompensation, Strom/Leistung, Ohm, Boiler, Energie, Akku, LED – mit Rechenweg |
 | Technik | **Schaltungen** | Steuerungen im Stromlaufplan simulieren: Taster, Schütze, Selbsthaltung, Verriegelung, Zeitrelais, Motorschutz, Endschalter |
-| Technik | **PC-Analyse** | Prozessor, Mainboard, RAM, Grafik, SSDs, Auslastung je Kern, Programme nach Verbrauch |
+| Technik | **PC-Analyse** | Prozessor, Mainboard, RAM, Grafik, SSDs, Auslastung je Kern, Programme nach Verbrauch, Datenrate Netzwerk/Laufwerke, NVIDIA live (Temperatur, Last, Leistung, Speicher); als Administrator: SSD-Temperatur, Abnutzung, Betriebsstunden, Fehler („Als Administrator neu starten“) |
 | Technik | **Elektroplaner-Toolbox**, **Schema-Generator** | einzelne Rechen- und Planungsseiten |
 | Alltag | **QR-Codes** | mit Bild im Code, Logo, Farben, WLAN, Kontakt, Lesbarkeits-Prüfung |
 | 3D | **3D-Druck** | Grundformen, Löcher, Vorlagen, STL/OBJ/3MF/STEP/IGES reinziehen, Export STL/3MF, „Drucken“ öffnet den Slicer (Bambu Studio, OrcaSlicer, PrusaSlicer, Cura) |
-| 3D | **3D-Scanning** | Punktwolken und Scans (PLY, XYZ, PTS, LAS, OBJ, STL, GLB) ansehen, messen, Massstab setzen, ausdünnen; **Fotos → 3D** mit COLMAP |
+| 3D | **3D-Scanning** | Punktwolken und Scans (PLY, XYZ, PTS, LAS, OBJ, STL, GLB) ansehen, messen, Massstab setzen, ausdünnen; **Fotos → 3D**: Punktwolke oder dichtes 3D-Netz mit Textur (COLMAP + OpenMVS; mit NVIDIA rechnet OpenMVS auf der Grafikkarte) |
 
 ## Herunterladen
 
@@ -32,7 +32,8 @@ Die fertige portable Version liegt unter **Releases** als `OpenSuite-Portable-<V
 
 ```
 npm install
-# COLMAP 4.2.1 (ohne CUDA) von github.com/colmap/colmap nach vendor/colmap-x entpacken (für Fotos → 3D)
+# Fotos → 3D: COLMAP 4.2.1 (ohne CUDA) von github.com/colmap/colmap nach vendor/colmap-x,
+# OpenMVS 2.4.0 von github.com/cdcseacave/openMVS: Windows_x64 nach vendor/openmvs, Windows_x64_CUDA nach vendor/openmvs-cuda
 npm run sync:lux   # Lichtplaner bauen und nach programs/lux holen (sucht ../Lichtplaner oder Desktop\Lichtplaner, sonst LUX_DIR)
 npm run sync:tools # Lichtberechnung, Elektroplaner-Toolbox, Beleuchtungsplaner, Schema-Generator nach public/tools holen
 npm run dev        # Browser-Version: http://localhost:5173
@@ -146,7 +147,7 @@ Ein neues Programm: Ordner unter `src/modules/` anlegen und in `src/suite/module
 - HEIC (iPhone-Fotos), RAW-Fotos, PowerPoint, ODT
 - PDF → Word
 - Bilder nachzeichnen ist für Strichzeichnungen gedacht, nicht für Fotos
-- Fotos → 3D liefert eine Punktwolke (sparse). Ein dichtes Netz bräuchte zusätzlich OpenMVS oder eine NVIDIA-Grafikkarte mit der CUDA-Version von COLMAP
+- Fotos → 3D: Die CUDA-Version von OpenMVS bringt CUDA mit und braucht nur den normalen NVIDIA-Treiber (keine Installation, keine Admin-Rechte). PCs ohne NVIDIA rechnen auf dem Prozessor. COLMAP CUDA ist nicht dabei: Im Test (RTX 5090) war es für die Tiefenkarten langsamer als OpenMVS
 - PC-Analyse: Temperaturen und Grafikauslastung gibt Windows ohne Administratorrechte nicht heraus
 - Lichtplaner im Browser (braucht Ersatz für Öffnen/Speichern/Bibliothek ohne Desktop)
 - `.lpj`-Dateien per Doppelklick in der Suite öffnen (geht weiterhin mit dem eigenständigen Lichtplaner)

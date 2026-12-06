@@ -29,9 +29,11 @@ export default function ScanModule() {
   const [order, setOrder] = useState<'frei' | 'reihenfolge'>('frei');
   const [prog, setProg] = useState<{ stage: string; pct: number; line: string } | null>(null);
   const [running, setRunning] = useState(false);
-  const [canScan, setCanScan] = useState<boolean | null>(null);
+  const [avail, setAvail] = useState<{ cpu: boolean; cuda: boolean; mvs: boolean; nvidia: boolean } | null>(null);
+  const [mode, setMode] = useState<'punkte' | 'netz'>('netz');
+  const [last, setLast] = useState<{ dir: string; cloud: Uint8Array | null; mesh: Uint8Array | null } | null>(null);
   const t0 = useRef(0);
-  useEffect(() => { desktop?.scanAvailable().then(setCanScan); return desktop?.onScanProgress((p) => setProg(p)); }, []);
+  useEffect(() => { desktop?.scanAvailable().then(setAvail); return desktop?.onScanProgress((p) => setProg(p)); }, []);
 
   useEffect(() => {
     if (!viewer) return;
@@ -97,10 +99,12 @@ export default function ScanModule() {
     setRunning(true); setProg({ stage: 'Start', pct: 0, line: '' }); t0.current = Date.now();
     try {
       const files = await Promise.all(photos.map(async (f) => { const p = desktop!.pathForFile(f); return p ? { name: f.name, path: p } : { name: f.name, data: new Uint8Array(await f.arrayBuffer()) }; }));
-      const r = await desktop.scanRun({ name: scanName, quality, order, files });
-      const c = await readScan({ name: 'scan.ply', data: r.data });
-      show(c, scanName + '.ply'); setTab('ansehen');
-      setMsg(`Fertig nach ${Math.round((Date.now() - t0.current) / 60000)} min: ${r.registered} von ${r.total} Fotos verwendet, ${fmt(c.points)} Punkte. Gespeichert: ${r.path}. Tipp: Massstab mit einer bekannten Strecke setzen.`);
+      const r = await desktop.scanRun({ name: scanName, quality, order, mode, files });
+      setLast({ dir: r.dir, cloud: r.cloud, mesh: r.mesh });
+      const c = await readScan({ name: 'scan.ply', data: (r.mesh || r.cloud)! });
+      show(c, scanName + (r.mesh ? ' (Netz).ply' : '.ply')); setTab('ansehen');
+      const min = Math.max(1, Math.round((Date.now() - t0.current) / 60000));
+      setMsg(`Fertig nach ${min} min mit ${r.method}: ${r.registered} von ${r.total} Fotos verwendet${r.mesh ? `, Netz mit ${fmt(Math.round(c.tris))} Dreiecken` : `, ${fmt(c.points)} Punkte`}. Gespeichert in ${r.dir}.${r.notes.length ? ' ' + r.notes.join(' ') : ''} Tipp: Massstab mit einer bekannten Strecke setzen.`);
     } catch (e: any) {
       setMsg(String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
     } finally { setRunning(false); setProg(null); }
@@ -149,7 +153,7 @@ export default function ScanModule() {
 
       <div className="scan-body" style={{ display: tab === 'fotos' ? '' : 'none' }}>
         <div className="card scan-photos">
-          {!desktop ? <p className="muted">Fotos → 3D braucht die Desktop-App (COLMAP rechnet auf dem PC).</p> : canScan === false ? <p className="bad">COLMAP fehlt in dieser Version.</p> : (<>
+          {!desktop ? <p className="muted">Fotos → 3D braucht die Desktop-App (COLMAP rechnet auf dem PC).</p> : avail && !avail.cpu && !avail.cuda ? <p className="bad">COLMAP fehlt in dieser Version.</p> : (<>
             <div className="drop" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); setPhotos((p) => [...p, ...Array.from(e.dataTransfer.files).filter((f) => /\.(jpe?g|png|tiff?)$/i.test(f.name))]); }}
               onClick={() => (document.getElementById('scan-in') as HTMLInputElement)?.click()}>
               <b>Fotos hierher ziehen</b><p>20 bis 80 Fotos rund um das Objekt · JPG, PNG, TIFF</p>
@@ -159,6 +163,11 @@ export default function ScanModule() {
               <b>{photos.length} Fotos{photos.length ? `, ${(photos.reduce((a, f) => a + f.size, 0) / 1048576).toFixed(0)} MB` : ''}</b>
               {photos.length > 0 && !running && <button className="btn sm ghost" onClick={() => setPhotos([])}><Icon name="x" />Leeren</button>}
             </div>
+            <div className="seg wide">
+              <button className={mode === 'netz' ? 'on' : ''} onClick={() => setMode('netz')}>Dichtes 3D-Netz</button>
+              <button className={mode === 'punkte' ? 'on' : ''} onClick={() => setMode('punkte')}>Nur Punktwolke (schnell)</button>
+            </div>
+            {avail && <p className="hint" style={{ margin: 0 }}>{mode === 'punkte' ? 'Grobe Punktwolke, in wenigen Minuten.' : avail.nvidia && avail.cuda ? 'NVIDIA-Grafikkarte erkannt: OpenMVS rechnet die dichte Punktwolke auf der Grafikkarte. Klappt das nicht, rechnet es auf dem Prozessor weiter.' : avail.mvs ? 'Ohne NVIDIA-Grafikkarte rechnet OpenMVS auf dem Prozessor. Das dauert länger (je nach Fotos 15–90 Minuten), liefert aber auch ein Netz und eine Textur.' : 'OpenMVS fehlt: nur Punktwolke möglich.'}</p>}
             <div className="g3">
               <label className="fld"><span>Name</span><input value={scanName} onChange={(e) => setScanName(e.target.value)} /></label>
               <label className="fld"><span>Qualität</span><select value={quality} onChange={(e) => setQuality(e.target.value as any)}><option value="schnell">Schnell</option><option value="normal">Normal</option><option value="genau">Genau (langsam)</option></select></label>
@@ -173,6 +182,9 @@ export default function ScanModule() {
               </div>
             ) : <button className="btn pri" disabled={photos.length < 3} onClick={startScan}><Icon name="play" />3D-Modell berechnen</button>}
             {msg && tab === 'fotos' && <p className="hint" style={{ margin: 0 }}>{msg}</p>}
+            {last && <div className="row"><button className="btn sm" onClick={() => desktop!.openPath(last.dir)}><Icon name="folder" />Ergebnis-Ordner öffnen</button>
+              {last.mesh && last.cloud && <button className="btn sm" onClick={async () => { const c = await readScan({ name: 'p.ply', data: last.cloud! }); show(c, scanName + ' (Punktwolke).ply'); setTab('ansehen'); }}>Punktwolke ansehen</button>}
+              {last.mesh && <button className="btn sm" onClick={async () => { const c = await readScan({ name: 'n.ply', data: last.mesh! }); show(c, scanName + ' (Netz).ply'); setTab('ansehen'); }}>Netz ansehen</button>}</div>}
           </>)}
         </div>
         <aside className="card scan-side">
@@ -184,7 +196,7 @@ export default function ScanModule() {
             <li>Matte, strukturierte Oberflächen gehen gut; Glas, Spiegel und einfarbige Flächen nicht.</li>
             <li>Gleichmässiges Licht, das Objekt nicht bewegen.</li>
           </ul>
-          <p className="hint" style={{ margin: 0 }}>Ergebnis ist eine Punktwolke (sparse). Ohne NVIDIA-Grafikkarte dauert es je nach Anzahl Fotos 5–60 Minuten. Rechnet mit COLMAP (BSD-Lizenz), offline auf diesem PC.</p>
+          <p className="hint" style={{ margin: 0 }}>Ergebnis: Punktwolke und 3D-Netz als PLY, mit OpenMVS zusätzlich ein texturiertes OBJ (für Blender), alles im Ordner Daten/3D-Scans. Das Netz lässt sich als STL speichern und im 3D-Druck weiterverwenden. Rechnet offline mit COLMAP (BSD) und OpenMVS (AGPL).</p>
         </aside>
       </div>
     </div>

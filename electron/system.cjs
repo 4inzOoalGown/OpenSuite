@@ -67,3 +67,67 @@ module.exports = function register(ipcMain) {
     return [...by.values()];
   });
 };
+
+// ---------- Live-Messwerte (Datenrate, Temperatur, Grafikkarte) und Administrator-Funktionen ----------
+const { spawn } = require('child_process');
+const PERF = String.raw`
+$ErrorActionPreference = 'SilentlyContinue'
+while ($true) {
+  $d = Get-CimInstance Win32_PerfFormattedData_PerfDisk_PhysicalDisk -Filter "Name='_Total'" | Select-Object DiskReadBytesPersec,DiskWriteBytesPersec,PercentDiskTime
+  $n = Get-CimInstance Win32_PerfFormattedData_Tcpip_NetworkInterface | Select-Object Name,BytesReceivedPersec,BytesSentPersec,CurrentBandwidth
+  $t = Get-CimInstance Win32_PerfFormattedData_Counters_ThermalZoneInformation | Select-Object Name,HighPrecisionTemperature
+  [ordered]@{ disk = $d; net = @($n); thermal = @($t) } | ConvertTo-Json -Depth 3 -Compress
+  Start-Sleep -Milliseconds 1500
+}`;
+const ADMIN_DATA = String.raw`
+$ErrorActionPreference = 'SilentlyContinue'
+$disks = Get-PhysicalDisk | ForEach-Object { $r = $_ | Get-StorageReliabilityCounter; [ordered]@{ name = $_.FriendlyName; temp = $r.Temperature; tempMax = $r.TemperatureMax; wear = $r.Wear; hours = $r.PowerOnHours; readErr = $r.ReadErrorsTotal; writeErr = $r.WriteErrorsTotal; starts = $r.StartStopCycleCount } }
+$acpi = Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature | Select-Object InstanceName,CurrentTemperature
+[ordered]@{ disks = @($disks); acpi = @($acpi) } | ConvertTo-Json -Depth 3 -Compress`;
+
+function isAdmin() {
+  return new Promise((r) => execFile('net', ['session'], { windowsHide: true }, (err) => r(!err)));
+}
+function nvidia() {
+  return new Promise((r) => execFile('nvidia-smi', ['--query-gpu=name,temperature.gpu,utilization.gpu,power.draw,power.limit,memory.used,memory.total,clocks.gr,fan.speed', '--format=csv,noheader,nounits'], { windowsHide: true, timeout: 5000 }, (err, out) => {
+    if (err) return r([]);
+    r(String(out).trim().split(/\r?\n/).filter(Boolean).map((l) => { const v = l.split(',').map((x) => x.trim()); const n = (i) => (isNaN(+v[i]) ? null : +v[i]); return { name: v[0], temp: n(1), load: n(2), power: n(3), powerLimit: n(4), memUsed: n(5), memTotal: n(6), clock: n(7), fan: n(8) }; }));
+  }));
+}
+
+module.exports.extra = function registerExtra(ipcMain, { app }) {
+  const loops = new Map(); // webContents.id → { ps, timer }
+  ipcMain.handle('sys-perf-start', (e) => {
+    const wc = e.sender;
+    if (loops.has(wc.id)) return true;
+    const ps = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', PERF], { windowsHide: true });
+    let buf = '';
+    ps.stdout.on('data', (b) => {
+      buf += b.toString();
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (!line) continue;
+        try { const v = JSON.parse(line); if (!wc.isDestroyed()) wc.send('sys-perf', v); } catch { /* unvollständig */ }
+      }
+    });
+    const timer = setInterval(async () => { if (wc.isDestroyed()) return; wc.send('sys-gpu', await nvidia()); }, 2000);
+    const stop = () => { clearInterval(timer); try { ps.kill(); } catch { /* schon weg */ } loops.delete(wc.id); };
+    wc.once('destroyed', stop);
+    loops.set(wc.id, { ps, timer, stop });
+    return true;
+  });
+  ipcMain.handle('sys-admin', () => isAdmin());
+  ipcMain.handle('sys-admin-data', async () => ((await isAdmin()) ? ps(ADMIN_DATA, 30000) : null));
+  // als Administrator neu starten (Windows fragt nach, die Benutzerkontensteuerung bestätigt der Benutzer)
+  ipcMain.handle('relaunch-admin', (_e, open) => {
+    const args = [...(app.isPackaged ? [] : [app.getAppPath()]), '--no-lock', ...(open ? [`--open=${open}`] : [])];
+    const quoted = args.map((a) => `'${String(a).replace(/'/g, "''")}'`).join(',');
+    const cmd = `Start-Process -FilePath '${process.execPath.replace(/'/g, "''")}' ${args.length ? `-ArgumentList ${quoted}` : ''} -Verb RunAs`;
+    return new Promise((resolve) => execFile('powershell.exe', ['-NoProfile', '-Command', cmd], { windowsHide: true }, (err) => {
+      if (err) return resolve(false); // abgelehnt
+      resolve(true);
+      setTimeout(() => app.quit(), 300);
+    }));
+  });
+};

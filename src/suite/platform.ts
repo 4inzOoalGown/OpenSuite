@@ -1,5 +1,6 @@
 // Unterschied Browser / Desktop-App an einer Stelle. Die Desktop-App (Electron) stellt window.opensuite bereit.
 export interface FfmpegJob { inputPath?: string; inputData?: Uint8Array; inputExt: string; args: string[]; outExt: string; jobId: string }
+export interface GpuInfo { name: string; temp: number | null; load: number | null; power: number | null; powerLimit: number | null; memUsed: number | null; memTotal: number | null; clock: number | null; fan: number | null }
 export interface DavConn { url: string; user: string; pass: string; insecure: boolean }
 export interface ProgramState { id: string; title: string; version: string | null; running: boolean }
 export interface DesktopApi {
@@ -20,9 +21,15 @@ export interface DesktopApi {
   smbDisconnect(drive: string): Promise<boolean>;
   sysStatic(): Promise<any>;
   sysLive(): Promise<{ cpu: number; per: number[]; memTotal: number; memFree: number; uptime: number; speed: number }>;
+  sysPerfStart(): Promise<boolean>;
+  onSysPerf(cb: (v: any) => void): () => void;
+  onSysGpu(cb: (v: GpuInfo[]) => void): () => void;
+  sysAdmin(): Promise<boolean>;
+  sysAdminData(): Promise<any>;
+  relaunchAdmin(open?: string): Promise<boolean>;
   sysProcs(): Promise<{ name: string; count: number; cpu: number; mem: number; title: string }[]>;
-  scanAvailable(): Promise<boolean>;
-  scanRun(job: { name: string; quality: 'schnell' | 'normal' | 'genau'; order: 'frei' | 'reihenfolge'; files: { name: string; path?: string; data?: Uint8Array }[] }): Promise<{ path: string; data: Uint8Array; registered: number; total: number; models: number }>;
+  scanAvailable(): Promise<{ cpu: boolean; cuda: boolean; mvs: boolean; nvidia: boolean }>;
+  scanRun(job: { name: string; quality: 'schnell' | 'normal' | 'genau'; order: 'frei' | 'reihenfolge'; mode: 'punkte' | 'netz'; gpu?: boolean; timing?: boolean; files: { name: string; path?: string; data?: Uint8Array }[] }): Promise<{ dir: string; registered: number; total: number; models: number; method: string; notes: string[]; cloud: Uint8Array | null; mesh: Uint8Array | null }>;
   scanCancel(): Promise<void>;
   onScanProgress(cb: (p: { stage: string; pct: number; line: string }) => void): () => void;
   slicers(): Promise<string[]>;

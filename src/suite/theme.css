@@ -403,3 +403,12 @@ details .kv b{max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:n
 .circ-contact{display:grid;grid-template-columns:minmax(0,1.6fr) 52px minmax(0,1fr) auto;gap:4px;align-items:center}
 .circ-contact select,.circ-contact input{height:28px;border:1px solid var(--line);border-radius:5px;background:var(--surface);padding:0 4px;font-size:12.5px;width:100%}
 .mini-btn{border:1px solid var(--line);background:var(--surface);border-radius:5px;font-size:11.5px;padding:2px 6px;cursor:pointer}
+.tree-row{display:flex;align-items:center}
+.tree-row .tree-el{flex:1;min-width:0}
+.eye{border:0;background:none;cursor:pointer;color:var(--mute);font-size:12px;padding:0 4px}
+.sys-mini{display:flex;justify-content:space-between;gap:8px;font-size:13px;flex-wrap:wrap}
+.sys-mini span{color:var(--mute)}.sys-mini b{color:var(--ink)}
+.sys-locked .tbl2{opacity:.45}
+.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.4);display:grid;place-items:center;z-index:100}
+.modal{padding:16px;display:grid;gap:10px;width:min(760px,92vw)}
+.sign-pad{width:100%;aspect-ratio:3/1;background:#fff;border:1px dashed var(--line);border-radius:8px;touch-action:none;cursor:crosshair}

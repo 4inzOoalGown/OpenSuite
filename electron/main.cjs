@@ -113,9 +113,12 @@ function createLauncher() {
   launcher.loadURL(DEV ? 'http://localhost:5173' : SELFTEST ? 'app://local/index.html?selftest#/convert' : 'app://local/index.html');
   launcher.on('closed', () => { launcher = null; });
   if (SELFTEST) require('./selftest.cjs')(launcher, { launch, running });
+  // nach dem Neustart als Administrator direkt das Programm öffnen
+  const openArg = process.argv.find((a) => a.startsWith('--open='));
+  if (openArg && PROGRAMS[openArg.slice(7)]) launcher.webContents.once('did-finish-load', () => launch(openArg.slice(7)));
 }
 
-if (!DEV && !SELFTEST && !REPORT && !app.requestSingleInstanceLock()) app.quit();
+if (!DEV && !SELFTEST && !REPORT && !process.argv.includes('--no-lock') && !app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => {
   if (!launcher) return createLauncher();
   if (launcher.isMinimized()) launcher.restore();
@@ -145,6 +148,7 @@ app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(
 
 // ---------- PC-Analyse ----------
 require('./system.cjs')(ipcMain);
+require('./system.cjs').extra(ipcMain, { app });
 require('./storage.cjs')(ipcMain, { BrowserWindow, dialog, shell });
 
 // ---------- Launcher ----------
@@ -241,41 +245,67 @@ ipcMain.handle('make-folders', (_e, base, root, paths) => {
   }
   return { root: top, created, existed };
 });
-// ---------- 3D-Scan aus Fotos (COLMAP, ohne CUDA) ----------
-// COLMAP liegt in der fertigen App unter resources/colmap, in der Entwicklung unter vendor/colmap-x.
-// Windows lädt die DLLs nicht aus sehr langen Pfaden: dann eine Kopie im Temp-Ordner verwenden.
-function colmapDir() {
-  const src = app.isPackaged ? path.join(process.resourcesPath, 'colmap') : path.join(ROOT, 'vendor', 'colmap-x');
-  if (!fs.existsSync(path.join(src, 'bin', 'colmap.exe'))) return null;
+// ---------- 3D-Scan aus Fotos ----------
+// COLMAP (CPU-Version für jeden PC, CUDA-Version für NVIDIA) und OpenMVS (dichtes Netz ohne NVIDIA).
+// Fertige App: resources/colmap, resources/colmap-cuda, resources/openmvs. Entwicklung: vendor/…
+// Windows lädt DLLs nicht aus sehr langen Pfaden: dann eine Kopie im Temp-Ordner verwenden.
+function toolDir(name, devRel, exe) {
+  let src = app.isPackaged ? path.join(process.resourcesPath, name) : path.join(ROOT, 'vendor', ...devRel);
+  // nachgeladene Werkzeuge liegen bei den Daten (portabel auf dem Stick)
+  if (!fs.existsSync(path.join(src, exe))) src = path.join(app.getPath('userData'), 'Werkzeuge', name);
+  if (!fs.existsSync(path.join(src, exe))) return null;
   if (src.length < 120) return src;
-  const tmp = path.join(os.tmpdir(), 'opensuite-colmap');
-  if (!fs.existsSync(path.join(tmp, 'bin', 'colmap.exe'))) fs.cpSync(src, tmp, { recursive: true });
+  const tmp = path.join(os.tmpdir(), 'opensuite-' + name);
+  if (!fs.existsSync(path.join(tmp, exe))) fs.cpSync(src, tmp, { recursive: true });
   return tmp;
 }
+const colmapDir = (cuda) => toolDir(cuda ? 'colmap-cuda' : 'colmap', [cuda ? 'colmap-cuda' : 'colmap-x'], path.join('bin', 'colmap.exe'));
+const mvsDir = (cuda) => (cuda ? toolDir('openmvs-cuda', ['openmvs-cuda'], 'DensifyPointCloud.exe') : toolDir('openmvs', ['openmvs', 'vc17', 'x64', 'Release'], 'DensifyPointCloud.exe'));
+let nvidiaCache = null;
+const hasNvidia = () => nvidiaCache ?? (nvidiaCache = new Promise((r) => require('child_process').execFile('nvidia-smi', ['-L'], { windowsHide: true, timeout: 5000 }, (err, out) => r(!err && /GPU \d/.test(String(out))))));
 let scanProc = null, scanCancel = false;
-function runColmap(dir, args, onLine) {
+function runTool(exe, args, { cwd, env = {}, onLine = () => {} } = {}) {
   return new Promise((resolve, reject) => {
-    const env = { ...process.env, PATH: path.join(dir, 'bin') + ';' + process.env.PATH, QT_PLUGIN_PATH: path.join(dir, 'plugins'), QT_QPA_PLATFORM: 'offscreen' };
-    const p = spawn(path.join(dir, 'bin', 'colmap.exe'), args, { env, windowsHide: true });
+    const p = spawn(exe, args, { cwd, env: { ...process.env, ...env }, windowsHide: true });
     scanProc = p;
     let tail = '';
     const on = (b) => { const t = b.toString(); tail = (tail + t).slice(-3000); t.split(/\r?\n/).forEach((l) => l.trim() && onLine(l)); };
     p.stdout.on('data', on); p.stderr.on('data', on);
     p.on('error', reject);
-    p.on('close', (code) => { scanProc = null; if (scanCancel) reject(new Error('Abgebrochen.')); else if (code !== 0) reject(new Error(tail.split(/\r?\n/).filter((l) => /error|fail|exception/i.test(l)).slice(-2).join(' ') || `COLMAP Fehlercode ${code}`)); else resolve(tail); });
+    p.on('close', (code) => {
+      scanProc = null;
+      if (scanCancel) return reject(new Error('Abgebrochen.'));
+      if (code === 0) return resolve(tail);
+      // OpenMVS schreibt seine Meldungen in eine Logdatei im Arbeitsordner
+      let log = '';
+      try {
+        if (cwd) {
+          const f = fs.readdirSync(cwd).filter((x) => x.startsWith(path.basename(exe, '.exe')) && x.endsWith('.log')).map((x) => path.join(cwd, x)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
+          if (f) log = fs.readFileSync(f, 'utf8');
+        }
+      } catch { /* ohne Log */ }
+      const why = (tail + '\n' + log).split(/\r?\n/).filter((l) => !/Command line|initialized|MapSMtoCores/i.test(l) && /error|fail|exception|unknown option|not supported/i.test(l)).slice(-2).join(' ').replace(/\s+/g, ' ').trim();
+      reject(new Error(why || `${path.basename(exe)}: Fehlercode ${code}`));
+    });
   });
 }
-ipcMain.handle('scan-available', () => !!colmapDir());
+// CUDA übersetzt die Programme beim ersten Lauf für die vorhandene Grafikkarte. Eigener, grosser Zwischenspeicher
+// bei den Daten, damit das nur einmal pro Grafikkarte passiert (Standard ist 256 MB und reicht für COLMAP nicht).
+const colmapRun = (dir, args, onLine) => runTool(path.join(dir, 'bin', 'colmap.exe'), args, { env: {
+  PATH: path.join(dir, 'bin') + ';' + process.env.PATH, QT_PLUGIN_PATH: path.join(dir, 'plugins'), QT_QPA_PLATFORM: 'offscreen',
+  CUDA_CACHE_PATH: path.join(app.getPath('userData'), 'Werkzeuge', 'CUDA-Cache'), CUDA_CACHE_MAXSIZE: String(4 * 1024 ** 3),
+}, onLine });
+ipcMain.handle('scan-available', async () => ({ cpu: !!colmapDir(false), cuda: !!colmapDir(true) || !!mvsDir(true), mvs: !!mvsDir(false), nvidia: await hasNvidia() }));
 ipcMain.handle('scan-cancel', () => { scanCancel = true; if (scanProc) scanProc.kill(); });
 ipcMain.handle('scan-run', async (e, job) => {
-  const dir = colmapDir();
-  if (!dir) throw new Error('COLMAP fehlt in dieser Version.');
+  const cpu = colmapDir(false), cudaDir = !cpu && (await hasNvidia()) ? colmapDir(true) : null; // Kameras: Prozessor (im Test schneller als die Grafikkarte)
+  if (!cpu && !cudaDir) throw new Error('COLMAP fehlt in dieser Version.');
   scanCancel = false;
+  const notes = [];
   const send = (stage, pct, line) => { if (!e.sender.isDestroyed()) e.sender.send('scan-progress', { stage, pct, line }); };
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'opensuite-scan-'));
   const img = path.join(ws, 'images'); fs.mkdirSync(img);
   try {
-    // 1. Fotos
     job.files.forEach((f, i) => {
       const name = String(i).padStart(4, '0') + '_' + path.basename(String(f.name)).replace(/[^\w.-]/g, '_');
       if (f.path && fs.existsSync(f.path)) fs.copyFileSync(f.path, path.join(img, name)); else fs.writeFileSync(path.join(img, name), Buffer.from(f.data));
@@ -283,38 +313,84 @@ ipcMain.handle('scan-run', async (e, job) => {
     });
     const n = job.files.length, db = path.join(ws, 'database.db');
     const size = { schnell: 1600, normal: 2400, genau: 3200 }[job.quality] || 2400;
-    // 2. Merkmale
-    await runColmap(dir, ['feature_extractor', '--database_path', db, '--image_path', img, '--ImageReader.single_camera', '1', '--FeatureExtraction.use_gpu', '0', '--FeatureExtraction.max_image_size', String(size)], (l) => {
-      const m = l.match(/\[(\d+)\/(\d+)\]/); send('Merkmale finden', m ? +m[1] / +m[2] : -1, l);
-    });
-    // 3. Abgleichen
-    const seq = job.order === 'reihenfolge' || n > 80;
-    await runColmap(dir, [seq ? 'sequential_matcher' : 'exhaustive_matcher', '--database_path', db, '--FeatureMatching.use_gpu', '0', ...(seq ? ['--SequentialMatching.overlap', '15'] : [])], (l) => {
-      const m = l.match(/\[(\d+)\/(\d+)/); send('Fotos abgleichen', m ? +m[1] / +m[2] : -1, l);
-    });
-    // 4. Rekonstruieren
+    // Schritt 1–3: Merkmale, Abgleich, Kameras (mit Grafikkarte, falls möglich)
+    const sparseRun = async (dir, gpu) => {
+      fs.rmSync(db, { force: true });
+      await colmapRun(dir, ['feature_extractor', '--database_path', db, '--image_path', img, '--ImageReader.single_camera', '1', '--FeatureExtraction.use_gpu', gpu ? '1' : '0', '--FeatureExtraction.max_image_size', String(size)], (l) => { const m = l.match(/\[(\d+)\/(\d+)\]/); send(`Merkmale finden${gpu ? ' (Grafikkarte)' : ''}`, m ? +m[1] / +m[2] : -1, l); });
+      const seq = job.order === 'reihenfolge' || n > 80;
+      await colmapRun(dir, [seq ? 'sequential_matcher' : 'exhaustive_matcher', '--database_path', db, '--FeatureMatching.use_gpu', gpu ? '1' : '0', ...(seq ? ['--SequentialMatching.overlap', '15'] : [])], (l) => { const m = l.match(/\[(\d+)\/(\d+)/); send(`Fotos abgleichen${gpu ? ' (Grafikkarte)' : ''}`, m ? +m[1] / +m[2] : -1, l); });
+    };
+    let gpuOk = !!cudaDir, colmapUsed = cudaDir || cpu;
+    try { await sparseRun(colmapUsed, gpuOk); }
+    catch (err) {
+      if (!gpuOk || scanCancel || !cpu) throw err;
+      notes.push('Die Grafikkarte wurde von COLMAP nicht unterstützt, es wurde auf dem Prozessor gerechnet.');
+      gpuOk = false; colmapUsed = cpu; await sparseRun(cpu, false);
+    }
     const sparse = path.join(ws, 'sparse'); fs.mkdirSync(sparse);
     const seen = new Set();
-    await runColmap(dir, ['mapper', '--database_path', db, '--image_path', img, '--output_path', sparse], (l) => {
+    await colmapRun(colmapUsed, ['mapper', '--database_path', db, '--image_path', img, '--output_path', sparse], (l) => {
       const m = l.match(/Registering image #(\d+)/); if (m) seen.add(m[1]);
-      send('3D rekonstruieren', seen.size ? Math.min(1, seen.size / n) : -1, l);
+      send('Kameras bestimmen', seen.size ? Math.min(1, seen.size / n) : -1, l);
     });
     const models = fs.readdirSync(sparse).filter((d) => fs.existsSync(path.join(sparse, d, 'points3D.bin')));
     if (!models.length) throw new Error('Aus diesen Fotos liess sich kein 3D-Modell bilden. Mehr Überlappung (jedes Motiv auf 3+ Fotos), mehr Struktur, weniger spiegelnde Flächen.');
-    // grösstes Teilmodell nehmen
     const best = models.map((d) => ({ d, size: fs.statSync(path.join(sparse, d, 'points3D.bin')).size })).sort((a, b) => b.size - a.size)[0].d;
-    // Anzahl verwendeter Fotos steht am Anfang von images.bin (uint64)
     let reg = 0;
     try { reg = Number(fs.readFileSync(path.join(sparse, best, 'images.bin')).readBigUInt64LE(0)); } catch { reg = seen.size; }
-    const ply = path.join(ws, 'modell.ply');
-    await runColmap(dir, ['model_converter', '--input_path', path.join(sparse, best), '--output_path', ply, '--output_type', 'PLY'], () => send('Speichern', -1, ''));
-    const outDir = path.join(app.getPath('userData'), '3D-Scans'); fs.mkdirSync(outDir, { recursive: true });
-    const safe = String(job.name || 'Scan').replace(/[<>:"/\\|?*]/g, '_');
-    const out = path.join(outDir, `${safe} ${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.ply`);
-    fs.copyFileSync(ply, out);
-    return { path: out, data: new Uint8Array(fs.readFileSync(ply)), registered: reg, total: n, models: models.length };
+
+    const outDir = path.join(app.getPath('userData'), '3D-Scans', `${String(job.name || 'Scan').replace(/[<>:"/\\|?*]/g, '_')} ${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}`);
+    fs.mkdirSync(outDir, { recursive: true });
+    const result = { dir: outDir, registered: reg, total: n, models: models.length, method: '', notes, cloud: null, mesh: null };
+
+    if (job.mode !== 'netz') {
+      const ply = path.join(outDir, 'punktwolke.ply');
+      await colmapRun(colmapUsed, ['model_converter', '--input_path', path.join(sparse, best), '--output_path', ply, '--output_type', 'PLY'], () => send('Speichern', -1, ''));
+      result.cloud = new Uint8Array(fs.readFileSync(ply)); result.method = 'Punktwolke (COLMAP)';
+      return result;
+    }
+    // Dichtes Netz: Bilder entzerren …
+    const dense = path.join(ws, 'dense');
+    await colmapRun(colmapUsed, ['image_undistorter', '--image_path', img, '--input_path', path.join(sparse, best), '--output_path', dense, '--output_type', 'COLMAP', '--max_image_size', String(size)], (l) => send('Bilder entzerren', -1, l));
+    // … dann OpenMVS: dichte Punktwolke, Netz, Textur. Mit NVIDIA die CUDA-Version (schnell), sonst Prozessor.
+    const lvl = { schnell: '2', normal: '1', genau: '0' }[job.quality] || '1';
+    const runMvs = async (dir, gpu) => {
+      const T = (t) => path.join(dir, t + '.exe'), tt = Date.now(), lap = (w) => job.timing && notes.push(`${w} ${Math.round((Date.now() - tt) / 1000)} s`);
+      for (const f of fs.readdirSync(dense)) if (/^(scene|modell_textur)/.test(f)) fs.rmSync(path.join(dense, f), { recursive: true, force: true });
+      send('Szene vorbereiten (OpenMVS)', -1, '');
+      await runTool(T('InterfaceCOLMAP'), ['-i', dense, '-o', 'scene.mvs', '--image-folder', path.join(dense, 'images'), '-w', dense], { cwd: dense });
+      send(gpu ? 'Dichte Punktwolke (Grafikkarte)' : 'Dichte Punktwolke (Prozessor)', -1, gpu ? '' : 'kann einige Minuten dauern');
+      await runTool(T('DensifyPointCloud'), ['-i', 'scene.mvs', '--resolution-level', lvl, '-w', dense, ...(gpu ? ['--cuda-device', '-1'] : [])], { cwd: dense });
+      lap('Dichte Wolke');
+      send('Netz erzeugen', -1, '');
+      await runTool(T('ReconstructMesh'), ['-i', 'scene_dense.mvs', '-w', dense], { cwd: dense });
+      lap('Netz');
+      const meshPly = ['scene_dense_mesh.ply', 'scene_mesh.ply'].map((f) => path.join(dense, f)).find((f) => fs.existsSync(f));
+      if (!meshPly) throw new Error('OpenMVS hat kein Netz erzeugt.');
+      fs.copyFileSync(meshPly, path.join(outDir, 'netz.ply'));
+      const cloudPly = path.join(dense, 'scene_dense.ply');
+      if (fs.existsSync(cloudPly)) fs.copyFileSync(cloudPly, path.join(outDir, 'punktwolke.ply'));
+      try {
+        send('Textur', -1, '');
+        await runTool(T('TextureMesh'), ['-i', 'scene_dense.mvs', '-m', path.basename(meshPly), '--export-type', 'obj', '-o', 'modell_textur.mvs', '-w', dense], { cwd: dense });
+        for (const f of fs.readdirSync(dense)) if (/^modell_textur.*\.(obj|mtl|png|jpg)$/i.test(f)) fs.copyFileSync(path.join(dense, f), path.join(outDir, f));
+        lap('Textur');
+      } catch (err) { if (scanCancel) throw err; notes.push('Textur konnte nicht berechnet werden.'); }
+    };
+    const mvsGpu = (await hasNvidia()) && job.gpu !== false ? mvsDir(true) : null, mvsCpu = mvsDir(false);
+    if (!mvsGpu && !mvsCpu) throw new Error('Für ein dichtes Netz fehlt OpenMVS in dieser Version.');
+    let done = false;
+    if (mvsGpu) {
+      try { await runMvs(mvsGpu, true); result.method = 'Dichtes Netz (OpenMVS mit Grafikkarte)'; done = true; }
+      catch (err) { if (scanCancel || !mvsCpu) throw err; notes.push(/named symbol|no kernel image|compute capability/i.test(String(err.message)) ? 'Diese Grafikkarte ist neuer als die mitgelieferte OpenMVS-Version, deshalb wurde auf dem Prozessor gerechnet.' : 'Auf der Grafikkarte ging es nicht (' + String(err.message || err).slice(0, 100) + '), es wurde auf dem Prozessor gerechnet.'); }
+    }
+    if (!done) { await runMvs(mvsCpu, false); result.method = 'Dichtes Netz (OpenMVS, Prozessor)'; }
+    const np = path.join(outDir, 'netz.ply'), cp = path.join(outDir, 'punktwolke.ply');
+    result.mesh = fs.existsSync(np) ? new Uint8Array(fs.readFileSync(np)) : null;
+    result.cloud = fs.existsSync(cp) && fs.statSync(cp).size < 400e6 ? new Uint8Array(fs.readFileSync(cp)) : null;
+    return result;
   } finally {
-    try { fs.rmSync(ws, { recursive: true, force: true }); } catch { /* bleibt im Temp */ }
+    if (process.env.OS_KEEP_SCAN) console.log('Arbeitsordner: ' + ws); else try { fs.rmSync(ws, { recursive: true, force: true }); } catch { /* bleibt im Temp */ }
   }
 });
 
