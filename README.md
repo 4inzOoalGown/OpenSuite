@@ -4,6 +4,7 @@ Ein **Launcher** für Werkzeuge rund um Planung, Dateien, Technik und 3D, aufgeb
 
 - **Portabel:** Ordner `OpenSuite` auf einen USB-Stick kopieren und `OpenSuite.exe` starten. Keine Installation, alle Daten (Einstellungen, Leuchtenbibliothek) liegen im Ordner `Daten` daneben.
 - **Ein Electron für alle Programme:** Jedes Programm läuft als eigenes Fenster in derselben App. Das spart pro Programm rund 250 MB gegenüber einzelnen Desktop-Apps.
+- **Web-App:** https://4inzooalgown.github.io/OpenSuite/ – läuft im Browser und auf dem Handy, lässt sich installieren ("Zum Startbildschirm") und funktioniert danach offline. Wird bei jedem Push auf `main` automatisch neu gebaut (`.github/workflows/pages.yml`).
 - **Auch im Browser:** Die Bibliothek und der Dateikonverter laufen ohne Installation im Browser. Die vier einzelnen Seiten öffnen sich dort in einem neuen Tab. Der Lichtplaner braucht vorerst die Desktop-App.
 
 | Bereich | Programm | Was es kann |
@@ -23,9 +24,9 @@ Ein **Launcher** für Werkzeuge rund um Planung, Dateien, Technik und 3D, aufgeb
 | Alltag | **QR-Codes** | mit Bild im Code, Logo, Farben, WLAN, Kontakt, Lesbarkeits-Prüfung |
 | Alltag | **Notizen** | Notizen mit Abhaklisten, anheften, Farben, als Markdown speichern |
 | Alltag | **Projekt-Checklisten** | pro Projekt eine Liste (Vorlagen Neubau/Umbau/PV mit SiNa, Installationsanzeige …), erledigt/entfällt, Fälligkeiten, Notizen, Archiv, PDF, Projektordner aus Ordner-Vorlage |
-| Alltag | **Baustellenfotos** | Ordner wählen, Fotos nach Aufnahmedatum sortieren und nummerieren (`{Projekt}_{Nr}_{Datum}`), umbenennen oder als Kopie, Datum ins Bild, verkleinern (EXIF bleibt), Rückgängig |
+| Alltag | **Baustellenfotos** | Ordner wählen, Fotos nach Aufnahmedatum sortieren und nummerieren (`{Projekt}_{Nr}_{Datum}`), umbenennen oder als Kopie, Datum ins Bild, verkleinern (EXIF bleibt), Rückgängig; **Fotobericht** als PDF (1, 2, 4 oder 6 Fotos pro Seite, Nummer, Aufnahmezeit, Bemerkung); iPhone-Fotos (HEIC) |
 | Alltag | **Netzwerk** | Geräte im Netz finden (IP, Name, Hersteller, offene Dienste), Ping mit Verlauf, Ports prüfen, Wake-on-LAN, Traceroute, DNS |
-| Alltag | **Sprache zu Text** | diktieren oder Audio/Video reinziehen, offline mit whisper.cpp, Fachbegriffe, TXT/SRT, als Notiz; genaueres Modell nachladbar |
+| Alltag | **Sprache zu Text** | diktieren oder Audio/Video reinziehen, offline mit whisper.cpp, Fachbegriffe, TXT/SRT, als Notiz; genaueres Modell nachladbar; **Protokoll (KI)**: Zusammenfassung, Beschlüsse, Pendenzen, offene Fragen mit einem lokalen Sprachmodell |
 | 3D | **3D-Druck** | Grundformen, Löcher, Vorlagen, STL/OBJ/3MF/STEP/IGES reinziehen, Export STL/3MF, „Drucken“ öffnet den Slicer (Bambu Studio, OrcaSlicer, PrusaSlicer, Cura) |
 | 3D | **3D-Scanning** | Punktwolken und Scans (PLY, XYZ, PTS, LAS, OBJ, STL, GLB) ansehen, messen, Massstab setzen, ausdünnen; **Fotos → 3D**: Punktwolke oder dichtes 3D-Netz mit Textur (COLMAP + OpenMVS; mit NVIDIA rechnet OpenMVS auf der Grafikkarte) |
 
@@ -73,6 +74,15 @@ Lichtberechnung, Elektroplaner-Toolbox, Beleuchtungsplaner und Schema-Generator 
 - **Autostart auf diesem PC**: Windows startet von USB-Sticks aus Sicherheitsgründen nichts selbst (`autorun.inf` setzt nur Name und Symbol). Darum läuft auf dem eigenen PC ein kleiner Wächter ohne Admin-Rechte (`%LOCALAPPDATA%\OpenSuite-Autostart`, Eintrag „OpenSuite USB“ unter Autostart). Er öffnet OpenSuite nur bei Sticks, deren Seriennummer eingetragen ist. Ausschalten entfernt ihn wieder.
 - **Als Admin ausführen?** Beim Start fragt OpenSuite oben rechts klein nach. „Ja“ startet neu mit Windows-Rückfrage (UAC). Abschaltbar.
 - **Daten sichern**: Einstellungen, Lichtplaner-Bibliothek und auf Wunsch die 3D-Scans in eine ZIP. „NAS & Daten“ legt sie aufs NAS (Ordner `OpenSuite-Sicherungen`, die letzten 5) und holt die neueste auf einen neuen Stick zurück.
+
+### Neu in 0.7
+
+- **iPhone-Fotos (HEIC/HEIF)** im Dateikonverter (→ JPG/PNG/PDF, Kameradaten bleiben in der JPG) und in den Baustellenfotos (Aufnahmedatum, Stempeln, Verkleinern). libheif als WebAssembly.
+- **Fotobericht (PDF)** in den Baustellenfotos: Bemerkung pro Foto in der Liste, Auswahl per Häkchen, Titel, Verfasser, 1/2/4/6 Fotos pro Seite. Wird im Fotoordner gespeichert.
+- **Diktieren** direkt in Notizen (an der Schreibmarke) und Checklisten (neuer Punkt oder Notiz zu einem Punkt), offline mit whisper.cpp.
+- **DWG** (AutoCAD) im Dateikonverter (→ PDF, DXF, SVG, PNG) und im Zeichnen-Programm öffnen. LibreDWG wandelt DWG in DXF, danach derselbe Leser wie für DXF (Layer, Farben, Blöcke, Texte). Pläne in Metern werden richtig eingepasst.
+- **Sitzung zusammenfassen**: llama.cpp (Vulkan: NVIDIA, AMD, Intel; sonst Prozessor) mit Qwen3.5-4B (2.9 GB, einmal laden). Protokoll mit Zusammenfassung, Themen, Beschlüssen, Pendenzen (abhakbar als Notiz) und offenen Fragen. Lange Sitzungen werden in Teilen gelesen. RTX 5090: rund 8 s, Prozessor (Ryzen 7 7800X3D): rund 90 s.
+- **Web-App** auf GitHub Pages, installierbar, offline (Service-Worker speichert alle Programmteile, ausser ffmpeg für Videos, das bei Bedarf nachkommt), Handy-Ansicht.
 
 ### Updates
 
@@ -136,7 +146,7 @@ Im Browser mit `(await import('/tests/selftest.ts')).run({ media: true })` in de
 | PDF + Bild zusammenfügen | 3 Seiten |
 | OBJ (6 Vierecke) → STL | 12 Dreiecke |
 
-Desktop-App mit `npm test` (45 Prüfungen, alle bestanden): ffmpeg, DOCX/Markdown → PDF, Speichern ohne Überschreiben, Launcher, Lichtplaner (DWG-Leser, Rechen-Worker), alle Programme im eigenen Fenster, Ordner-Vorlagen, NAS über WebDAV gegen einen lokalen Testserver (Ordner, Hochladen mit Umlaut, Umbenennen, Herunterladen, Löschen, falsches Passwort). Neu in 0.6: Sprache zu Text (mit Windows-Sprachausgabe erzeugtes Diktat, 5 von 5 Prüfwörtern), Ping zum Router, Fotos nummerieren und rückgängig machen, Sicherung erstellen und wiederherstellen, alle neuen Fenster. Mit `OS_SELFTEST_SCAN=1` zusätzlich Fotos → 3D: 36 gerenderte Fotos, alle verwendet, rund 8800 Punkte in 28 s.
+Desktop-App mit `npm test` (49 Prüfungen, alle bestanden): ffmpeg, DOCX/Markdown → PDF, Speichern ohne Überschreiben, Launcher, Lichtplaner (DWG-Leser, Rechen-Worker), alle Programme im eigenen Fenster, Ordner-Vorlagen, NAS über WebDAV gegen einen lokalen Testserver (Ordner, Hochladen mit Umlaut, Umbenennen, Herunterladen, Löschen, falsches Passwort). Neu in 0.6: Sprache zu Text (mit Windows-Sprachausgabe erzeugtes Diktat, 5 von 5 Prüfwörtern), Ping zum Router, Fotos nummerieren und rückgängig machen, Sicherung erstellen und wiederherstellen, alle neuen Fenster. Mit `OS_SELFTEST_SCAN=1` zusätzlich Fotos → 3D: 36 gerenderte Fotos, alle verwendet, rund 8800 Punkte in 28 s.
 
 Portable Version, in einen anderen Ordner kopiert und von dort gestartet: alle Programme, COLMAP und ffmpeg laufen, Daten landen in `Daten`.
 
@@ -161,14 +171,16 @@ Ein neues Programm: Ordner unter `src/modules/` anlegen und in `src/suite/module
 
 ## Noch nicht
 
-- DWG lesen (geplant mit libredwg, wie im Lichtplaner), DXF → DXF in anderer Version
-- HEIC (iPhone-Fotos), RAW-Fotos, PowerPoint, ODT
+- DXF → DXF in anderer Version
+- RAW-Fotos, PowerPoint, ODT
 - PDF → Word
 - Bilder nachzeichnen ist für Strichzeichnungen gedacht, nicht für Fotos
 - Fotos → 3D: Die CUDA-Version von OpenMVS bringt CUDA mit und braucht nur den normalen NVIDIA-Treiber (keine Installation, keine Admin-Rechte). PCs ohne NVIDIA rechnen auf dem Prozessor. COLMAP CUDA ist nicht dabei: Im Test (RTX 5090) war es für die Tiefenkarten langsamer als OpenMVS
 - PC-Analyse: Temperaturen und Grafikauslastung gibt Windows ohne Administratorrechte nicht heraus
 - Sprache zu Text: Schweizerdeutsch wird hochdeutsch geschrieben, Dialekt klappt nur teilweise; das kleine Modell verhört sich öfter als das nachladbare genaue
 - Autostart nur auf PCs, auf denen er einmal eingeschaltet wurde
+- KI-Protokoll: Das kleine Modell (4 Mrd. Parameter, damit es auf einen FAT32-Stick passt) verwechselt manchmal Personen oder Termine. Ergebnis immer prüfen
+- DWG schreiben (nur lesen), DWG-Test braucht eine eigene Datei (`OS_DWG=…`), fremde Pläne liegen nicht im Projekt
 - Lichtplaner im Browser (braucht Ersatz für Öffnen/Speichern/Bibliothek ohne Desktop)
 - `.lpj`-Dateien per Doppelklick in der Suite öffnen (geht weiterhin mit dem eigenständigen Lichtplaner)
 

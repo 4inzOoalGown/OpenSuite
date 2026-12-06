@@ -35,6 +35,11 @@ export interface DesktopApi {
   updateInstall(): Promise<boolean>;
   updateCancel(): Promise<void>;
   onUpdateProgress(cb: (p: { stage: string; pct: number }) => void): () => void;
+  llmInfo(): Promise<{ ok: boolean; have: boolean; file: string; mb: number; label: string }>;
+  llmDownload(): Promise<boolean>;
+  llmSummarize(text: string, opts?: { context?: string }): Promise<{ text: string; seconds: number; device: string; parts: number }>;
+  llmCancel(): Promise<void>;
+  onLlmProgress(cb: (p: { stage: string; pct: number; partial?: string }) => void): () => void;
   speechModels(): Promise<{ ok: boolean; models: { file: string; label: string; mb: number; have: boolean }[] }>;
   speechDownload(file: string): Promise<boolean>;
   speechRun(job: { model: string; lang: string; prompt?: string; path?: string; data?: Uint8Array; ext?: string }): Promise<{ text: string; srt: string; seconds: number; model: string }>;

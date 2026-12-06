@@ -3,6 +3,7 @@ import { Icon } from '../../suite/icons';
 import { desktop } from '../../suite/platform';
 import { moduleSettings, setModuleSettings } from '../../suite/settings';
 import { saveBlob } from '../shared/save';
+import { Dictate } from '../shared/Dictate';
 import { parseTree, fill, clean, type Template as FolderTpl } from '../folders/folders';
 
 type Status = 'offen' | 'erledigt' | 'na';
@@ -148,10 +149,14 @@ export default function ChecklistModule() {
                     <button className="mini-btn" title={i.status === 'na' ? 'Wieder nötig' : 'Entfällt bei diesem Projekt'} onClick={() => updItem(i.id, { status: i.status === 'na' ? 'offen' : 'na' })}>{i.status === 'na' ? 'nötig' : 'entfällt'}</button>
                     <button className="mini-btn" title="Notiz" onClick={() => updItem(i.id, { note: i.note == null ? '' : undefined })}>✎</button>
                     <button className="mini-btn" title="Punkt löschen" onClick={() => updP((x) => ({ ...x, items: x.items.filter((y) => y.id !== i.id) }))}>✕</button>
-                    {i.note != null && <input className="chk-note" value={i.note} placeholder="Notiz, z. B. eingereicht am …" onChange={(e) => updItem(i.id, { note: e.target.value })} />}
+                    {i.note != null && <div className="chk-note-row"><input className="chk-note" value={i.note} placeholder="Notiz, z. B. eingereicht am …" onChange={(e) => updItem(i.id, { note: e.target.value })} />
+                      <Dictate title="Notiz diktieren" onText={((pid, iid) => (t: string) => setProjects((xs) => xs.map((x) => (x.id !== pid ? x : { ...x, items: x.items.map((y) => (y.id === iid ? { ...y, note: (y.note ? y.note.replace(/\s*$/, ' ') : '') + t } : y)) }))))(p.id, i.id)} /></div>}
                   </div>
                 ))}
-                <button className="mini-btn" style={{ justifySelf: 'start' }} onClick={() => updP((x) => ({ ...x, items: [...x.items, { id: uid(), text: 'Neuer Punkt', group: g, status: 'offen' }] }))}>+ Punkt in „{g}“</button>
+                <div className="row" style={{ gap: 6 }}>
+                  <button className="mini-btn" onClick={() => updP((x) => ({ ...x, items: [...x.items, { id: uid(), text: 'Neuer Punkt', group: g, status: 'offen' }] }))}>+ Punkt in „{g}“</button>
+                  <Dictate title={`Punkt in „${g}“ diktieren`} label="Punkt diktieren" onText={((pid, grp) => (t: string) => setProjects((xs) => xs.map((x) => (x.id !== pid ? x : { ...x, items: [...x.items, { id: uid(), text: t.replace(/[.!]\s*$/, ''), group: grp, status: 'offen' as const }] }))))(p.id, g)} />
+                </div>
               </div>
             ))}
             <button className="btn sm" style={{ justifySelf: 'start' }} onClick={() => { let g = 'Neue Gruppe', k = 2; while (p.items.some((i) => i.group === g)) g = `Neue Gruppe ${k++}`; updP((x) => ({ ...x, items: [...x.items, { id: uid(), text: 'Neuer Punkt', group: g, status: 'offen' }] })); }}><Icon name="plus" />Gruppe</button>

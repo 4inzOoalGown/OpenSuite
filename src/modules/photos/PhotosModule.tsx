@@ -2,32 +2,20 @@ import { useEffect, useMemo, useState } from 'react';
 import { Icon } from '../../suite/icons';
 import { desktop } from '../../suite/platform';
 import { moduleSettings, setModuleSettings } from '../../suite/settings';
+import { decodeHeic, isHeicName, withExif } from '../shared/heic';
 
 type F = { name: string; size: number; mtime: string; taken: string | null };
-interface Opts { pattern: string; projekt: string; start: number; sort: 'aufnahme' | 'datei' | 'name'; mode: 'umbenennen' | 'kopieren'; stamp: boolean; stampTime: boolean; maxPx: number }
-const DEF: Opts = { pattern: '{Projekt}_{Nr}_{Datum}', projekt: '', start: 1, sort: 'aufnahme', mode: 'umbenennen', stamp: false, stampTime: false, maxPx: 0 };
+interface Opts { pattern: string; projekt: string; start: number; sort: 'aufnahme' | 'datei' | 'name'; mode: 'umbenennen' | 'kopieren'; stamp: boolean; stampTime: boolean; maxPx: number; rTitle: string; rAuthor: string; rPer: 1 | 2 | 4 | 6 }
+const DEF: Opts = { pattern: '{Projekt}_{Nr}_{Datum}', projekt: '', start: 1, sort: 'aufnahme', mode: 'umbenennen', stamp: false, stampTime: false, maxPx: 0, rTitle: 'Fotobericht', rAuthor: '', rPer: 2 };
+// Bemerkungen und Auswahl je Ordner (bleiben gespeichert)
+type Notes = Record<string, Record<string, { note?: string; off?: boolean }>>;
 const pad = (n: number, w: number) => String(n).padStart(w, '0');
 const iso = (f: F) => f.taken || f.mtime.slice(0, 19);
 
-/** EXIF-Block (APP1) aus der Original-JPEG übernehmen, Ausrichtung auf „normal“ setzen (das Bild ist schon gedreht) */
-function withExif(orig: Uint8Array, jpg: Uint8Array): Uint8Array {
-  if (orig[0] !== 0xff || orig[1] !== 0xd8) return jpg;
-  let o = 2;
-  while (o + 4 < orig.length && orig[o] === 0xff) {
-    const marker = orig[o + 1], len = (orig[o + 2] << 8) | orig[o + 3];
-    if (marker === 0xe1 && String.fromCharCode(...orig.slice(o + 4, o + 8)) === 'Exif') {
-      const seg = orig.slice(o, o + 2 + len), t = 10, le = seg[t] === 0x49;
-      const dv = new DataView(seg.buffer, seg.byteOffset, seg.byteLength);
-      const u16 = (p: number) => dv.getUint16(p, le), u32 = (p: number) => dv.getUint32(p, le);
-      try { const ifd = t + u32(t + 4), cnt = u16(ifd); for (let i = 0; i < cnt; i++) { const e = ifd + 2 + i * 12; if (u16(e) === 0x0112) dv.setUint16(e + 8, 1, le); } } catch { /* EXIF ungewöhnlich */ }
-      const out = new Uint8Array(jpg.length + seg.length);
-      out.set(jpg.slice(0, 2)); out.set(seg, 2); out.set(jpg.slice(2), 2 + seg.length);
-      return out;
-    }
-    if (marker === 0xda) break;
-    o += 2 + len;
-  }
-  return jpg;
+/** Foto (JPG, PNG, HEIC …) als Bild zum Zeichnen */
+export async function photoBitmap(bytes: Uint8Array, name: string): Promise<CanvasImageSource & { width: number; height: number }> {
+  if (isHeicName(name)) return decodeHeic(bytes);
+  return createImageBitmap(new Blob([bytes as BlobPart]));
 }
 
 export default function PhotosModule() {
@@ -37,6 +25,10 @@ export default function PhotosModule() {
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState('');
   const [undo, setUndo] = useState<{ date: string; pairs: { from: string; to: string }[] } | null>(null);
+  const [notes, setNotes] = useState<Notes>(() => moduleSettings('photonotes', {} as Notes));
+  useEffect(() => { setModuleSettings('photonotes', notes); }, [notes]);
+  const meta = (f: string) => notes[dir]?.[f] || {};
+  const setMeta = (f: string, v: { note?: string; off?: boolean }) => setNotes((n) => ({ ...n, [dir]: { ...(n[dir] || {}), [f]: { ...(n[dir]?.[f] || {}), ...v } } }));
   useEffect(() => { setModuleSettings('photos', o); }, [o]);
   const set = (p: Partial<Opts>) => setO((x) => ({ ...x, ...p }));
 
@@ -70,7 +62,7 @@ export default function PhotosModule() {
           const bytes = await desktop!.photosRead(dir, p.from);
           let out = bytes;
           if (o.stamp || o.maxPx) {
-            const bmp = await createImageBitmap(new Blob([bytes as BlobPart]));
+            const bmp = await photoBitmap(bytes, p.from);
             const k = o.maxPx ? Math.min(1, o.maxPx / Math.max(bmp.width, bmp.height)) : 1;
             const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
             const g = c.getContext('2d')!; g.drawImage(bmp, 0, 0, c.width, c.height);
@@ -89,6 +81,24 @@ export default function PhotosModule() {
         setMsg(`${plan.length} Fotos gespeichert in ${target}`);
         desktop!.openPath(target);
       }
+    } catch (e: any) { setMsg(String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')); }
+    finally { setBusy(null); }
+  }
+
+  async function report() {
+    const sel = plan.map((p, i) => ({ p, i })).filter(({ p }) => !meta(p.from).off);
+    if (!sel.length) return;
+    setMsg('');
+    try {
+      const { photoReport } = await import('./report');
+      const pdf = await photoReport(sel.map(({ p, i }) => ({ nr: pad(o.start + i, width), date: p.date, note: meta(p.from).note || '', load: async () => photoBitmap(await desktop!.photosRead(dir, p.from), p.from) })),
+        { title: o.rTitle, projekt: o.projekt.trim(), author: o.rAuthor.trim(), perPage: o.rPer, date: new Date().toLocaleDateString('de-CH', { day: '2-digit', month: '2-digit', year: 'numeric' }) },
+        (i) => setBusy(`Fotobericht: Foto ${i + 1} von ${sel.length} …`));
+      const name = `${(o.rTitle || 'Fotobericht').replace(/[<>:"/\|?*]/g, '_')}${o.projekt.trim() ? ' ' + o.projekt.trim().replace(/[<>:"/\|?*]/g, '_') : ''} ${new Date().toISOString().slice(0, 10)}`;
+      let saved = '';
+      for (let k = 1; k < 50 && !saved; k++) { try { saved = await desktop!.photosWrite(dir, `${name}${k > 1 ? ` (${k})` : ''}.pdf`, pdf); } catch (e: any) { if (!/gibt es schon/.test(String(e?.message))) throw e; } }
+      setMsg(`Fotobericht mit ${sel.length} Fotos gespeichert: ${saved}`);
+      desktop!.openPath(saved);
     } catch (e: any) { setMsg(String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')); }
     finally { setBusy(null); }
   }
@@ -122,15 +132,30 @@ export default function PhotosModule() {
           {undo && o.mode === 'umbenennen' && <button className="btn" disabled={!!busy} onClick={async () => { try { const n = await desktop!.photosUndo(dir); setMsg(`${n} Namen zurückgesetzt.`); await load(dir); } catch (e: any) { setMsg(String(e?.message || e)); } }}>Letztes Umbenennen rückgängig</button>}
         </div>
         {dup && <p className="bad" style={{ margin: 0, fontSize: 13 }}>Mehrere Fotos bekämen denselben Namen. Das Muster braucht {'{Nr}'}.</p>}
+        <div className="photos-report">
+          <h3>Fotobericht (PDF)</h3>
+          <div className="g3">
+            <label className="fld"><span>Titel</span><input value={o.rTitle} onChange={(e) => set({ rTitle: e.target.value })} /></label>
+            <label className="fld"><span>Erstellt von (Fusszeile)</span><input value={o.rAuthor} placeholder="Name, Firma" onChange={(e) => set({ rAuthor: e.target.value })} /></label>
+            <label className="fld"><span>Fotos pro Seite</span><select value={o.rPer} onChange={(e) => set({ rPer: +e.target.value as Opts['rPer'] })}>{[1, 2, 4, 6].map((v) => <option key={v} value={v}>{v}</option>)}</select></label>
+          </div>
+          <div className="row">
+            <button className="btn" disabled={!plan.some((p) => !meta(p.from).off) || !!busy} onClick={report}><Icon name="download" />Fotobericht erstellen ({plan.filter((p) => !meta(p.from).off).length} Fotos)</button>
+            <small className="muted">Nummer, Aufnahmezeit und Bemerkung (in der Liste rechts) unter jedem Foto. Wird im Fotoordner gespeichert.</small>
+          </div>
+        </div>
         {busy && <p className="hint" style={{ margin: 0 }}>{busy}</p>}
         {msg && <p className="hint" style={{ margin: 0 }}>{msg}</p>}
       </section>
       <section className="card photos-prev">
         <h3>Vorschau {noExif > 0 && <small className="muted" style={{ fontWeight: 400 }}>· {noExif} ohne Kameradatum (Dateidatum verwendet)</small>}</h3>
         <div className="nas-files">
-          <table className="tbl2"><thead><tr><th>Jetzt</th><th>Neu</th><th>Aufnahme</th></tr></thead><tbody>
-            {plan.slice(0, 500).map((p) => <tr key={p.from}><td>{p.from}</td><td><b>{p.to}</b></td><td>{p.date.replace('T', ' ').slice(0, 16)}{p.hasExif ? '' : ' *'}</td></tr>)}
-            {!plan.length && <tr><td colSpan={3} className="muted">{dir ? 'Keine Fotos in diesem Ordner.' : 'Ordner mit Fotos wählen.'}</td></tr>}
+          <table className="tbl2"><thead><tr><th title="im Fotobericht">✓</th><th>Jetzt</th><th>Neu</th><th>Aufnahme</th><th>Bemerkung (Fotobericht)</th></tr></thead><tbody>
+            {plan.slice(0, 500).map((p) => <tr key={p.from} className={meta(p.from).off ? 'off' : ''}>
+              <td><input type="checkbox" checked={!meta(p.from).off} onChange={(e) => setMeta(p.from, { off: !e.target.checked })} /></td>
+              <td>{p.from}</td><td><b>{p.to}</b></td><td>{p.date.replace('T', ' ').slice(0, 16)}{p.hasExif ? '' : ' *'}</td>
+              <td><input className="note-in" value={meta(p.from).note || ''} placeholder="z. B. Verteiler UG, Einführung" onChange={(e) => setMeta(p.from, { note: e.target.value })} /></td></tr>)}
+            {!plan.length && <tr><td colSpan={5} className="muted">{dir ? 'Keine Fotos in diesem Ordner.' : 'Ordner mit Fotos wählen.'}</td></tr>}
           </tbody></table>
         </div>
       </section>

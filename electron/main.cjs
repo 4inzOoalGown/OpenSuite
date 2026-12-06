@@ -402,6 +402,7 @@ ipcMain.handle('scan-run', async (e, job) => {
 
 // Sprache zu Text (whisper.cpp)
 require('./speech.cjs')(ipcMain, { app, ROOT, toolDir, ffmpegPath: () => ffmpegPath() });
+require('./llm.cjs')(ipcMain, { app, ROOT, toolDir });
 
 // 3D-Druck: installierte Slicer finden und ein Modell darin öffnen
 function findSlicers() {

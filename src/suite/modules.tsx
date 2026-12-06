@@ -31,7 +31,7 @@ export const MODULES: SuiteModule[] = [
   {
     id: 'convert', name: 'OpenConvert', title: 'Dateikonverter', icon: 'convert', group: 'Dateien',
     blurb: 'Bilder, Audio, Video, Dokumente, Daten, CAD und 3D-Modelle umwandeln.', hue: 24,
-    features: ['Bilder, Audio, Video, Dokumente, Daten', 'PDF und SVG → DXF für CAD', '3D-Modelle für den 3D-Druck', 'Alles offline, nichts wird hochgeladen'],
+    features: ['Bilder (auch iPhone-HEIC), Audio, Video, Dokumente, Daten', 'DWG → PDF/DXF, PDF und SVG → DXF', '3D-Modelle für den 3D-Druck', 'Alles offline, nichts wird hochgeladen'],
     component: lazy(() => import('../modules/convert/ConvertModule')),
   },
   {
@@ -48,14 +48,14 @@ export const MODULES: SuiteModule[] = [
   },
   {
     id: 'photos', name: 'Baustellenfotos', title: 'Baustellenfotos', icon: 'photos', group: 'Dateien', desktopOnly: true,
-    blurb: 'Fotos in einem Ordner durchnummerieren, Datum in den Namen schreiben oder ins Bild stempeln, verkleinern.', hue: 30,
-    features: ['Nummerieren 1 bis n, nach Aufnahmezeit', 'Muster mit Projekt, Datum, Zeit', 'Datum ins Bild stempeln', 'Rückgängig nach dem Umbenennen'],
+    blurb: 'Fotos in einem Ordner durchnummerieren, Datum in den Namen schreiben oder ins Bild stempeln, Fotobericht als PDF.', hue: 30,
+    features: ['Nummerieren 1 bis n, nach Aufnahmezeit', 'Fotobericht (PDF) mit Bemerkungen', 'Datum ins Bild stempeln, iPhone-Fotos', 'Rückgängig nach dem Umbenennen'],
     component: lazy(() => import('../modules/photos/PhotosModule')),
   },
   {
     id: 'notes', name: 'Notizen', title: 'Notizen', icon: 'note', group: 'Alltag',
     blurb: 'Schnelle Notizen und Merklisten mit Abhaken, Suche und Farben. Gespeichert auf dem Stick.', hue: 48,
-    features: ['Notizen und Checklisten', 'Abhaken in der Ansicht', 'Suchen, anheften, Farben', 'Als Datei speichern'],
+    features: ['Notizen und Checklisten', 'Diktieren (Desktop-App)', 'Suchen, anheften, Farben', 'Als Datei speichern'],
     component: lazy(() => import('../modules/notes/NotesModule')),
   },
   {
@@ -66,8 +66,8 @@ export const MODULES: SuiteModule[] = [
   },
   {
     id: 'speech', name: 'Sprache zu Text', title: 'Sprache zu Text', icon: 'mic', group: 'Alltag', desktopOnly: true,
-    blurb: 'Diktieren oder Aufnahmen (z. B. Sitzungen) in Text umwandeln. Offline auf dem PC, nichts geht ins Internet.', hue: 330,
-    features: ['Diktieren mit dem Mikrofon', 'Audio- und Videodateien beliebiger Länge', 'Fachbegriffe vorgeben', 'Text, Untertitel (SRT), als Notiz'],
+    blurb: 'Diktieren oder Aufnahmen (z. B. Sitzungen) in Text umwandeln und als Protokoll zusammenfassen. Offline auf dem PC.', hue: 330,
+    features: ['Diktieren mit dem Mikrofon', 'Audio- und Videodateien beliebiger Länge', 'Protokoll mit Pendenzen (lokale KI)', 'Text, Untertitel (SRT), als Notiz'],
     component: lazy(() => import('../modules/speech/SpeechModule')),
   },
   {
@@ -105,8 +105,8 @@ export const MODULES: SuiteModule[] = [
   },
   {
     id: 'cad', name: 'OpenCAD', title: 'Zeichnen', icon: 'cad', group: 'Planen & Bauen',
-    blurb: 'Einfaches 2D-CAD: Linien, Polylinien, Kreise, Bögen, Text, Bemassung, Layer, Fang. DXF öffnen und speichern.', hue: 210,
-    features: ['Linie, Rechteck, Kreis, Bogen, Text, Masse', 'Fang, Ortho, Masse tippen (4500<90)', 'Layer, Verschieben, Kopieren, Drehen', 'DXF öffnen/speichern, PDF, SVG'],
+    blurb: 'Einfaches 2D-CAD: Linien, Polylinien, Kreise, Bögen, Text, Bemassung, Layer, Fang. DXF und DWG öffnen, DXF speichern.', hue: 210,
+    features: ['Linie, Rechteck, Kreis, Bogen, Text, Masse', 'Fang, Ortho, Masse tippen (4500<90)', 'Layer, Verschieben, Kopieren, Drehen', 'DWG/DXF öffnen, DXF, PDF, SVG speichern'],
     component: lazy(() => import('../modules/cad/CadModule')),
   },
   {

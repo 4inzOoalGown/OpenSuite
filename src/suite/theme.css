@@ -492,3 +492,34 @@ details .kv b{max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:n
 .rec-btn:disabled{opacity:.4}
 @keyframes pulse{50%{box-shadow:0 0 0 10px rgba(192,22,40,.15)}}
 @media (max-width:1000px){.speech{grid-template-columns:1fr;height:auto}.speech-out{min-height:400px}}
+
+.photos-report{display:grid;gap:8px;border-top:1px solid var(--line);padding-top:10px}
+.photos-report h3{margin:0}
+.photos-prev tr.off td{opacity:.45}
+.photos-prev .note-in{width:100%;min-width:160px;padding:3px 6px;font-size:12.5px}
+.dictate{display:inline-flex;align-items:center;gap:6px}
+.dict-btn{display:inline-flex;align-items:center;gap:5px}
+.dict-btn.rec{color:#fff;background:#d64545;border-color:#d64545;transition:box-shadow .12s}
+.dict-btn .sq{width:9px;height:9px;background:#fff;border-radius:2px}
+.dict-btn .spin{width:11px;height:11px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:dspin .8s linear infinite}
+@keyframes dspin{to{transform:rotate(360deg)}}
+.dict-err{font-size:11.5px;max-width:220px}
+.chk-note-row{grid-column:1/-1;display:flex;gap:6px;align-items:center}
+.chk-note-row .chk-note{flex:1}
+.speech-sum{display:grid;gap:8px;border-top:1px solid var(--line);padding-top:10px}
+.speech-sum .sum-text{min-height:220px;max-height:45vh}
+.speech-out .notes-text{min-height:120px}
+
+/* ---------- Handy: alles untereinander ---------- */
+@media (max-width:720px){
+  .page{padding-left:10px;padding-right:10px}
+  .notes,.chk-wrap,.netw,.nas,.calc,.pdfe,.bim,.cad-body,.circ-body,.scan-body,.qr,.fold,.p3,.p3-bottom,.photos,.speech,.conv,.sys-two,.sys-cards{grid-template-columns:minmax(0,1fr)!important;height:auto!important}
+  .calc-out,.pdf-side,.bim-props{grid-column:auto!important}
+  .notes-list,.chk-wrap>aside,.netw>aside,.nas>aside{max-height:38vh;overflow:auto}
+  .notes-edit,.speech-out{min-height:60vh}
+  .g3{grid-template-columns:minmax(0,1fr)}
+  .chk-item{grid-template-columns:26px minmax(0,1fr) auto auto}
+  .chk-item .chk-due{grid-column:2/3}
+  .top .sub,.top p{display:none}
+  .lib-hero{min-height:0}
+}

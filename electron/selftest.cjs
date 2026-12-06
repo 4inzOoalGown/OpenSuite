@@ -136,7 +136,7 @@ module.exports = (win, suite) => {
       } catch (e) { res.push({ fall: 'NAS über WebDAV', ok: false, info: String(e.message || e) }); }
       // Alle neuen Programme im eigenen Fenster
       const NEW = { print: ['.p3', "document.querySelector('.p3-info')?.innerText.includes('cm³')"], scan: ['.scan', 'true'], bim: ['.bim', 'true'], system: ['.sys', "document.querySelector('.sys-card')?.innerText.length > 10 && document.body.innerText.includes('/s') && (document.body.innerText.includes('°C') || !document.body.innerText.includes('NVIDIA')) && document.body.innerText.includes('Als Administrator neu starten')"],
-        notes: ['.notes', 'true'], checklist: ['.chk-wrap', 'true'], photos: ['.photos', 'true'], net: ['.netw', 'true'], speech: ['.speech', 'true'],
+        notes: ['.notes', 'true'], checklist: ['.chk-wrap', 'true'], photos: ['.photos', 'true'], net: ['.netw', 'true'], speech: ['.speech', "!!document.querySelector('.speech-sum')"],
         calc: ['.calc', "document.querySelector('.calc-res')?.innerText.includes('A')"], pdf: ['.pdfe', 'true'], storage: ['.nas-lock', 'true'], cad: ['.cad-canvas', 'true'], circuit: ['.circ-svg', "!!document.querySelector('.circ-svg rect')"] };
       for (const [id, [selector, extra]] of Object.entries(NEW)) {
         try {
@@ -181,6 +181,49 @@ module.exports = (win, suite) => {
         res.push({ fall: 'Baustellenfotos: nummerieren und rückgängig', ok: after.join() === 'Test_01_2026-01-01.jpg,Test_02_2026-01-02.jpg,Test_03_2026-01-03.jpg' && back.join() === 'IMG_0001.jpg,IMG_0002.jpg,IMG_0003.jpg', info: after.join(', ') });
         fs.rmSync(pd, { recursive: true, force: true });
       } catch (e) { res.push({ fall: 'Baustellenfotos', ok: false, info: String(e.message || e) }); }
+      // iPhone-Fotos (HEIC): Aufnahmedatum, Umwandeln mit Kameradaten, Fotobericht
+      if (fs.existsSync(path.join(FX, 'iphone.heic'))) try {
+        const list = await win.webContents.executeJavaScript(`window.opensuite.photosList(${JSON.stringify(FX)})`);
+        const taken = (list.find((f) => f.name === 'iphone.heic') || {}).taken;
+        const b64 = fs.readFileSync(path.join(FX, 'iphone.heic')).toString('base64');
+        const r = await win.webContents.executeJavaScript(`(async () => {
+          const X = window.__extra, ty = await X.types(), hm = await X.heic(), rep = await X.report();
+          const heic = Uint8Array.from(atob(${JSON.stringify(b64)}), (c) => c.charCodeAt(0));
+          const ctx = { progress() {}, log() {}, signal: new AbortController().signal };
+          const o = await window.__engine.convert(new File([heic], 'IMG_0001.HEIC'), 'jpg', ty.DEFAULT_OPTS, ctx);
+          const u = new Uint8Array(await o[0].blob.arrayBuffer());
+          const dat = (new TextDecoder('latin1').decode(u.slice(0, 3000)).match(/\\d{4}:\\d\\d:\\d\\d \\d\\d:\\d\\d:\\d\\d/) || [''])[0];
+          const ph = (nr, note) => ({ nr, date: '2026-03-14T07:45:12', note, load: () => hm.decodeHeic(heic) });
+          const pdf = await rep.photoReport([ph('01', 'Verteiler UG'), ph('02', 'Äöü € Test'), ph('03', '')], { title: 'Fotobericht', projekt: 'Selbsttest', author: 'OpenSuite', perPage: 2, date: '07.12.2026' }, () => {});
+          return { jpg: u.length, dat, pdf: pdf.length, head: new TextDecoder().decode(pdf.slice(0, 5)) };
+        })()`);
+        res.push({ fall: 'iPhone-Fotos (HEIC): Datum, JPG mit Kameradaten, Fotobericht', ok: taken === '2026-03-14T07:45:12' && r.dat === '2026:03:14 07:45:12' && r.head === '%PDF-' && r.pdf > 5000,
+          info: `Aufnahme ${taken}, JPG ${Math.round(r.jpg / 1024)} KB mit ${r.dat}, Bericht ${Math.round(r.pdf / 1024)} KB` });
+      } catch (e) { res.push({ fall: 'iPhone-Fotos (HEIC)', ok: false, info: String(e.message || e) }); }
+      // DWG lesen (nur wenn eine Test-DWG vorhanden ist; fremde Pläne liegen nicht im Projekt)
+      const dwgFile = process.env.OS_DWG || path.join(FX, 'plan-klein.dwg');
+      if (fs.existsSync(dwgFile)) try {
+        const b64 = fs.readFileSync(dwgFile).toString('base64');
+        const r = await win.webContents.executeJavaScript(`(async () => {
+          const cad = await window.__extra.cad(), t0 = performance.now();
+          const d = await cad.dxfToDrawing(await cad.dwgToDxf(Uint8Array.from(atob(${JSON.stringify(b64)}), (c) => c.charCodeAt(0))));
+          return { polys: d.polys.length, texte: d.texts.length, ms: Math.round(performance.now() - t0) };
+        })()`);
+        res.push({ fall: 'DWG lesen', ok: r.polys > 100 && r.texte > 10, info: `${path.basename(dwgFile)}: ${r.polys} Linienzüge, ${r.texte} Texte, ${r.ms} ms` });
+      } catch (e) { res.push({ fall: 'DWG lesen', ok: false, info: String(e.message || e) }); }
+      // Sitzung zusammenfassen (lokale KI); ohne geladenes Modell nur prüfen, dass llama.cpp dabei ist
+      try {
+        const li = await win.webContents.executeJavaScript('window.opensuite.llmInfo()');
+        const txt = path.join(FX, 'sitzung.txt');
+        if (!li.ok) res.push({ fall: 'KI: llama.cpp', ok: false, info: 'llama-server.exe fehlt' });
+        else if (!li.have || !fs.existsSync(txt)) res.push({ fall: 'KI: llama.cpp vorhanden', ok: true, info: 'Modell nicht geladen, Zusammenfassung übersprungen' });
+        else {
+          const r = await win.webContents.executeJavaScript(`window.opensuite.llmSummarize(${JSON.stringify(fs.readFileSync(txt, 'utf8'))}, { context: 'Bausitzung' }).then((x) => x, (e) => ({ err: String(e.message || e) }))`);
+          const t = r.text || '';
+          res.push({ fall: 'KI: Sitzung zusammenfassen', ok: /## Pendenzen/.test(t) && /Huber/.test(t) && /Meier/.test(t) && /Technikraum/.test(t) && !/ß/.test(t),
+            info: r.err || `${r.seconds} s auf ${r.device}, ${(t.match(/- \[ \]/g) || []).length} Pendenzen` });
+        }
+      } catch (e) { res.push({ fall: 'KI', ok: false, info: String(e.message || e) }); }
       // Daten sichern und wiederherstellen
       try {
         const bd = fs.mkdtempSync(path.join(os.tmpdir(), 'opensuite-bk-'));

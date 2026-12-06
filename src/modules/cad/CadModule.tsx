@@ -135,7 +135,9 @@ export default function CadModule() {
   const fit = useCallback(() => {
     const b = bounds(docRef.current.ents.filter((e) => layerOf(e.layer)?.visible !== false));
     if (!b || !cv.current) return;
-    const w = Math.max(b.max.x - b.min.x, 100), h = Math.max(b.max.y - b.min.y, 100);
+    // Pläne in Metern sind nur wenige Einheiten gross: Mindestgrösse nur gegen Division durch null
+    const span = Math.max(b.max.x - b.min.x, b.max.y - b.min.y) || 100;
+    const w = Math.max(b.max.x - b.min.x, span / 1000), h = Math.max(b.max.y - b.min.y, span / 1000);
     view.current = { cx: (b.min.x + b.max.x) / 2, cy: (b.min.y + b.max.y) / 2, s: Math.min(W() / w, H() / h) * 0.9 };
     draw();
   }, [draw]);
@@ -271,8 +273,9 @@ export default function CadModule() {
   async function openDxf(f?: File) {
     if (!f) return;
     try {
-      const { dxfToDrawing } = await import('../convert/engine/cad');
-      const dr = await dxfToDrawing(await f.text());
+      const { dxfToDrawing, dwgToDxf } = await import('../convert/engine/cad');
+      if (/\.dwg$/i.test(f.name)) setMsg(`${f.name} wird gelesen …`);
+      const dr = await dxfToDrawing(/\.dwg$/i.test(f.name) ? await dwgToDxf(new Uint8Array(await f.arrayBuffer())) : await f.text());
       const d = fromDrawing(dr, { ...newDoc(), layers: [] });
       if (!d.layers.length) d.layers.push({ name: '0', color: '#e8e9ea', visible: true, locked: false });
       d.cur = d.layers[0].name;
@@ -331,7 +334,7 @@ export default function CadModule() {
 
         <aside className="card cad-side">
           <div className="row">
-            <label className="btn sm"><Icon name="folder" />DXF öffnen<input type="file" hidden accept=".dxf" onChange={(e) => { openDxf(e.target.files?.[0]); e.target.value = ''; }} /></label>
+            <label className="btn sm"><Icon name="folder" />DXF/DWG öffnen<input type="file" hidden accept=".dxf,.dwg" onChange={(e) => { openDxf(e.target.files?.[0]); e.target.value = ''; }} /></label>
             <button className="btn sm" onClick={() => { if (!doc.ents.length || confirm('Neue Zeichnung? Die aktuelle wird verworfen (Strg+Z holt sie zurück).')) { setDoc(newDoc()); setSel(new Set()); } }}>Neu</button>
           </div>
           <div className="row"><button className="btn sm pri" onClick={() => exportAs('dxf')}><Icon name="download" />DXF</button><button className="btn sm" onClick={() => exportAs('pdf')}>PDF</button><button className="btn sm" onClick={() => exportAs('svg')}>SVG</button></div>

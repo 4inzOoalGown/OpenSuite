@@ -1,6 +1,6 @@
 {
   "name": "opensuite",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "OpenSuite: Launcher für Planung, Dateien, Technik und 3D. Portabel (USB-Stick) und im Browser.",
   "main": "electron/main.cjs",
   "license": "GPL-3.0-or-later",
@@ -24,6 +24,7 @@
     "@ffmpeg/util": "^0.12.2",
     "@fontsource/barlow": "^5.3.1",
     "@fontsource/barlow-semi-condensed": "^5.3.1",
+    "@mlightcad/libredwg-web": "^0.9.10",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
@@ -38,6 +39,7 @@
     "imagetracerjs": "^1.2.6",
     "jsqr": "^1.4.0",
     "jszip": "^3.10.2",
+    "libheif-js": "^1.23.5",
     "mammoth": "^1.13.1",
     "manifold-3d": "^3.5.5",
     "marked": "^18.4.0",
@@ -138,6 +140,23 @@
         "to": "whisper-models",
         "filter": [
           "ggml-small-q5_1.bin"
+        ]
+      },
+      {
+        "from": "vendor/llama",
+        "to": "llama",
+        "filter": [
+          "llama-server.exe",
+          "*.dll",
+          "LICENSE*",
+          "!llama-batched-bench-impl.dll",
+          "!llama-bench-impl.dll",
+          "!llama-cli-impl.dll",
+          "!llama-completion-impl.dll",
+          "!llama-fit-params-impl.dll",
+          "!llama-perplexity-impl.dll",
+          "!llama-quantize-impl.dll",
+          "!ggml-rpc.dll"
         ]
       }
     ]

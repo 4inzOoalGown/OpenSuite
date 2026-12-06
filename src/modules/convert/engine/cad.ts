@@ -381,6 +381,23 @@ function bspline(ctrl: P[], knots: number[], deg: number, segs: number): P[] {
   return out;
 }
 
+// ---------- DWG (AutoCAD) über LibreDWG (WebAssembly) → DXF-Text ----------
+let dwgLib: Promise<any> | null = null;
+export async function dwgToDxf(bytes: Uint8Array): Promise<string> {
+  dwgLib ??= (async () => {
+    const mod: any = await import('@mlightcad/libredwg-web');
+    const wasmUrl = (await import('../../../../node_modules/@mlightcad/libredwg-web/wasm/libredwg-web.wasm?url' as any)).default;
+    return mod.LibreDwg.createByWasmInstance(await mod.createModule({ locateFile: () => wasmUrl }));
+  })();
+  const lib = await dwgLib;
+  if (String.fromCharCode(...bytes.slice(0, 2)) !== 'AC') throw new UserError('Das ist keine DWG-Datei.');
+  let dxf: Uint8Array | null = null;
+  try { dxf = lib.dwg_write_dxf(bytes); } catch (e: any) { throw new UserError('DWG konnte nicht gelesen werden: ' + String(e?.message || e).slice(0, 120)); }
+  if (!dxf?.length) throw new UserError(`DWG konnte nicht gelesen werden (Version ${String.fromCharCode(...bytes.slice(0, 6))}).`);
+  // neuere DWG schreiben UTF-8, ältere die Windows-Codepage
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(dxf); } catch { return new TextDecoder('windows-1252').decode(dxf); }
+}
+
 export async function dxfToDrawing(text: string): Promise<Drawing> {
   const { default: DxfParser } = await import('dxf-parser');
   let dxf: any;
@@ -551,6 +568,12 @@ export async function drawingToPdf(d: Drawing): Promise<Uint8Array> {
 }
 
 async function svgToRaster(svg: string, to: string, o: Opts, name: string): Promise<Blob> {
+  // Pixelgrösse unabhängig von der Zeicheneinheit (ein Plan in Metern wäre sonst nur ein paar Pixel gross)
+  const vb = svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/);
+  if (vb) {
+    const vw = +vb[1], vh = +vb[2], lim = Math.min(o.maxW || 3000, o.maxH || 3000), k = lim / Math.max(vw, vh);
+    svg = svg.replace(/width="[\d.]+mm" height="[\d.]+mm"/, `width="${Math.round(vw * k)}" height="${Math.round(vh * k)}"`);
+  }
   const c = await decodeImage(new Blob([svg], { type: 'image/svg+xml' }), name.replace(/\.[^.]+$/, '') + '.svg', { maxW: o.maxW || 3000, maxH: o.maxH || 3000 });
   return encodeImage(c, to, o);
 }
@@ -572,8 +595,12 @@ export async function convertCad(file: File, to: string, o: Opts, ctx: Ctx): Pro
     if (!count(d)) throw new UserError('In der SVG wurden keine Formen gefunden.');
     return dxfOut([d]);
   }
-  if (ext === 'dxf') {
-    const d = await dxfToDrawing(await file.text());
+  if (ext === 'dwg' && to === 'dxf') {
+    ctx.progress(0.2);
+    return [{ name: `${b}.dxf`, blob: blob(await dwgToDxf(new Uint8Array(await file.arrayBuffer())), 'image/vnd.dxf') }];
+  }
+  if (ext === 'dxf' || ext === 'dwg') {
+    const d = await dxfToDrawing(ext === 'dwg' ? await dwgToDxf(new Uint8Array(await file.arrayBuffer())) : await file.text());
     ctx.progress(0.5);
     const svg = drawingToSvg(d);
     if (to === 'svg') return [{ name: `${b}.svg`, blob: blob(svg, 'image/svg+xml') }];

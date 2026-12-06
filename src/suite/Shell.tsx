@@ -284,8 +284,12 @@ function Library({ go }: { go: (r: string) => void }) {
   const [q, setQ] = useState('');
   const [info, setInfo] = useState<{ portable: string | null } | null>(null);
   useEffect(() => { desktop?.info().then(setInfo); }, []);
+  const [picked, setPicked] = useState(false);
 
-  const sel = MODULES.find((m) => m.id === s.selected) || MODULES[0];
+  // im Browser nicht mit einem Programm beginnen, das nur in der Desktop-App läuft
+  const usable = (m: SuiteModule) => availability(m, progs) !== 'nur-desktop';
+  const sel0 = MODULES.find((m) => m.id === s.selected) || MODULES[0];
+  const sel = !isDesktop && !usable(sel0) && !picked ? MODULES.find(usable) || sel0 : sel0;
   const list = useMemo(() => MODULES
     .filter((m) => filter === 'Alle' || (filter === 'Bereit' ? availability(m, progs) !== 'geplant' : m.group === filter))
     .filter((m) => !q || `${m.title} ${m.name} ${m.blurb}`.toLowerCase().includes(q.toLowerCase()))
@@ -340,7 +344,7 @@ function Library({ go }: { go: (r: string) => void }) {
             <button
               key={m.id}
               className={'cov' + (m.id === sel.id ? ' sel' : '') + (av === 'geplant' || av === 'nur-desktop' ? ' off' : '')}
-              onClick={() => setSettings({ selected: m.id })}
+              onClick={() => { setPicked(true); setSettings({ selected: m.id }); }}
               onDoubleClick={() => start(m)}
               title={av === 'bereit' || av === 'läuft' ? 'Doppelklick startet' : m.blurb}
             >
@@ -403,6 +407,10 @@ function SettingsPage() {
         <div className="card">
           <h3>Über</h3>
           <p className="muted" style={{ margin: 0 }}>OpenSuite {VERSION} · {isDesktop ? `Desktop-App (${desktop!.version})` : 'Browser-Version'} · Lizenz GPL-3.0. Dateien werden nur auf diesem Gerät verarbeitet und nirgends hochgeladen.</p>
+          {!isDesktop && <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>
+            Als App installieren: im Browser-Menü „Zum Startbildschirm“ (Handy) bzw. „App installieren“ (Chrome, Edge). Danach läuft OpenSuite auch ohne Internet.
+            Alle Programme (Lichtplaner, Fotos → 3D, Sprache zu Text …) gibt es in der <a href="https://github.com/4inzOoalGown/OpenSuite/releases/latest" target="_blank" rel="noreferrer">Desktop-Version für den USB-Stick</a>.
+          </p>}
         </div>
       </div>
     </div>

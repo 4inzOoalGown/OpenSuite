@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../../suite/icons';
 import { moduleSettings, setModuleSettings } from '../../suite/settings';
 import { saveBlob } from '../shared/save';
+import { Dictate } from '../shared/Dictate';
 
 interface Note { id: string; title: string; body: string; pinned: boolean; color: string; updated: string }
 const COLORS = ['', '#f2c94c', '#5cc27a', '#6fa3ff', '#ff6b78', '#b48cff'];
@@ -23,6 +24,16 @@ export default function NotesModule() {
     .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updated.localeCompare(a.updated)), [notes, q]);
   const titleOf = (x: Note) => x.title || x.body.split('\n').find((l) => l.trim())?.replace(/^[-*#\s[\]x]+/i, '').slice(0, 60) || 'Neue Notiz';
   const open = (x: Note) => { const lines = x.body.split('\n'), t = lines.filter((l) => /^\s*[-*] \[[ xX]\]/.test(l)); return t.length ? `${t.filter((l) => /\[[xX]\]/.test(l)).length}/${t.length} erledigt` : ''; };
+
+  const ta = useRef<HTMLTextAreaElement>(null);
+  /** diktierten Text an der Schreibmarke einfügen (oder am Ende) */
+  const insertText = (id: string, t: string) => setNotes((xs) => xs.map((x) => {
+    if (x.id !== id) return x;
+    const el = ta.current, here = el && cur === id && !preview && document.body.contains(el);
+    const a = here ? el!.selectionStart : x.body.length, b = here ? el!.selectionEnd : x.body.length;
+    const pre = x.body.slice(0, a), sep = pre && !/\s$/.test(pre) ? ' ' : '';
+    return { ...x, body: pre + sep + t + x.body.slice(b), updated: new Date().toISOString() };
+  }));
 
   /** Checkbox in der Vorschau umschalten */
   const toggleLine = (i: number) => { if (!n) return; const lines = n.body.split('\n'); lines[i] = lines[i].replace(/\[( |x|X)\]/, (m, c) => (c === ' ' ? '[x]' : '[ ]')); upd({ body: lines.join('\n') }); };
@@ -46,9 +57,10 @@ export default function NotesModule() {
             <input className="p3-name" style={{ flex: 1 }} placeholder="Titel" value={n.title} onChange={(e) => upd({ title: e.target.value })} />
             {COLORS.map((c) => <button key={c || 'x'} className={'swatch' + (n.color === c ? ' on' : '')} style={{ background: c || 'var(--surface2)' }} title={c ? 'Farbe' : 'Keine Farbe'} onClick={() => upd({ color: c })} />)}
             <button className={'btn sm' + (n.pinned ? ' pri' : '')} onClick={() => upd({ pinned: !n.pinned })} title="Oben anheften">📌</button>
+            <Dictate className="btn sm" label="Diktieren" onText={((id) => (t: string) => insertText(id, t))(n.id)} />
             <div className="seg"><button className={!preview ? 'on' : ''} onClick={() => setPreview(false)}>Schreiben</button><button className={preview ? 'on' : ''} onClick={() => setPreview(true)}>Ansicht</button></div>
           </div>
-          {!preview ? <textarea className="notes-text" value={n.body} autoFocus placeholder={'Notiz schreiben …\n\n- [ ] Aufgabe\n- [x] erledigt\n# Überschrift'} onChange={(e) => upd({ body: e.target.value })}
+          {!preview ? <textarea ref={ta} className="notes-text" value={n.body} autoFocus placeholder={'Notiz schreiben …\n\n- [ ] Aufgabe\n- [x] erledigt\n# Überschrift'} onChange={(e) => upd({ body: e.target.value })}
             onKeyDown={(e) => {
               // Enter in einer Listen- oder Aufgabenzeile setzt die nächste fort
               if (e.key !== 'Enter') return;

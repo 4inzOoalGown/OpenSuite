@@ -57,6 +57,10 @@ export async function decodeImage(file: Blob, name: string, o: Pick<Opts, 'maxW'
     ctx2d(c).putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, w * h * 4), w, h), 0, 0);
     return fit(c, o);
   }
+  if (ext === 'heic' || ext === 'heif') {
+    const { decodeHeic } = await import('../../shared/heic');
+    try { return fit(await decodeHeic(new Uint8Array(await file.arrayBuffer())), o); } catch (e: any) { throw new UserError(String(e?.message || e)); }
+  }
   if (ext === 'svg') {
     const text = await file.text();
     let { w, h } = svgSize(text);
@@ -210,5 +214,12 @@ export async function encodeImage(c: Canvas, to: string, o: Opts): Promise<Blob>
 
 export async function convertImage(file: File, to: string, o: Opts): Promise<Out[]> {
   const c = await decodeImage(file, file.name, o);
-  return [{ name: `${base(file.name)}.${to}`, blob: await encodeImage(c, to, o) }];
+  let out = await encodeImage(c, to, o);
+  // Foto → JPG: Kameradaten (Aufnahmedatum, GPS) mitnehmen
+  const ext = extOf(file.name);
+  if (to === 'jpg' && /^(jpe?g|jfif|heic|heif)$/.test(ext)) {
+    const { withExif } = await import('../../shared/heic');
+    out = new Blob([withExif(new Uint8Array(await file.arrayBuffer()), new Uint8Array(await out.arrayBuffer())) as BlobPart], { type: 'image/jpeg' });
+  }
+  return [{ name: `${base(file.name)}.${to}`, blob: out }];
 }

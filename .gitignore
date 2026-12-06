@@ -7,3 +7,4 @@ programs/
 vendor/
 tests/fixtures/*.ifc
 tests/fixtures/*.stp
+tests/fixtures/*.dwg
