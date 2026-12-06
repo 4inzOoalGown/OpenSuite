@@ -65,8 +65,9 @@ export function dimGeo(e: { a: Pt; b: Pt; off: number }) {
 export const fmtLen = (l: number) => (Math.abs(l - Math.round(l)) < 0.05 ? String(Math.round(l)) : l.toFixed(1)).replace('.', ',');
 
 // ---------- Fang ----------
-export type SnapKind = 'end' | 'mid' | 'center' | 'quad' | 'inter' | 'grid' | 'near';
-export interface Snap { p: Pt; kind: SnapKind }
+export type SnapKind = 'end' | 'mid' | 'center' | 'quad' | 'inter' | 'grid' | 'near' | 'par';
+/** guide: Hilfslinie zur Anzeige (Bezugslinie bzw. Ausrichtung), label: kurzer Hinweis am Cursor */
+export interface Snap { p: Pt; kind: SnapKind; guide?: [Pt, Pt][]; label?: string }
 function lineInter(a: Pt, b: Pt, c: Pt, d: Pt): Pt | null {
   const r = { x: b.x - a.x, y: b.y - a.y }, s = { x: d.x - c.x, y: d.y - c.y }, den = r.x * s.y - r.y * s.x;
   if (Math.abs(den) < 1e-12) return null;
@@ -100,6 +101,46 @@ export function findSnap(ents: Ent[], p: Pt, tol: number, opts: { grid: number |
   }
   if (opts.grid) return { p: { x: Math.round(p.x / opts.grid) * opts.grid, y: Math.round(p.y / opts.grid) * opts.grid }, kind: 'grid' };
   return null;
+}
+
+/**
+ * Parallel-Fang beim Zeichnen von last aus: Liegt die neue Linie fast parallel zu einer vorhandenen,
+ * wird sie genau parallel ausgerichtet und rastet bei gleicher Länge oder bündig mit Anfang/Ende der anderen ein.
+ */
+export function trackSnap(ents: Ent[], last: Pt, p: Pt, tol: number, maxAngleDeg = 3): Snap | null {
+  const vx = p.x - last.x, vy = p.y - last.y, len = Math.hypot(vx, vy);
+  if (len < tol * 2) return null;
+  const sinMax = Math.sin(rad(maxAngleDeg)), reach = len * 3 + tol * 50;
+  let best: Snap | null = null, bestD = tol, dir: Snap | null = null, dirAng = Infinity, dirRef = Infinity;
+  for (const e of ents) {
+    for (const [a, b] of segments(e)) {
+      const L = dist(a, b); if (L < 1e-9) continue;
+      // nur Linien in der Nähe des Startpunkts
+      if (segDist(last, a, b) > reach) continue;
+      let ux = (b.x - a.x) / L, uy = (b.y - a.y) / L;
+      const cross = (vx * uy - vy * ux) / len, dot = (vx * ux + vy * uy) / len;
+      if (Math.abs(cross) > sinMax) continue;
+      if (dot < 0) { ux = -ux; uy = -uy; }
+      const s0 = dot < 0 ? b : a, s1 = dot < 0 ? a : b; // Bezugslinie in Zeichenrichtung
+      const on = (t: number): Pt => ({ x: last.x + ux * t, y: last.y + uy * t });
+      const t0 = (s0.x - last.x) * ux + (s0.y - last.y) * uy, t1 = (s1.x - last.x) * ux + (s1.y - last.y) * uy;
+      const cands: { t: number; label: string; ref: Pt }[] = [{ t: L, label: 'gleich lang', ref: s1 }];
+      if (t1 > tol) cands.push({ t: t1, label: 'bündig', ref: s1 });
+      if (t0 > tol) cands.push({ t: t0, label: 'bündig', ref: s0 });
+      for (const c of cands) {
+        const q = on(c.t), d = dist(q, p);
+        if (d < bestD) { bestD = d; best = { p: q, kind: 'par', label: `parallel, ${c.label}`, guide: [[s0, s1], [c.ref, q]] }; }
+      }
+      // ohne Längenfang: Richtung genau parallel (nächstliegende Bezugslinie)
+      const ang = Math.abs(cross), dRef = segDist(last, a, b);
+      if (ang < dirAng - 1e-6 || (Math.abs(ang - dirAng) < 1e-6 && dRef < dirRef)) {
+        dirAng = ang; dirRef = dRef;
+        const t = vx * ux + vy * uy;
+        dir = { p: on(t), kind: 'par', label: 'parallel', guide: [[s0, s1]] };
+      }
+    }
+  }
+  return best || dir;
 }
 
 // ---------- Bearbeiten ----------

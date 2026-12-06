@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from '../../suite/icons';
 import { moduleSettings, setModuleSettings } from '../../suite/settings';
 import { saveBlob } from '../shared/save';
-import { angleOf, arcEnd, bounds, deg, dimGeo, dist, findSnap, fmtLen, fromDrawing, hitDist, newDoc, parseInput, rotate, segments, toDrawing, transform, uid, type Doc, type Ent, type Pt, type Snap } from './model';
+import { angleOf, trackSnap, arcEnd, bounds, deg, dimGeo, dist, findSnap, fmtLen, fromDrawing, hitDist, newDoc, parseInput, rotate, segments, toDrawing, transform, uid, type Doc, type Ent, type Pt, type Snap } from './model';
 
 type Tool = 'select' | 'line' | 'poly' | 'rect' | 'circle' | 'arc' | 'text' | 'dim' | 'move' | 'copy' | 'rotate' | 'measure';
 const TOOLS: [Tool, string, string][] = [
@@ -120,6 +120,14 @@ export default function CadModule() {
       if (k === 'end') g.rect(S.x - 5, S.y - 5, 10, 10);
       else if (k === 'mid') { g.moveTo(S.x, S.y - 6); g.lineTo(S.x + 6, S.y + 5); g.lineTo(S.x - 6, S.y + 5); g.closePath(); }
       else if (k === 'center' || k === 'quad') g.arc(S.x, S.y, 6, 0, 7);
+      else if (k === 'par') {
+        // Bezugslinie hervorheben, Ausrichtung gestrichelt, Hinweis am Cursor
+        g.save(); g.setLineDash([6, 4]); g.strokeStyle = 'rgba(255,209,102,.8)';
+        for (const [a, b] of snap.current.guide || []) { const A = toS(a), B = toS(b); g.moveTo(A.x, A.y); g.lineTo(B.x, B.y); }
+        g.stroke(); g.restore(); g.beginPath();
+        g.moveTo(S.x - 6, S.y + 4); g.lineTo(S.x + 2, S.y - 6); g.moveTo(S.x - 2, S.y + 6); g.lineTo(S.x + 6, S.y - 4);
+        if (snap.current.label) { g.font = '12px system-ui'; g.fillStyle = '#ffd166'; g.fillText(snap.current.label, S.x + 12, S.y - 10); }
+      }
       else { g.moveTo(S.x - 5, S.y - 5); g.lineTo(S.x + 5, S.y + 5); g.moveTo(S.x + 5, S.y - 5); g.lineTo(S.x - 5, S.y + 5); }
       g.stroke();
     }
@@ -203,6 +211,11 @@ export default function CadModule() {
     mouse.current = p;
     snap.current = toolRef.current === 'select' && !drag.current ? null : findSnap(docRef.current.ents.filter((x) => layerOf(x.layer)?.visible !== false), p, 10 / view.current.s, { snap: optsRef.current.snap, grid: optsRef.current.grid });
     if (snap.current && (optsRef.current.ortho || e.shiftKey) && last && snap.current.kind === 'grid') snap.current = null;
+    // Parallel-Fang: Linie/Polylinie/Messen parallel zu vorhandenen Linien, gleich lang oder bündig
+    if (optsRef.current.snap && last && (!snap.current || snap.current.kind === 'grid') && ['line', 'poly', 'measure'].includes(toolRef.current)) {
+      const tr = trackSnap(docRef.current.ents.filter((x) => layerOf(x.layer)?.visible !== false), last, p, 10 / view.current.s);
+      if (tr) snap.current = tr;
+    }
     const c = snap.current?.p || p;
     setStatusXY(c, last);
     draw();
@@ -222,6 +235,7 @@ export default function CadModule() {
       if (!e.shiftKey) setSel(new Set());
       return;
     }
+    onMove(e); // Position und Fang genau an der Klickstelle (auch ohne vorherige Mausbewegung, z. B. Touch)
     point(snap.current?.p || mouse.current);
   }
   function onUp() {

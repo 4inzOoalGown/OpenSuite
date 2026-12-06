@@ -15,7 +15,7 @@ Ein **Launcher** für Werkzeuge rund um Planung, Dateien, Technik und 3D, aufgeb
 | Dateien | **NAS & Daten** | WebDAV (von überall) durchsuchen, hoch- und herunterladen; Netzlaufwerk verbinden; Zugänge verschlüsselt |
 | Planen & Bauen | **Lichtplaner** (OpenLux, eigenes Projekt) | Lichtberechnung mit DWG/DXF, LDT/IES, Radiosity, UGR |
 | Planen & Bauen | **Lichtberechnung**, **Beleuchtungsplaner** | einzelne Rechenseiten |
-| Planen & Bauen | **Zeichnen** | 2D-CAD: Linie, Polylinie, Rechteck, Kreis, Bogen, Text, Bemassung, Layer, Fang, Ortho, Masse tippen, DXF/PDF/SVG |
+| Planen & Bauen | **Zeichnen** | 2D-CAD: Linie, Polylinie, Rechteck, Kreis, Bogen, Text, Bemassung, Layer, Fang, Parallel-Fang (gleich lang, bündig), Ortho, Masse tippen, DXF/PDF/SVG |
 | Planen & Bauen | **IFC-Modelle** | IFC2x3/IFC4 in 3D, Geschosse, Bauteiltypen und IFC-Layer ein/aus, einzelne Bauteile ausblenden/isolieren, Stockwerke auseinanderziehen, Röntgen, Eigenschaften, Schnitt, Messen, Mengen als CSV |
 | Technik | **Berechnungen** | Spannungsfall, Querschnitt, max. Leitungslänge (Abschaltung), Rohr-/Kanalbelegung, Motorstrom, Kompensation, Strom/Leistung, Ohm, Boiler, Energie, Akku, LED – mit Rechenweg |
 | Technik | **Schaltungen** | Steuerungen im Stromlaufplan simulieren: Taster, Schütze, Selbsthaltung, Verriegelung, Zeitrelais, Motorschutz, Endschalter |
@@ -82,6 +82,7 @@ Lichtberechnung, Elektroplaner-Toolbox, Beleuchtungsplaner und Schema-Generator 
 - **Diktieren** direkt in Notizen (an der Schreibmarke) und Checklisten (neuer Punkt oder Notiz zu einem Punkt), offline mit whisper.cpp.
 - **DWG** (AutoCAD) im Dateikonverter (→ PDF, DXF, SVG, PNG) und im Zeichnen-Programm öffnen. LibreDWG wandelt DWG in DXF, danach derselbe Leser wie für DXF (Layer, Farben, Blöcke, Texte). Pläne in Metern werden richtig eingepasst.
 - **Sitzung zusammenfassen**: llama.cpp (Vulkan: NVIDIA, AMD, Intel; sonst Prozessor) mit Qwen3.5-4B (2.9 GB, einmal laden). Protokoll mit Zusammenfassung, Themen, Beschlüssen, Pendenzen (abhakbar als Notiz) und offenen Fragen. Lange Sitzungen werden in Teilen gelesen. RTX 5090: rund 8 s, Prozessor (Ryzen 7 7800X3D): rund 90 s.
+- **Zeichnen: Parallel-Fang**: Eine Linie fast parallel zu einer vorhandenen wird genau parallel und rastet bei gleicher Länge oder bündig mit deren Anfang/Ende ein (gestrichelte Hilfslinie, Hinweis am Cursor).
 - **Web-App** auf GitHub Pages, installierbar, offline (Service-Worker speichert alle Programmteile, ausser ffmpeg für Videos, das bei Bedarf nachkommt), Handy-Ansicht.
 
 ### Updates

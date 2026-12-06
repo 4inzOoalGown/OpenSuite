@@ -106,7 +106,7 @@ export const MODULES: SuiteModule[] = [
   {
     id: 'cad', name: 'OpenCAD', title: 'Zeichnen', icon: 'cad', group: 'Planen & Bauen',
     blurb: 'Einfaches 2D-CAD: Linien, Polylinien, Kreise, Bögen, Text, Bemassung, Layer, Fang. DXF und DWG öffnen, DXF speichern.', hue: 210,
-    features: ['Linie, Rechteck, Kreis, Bogen, Text, Masse', 'Fang, Ortho, Masse tippen (4500<90)', 'Layer, Verschieben, Kopieren, Drehen', 'DWG/DXF öffnen, DXF, PDF, SVG speichern'],
+    features: ['Linie, Rechteck, Kreis, Bogen, Text, Masse', 'Fang, Parallel-Fang, Ortho, Masse tippen', 'Layer, Verschieben, Kopieren, Drehen', 'DWG/DXF öffnen, DXF, PDF, SVG speichern'],
     component: lazy(() => import('../modules/cad/CadModule')),
   },
   {
