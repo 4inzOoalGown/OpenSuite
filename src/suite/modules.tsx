@@ -116,11 +116,6 @@ export const MODULES: SuiteModule[] = [
     component: lazy(() => import('../modules/bim/BimModule')),
   },
   {
-    id: 'elektro', name: 'Elektroplaner-Toolbox', title: 'Elektroplaner-Toolbox', icon: 'bolt', group: 'Technik', page: 'tools/elektro/index.html',
-    blurb: 'Leitung und Absicherung, Spannungsfall, Kurzschluss und Abschaltung, Leistung und Kompensation, RLC.', hue: 210,
-    features: ['Leitung und Absicherung', 'Spannungsfall', 'Kurzschluss und Abschaltung', 'Leistung, Kompensation, RLC'],
-  },
-  {
     id: 'schema', name: 'Schema-Generator', title: 'Schema-Generator', icon: 'board', group: 'Technik', page: 'tools/schema/index.html',
     blurb: 'Elektroverteiler zusammenstellen: Hutschienenbelegung, Materialliste, Aufbauanleitung, Klemmenplan.', hue: 175,
     features: ['Hutschienenbelegung (Frontansicht)', 'Materialliste', 'Aufbauanleitung', 'Abgangsliste und Klemmenplan'],
@@ -133,8 +128,8 @@ export const MODULES: SuiteModule[] = [
   },
   {
     id: 'calc', name: 'OpenCalc', title: 'Berechnungen', icon: 'calc', group: 'Technik',
-    blurb: 'Elektrotechnik mit Rechenweg: Spannungsfall, Querschnitt, Abschaltung, Rohrbelegung, Motor, Kompensation.', hue: 260,
-    features: ['Spannungsfall und Querschnitt', 'Max. Leitungslänge für die Abschaltung', 'Rohr- und Kanalbelegung', 'Motor, Kompensation, Boiler, Akku, LED'],
+    blurb: 'Leitung und Absicherung nach NIN, Spannungsfall, Kurzschluss und Abschaltung, Leistung und Kompensation, RLC, Rohrbelegung, Motor, Energie – mit Rechenweg.', hue: 260,
+    features: ['Leitung und Absicherung (Ib ≤ In ≤ Iz)', 'Spannungsfall, Kurzschluss, Abschaltung', 'Leistung, Kompensation, RLC', 'Rohrbelegung, Motor, Energie, Akku'],
     component: lazy(() => import('../modules/calc/CalcModule')),
   },
   {

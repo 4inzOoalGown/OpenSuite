@@ -70,10 +70,13 @@ module.exports = (win, suite) => {
       res.push({ fall: 'Zweites Starten holt das Fenster nach vorne', ok: again.already === true && suite.running.size === 1 });
       const after = await win.webContents.executeJavaScript('window.opensuite.programs()');
       res.push({ fall: 'Launcher zeigt „läuft“', ok: after.find((p) => p.id === 'lux').running === true });
+      // Bibliothek: Typenschild und eine Schiene pro Bereich (Aderfarben)
+      const lib = await win.webContents.executeJavaScript(`({ plate: document.querySelector('.plate h2')?.textContent || '', rails: [...document.querySelectorAll('.rail h3')].map((h) => h.textContent), wires: [...document.querySelectorAll('.rail .wire')].map((w) => getComputedStyle(w).backgroundImage !== 'none' || getComputedStyle(w).backgroundColor !== 'rgba(0, 0, 0, 0)').filter(Boolean).length, toolbox: !!document.body.innerText.match(/Elektroplaner-Toolbox/) })`);
+      res.push({ fall: 'Bibliothek: Typenschild und fünf Bereiche', ok: !!lib.plate && lib.rails.length === 5 && lib.wires === 5 && !lib.toolbox, info: `${lib.plate}; ${lib.rails.join(', ')}` });
       const cv = suite.launch('convert'); await wait(cv.window); await new Promise((r) => setTimeout(r, 1200));
       const cr = await cv.window.webContents.executeJavaScript(`({ drop: !!document.querySelector('.drop'), nav: !!document.querySelector('.nav'), title: document.title })`);
       res.push({ fall: 'Dateikonverter startet im eigenen Fenster (ohne Launcher-Leiste)', ok: cr.drop && !cr.nav, info: JSON.stringify(cr) });
-      for (const t of ['lichtberechnung', 'elektro', 'beleuchtung', 'schema']) {
+      for (const t of ['lichtberechnung', 'beleuchtung', 'schema']) {
         const p = progs.find((x) => x.id === t);
         if (!p) { res.push({ fall: `Seite ${t} im Launcher`, ok: false, info: 'fehlt' }); continue; }
         const tw = suite.launch(t); await wait(tw.window);

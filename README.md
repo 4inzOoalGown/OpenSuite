@@ -17,10 +17,10 @@ Ein **Launcher** für Werkzeuge rund um Planung, Dateien, Technik und 3D, aufgeb
 | Planen & Bauen | **Lichtberechnung**, **Beleuchtungsplaner** | einzelne Rechenseiten |
 | Planen & Bauen | **Zeichnen** | 2D-CAD: Linie, Polylinie, Rechteck, Kreis, Bogen, Text, Bemassung, Layer, Fang, Parallel-Fang (gleich lang, bündig), Ortho, Masse tippen, DXF/PDF/SVG |
 | Planen & Bauen | **IFC-Modelle** | IFC2x3/IFC4 in 3D, Geschosse, Bauteiltypen und IFC-Layer ein/aus, einzelne Bauteile ausblenden/isolieren, Stockwerke auseinanderziehen, Röntgen, Eigenschaften, Schnitt, Messen, Mengen als CSV |
-| Technik | **Berechnungen** | Spannungsfall, Querschnitt, max. Leitungslänge (Abschaltung), Rohr-/Kanalbelegung, Motorstrom, Kompensation, Strom/Leistung, Ohm, Boiler, Energie, Akku, LED – mit Rechenweg |
+| Technik | **Berechnungen** | Leitung und Absicherung nach NIN 2020 (Ib ≤ In ≤ Iz, Verlegeart, Temperatur, Häufung, Vergleich aller Querschnitte), Spannungsfall (auch Gleichstrom, mit Reaktanz), Kurzschluss und Abschaltung, Leistung und Kompensation, RLC, Rohr-/Kanalbelegung, Motorstrom, Heizung, Boiler, Energie, Akku, LED – mit Rechenweg |
 | Technik | **Schaltungen** | Steuerungen im Stromlaufplan simulieren: Taster, Schütze, Selbsthaltung, Verriegelung, Zeitrelais, Motorschutz, Endschalter |
 | Technik | **PC-Analyse** | Prozessor, Mainboard, RAM, Grafik, SSDs, Auslastung je Kern, Programme nach Verbrauch, Datenrate Netzwerk/Laufwerke, NVIDIA live (Temperatur, Last, Leistung, Speicher); als Administrator: SSD-Temperatur, Abnutzung, Betriebsstunden, Fehler („Als Administrator neu starten“) |
-| Technik | **Elektroplaner-Toolbox**, **Schema-Generator** | einzelne Rechen- und Planungsseiten |
+| Technik | **Schema-Generator** | einzelne Planungsseite |
 | Alltag | **QR-Codes** | mit Bild im Code, Logo, Farben, WLAN, Kontakt, Lesbarkeits-Prüfung |
 | Alltag | **Notizen** | Notizen mit Abhaklisten, anheften, Farben, als Markdown speichern |
 | Alltag | **Projekt-Checklisten** | pro Projekt eine Liste (Vorlagen Neubau/Umbau/PV mit SiNa, Installationsanzeige …), erledigt/entfällt, Fälligkeiten, Notizen, Archiv, PDF, Projektordner aus Ordner-Vorlage |
@@ -41,7 +41,7 @@ npm install
 # Fotos → 3D: COLMAP 4.2.1 (ohne CUDA) von github.com/colmap/colmap nach vendor/colmap-x,
 # OpenMVS 2.4.0 von github.com/cdcseacave/openMVS: Windows_x64 nach vendor/openmvs, Windows_x64_CUDA nach vendor/openmvs-cuda
 npm run sync:lux   # Lichtplaner bauen und nach programs/lux holen (sucht ../Lichtplaner oder Desktop\Lichtplaner, sonst LUX_DIR)
-npm run sync:tools # Lichtberechnung, Elektroplaner-Toolbox, Beleuchtungsplaner, Schema-Generator nach public/tools holen
+npm run sync:tools # Lichtberechnung, Beleuchtungsplaner, Schema-Generator nach public/tools holen
 npm run dev        # Browser-Version: http://localhost:5173
 npm run app        # Desktop-App (Launcher)
 npm run dist       # portable Version: release/OpenSuite/ und release/OpenSuite-Portable-<Version>.zip
@@ -66,7 +66,7 @@ Die App liest jeden Code selbst wieder ein (jsQR, in zwei handyähnlichen Auflö
 
 ### Die einzelnen Seiten
 
-Lichtberechnung, Elektroplaner-Toolbox, Beleuchtungsplaner und Schema-Generator sind je eine HTML-Datei. `npm run sync:tools` holt sie aus dem Lichtplaner-Ordner (oder `TOOLS_DIR`) nach `public/tools/<id>/` und ersetzt dabei Google Fonts durch mitgelieferte Schriften (Barlow, SIL Open Font License). Dadurch laufen sie offline vom USB-Stick. Ihre Eingaben speichern sie wie bisher im Browser-Speicher, in der portablen Version also in `Daten`.
+Lichtberechnung, Beleuchtungsplaner und Schema-Generator sind je eine HTML-Datei (die frühere Elektroplaner-Toolbox steckt seit 0.8 in „Berechnungen“). `npm run sync:tools` holt sie aus dem Lichtplaner-Ordner (oder `TOOLS_DIR`) nach `public/tools/<id>/` und ersetzt dabei Google Fonts durch mitgelieferte Schriften (Barlow, SIL Open Font License). Dadurch laufen sie offline vom USB-Stick. Ihre Eingaben speichern sie wie bisher im Browser-Speicher, in der portablen Version also in `Daten`.
 
 ### USB-Stick: einrichten, Autostart, Sicherung
 
@@ -74,6 +74,11 @@ Lichtberechnung, Elektroplaner-Toolbox, Beleuchtungsplaner und Schema-Generator 
 - **Autostart auf diesem PC**: Windows startet von USB-Sticks aus Sicherheitsgründen nichts selbst (`autorun.inf` setzt nur Name und Symbol). Darum läuft auf dem eigenen PC ein kleiner Wächter ohne Admin-Rechte (`%LOCALAPPDATA%\OpenSuite-Autostart`, Eintrag „OpenSuite USB“ unter Autostart). Er öffnet OpenSuite nur bei Sticks, deren Seriennummer eingetragen ist. Ausschalten entfernt ihn wieder.
 - **Als Admin ausführen?** Beim Start fragt OpenSuite oben rechts klein nach. „Ja“ startet neu mit Windows-Rückfrage (UAC). Abschaltbar.
 - **Daten sichern**: Einstellungen, Lichtplaner-Bibliothek und auf Wunsch die 3D-Scans in eine ZIP. „NAS & Daten“ legt sie aufs NAS (Ordner `OpenSuite-Sicherungen`, die letzten 5) und holt die neueste auf einen neuen Stick zurück.
+
+### Neu in 0.8
+
+- **Berechnungen enthält jetzt die Elektroplaner-Toolbox**: Leitung und Absicherung nach NIN 2020 (Ib ≤ In ≤ Iz, Verlegeart, Umgebungstemperatur, Häufung, Vergleich aller Querschnitte), Spannungsfall (auch Gleichstrom, Aluminium, mit Reaktanz), Kurzschluss und Abschaltung (eigener PE-Querschnitt), Leistung und Kompensation, RLC. Gleiche Tabellen und Formeln wie die Toolbox, in 16 Fällen gegen sie nachgerechnet (Ergebnis und jeder Rechenschritt identisch). Die eigene Toolbox-Kachel entfällt.
+- **Neues Design**: Gehäusefarben wie im Schaltschrank (RAL 7035 hell, RAL 7016 dunkel), Kupfer nur für Aktionen, die fünf Bereiche in den Aderfarben (Dateien braun, Planen & Bauen schwarz, Technik grau, Alltag blau, 3D grün-gelb). Die Bibliothek zeigt das gewählte Programm als Typenschild, darunter die Programme auf einer Schiene pro Bereich. Schrift Barlow / Barlow Semi Condensed (mitgeliefert).
 
 ### Neu in 0.7
 

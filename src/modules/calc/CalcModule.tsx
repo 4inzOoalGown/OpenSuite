@@ -12,7 +12,10 @@ export default function CalcModule() {
   const c = CALCS.find((x) => x.id === active) || CALCS[0];
   const v = { ...Object.fromEntries(c.fields.map((f) => [f.k, f.def])), ...(values[c.id] || {}) };
   const set = (k: string, val: any) => {
-    const nv = { ...values, [c.id]: { ...(values[c.id] || {}), [k]: val } };
+    const patch: Record<string, any> = { [k]: val };
+    // Netz gewechselt: Nennspannung mitziehen (wie in der Toolbox)
+    if (k === 'netz' && c.fields.some((f) => f.k === 'U') && val !== 'd') patch.U = val === '3' ? 400 : 230;
+    const nv = { ...values, [c.id]: { ...(values[c.id] || {}), ...patch } };
     setValues(nv); setModuleSettings<Saved>('calc', { active, values: nv });
   };
   const pick = (id: string) => { setActive(id); setModuleSettings<Saved>('calc', { active: id, values }); };
@@ -26,7 +29,10 @@ export default function CalcModule() {
   const groups = [...new Set(CALCS.map((x) => x.group))];
   const shown = (x: Calc) => !q || `${x.title} ${x.blurb}`.toLowerCase().includes(q.toLowerCase());
   // Felder ausblenden, die für die gewählte Variante keine Rolle spielen
-  const hide = (k: string) => (c.id === 'leistung' && ((v.mode === 'I' && k === 'I') || (v.mode === 'P' && k === 'P')))
+  const hide = (k: string) => (c.id === 'leistung' && ((v.mode === 'ui' && k === 'P') || (v.mode === 'p' && k === 'I') || (v.netz === 'd' && (k === 'cos' || k === 'cos2'))))
+    || (c.id === 'leitung' && ((v.mode === 'p' && k === 'Ib') || (v.mode === 'i' && k === 'P')))
+    || (c.id === 'spannungsfall' && v.netz === 'd' && (k === 'cos' || k === 'x'))
+    || (c.id === 'kurzschluss' && ((v.prot === 'x' && k === 'In') || (v.prot !== 'x' && k === 'Ia')))
     || (c.id === 'ohm' && !['a'].includes(k) && !String(v.a).includes(k))
     || (c.id === 'rohr' && ((v.art === 'rohr' && (k === 'B' || k === 'H')) || (v.art === 'kanal' && k === 'Di')));
 
@@ -59,7 +65,13 @@ export default function CalcModule() {
       <section className="card calc-out">
         <h3>Ergebnis</h3>
         <div className="calc-res">{out.results.map(([k, val, u]) => <div key={k}><span>{k}</span><b>{val} <small>{u}</small></b></div>)}</div>
+        {out.ok?.map((w) => <p key={w} className="calc-ok">{w}</p>)}
         {out.warn?.map((w) => <p key={w} className="calc-warn">{w}</p>)}
+        {out.table && <>
+          <h3>Alle Querschnitte im Vergleich</h3>
+          <div className="calc-table"><table className="tbl2"><thead><tr>{out.table.head.map((h) => <th key={h}>{h}</th>)}</tr></thead>
+            <tbody>{out.table.rows.map((r, i) => <tr key={i} className={i === out.table!.pick ? 'pick' : r[r.length - 1] === 'passt' ? '' : 'no'}>{r.map((x, j) => <td key={j}>{x}</td>)}</tr>)}</tbody></table></div>
+        </>}
         <h3>Rechenweg</h3>
         <ol className="calc-steps">{out.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
       </section>

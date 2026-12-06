@@ -79,7 +79,7 @@ export function Shell() {
     const C = standalone.component;
     return (
       <main className="page solo">
-        <Top title={standalone.title} sub={standalone.name}>
+        <Top title={standalone.title} sub={standalone.blurb}>
           {isDesktop && <button className="btn ghost sm" onClick={() => desktop!.showLauncher()} title="Launcher zeigen"><Icon name="home" />Launcher</button>}
         </Top>
         <div className="body"><Suspense fallback={<div className="empty">Wird geladen …</div>}><C /></Suspense></div>
@@ -92,7 +92,7 @@ export function Shell() {
       <nav className="nav">
         <div className="brand" onClick={() => go('home')} title="Bibliothek">
           <img src="./icon.svg" alt="" />
-          <div><b>OpenSuite</b><small>{isDesktop ? 'Launcher' : 'Browser'} · v{VERSION}</small></div>
+          <div><b>OpenSuite</b><small>{isDesktop ? 'Launcher' : 'Browser-Version'} {VERSION}</small></div>
         </div>
         <button className={'nl' + (route === 'home' ? ' on' : '')} onClick={() => go('home')}><Icon name="grid" /><span>Bibliothek</span></button>
         {!isDesktop && mod?.component && <button className="nl on" onClick={() => go(mod.id)}><Icon name={mod.icon} /><span>{mod.title}</span></button>}
@@ -263,12 +263,14 @@ function ThemeToggle() {
 function ModulePage({ m, back }: { m: SuiteModule; back: () => void }) {
   const C = m.component!;
   return (<>
-    <Top title={m.title} sub={`${m.name} · ${m.blurb}`}><button className="btn ghost sm" onClick={back}><Icon name="grid" />Bibliothek</button></Top>
+    <Top title={m.title} sub={m.blurb}><button className="btn ghost sm" onClick={back}><Icon name="grid" />Bibliothek</button></Top>
     <div className="body"><Suspense fallback={<div className="empty">Wird geladen …</div>}><C /></Suspense></div>
   </>);
 }
 
-const cover = (m: SuiteModule) => ({ '--h': String(m.hue) } as React.CSSProperties);
+// Bereich → Aderfarbe (L1 braun, L2 schwarz, L3 grau, N blau, PE grün-gelb)
+const GKEY: Record<Group, string> = { 'Dateien': 'd', 'Planen & Bauen': 'p', 'Technik': 't', 'Alltag': 'a', '3D': 'x' };
+const gcls = (g: Group) => 'g-' + GKEY[g];
 const when = (iso?: string) => {
   if (!iso) return 'noch nie gestartet';
   const d = new Date(iso), now = new Date();
@@ -307,54 +309,74 @@ function Library({ go }: { go: (r: string) => void }) {
   const a = availability(sel, progs);
   const ver = progs?.find((p) => p.id === sel.id)?.version;
   const ready = MODULES.filter((m) => ['bereit', 'läuft'].includes(availability(m, progs))).length;
+  const rails = GROUPS.filter((g) => list.some((m) => m.group === g));
+  const stand = a === 'geplant' ? 'In Entwicklung, kommt in einer nächsten Version' : a === 'nur-desktop' ? 'Nur in der Desktop-App (USB-Stick)' : [ver ? `Version ${ver}` : '', when(s.launched[sel.id])].filter(Boolean).join(', ');
 
   return (<>
-    <Top title="Bibliothek" sub={`${MODULES.length} Programme · ${ready} bereit${info?.portable ? ' · portabel' : ''}`} />
+    <Top title="Bibliothek" sub={`${MODULES.length} Programme, ${ready} davon hier bereit${info?.portable ? ', läuft vom Stick' : ''}`} />
     <div className="body lib">
-      <section className="hero2" style={cover(sel)}>
-        <div className="hero-art"><Icon name={sel.icon} /></div>
-        <div className="hero-txt">
-          <span className="kick">{sel.group} · {sel.name}</span>
-          <h2>{sel.title}</h2>
-          <p>{sel.blurb}</p>
-          {(sel.features || sel.planned) && <ul>{(sel.features || sel.planned)!.slice(0, 4).map((f) => <li key={f}>{f}</li>)}</ul>}
-          <div className="hero-act">
-            {a === 'bereit' && <button className="btn play" onClick={() => start(sel)} autoFocus><Icon name="play" />Starten</button>}
-            {a === 'läuft' && <button className="btn play run" onClick={() => start(sel)}><Icon name="win" />Läuft – zum Fenster</button>}
-            {a === 'geplant' && <button className="btn play" disabled>In Entwicklung</button>}
-            {a === 'nur-desktop' && <button className="btn play" disabled>Nur in der Desktop-App</button>}
-            <span className="meta">
-              {a === 'geplant' ? 'Kommt in einer nächsten Version' : a === 'nur-desktop' ? 'Im Browser noch nicht verfügbar' : <>{ver ? `Version ${ver} · ` : ''}{when(s.launched[sel.id])}</>}
-            </span>
+      <section className={'plate ' + gcls(sel.group)} aria-label={`Ausgewählt: ${sel.title}`}>
+        <div className="plate-head">
+          <div className="pic"><Icon name={sel.icon} /></div>
+          <div>
+            <h2>{sel.title}</h2>
+            <p className="blurb">{sel.blurb}</p>
           </div>
         </div>
+        <div className="plate-act">
+          {a === 'bereit' && <button className="btn play" onClick={() => start(sel)} autoFocus><Icon name="play" />Starten</button>}
+          {a === 'läuft' && <button className="btn play run" onClick={() => start(sel)}><Icon name="win" />Zum Fenster</button>}
+          {a === 'geplant' && <button className="btn play" disabled>In Entwicklung</button>}
+          {a === 'nur-desktop' && <button className="btn play" disabled>Nur in der Desktop-App</button>}
+          {a === 'läuft' && <span className="meta">Läuft bereits</span>}
+        </div>
+        <dl className="plate-data">
+          <dt>Bereich</dt><dd>{sel.group}{sel.name !== sel.title ? `, ${sel.name}` : ''}</dd>
+          {(sel.features || sel.planned) && <><dt>Kann</dt><dd><ul>{(sel.features || sel.planned)!.map((f) => <li key={f}>{f}</li>)}</ul></dd></>}
+          <dt>Stand</dt><dd>{stand}</dd>
+        </dl>
       </section>
 
       <div className="libbar">
         <div className="chips2">
-          {(['Alle', 'Bereit', ...GROUPS] as const).map((g) => <button key={g} className={filter === g ? 'on' : ''} onClick={() => setFilter(g)}>{g}</button>)}
+          {(['Alle', 'Bereit', ...GROUPS] as const).map((g) => (
+            <button key={g} className={(filter === g ? 'on ' : '') + (GROUPS.includes(g as Group) ? gcls(g as Group) : '')} onClick={() => setFilter(g)}>
+              {GROUPS.includes(g as Group) && <i aria-hidden="true" />}{g}
+            </button>
+          ))}
         </div>
-        <input className="search" placeholder="Suchen …" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="search" placeholder="Programm suchen" aria-label="Programm suchen" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
 
-      <div className="covers">
-        {list.map((m) => {
-          const av = availability(m, progs);
+      <div className="rails">
+        {rails.map((g) => {
+          const items = list.filter((m) => m.group === g);
           return (
-            <button
-              key={m.id}
-              className={'cov' + (m.id === sel.id ? ' sel' : '') + (av === 'geplant' || av === 'nur-desktop' ? ' off' : '')}
-              onClick={() => { setPicked(true); setSettings({ selected: m.id }); }}
-              onDoubleClick={() => start(m)}
-              title={av === 'bereit' || av === 'läuft' ? 'Doppelklick startet' : m.blurb}
-            >
-              <div className="art" style={cover(m)}><Icon name={m.icon} /><span className={'st ' + av.replace('-', '')}>{av === 'bereit' ? 'Bereit' : av === 'läuft' ? 'Läuft' : av === 'geplant' ? 'Geplant' : 'Desktop'}</span></div>
-              <b>{m.title}</b>
-              <small>{m.name}</small>
-            </button>
+            <section key={g} className={'rail ' + gcls(g)}>
+              <div className="rail-head"><h3>{g}</h3><span className="wire" aria-hidden="true" /><small>{items.length === 1 ? '1 Programm' : `${items.length} Programme`}</small></div>
+              <div className="covers">
+                {items.map((m) => {
+                  const av = availability(m, progs);
+                  return (
+                    <button
+                      key={m.id}
+                      className={'cov ' + gcls(m.group) + (m.id === sel.id ? ' sel' : '') + (av === 'geplant' || av === 'nur-desktop' ? ' off' : '')}
+                      onClick={() => { setPicked(true); setSettings({ selected: m.id }); }}
+                      onDoubleClick={() => start(m)}
+                      title={av === 'bereit' || av === 'läuft' ? 'Doppelklick startet' : m.blurb}
+                    >
+                      <span className="art"><Icon name={m.icon} /></span>
+                      <b>{m.title}</b>
+                      <small>{m.blurb}</small>
+                      <span className={'st ' + av.replace('-', '')}>{av === 'läuft' ? 'läuft' : av === 'geplant' ? 'geplant' : av === 'nur-desktop' ? 'nur Desktop' : ''}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
           );
         })}
-        {!list.length && <p className="muted">Nichts gefunden.</p>}
+        {!list.length && <p className="muted">Kein Programm gefunden. Suchbegriff ändern oder Filter auf „Alle“ stellen.</p>}
       </div>
     </div>
   </>);

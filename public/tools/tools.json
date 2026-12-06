@@ -5,11 +5,6 @@
     "file": "tools/lichtberechnung/index.html"
   },
   {
-    "id": "elektro",
-    "title": "Elektroplaner-Toolbox",
-    "file": "tools/elektro/index.html"
-  },
-  {
     "id": "beleuchtung",
     "title": "Beleuchtungsplaner",
     "file": "tools/beleuchtung/index.html"

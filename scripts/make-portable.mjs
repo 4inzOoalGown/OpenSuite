@@ -27,7 +27,7 @@ fs.writeFileSync(path.join(out, 'LIESMICH.txt'), [
   '"Weitere Informationen" > "Trotzdem ausführen".',
   '',
   'Enthalten: Lichtplaner, Dateikonverter, Lichtberechnung, Beleuchtungsplaner,',
-  'Elektroplaner-Toolbox, Schema-Generator, Ordner-Vorlagen, QR-Codes, 3D-Druck,',
+  'Schema-Generator, Ordner-Vorlagen, QR-Codes, 3D-Druck,',
   '3D-Scanning (mit COLMAP), IFC-Modelle, PC-Analyse, Berechnungen, Dokumente (PDF),',
   'NAS & Daten, Zeichnen (2D-CAD), Schaltungen, Notizen, Projekt-Checklisten,',
   'Baustellenfotos (mit Fotobericht als PDF), Netzwerk-Werkzeuge, Sprache zu Text',

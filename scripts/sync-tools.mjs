@@ -1,4 +1,4 @@
-// Holt die einzelnen Rechen- und Planungsseiten (Lichtberechnung, Elektroplaner-Toolbox, Beleuchtungsplaner,
+// Holt die einzelnen Rechen- und Planungsseiten (Lichtberechnung, Beleuchtungsplaner,
 // Schema-Generator) nach public/tools/ und ersetzt Google Fonts durch mitgelieferte Schriften (offline, USB-Stick).
 // Quelle: TOOLS_DIR=…  oder der Lichtplaner-Ordner (../Lichtplaner, Desktop\Lichtplaner)
 import fs from 'fs';
@@ -7,7 +7,6 @@ import os from 'os';
 
 export const TOOLS = [
   { id: 'lichtberechnung', dir: 'lichtberechnung', title: 'Lichtberechnung' },
-  { id: 'elektro', dir: 'elektroplaner-toolbox', title: 'Elektroplaner-Toolbox' },
   { id: 'beleuchtung', dir: 'beleuchtungsplaner', title: 'Beleuchtungsplaner' },
   { id: 'schema', dir: 'schema-generator', title: 'Schema-Generator' },
 ];
