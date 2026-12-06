@@ -1,0 +1,8 @@
+server:
+  host: nas.local
+  ports: [80, 443]
+benutzer:
+  - name: anna
+    rolle: admin
+  - name: ben
+    rolle: gast

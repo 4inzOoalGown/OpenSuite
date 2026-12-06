@@ -1,0 +1,142 @@
+# OpenSuite
+
+Ein **Launcher** für Werkzeuge rund um Planung, Dateien, Technik und 3D, aufgebaut wie ein Spiele-Launcher: Bibliothek mit allen Programmen, Programm wählen, **Starten**, es öffnet sich im eigenen Fenster. Alle Programme teilen Design und Einstellungen.
+
+- **Portabel:** Ordner `OpenSuite` auf einen USB-Stick kopieren und `OpenSuite.exe` starten. Keine Installation, alle Daten (Einstellungen, Leuchtenbibliothek) liegen im Ordner `Daten` daneben.
+- **Ein Electron für alle Programme:** Jedes Programm läuft als eigenes Fenster in derselben App. Das spart pro Programm rund 250 MB gegenüber einzelnen Desktop-Apps.
+- **Auch im Browser:** Die Bibliothek und der Dateikonverter laufen ohne Installation im Browser. Die vier einzelnen Seiten öffnen sich dort in einem neuen Tab. Der Lichtplaner braucht vorerst die Desktop-App.
+
+| Bereich | Programm | Stand |
+|---|---|---|
+| Dateien | **Dateikonverter** (OpenConvert) | fertig |
+| Planen & Bauen | **Lichtplaner** (OpenLux), eigenes Projekt, wird mitgeliefert | fertig (v0.6) |
+| Planen & Bauen | **Lichtberechnung**, **Beleuchtungsplaner** (einzelne Seiten) | fertig |
+| Technik | **Elektroplaner-Toolbox**, **Schema-Generator** (einzelne Seiten) | fertig |
+| Dateien | **Ordner-Vorlagen** | fertig |
+| Alltag | **QR-Codes** | fertig |
+| Dateien | Dokumente (OpenPDF), NAS & Daten (OpenStorage) | geplant |
+| Planen & Bauen | Zeichnen (OpenCAD), IFC-Modelle (OpenBIM) | geplant |
+| Technik | Schaltungen (OpenCircuit), Berechnungen (OpenCalc), PC-Analyse (OpenSystem) | geplant |
+| 3D | 3D-Scanning (OpenScan), 3D-Druck (OpenPrint) | geplant |
+
+## Herunterladen
+
+Die fertige portable Version liegt unter **Releases** als `OpenSuite-Portable-<Version>.zip`: entpacken, Ordner `OpenSuite` auf einen USB-Stick oder irgendwohin kopieren, `OpenSuite.exe` starten.
+
+## Starten
+
+```
+npm install
+npm run sync:lux   # Lichtplaner bauen und nach programs/lux holen (sucht ../Lichtplaner oder Desktop\Lichtplaner, sonst LUX_DIR)
+npm run sync:tools # Lichtberechnung, Elektroplaner-Toolbox, Beleuchtungsplaner, Schema-Generator nach public/tools holen
+npm run dev        # Browser-Version: http://localhost:5173
+npm run app        # Desktop-App (Launcher)
+npm run dist       # portable Version: release/OpenSuite/ und release/OpenSuite-Portable-<Version>.zip
+npm test           # Selbsttest der Desktop-App (unsichtbare Fenster)
+```
+
+### Wie der Lichtplaner dabei ist
+
+Der Lichtplaner bleibt ein eigenes Projekt mit eigener Versionsverwaltung. `npm run sync:lux` baut ihn und kopiert die fertige App, seine Desktop-Funktionen (`electron/ipc.cjs`, `electron/preload.cjs`) und das Symbol nach `programs/lux/`. OpenSuite startet ihn daraus in einem eigenen Fenster (`app://lux/`). Die Desktop-Funktionen (Öffnen, Speichern, Bericht, Leuchtenbibliothek, Downloads-Überwachung) sind derselbe Code wie im Lichtplaner selbst. Die Leuchtenbibliothek liegt in der Suite unter `Daten/Lichtplaner/`.
+
+Nach Änderungen am Lichtplaner: `npm run sync:lux`, dann `npm run dist`.
+
+### Ordner-Vorlagen
+
+Ordnerstruktur als eingerückten Text schreiben (eine Zeile pro Ordner, einrücken = Unterordner, `a/b` geht auch), mit Platzhaltern `{Nr}`, `{Name}`, `{Kunde}`, `{Jahr}`, `{Datum}`. Projektnummer und Name eingeben, **Ordner erstellen**. In der portablen Version landet der Ordner neben dem Ordner `OpenSuite`, auf dem Stick also direkt auf dem Laufwerk, und lässt sich von dort auf den PC ziehen. Bestehende Ordner werden nur ergänzt, nichts wird überschrieben. Ungültige Windows-Namen (`CON`, `:` usw.) werden entschärft, `../` kann nicht aus dem Zielordner heraus. Im Browser: Ordner wählen (Chrome, Edge) oder als ZIP.
+
+### QR-Codes
+
+Inhalte: Link, Text, WLAN, Kontakt (vCard), E-Mail, Telefon. Gestaltung: Quadrate, abgerundet oder runde Punkte, Ecken eckig, abgerundet oder rund, eigene Farben, durchsichtiger Hintergrund, Rand. **Bild im Code**: Das Bild füllt den Code, die Datenpunkte liegen als kleine Punkte darüber, die Steuerungsmuster bleiben voll (Fehlerkorrektur automatisch H). Logo in der Mitte. Speichern als PNG (1024 oder 2048 px) oder SVG, Kopieren in die Zwischenablage. Das WLAN-Passwort wird nicht gespeichert.
+
+Die App liest jeden Code selbst wieder ein (jsQR, in zwei handyähnlichen Auflösungen) und zeigt „gut lesbar“, „knapp“ oder „nicht lesbar“. Geprüft: klassisch, abgerundet, Bild im Code (Punktgrösse 30 bis 60 %) und Logo bis 30 % gut lesbar, kontrastarmer Code richtig als nicht lesbar erkannt. Runde Punkte bei sehr langen Links ergeben „knapp“. Vor dem Druck trotzdem mit dem Handy testen.
+
+### Die einzelnen Seiten
+
+Lichtberechnung, Elektroplaner-Toolbox, Beleuchtungsplaner und Schema-Generator sind je eine HTML-Datei. `npm run sync:tools` holt sie aus dem Lichtplaner-Ordner (oder `TOOLS_DIR`) nach `public/tools/<id>/` und ersetzt dabei Google Fonts durch mitgelieferte Schriften (Barlow, SIL Open Font License). Dadurch laufen sie offline vom USB-Stick. Ihre Eingaben speichern sie wie bisher im Browser-Speicher, in der portablen Version also in `Daten`.
+
+### Portabel
+
+- Die fertige App legt beim Start `Daten` neben `OpenSuite.exe` an und schreibt alles dorthin (auch Browser-Speicher und Caches). In `%APPDATA%` landet nichts.
+- Ist der Datenträger schreibgeschützt, nimmt sie den normalen Programmdaten-Ordner.
+- `OpenSuite.exe --report` zeigt, wohin sie schreibt und welche Programme dabei sind.
+
+Die Browser-Version kann nach `npm run build` aus dem Ordner `dist/` auf jedem einfachen Webserver liegen (z. B. auf dem NAS).
+
+## OpenConvert – was umgewandelt wird
+
+| Von | Nach |
+|---|---|
+| Bilder: PNG, JPG, WEBP, GIF, BMP, ICO, TIFF, AVIF, SVG | PNG, JPG, WEBP, GIF, BMP, ICO (mehrere Grössen), TIFF, PDF; **nachzeichnen** zu SVG und DXF |
+| Video: MP4, MKV, WEBM, MOV, AVI, FLV, WMV, M4V, MPG, TS, 3GP | MP4 (H.264), WEBM, MKV, MOV, AVI, animiertes GIF, Tonspur als MP3, WAV, OGG, FLAC, M4A, OPUS |
+| Audio: MP3, WAV, OGG, FLAC, M4A, AAC, OPUS, WMA, AIFF, AMR | MP3, WAV, OGG, FLAC, M4A, OPUS, AAC |
+| PDF | PNG/JPG (eine Datei pro Seite), Text, **DXF**, SVG, neu gespeichert; mehrere PDFs und Bilder **zu einer PDF zusammenfügen** |
+| Word (DOCX), Markdown, HTML, Text | PDF, HTML, Markdown, Text |
+| Daten: Excel (XLSX/XLS), Calc (ODS), CSV, TSV, JSON, YAML, XML, TOML | alle untereinander, dazu HTML- und Markdown-Tabelle |
+| CAD: DXF | SVG, PDF (A3 eingepasst), PNG, JPG |
+| CAD: SVG | DXF (Linien, Kreise, Text, Transformationen) |
+| 3D: STL, OBJ, PLY, GLB, GLTF, 3MF | STL, OBJ, PLY, GLB |
+
+Einstellungen: max. Breite/Höhe, Bildqualität, Videoqualität, Audio-Bitrate, GIF-Bildrate, PDF-Auflösung, CSV-Trennzeichen (Standard `;` für Excel Schweiz/DE), CAD-Massstab, Text und Flächen übernehmen, Farben beim Nachzeichnen.
+
+### PDF → DXF
+
+- Liest die echten Vektoren einer PDF aus CAD- und Zeichenprogrammen: Linien, Polylinien, Kurven (als feine Polylinie), Rechtecke und Texte mit Höhe und Drehung. Linienfarben werden zu CAD-Farben.
+- Einheit Millimeter. Mit **Massstab 1:x** wird ein Plan in echte Masse umgerechnet (1:100 → eine 70.6 mm lange Linie wird 7056 mm).
+- Mehrseitige PDF → eine DXF pro Seite. Format DXF R12 (ASCII), öffnet in AutoCAD, BricsCAD, LibreCAD, DraftSight, QCAD und im Lichtplaner.
+- **Scans** enthalten keine Linien, nur ein Bild. Dann zuerst PDF → PNG und danach PNG → DXF (nachzeichnen). Das Nachzeichnen erzeugt Umrisse (eine Linie wird zu einer schmalen Fläche) und ist nur so genau wie der Scan.
+
+### Browser oder Desktop
+
+| | Browser | Desktop-App |
+|---|---|---|
+| Audio/Video | ffmpeg.wasm (wird beim ersten Video geladen, ca. 30 MB), langsamer, bis ca. 1.8 GB | echtes ffmpeg, schnell, ohne Grössengrenze |
+| DOCX/Markdown/HTML → PDF | einfaches Layout (Überschriften, Absätze, Listen, Tabellen als Text) | exakt über den Chromium-Druck |
+| Speichern | Download, mehrere als ZIP | direkt in einen Ordner (wählbar in Einstellungen), nichts wird überschrieben |
+
+## Geprüft
+
+Im Browser mit `(await import('/tests/selftest.ts')).run({ media: true })` in der Konsole des Dev-Servers: jede Testdatei in jedes angebotene Format (168 Prüfungen, alle bestanden), unter anderem:
+
+| Prüfung | Ergebnis |
+|---|---|
+| PDF → DXF: Linie 100/100 → 300/100 pt | 35.278/35.278 → 105.833/35.278 mm (exakt) |
+| PDF → DXF: Kreis r = 50 pt | 17.644 mm (soll 17.639) |
+| PDF → DXF Massstab 1:100 | 7055.6 mm |
+| DXF lesen: Block gedreht (90°) eingefügt | exakt |
+| DXF lesen: Bulge-Bogen, MTEXT mit Umbruch und Umlaut, %%c → Ø | richtig |
+| SVG → DXF: Kreis, Rechteck, gedrehte Gruppe, Umlaut | auf 0.005 mm |
+| CSV mit `;`, Dezimalkomma, Anführungszeichen, Umlauten → JSON | richtig |
+| JSON → XLSX → JSON | gleiche Daten |
+| PDF + Bild zusammenfügen | 3 Seiten |
+| OBJ (6 Vierecke) → STL | 12 Dreiecke |
+
+Desktop-App mit `npm test` (26 Prüfungen, alle bestanden): MP4 → MP4/WEBM/GIF, WAV → MP3/FLAC mit echtem ffmpeg, DOCX/Markdown → PDF, Speichern ohne Überschreiben, Launcher kennt die Programme, Lichtplaner startet im eigenen Fenster (DWG-Leser und Rechen-Worker laden), zweites Starten holt das Fenster nach vorne, Konverter im eigenen Fenster, die vier Seiten im eigenen Fenster mit mitgelieferten Schriften und ohne Internet, Ordner-Vorlagen legen echte Ordner an und ergänzen nur, ungültige Namen werden abgelehnt, QR-Codes und Ordner-Vorlagen im eigenen Fenster, Schliessen meldet sich ab.
+
+Portable Version, in einen anderen Ordner kopiert und von dort gestartet: Daten landen in `Daten` daneben, mitgeliefertes ffmpeg und alle Launcher-Prüfungen laufen (13 von 13).
+
+Testdateien neu erzeugen: `npm run fixtures` (braucht Python mit Pillow).
+
+## Aufbau
+
+```
+src/suite/        Launcher (Bibliothek), Design (hell/dunkel), Einstellungen, Programmliste, Browser/Desktop-Weiche
+src/modules/      ein Ordner pro eingebautem Programm
+  convert/engine/ image, media, docs, data, cad, model3d
+programs/lux/     mitgelieferter Lichtplaner (von npm run sync:lux, nicht im Git)
+electron/         Launcher und Programmfenster, portabler Datenordner, ffmpeg, Speichern, HTML → PDF
+scripts/          sync-lux (Lichtplaner holen), make-portable (USB-Ordner und ZIP)
+```
+
+Ein neues Programm: Ordner unter `src/modules/` anlegen und in `src/suite/modules.tsx` eintragen (Name, Symbol, Farbe des Covers, Funktionen). Ein eigenständiges Programm wie der Lichtplaner kommt nach `programs/<id>/` und wird in `electron/main.cjs` bei `PROGRAMS` eingetragen.
+
+## Noch nicht
+
+- DWG lesen (geplant mit libredwg, wie im Lichtplaner), DXF → DXF in anderer Version
+- HEIC (iPhone-Fotos), RAW-Fotos, PowerPoint, ODT
+- PDF → Word
+- Bilder nachzeichnen ist für Strichzeichnungen gedacht, nicht für Fotos
+- Lichtplaner im Browser (braucht Ersatz für Öffnen/Speichern/Bibliothek ohne Desktop)
+- `.lpj`-Dateien per Doppelklick in der Suite öffnen (geht weiterhin mit dem eigenständigen Lichtplaner)
+
+Lizenz GPL-3.0-or-later.

@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beleuchtungsplaner</title>
+<style>
+/* VOICE work tool for an apprentice electrical planner: exact, calm, dense; sister of the Elektroplaner-Toolbox
+   IDEA a lighting plan: top view of the room with luminaires to scale, the light pool drawn as a false-colour map, rooms switched like breakers on a DIN rail
+   PICTURE the room plan: illuminance map, luminaire symbols, dimension chains for wall and luminaire spacing
+   COLOUR white ground, RAL 7035 board band, brown accent, a warm light ramp (slate to lamp yellow to white) for illuminance, green ok, red not ok
+   TYPE Barlow Semi Condensed + Barlow
+   LAYOUT laptop: board band with room modules; inputs left (360px), plan and result right; all-rooms table full width below; phone: result and plan first, inputs below, slim result bar */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#131517);--ink:light-dark(#15171a,#e8e9e6);--mute:light-dark(#555b63,#a3a8ae);--panel:light-dark(#f3f3f0,#1c1f22);--line:light-dark(#cfd0cb,#3a3e43);--board:light-dark(#d5d6d1,#23262a);--mod:light-dark(#fbfbf9,#2e3236);--steel:light-dark(#a9aba6,#4a4e53);--brown:light-dark(#8a4a1d,#e0965f);--blue:light-dark(#1b5ac2,#7aa8f4);--ok:light-dark(#1d7a39,#62d18a);--bad:light-dark(#c01628,#ff7474)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(22px,3vw,40px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin-inline:auto}
+header{background:var(--board);padding-bottom:0}
+h1{font:700 clamp(32px,4.4vw,46px)/1.05 "Barlow Semi Condensed","Arial Narrow",sans-serif;letter-spacing:-.02em;margin:0 0 8px}
+.intro{margin:0 0 6px;max-width:64ch;color:var(--mute)}
+.sample{margin:0 0 14px;font-size:14px;color:var(--mute)}
+.rail{display:flex;flex-wrap:wrap;gap:8px;padding:14px 0 18px;background:linear-gradient(transparent 46%,var(--steel) 46%,var(--steel) 54%,transparent 54%)}
+.mod{flex:0 1 210px;display:grid;grid-template-columns:auto 1fr;gap:12px;align-items:center;min-height:64px;padding:10px 14px;background:var(--mod);color:var(--ink);border:1px solid var(--line);border-radius:6px;font:600 17px/1.15 "Barlow Semi Condensed",sans-serif;text-align:left;cursor:pointer;box-shadow:0 2px 0 var(--steel)}
+.mod small{display:block;font:500 13px/1.3 Barlow,sans-serif;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mod span:last-child{overflow:hidden}
+.mod b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mod:hover{border-color:var(--steel)}
+.mod.add{grid-template-columns:1fr;white-space:nowrap;border-style:dashed;background:transparent;box-shadow:none;color:var(--mute);flex-basis:150px;text-align:center}
+.mod.add:hover{color:var(--ink)}
+button:focus-visible,input:focus-visible,select:focus-visible,tr:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.lev{width:16px;height:34px;border-radius:4px;background:var(--panel);border:1px solid var(--line);position:relative}
+.lev::after{content:"";position:absolute;left:2px;right:2px;bottom:2px;height:13px;border-radius:2px;background:var(--steel);transition:all .18s}
+.mod[aria-pressed=true]{border-color:var(--brown);box-shadow:0 2px 0 var(--brown)}
+.mod[aria-pressed=true] .lev::after{bottom:17px;background:var(--brown)}
+.tool{display:grid;grid-template-columns:minmax(0,360px) minmax(0,1fr);gap:clamp(20px,3vw,44px);align-items:start}
+.in{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px;display:grid;gap:12px}
+h2{font:600 22px/1.1 "Barlow Semi Condensed",sans-serif;margin:0}
+h3{font:600 19px/1.2 "Barlow Semi Condensed",sans-serif;margin:26px 0 10px}
+.in h3{margin:8px 0 0;font-size:17px;color:var(--mute)}
+.f{display:grid;gap:4px}
+.f[hidden]{display:none}
+.f>span:first-child{font-size:14px;color:var(--mute)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+input,select{width:100%;height:44px;font:16px Barlow,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:0 10px}
+input:disabled{opacity:.6}
+.uw{position:relative;display:block}
+.uw input{padding-right:3em}
+.three .uw input{padding-right:1.9em;padding-left:8px}
+.uw i{position:absolute;right:10px;top:50%;transform:translateY(-50%);font-style:normal;color:var(--mute);pointer-events:none;white-space:nowrap}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+.btn{min-height:44px;padding:0 16px;font:600 15px Barlow,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;cursor:pointer}
+.btn:hover{border-color:var(--steel)}
+.btn:disabled{opacity:.45;cursor:default}
+.lab{margin:0;color:var(--mute);font-size:15px}
+.head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 24px;align-items:end}
+.big{font:700 clamp(44px,7vw,76px)/1 "Barlow Semi Condensed","Arial Narrow",sans-serif;letter-spacing:-.02em;margin:4px 0 8px;white-space:nowrap}
+.subl{margin:0 0 10px;font-size:17px}
+.verdict{margin:0;padding-left:16px;position:relative;font-weight:500}
+.verdict::before{content:"";position:absolute;left:0;top:.45em;width:9px;height:9px;border-radius:50%;background:var(--steel)}
+.verdict.ok{color:var(--ok)}.verdict.ok::before{background:var(--ok)}
+.verdict.bad{color:var(--bad)}.verdict.bad::before{background:var(--bad)}
+.fig{position:relative;margin-top:18px;height:380px}
+.fig>canvas,.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:14px Barlow,sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+.scale{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;align-items:center;font-size:14px;color:var(--mute);margin-top:10px}
+.ramp{height:12px;border-radius:2px;background:linear-gradient(90deg,#1f2a36 0%,#4a4f5a 35.7%,#b88a3c 57.1%,#f2c14e 71.4%,#fff1c4 100%)}
+.ticks{grid-column:2;position:relative;height:1.4em;font-variant-numeric:tabular-nums}
+.ticks span{position:absolute;top:0;transform:translateX(-50%);white-space:nowrap}
+.ticks span:first-child{transform:none}.ticks span:last-child{transform:translateX(-100%)}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:2px;margin-top:22px;background:var(--line);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.figs div{background:var(--bg);padding:10px 12px}
+.figs span{display:block;font-size:13px;color:var(--mute)}
+.figs b{font:600 21px/1.2 "Barlow Semi Condensed",sans-serif;white-space:nowrap}
+.way ol{margin:0;padding-left:1.4em;display:grid;gap:6px}
+.way li{overflow-wrap:anywhere}
+.wayh{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{font-weight:600;color:var(--mute);font-size:14px}
+th:first-child,td:first-child,th:nth-child(4),td:nth-child(4){text-align:left}
+td{font-variant-numeric:tabular-nums}
+tbody tr{cursor:pointer}
+tbody tr:hover td{background:var(--panel)}
+tr.cur td{background:color-mix(in srgb,var(--brown) 13%,transparent);font-weight:600}
+tfoot td{font-weight:600;border-bottom:0;border-top:2px solid var(--ink)}
+td.bad{color:var(--bad)}
+.all{margin-top:36px}
+footer{margin-top:40px;background:var(--board);font-size:15px;color:var(--mute)}
+footer p{margin:0 0 10px;max-width:82ch}
+#undo{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);display:flex;gap:14px;align-items:center;padding:8px 8px 8px 16px;background:var(--ink);color:var(--bg);border-radius:8px;z-index:6}
+#undo[hidden]{display:none}
+#undo button{min-height:40px;padding:0 14px;font:600 15px Barlow,sans-serif;border:0;border-radius:6px;background:var(--bg);color:var(--ink);cursor:pointer}
+#mini{display:none}
+@media(max-width:760px){.tool{grid-template-columns:minmax(0,1fr)}.out{order:-1}.rail{background:none}#mini{display:block;position:fixed;left:0;right:0;bottom:0;padding:12px 16px;background:var(--ink);color:var(--bg);font:600 16px/1.3 "Barlow Semi Condensed",sans-serif;z-index:5}body{padding-bottom:52px}#undo{bottom:62px}}
+@media(max-width:600px){.mod{flex:1 1 44%}table{font-size:13px}th,td{padding:6px 5px}.three{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){.lev::after{transition:none}}
+</style>
+<link rel="stylesheet" href="../fonts/fonts.css">
+</head>
+<body>
+<header class="band">
+  <div class="wrap">
+    <h1>Beleuchtungsplaner</h1>
+    <p class="intro">Raum eingeben, Leuchte wählen: Der Planer berechnet nach dem Wirkungsgradverfahren die nötige Anzahl Leuchten, ordnet sie an und bestimmt die Abstände zur Wand und untereinander.</p>
+    <p class="sample">Die vier Räume sind Beispiele. Ändere sie oder füge eigene hinzu.</p>
+    <nav class="rail" id="rail" aria-label="Räume"></nav>
+  </div>
+</header>
+
+<main class="band" style="padding-top:28px">
+<div class="wrap">
+<section class="tool">
+  <form class="in" id="form" onsubmit="return false">
+    <h2>Raum</h2>
+    <label class="f"><span>Bezeichnung</span><input id="r-name" data-k="name" type="text" maxlength="40"></label>
+    <div class="two">
+      <label class="f"><span>Länge a</span><span class="uw"><input data-k="a" type="number" inputmode="decimal" step="any" min="0"><i>m</i></span></label>
+      <label class="f"><span>Breite b</span><span class="uw"><input data-k="b" type="number" inputmode="decimal" step="any" min="0"><i>m</i></span></label>
+    </div>
+    <div class="three">
+      <label class="f"><span>Raumhöhe</span><span class="uw"><input data-k="H" type="number" inputmode="decimal" step="any" min="0"><i>m</i></span></label>
+      <label class="f"><span>Nutzebene</span><span class="uw"><input data-k="hn" type="number" inputmode="decimal" step="any" min="0"><i>m</i></span></label>
+      <label class="f"><span>Abhängung</span><span class="uw"><input data-k="hp" type="number" inputmode="decimal" step="any" min="0"><i>m</i></span></label>
+    </div>
+    <h3>Anforderung</h3>
+    <label class="f"><span>Nutzung (Richtwerte EN 12464-1)</span><select data-k="task" id="r-task"></select></label>
+    <div class="two">
+      <label class="f"><span>Wartungswert Ēm</span><span class="uw"><input data-k="em" type="number" inputmode="decimal" step="any" min="0"><i>lx</i></span></label>
+      <label class="f"><span>Gleichmässigkeit U0</span><input data-k="u0" type="number" inputmode="decimal" step="0.05" min="0" max="1"></label>
+    </div>
+    <label class="f"><span>Reflexionsgrade</span><select data-k="refl" id="r-refl"></select></label>
+    <h3>Leuchte</h3>
+    <label class="f"><span>Typ</span><select data-k="lum" id="r-lum"></select></label>
+    <div class="two">
+      <label class="f"><span>Lichtstrom Φ</span><span class="uw"><input data-k="phi" type="number" inputmode="decimal" step="any" min="0"><i>lm</i></span></label>
+      <label class="f"><span>Leistung</span><span class="uw"><input data-k="w" type="number" inputmode="decimal" step="any" min="0"><i>W</i></span></label>
+    </div>
+    <div class="two">
+      <label class="f"><span>Wartungsfaktor</span><select data-k="mf" id="r-mf"><option value="0.9">0.9 sehr sauber</option><option value="0.8">0.8 sauber</option><option value="0.7">0.7 normal</option><option value="0.6">0.6 verschmutzt</option></select></label>
+      <label class="f"><span>η_B aus Datenblatt</span><input data-k="eta" type="number" inputmode="decimal" step="0.01" min="0" id="r-eta"></label>
+    </div>
+    <h3>Anordnung</h3>
+    <div class="three">
+      <label class="f"><span>Raster</span><select data-k="auto" id="r-auto"><option value="a">automatisch</option><option value="m">manuell</option></select></label>
+      <label class="f"><span>Reihen in a</span><input data-k="nx" id="r-nx" type="number" inputmode="numeric" step="1" min="1"></label>
+      <label class="f"><span>Reihen in b</span><input data-k="ny" id="r-ny" type="number" inputmode="numeric" step="1" min="1"></label>
+    </div>
+    <div class="acts"><button type="button" class="btn" id="dup">Raum duplizieren</button><button type="button" class="btn" id="del">Raum löschen</button></div>
+  </form>
+
+  <div class="out">
+    <div class="head">
+      <div><p class="lab" id="o-lab">Leuchten</p><p class="big" id="o-big">–</p></div>
+      <p class="subl" id="o-sub"></p>
+    </div>
+    <p class="verdict" id="o-v"></p>
+    <div class="fig" id="fig"><canvas id="cv" aria-hidden="true"></canvas><svg id="ov" role="img" aria-label="Grundriss mit Leuchten und Beleuchtungsstärke"></svg></div>
+    <div class="scale"><span>lx</span><div class="ramp"></div><div class="ticks" id="ticks"></div></div>
+    <div class="figs" id="figs"></div>
+    <div class="way"><div class="wayh"><h3>Rechenweg</h3><button type="button" class="btn" id="cpw">Kopieren</button></div><ol id="steps"></ol></div>
+  </div>
+</section>
+
+<section class="all">
+  <div class="wayh"><h3>Alle Räume</h3><button type="button" class="btn" id="cpt">Für Excel kopieren</button></div>
+  <div class="scroll"><table><thead><tr><th>Raum</th><th>Fläche</th><th>Ēm</th><th>Leuchte</th><th>Anzahl</th><th>Ē</th><th>U0</th><th>Leistung</th><th>W/m²</th></tr></thead><tbody id="tb"></tbody><tfoot id="tf"></tfoot></table></div>
+</section>
+</div>
+</main>
+
+<footer class="band">
+  <div class="wrap">
+    <p>Wirkungsgradverfahren: Ē = n · Φ · η_B · WF / A. Die Raumwirkungsgrade sind Richtwerte für direkt strahlende LED-Leuchten. Wenn du η_B aus dem Datenblatt oder aus DIALux hast, trag ihn ein. Die Lichtverteilung im Grundriss ist eine Näherung mit punktförmigen, lambertschen Leuchten, skaliert auf den mittleren Wert. U0 wird ohne 0.5 m Randzone gerechnet.</p>
+    <p>Lichtstrom und Leistung der Leuchtentypen sind typische Werte, für die Planung gilt das Datenblatt. Die Anforderungen sind Richtwerte, massgebend ist die aktuelle EN 12464-1. Deine Räume bleiben in diesem Browser gespeichert.</p>
+    <button type="button" class="btn" id="reset">Beispielräume wiederherstellen</button>
+  </div>
+</footer>
+<div id="undo" hidden><span id="undo-t"></span><button type="button" id="undo-b">Rückgängig</button></div>
+<div id="mini" aria-live="polite"></div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const num=v=>{const x=parseFloat(String(v??'').replace(',','.'));return Number.isFinite(x)?x:NaN};
+const fmt=(x,d=2)=>Number.isFinite(x)?x.toLocaleString('de-CH',{maximumFractionDigits:d}):'–';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const TASKS={buero:['Büro: Schreiben, Lesen, Bildschirm',500,.6],bespr:['Besprechungsraum',500,.6],schule:['Klassenzimmer',500,.6],zeichnen:['Technisches Zeichnen',750,.7],werk:['Werkstatt, grobe Arbeiten',300,.6],verkauf:['Verkaufsraum',300,.4],pause:['Pausenraum, Kantine',200,.4],wc:['WC, Garderobe',200,.4],treppe:['Treppe',150,.4],flur:['Flur, Verkehrsweg',100,.4],lager:['Lager',100,.4],x:['Eigener Wert',null,null]};
+const LUMS={panel:['LED-Panel 62 × 62 cm',3600,29,'q'],band:['LED-Lichtband 1.5 m',5200,38,'l'],down:['LED-Downlight Ø 20 cm',2000,17,'r'],feucht:['Feuchtraumleuchte 1.5 m',4800,36,'l'],halle:['LED-Hallenstrahler',16000,110,'h'],x:['Eigene Leuchte',null,null,'q']};
+const KS=[.6,.8,1,1.25,1.5,2,2.5,3,4,5];
+const REFL={h:['Hell: Decke 70 %, Wände 50 %, Boden 20 %',[.55,.65,.73,.8,.85,.92,.97,1,1.04,1.06]],m:['Mittel: Decke 50 %, Wände 30 %, Boden 20 %',[.47,.57,.65,.72,.77,.85,.9,.94,.98,1.01]],d:['Dunkel: Decke 30 %, Wände 10 %, Boden 10 %',[.42,.51,.59,.66,.71,.79,.84,.88,.93,.96]]};
+const fill=(id,o)=>{$(id).innerHTML=Object.entries(o).map(([k,v])=>`<option value="${k}">${v[0]}</option>`).join('')};
+fill('r-task',TASKS);fill('r-lum',LUMS);fill('r-refl',REFL);
+const uid=()=>'r'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const SAMPLE=()=>[
+ {id:uid(),name:'Büro 2.12',a:'6',b:'4.5',H:'2.8',hn:'0.75',hp:'0',task:'buero',em:'500',u0:'0.6',refl:'h',lum:'panel',phi:'3600',w:'29',mf:'0.8',eta:'',auto:'a',nx:'',ny:''},
+ {id:uid(),name:'Besprechung 2.14',a:'5',b:'4',H:'2.8',hn:'0.75',hp:'0',task:'bespr',em:'500',u0:'0.6',refl:'h',lum:'down',phi:'2000',w:'17',mf:'0.8',eta:'',auto:'a',nx:'',ny:''},
+ {id:uid(),name:'Korridor 2. OG',a:'14',b:'1.8',H:'2.6',hn:'0',hp:'0',task:'flur',em:'100',u0:'0.4',refl:'m',lum:'down',phi:'2000',w:'17',mf:'0.8',eta:'',auto:'a',nx:'',ny:''},
+ {id:uid(),name:'Lager UG',a:'8',b:'6',H:'3.5',hn:'0',hp:'0',task:'lager',em:'100',u0:'0.4',refl:'m',lum:'feucht',phi:'4800',w:'36',mf:'0.7',eta:'',auto:'a',nx:'',ny:''}];
+const KEY='beleuchtungsplaner-v1';
+let S;
+try{S=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){S=null}
+if(!S||!Array.isArray(S.rooms)||!S.rooms.length)S={rooms:SAMPLE(),cur:null};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const room=()=>S.rooms.find(r=>r.id===S.cur)||S.rooms[0];
+if(!S.rooms.some(r=>r.id===S.cur))S.cur=S.rooms[0].id;
+
+const interp=(v,k)=>{if(k<=KS[0])return v[0];for(let i=1;i<KS.length;i++)if(k<=KS[i])return v[i-1]+(v[i]-v[i-1])*(k-KS[i-1])/(KS[i]-KS[i-1]);return v[v.length-1]};
+const grid=(n,a,b)=>{let best=null;for(let nx=1;nx<=40;nx++){const ny=Math.max(1,Math.ceil(n/nx)),sc=nx*ny+2.5*Math.abs(Math.log((a/nx)/(b/ny)));if(!best||sc<best.sc)best={nx,ny,sc}}return best};
+
+function calc(r){
+  const a=num(r.a),b=num(r.b),H=num(r.H),hn=num(r.hn)||0,hp=num(r.hp)||0,em=num(r.em),u0=num(r.u0),phi=num(r.phi),w=num(r.w),mf=num(r.mf),eo=num(r.eta);
+  const h=H-hn-hp;
+  if(!(a>0&&b>0))return{err:'Länge und Breite eingeben.'};
+  if(!(h>0))return{err:'Die Leuchten müssen über der Nutzebene hängen: Raumhöhe minus Nutzebene minus Abhängung muss grösser als 0 sein.'};
+  if(!(em>0&&phi>0&&mf>0))return{err:'Beleuchtungsstärke und Lichtstrom eingeben.'};
+  const A=a*b,k=A/(h*(a+b)),etaT=interp(REFL[r.refl]?.[1]||REFL.h[1],k),eta=eo>0?eo:etaT;
+  const n=Math.max(1,Math.ceil(em*A/(phi*eta*mf)-1e-9));
+  let nx,ny;
+  if(r.auto==='m'){nx=Math.max(1,Math.round(num(r.nx))||1);ny=Math.max(1,Math.round(num(r.ny))||1)}else({nx,ny}=grid(n,a,b));
+  nx=Math.min(nx,60);ny=Math.min(ny,60);
+  const N=nx*ny,E=N*phi*eta*mf/A,P=N*(w>0?w:0);
+  const c=Math.max(a,b)/90,cols=Math.max(1,Math.ceil(a/c)),rows=Math.max(1,Math.ceil(b/c)),cw=a/cols,ch=b/rows,h2=h*h;
+  const xs=Array.from({length:nx},(_,i)=>(i+.5)*a/nx),ys=Array.from({length:ny},(_,j)=>(j+.5)*b/ny);
+  const m=new Float32Array(cols*rows);let sum=0;
+  for(let j=0;j<rows;j++){const py=(j+.5)*ch;for(let i=0;i<cols;i++){const px=(i+.5)*cw;let e=0;for(const x of xs){const dx2=(px-x)**2;for(const y of ys){const d2=dx2+(py-y)**2+h2;e+=h2/(d2*d2)}}m[j*cols+i]=e;sum+=e}}
+  const f=E/(sum/(cols*rows)),bd=a>1.5&&b>1.5?.5:0;
+  let mn=Infinity,ts=0,tc=0;
+  for(let j=0;j<rows;j++){const py=(j+.5)*ch;for(let i=0;i<cols;i++){const px=(i+.5)*cw,v=m[j*cols+i]*=f;if(px>=bd&&px<=a-bd&&py>=bd&&py<=b-bd){mn=Math.min(mn,v);ts+=v;tc++}}}
+  const U0=tc?mn/(ts/tc):NaN;
+  return{a,b,h,H,hn,hp,A,k,etaT,eta,eo,mf,em,u0,phi,w,n,nx,ny,N,E,P,pd:P/A,pd100:E>0?P/A/(E/100):NaN,U0,Emin:mn,m,cols,rows,xs,ys,bd,ok:E>=em-1e-9&&(!(u0>0)||U0>=u0)};
+}
+
+const STOPS=[[0,[31,42,54]],[.5,[74,79,90]],[.8,[184,138,60]],[1,[242,193,78]],[1.4,[255,241,196]]];
+const heat=t=>{t=Math.max(0,Math.min(1.4,t));for(let i=1;i<STOPS.length;i++)if(t<=STOPS[i][0]){const[a0,c0]=STOPS[i-1],[a1,c1]=STOPS[i],u=(t-a0)/(a1-a0);return`rgb(${c0.map((c,j)=>Math.round(c+(c1[j]-c)*u)).join(',')})`}return'rgb(255,241,196)'};
+
+let R=null;
+function draw(){
+  const fig=$('fig'),cv=$('cv'),ov=$('ov'),W=fig.clientWidth;
+  if(!W)return;
+  if(!R||R.err){cv.width=1;cv.height=1;ov.innerHTML='';return}
+  const H=Math.round(Math.min(540,Math.max(110,(W-74)*R.b/R.a+48)));
+  if(Math.abs(fig.clientHeight-H)>1)fig.style.height=H+'px';
+  const mt=34,mr=64,mb=10,ml=10,sc=Math.min((W-ml-mr)/R.a,(H-mt-mb)/R.b),x0=ml+((W-ml-mr)-R.a*sc)/2,y0=mt;
+  const dpr=window.devicePixelRatio||1;cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);
+  const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);
+  const cw=R.a/R.cols*sc,ch=R.b/R.rows*sc;
+  for(let j=0;j<R.rows;j++)for(let i=0;i<R.cols;i++){g.fillStyle=heat(R.m[j*R.cols+i]/R.em);g.fillRect(x0+i*cw,y0+j*ch,cw+.6,ch+.6)}
+  const X=x=>x0+x*sc,Y=y=>y0+y*sc,shape=room().lum==='x'?'q':LUMS[room().lum][3];
+  let s=`<rect x="${X(0)}" y="${Y(0)}" width="${R.a*sc}" height="${R.b*sc}" fill="none" stroke="var(--ink)" stroke-width="2.5"/>`;
+  if(R.bd)s+=`<rect x="${X(R.bd)}" y="${Y(R.bd)}" width="${(R.a-2*R.bd)*sc}" height="${(R.b-2*R.bd)*sc}" fill="none" stroke="#fff" stroke-opacity=".55" stroke-dasharray="4 4"/>`;
+  const along=R.a>=R.b;
+  for(const x of R.xs)for(const y of R.ys){
+    if(shape==='l'){const L=Math.max(1.5*sc,14),T=Math.max(.16*sc,5),w=along?L:T,h=along?T:L;s+=`<rect x="${X(x)-w/2}" y="${Y(y)-h/2}" width="${w}" height="${h}" rx="2" fill="#fffdf2" stroke="#15171a" stroke-width="1.5"/>`}
+    else if(shape==='q'){const L=Math.max(.62*sc,10);s+=`<rect x="${X(x)-L/2}" y="${Y(y)-L/2}" width="${L}" height="${L}" fill="#fffdf2" stroke="#15171a" stroke-width="1.5"/><path d="M${X(x)-L/2} ${Y(y)-L/2}L${X(x)+L/2} ${Y(y)+L/2}M${X(x)+L/2} ${Y(y)-L/2}L${X(x)-L/2} ${Y(y)+L/2}" stroke="#15171a" stroke-width="1"/>`}
+    else{const r=Math.max((shape==='h'?.25:.1)*sc,5);s+=`<circle cx="${X(x)}" cy="${Y(y)}" r="${r}" fill="#fffdf2" stroke="#15171a" stroke-width="1.5"/><circle cx="${X(x)}" cy="${Y(y)}" r="${r*.4}" fill="#15171a"/>`}
+  }
+  const cy=Y(0)-14,px=[0,...R.xs,R.a];
+  s+=`<line x1="${X(0)}" x2="${X(R.a)}" y1="${cy}" y2="${cy}" stroke="var(--mute)"/>`+px.map(x=>`<line x1="${X(x)}" x2="${X(x)}" y1="${cy-5}" y2="${cy+5}" stroke="var(--mute)"/>`).join('');
+  [[0,R.xs[0]],[R.xs[0],R.xs[1]]].forEach(([p,q])=>{if(q!=null&&(q-p)*sc>38)s+=`<text x="${(X(p)+X(q))/2}" y="${cy-6}" text-anchor="middle">${fmt(q-p,2)}</text>`});
+  const cx=X(R.a)+14,py=[0,...R.ys,R.b];
+  s+=`<line x1="${cx}" x2="${cx}" y1="${Y(0)}" y2="${Y(R.b)}" stroke="var(--mute)"/>`+py.map(y=>`<line x1="${cx-5}" x2="${cx+5}" y1="${Y(y)}" y2="${Y(y)}" stroke="var(--mute)"/>`).join('');
+  [[0,R.ys[0]],[R.ys[0],R.ys[1]]].forEach(([p,q])=>{if(q!=null&&(q-p)*sc>20)s+=`<text x="${cx+8}" y="${(Y(p)+Y(q))/2+5}">${fmt(q-p,2)}</text>`});
+  ov.innerHTML=s;
+}
+const roF=new ResizeObserver(()=>draw());roF.observe($('fig'));
+
+const setForm=()=>{const r=room();document.querySelectorAll('#form [data-k]').forEach(el=>{el.value=r[el.dataset.k]??''})};
+const steps=[];
+function render(){
+  const r=room();R=calc(r);
+  const auto=r.auto!=='m';$('r-nx').disabled=auto;$('r-ny').disabled=auto;
+  if(auto&&!R.err){$('r-nx').value=R.nx;$('r-ny').value=R.ny}
+  $('r-eta').placeholder=R.err?'':'Richtwert '+fmt(R.etaT,2);
+  $('del').disabled=S.rooms.length<2;
+  if(R.err){$('o-big').textContent='–';$('o-sub').textContent='';const v=$('o-v');v.className='verdict bad';v.textContent=R.err;$('figs').innerHTML='';$('steps').innerHTML='';$('ticks').innerHTML='';$('mini').textContent=R.err;draw();renderAll();return}
+  $('o-big').textContent=`${R.N} Leuchten`;
+  $('o-sub').innerHTML=`Anordnung ${R.nx} × ${R.ny}, Ē = <b>${fmt(R.E,0)} lx</b><br>gefordert ${fmt(R.em,0)} lx`;
+  const v=$('o-v'),uok=!(R.u0>0)||R.U0>=R.u0;
+  v.className='verdict '+(R.ok?'ok':'bad');
+  v.textContent=R.E<R.em?`Zu wenig Licht: Ē liegt unter ${fmt(R.em,0)} lx. Mindestens ${R.n} Leuchten nötig.`:!uok?`Ē reicht, aber die Gleichmässigkeit U0 = ${fmt(R.U0,2)} liegt unter ${fmt(R.u0,2)}. Leuchten enger setzen oder eine Reihe mehr.`:`Erfüllt: Ē ≥ ${fmt(R.em,0)} lx und U0 = ${fmt(R.U0,2)}${R.u0>0?' ≥ '+fmt(R.u0,2):''}.`;
+  $('ticks').innerHTML=[0,.5,1,1.4].map(t=>`<span style="left:${(t/1.4*100).toFixed(1)}%">${fmt(R.em*t,0)}</span>`).join('');
+  const dx=R.a/R.nx,dy=R.b/R.ny;
+  $('figs').innerHTML=[['Wandabstand in a',fmt(dx/2,2)+' m'],['Leuchtenabstand in a',R.nx>1?fmt(dx,2)+' m':'–'],['Wandabstand in b',fmt(dy/2,2)+' m'],['Leuchtenabstand in b',R.ny>1?fmt(dy,2)+' m':'–'],['Raumindex k',fmt(R.k,2)],['η_B',fmt(R.eta,2)],['Gleichmässigkeit U0',fmt(R.U0,2)],['Ē min. (Näherung)',fmt(R.Emin,0)+' lx'],['Anschlussleistung',fmt(R.P,0)+' W'],['Leistungsdichte',fmt(R.pd,1)+' W/m²'],['Je 100 lx',fmt(R.pd100,2)+' W/m²'],['Abstand / Höhe',fmt(Math.max(R.nx>1?dx:0,R.ny>1?dy:0)/R.h,2)]].map(([l,x])=>`<div><span>${l}</span><b>${x}</b></div>`).join('');
+  steps.length=0;
+  steps.push(`A = a · b = ${fmt(R.a,2)} m · ${fmt(R.b,2)} m = ${fmt(R.A,2)} m²`,
+    `h = Raumhöhe − Nutzebene − Abhängung = ${fmt(R.H,2)} − ${fmt(R.hn,2)} − ${fmt(R.hp,2)} = ${fmt(R.h,2)} m`,
+    `k = a · b / (h · (a + b)) = ${fmt(R.A,2)} / (${fmt(R.h,2)} · ${fmt(R.a+R.b,2)}) = ${fmt(R.k,2)}`,
+    R.eo>0?`η_B = ${fmt(R.eta,2)} (aus Datenblatt; Richtwert wäre ${fmt(R.etaT,2)})`:`η_B = ${fmt(R.eta,2)} (Richtwert für k = ${fmt(R.k,2)}, ${REFL[r.refl][0].split(':')[0].toLowerCase()})`,
+    `n = Ēm · A / (Φ · η_B · WF) = ${fmt(R.em,0)} · ${fmt(R.A,2)} / (${fmt(R.phi,0)} · ${fmt(R.eta,2)} · ${fmt(R.mf,2)}) = ${fmt(R.em*R.A/(R.phi*R.eta*R.mf),2)}, aufgerundet ${R.n}`,
+    `Anordnung ${R.nx} × ${R.ny} = ${R.N} Leuchten, Abstand in a ${fmt(dx,2)} m (Wand ${fmt(dx/2,2)} m), in b ${fmt(dy,2)} m (Wand ${fmt(dy/2,2)} m)`,
+    `Ē = N · Φ · η_B · WF / A = ${R.N} · ${fmt(R.phi,0)} · ${fmt(R.eta,2)} · ${fmt(R.mf,2)} / ${fmt(R.A,2)} = ${fmt(R.E,0)} lx`,
+    `P = ${R.N} · ${fmt(R.w,1)} W = ${fmt(R.P,0)} W, ${fmt(R.pd,1)} W/m²`);
+  $('steps').innerHTML=steps.map(x=>`<li>${esc(x)}</li>`).join('');
+  $('mini').textContent=`${R.N} Leuchten, Ē ${fmt(R.E,0)} lx, U0 ${fmt(R.U0,2)}`;
+  draw();renderAll();
+}
+function renderAll(){
+  let tA=0,tN=0,tP=0;
+  $('rail').innerHTML=S.rooms.map(r=>{const c=r.id===S.cur&&R?R:calc(r);return`<button class="mod" type="button" data-id="${esc(r.id)}" aria-pressed="${r.id===S.cur}"><span class="lev"></span><span><small>${c.err?'unvollständig':`${fmt(c.a,2)} × ${fmt(c.b,2)} m, ${c.N} Leuchten`}</small><b>${esc(r.name||'Ohne Namen')}</b></span></button>`}).join('')+'<button class="mod add" type="button" id="add">+ Raum hinzufügen</button>';
+  $('tb').innerHTML=S.rooms.map(r=>{const c=r.id===S.cur&&R?R:calc(r);if(!c.err){tA+=c.A;tN+=c.N;tP+=c.P}const lum=LUMS[r.lum]?.[0]||'';return c.err?`<tr data-id="${esc(r.id)}" tabindex="0" class="${r.id===S.cur?'cur':''}"><td>${esc(r.name)}</td><td colspan="8" style="text-align:left">${esc(c.err)}</td></tr>`:`<tr data-id="${esc(r.id)}" tabindex="0" class="${r.id===S.cur?'cur':''}"><td>${esc(r.name)}</td><td>${fmt(c.A,1)} m²</td><td>${fmt(c.em,0)} lx</td><td>${esc(lum)}</td><td>${c.N}</td><td class="${c.E<c.em?'bad':''}">${fmt(c.E,0)} lx</td><td class="${c.u0>0&&c.U0<c.u0?'bad':''}">${fmt(c.U0,2)}</td><td>${fmt(c.P,0)} W</td><td>${fmt(c.pd,1)}</td></tr>`}).join('');
+  $('tf').innerHTML=`<tr><td>Total</td><td>${fmt(tA,1)} m²</td><td></td><td></td><td>${tN}</td><td></td><td></td><td>${fmt(tP,0)} W</td><td>${tA?fmt(tP/tA,1):'–'}</td></tr>`;
+}
+
+const select=id=>{S.cur=id;save();setForm();render()};
+$('form').addEventListener('input',e=>{
+  const el=e.target,k=el.dataset.k;if(!k)return;
+  const r=room();r[k]=el.value;
+  if(k==='task'&&TASKS[el.value][1]!=null){r.em=String(TASKS[el.value][1]);r.u0=String(TASKS[el.value][2]);setForm()}
+  if(k==='lum'&&LUMS[el.value][1]!=null){r.phi=String(LUMS[el.value][1]);r.w=String(LUMS[el.value][2]);setForm()}
+  if(k==='em'||k==='u0'){r.task='x';$('r-task').value='x'}
+  if(k==='phi'||k==='w'){r.lum='x';$('r-lum').value='x'}
+  if(k==='auto'&&el.value==='m'&&R&&!R.err){r.nx=String(R.nx);r.ny=String(R.ny)}
+  save();render();
+});
+$('rail').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='add'){const n={...room(),id:uid(),name:'Raum '+(S.rooms.length+1),auto:'a',nx:'',ny:''};S.rooms.push(n);select(n.id);$('r-name').focus();$('r-name').select()}else select(b.dataset.id)});
+$('tb').addEventListener('click',e=>{const t=e.target.closest('tr[data-id]');if(t)select(t.dataset.id)});
+$('tb').addEventListener('keydown',e=>{const t=e.target.closest('tr[data-id]');if(t&&(e.key==='Enter'||e.key===' ')){e.preventDefault();select(t.dataset.id)}});
+$('dup').addEventListener('click',()=>{const r=room(),i=S.rooms.indexOf(r),n={...r,id:uid(),name:r.name+' (Kopie)'};S.rooms.splice(i+1,0,n);select(n.id)});
+let undoT=null,last=null;
+$('del').addEventListener('click',()=>{if(S.rooms.length<2)return;const r=room(),i=S.rooms.indexOf(r);last={r,i};S.rooms.splice(i,1);select(S.rooms[Math.max(0,i-1)].id);$('undo-t').textContent=`„${r.name}“ gelöscht.`;$('undo').hidden=false;clearTimeout(undoT);undoT=setTimeout(()=>{$('undo').hidden=true},7000)});
+$('undo-b').addEventListener('click',()=>{if(!last)return;S.rooms.splice(last.i,0,last.r);$('undo').hidden=true;select(last.r.id);last=null});
+$('reset').addEventListener('click',()=>{S={rooms:SAMPLE(),cur:null};S.cur=S.rooms[0].id;select(S.cur)});
+const flash=(b,ok)=>{const t=b.textContent;b.textContent=ok?'Kopiert':'Nicht möglich';setTimeout(()=>{b.textContent=t},1600)};
+$('cpw').addEventListener('click',async e=>{const b=e.currentTarget;try{await navigator.clipboard.writeText(`${room().name}\n`+steps.join('\n'));flash(b,true)}catch(x){flash(b,false)}});
+$('cpt').addEventListener('click',async e=>{const b=e.currentTarget;const rows=[['Raum','Fläche m²','Em lx','Leuchte','Anzahl','E lx','U0','Leistung W','W/m²'].join('\t'),...S.rooms.map(r=>{const c=calc(r);return c.err?r.name:[r.name,c.A.toFixed(2),c.em,LUMS[r.lum]?.[0]||'',c.N,c.E.toFixed(0),c.U0.toFixed(2),c.P.toFixed(0),c.pd.toFixed(1)].join('\t')})];try{await navigator.clipboard.writeText(rows.join('\n'));flash(b,true)}catch(x){flash(b,false)}});
+setForm();render();
+}
+</script>
+</body>
+</html>

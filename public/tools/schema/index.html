@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Schema-Generator</title>
+<style>
+/* VOICE work tool for an apprentice electrical planner: exact, calm; sister of the Toolbox and the Beleuchtungsplaner
+   IDEA a drawing sheet with title block: typed circuit list in, single-line distribution schema and a DIN-rail layout out, like a planner's sheet and the board itself
+   PICTURE the single-line Prinzipschema (busbar, FI groups, breakers, cables, vertical circuit names, Schriftfeld), then the front view of the DIN rails
+   COLOUR white sheet, black linework, RAL 7035 board band, brown accent, FI devices tinted blue, red for warnings
+   TYPE Barlow Semi Condensed + Barlow
+   LAYOUT laptop: circuit list left (380px), schema right in a scrolling sheet; below, DIN-rail view beside material list, then steps and terminal plan; phone: one column, input first */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#131517);--ink:light-dark(#15171a,#e8e9e6);--mute:light-dark(#555b63,#a3a8ae);--panel:light-dark(#f3f3f0,#1c1f22);--line:light-dark(#cfd0cb,#3a3e43);--board:light-dark(#d5d6d1,#23262a);--steel:light-dark(#a9aba6,#4a4e53);--brown:light-dark(#8a4a1d,#e0965f);--blue:light-dark(#1b5ac2,#7aa8f4);--ok:light-dark(#1d7a39,#62d18a);--bad:light-dark(#c01628,#ff7474)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(22px,3vw,40px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin-inline:auto}
+header{background:var(--board)}
+h1{font:700 clamp(32px,4.4vw,46px)/1.05 "Barlow Semi Condensed","Arial Narrow",sans-serif;letter-spacing:-.02em;margin:0 0 8px}
+.intro{margin:0;max-width:70ch;color:var(--mute)}
+h2{font:600 22px/1.1 "Barlow Semi Condensed",sans-serif;margin:0}
+h3{font:600 19px/1.2 "Barlow Semi Condensed",sans-serif;margin:30px 0 10px}
+.tool{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:start}
+.in{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px;display:grid;gap:12px}
+.f{display:grid;gap:4px}
+.f>span:first-child{font-size:14px;color:var(--mute)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+input,select,textarea{width:100%;font:16px Barlow,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:0 10px}
+input,select{height:44px}
+textarea{min-height:360px;padding:10px;line-height:1.5;resize:vertical;font:15px/1.55 Consolas,"Cascadia Mono",Menlo,monospace}
+.chk{display:flex;gap:10px;align-items:center;min-height:40px;font-size:15px}
+.chk input{width:22px;height:22px;accent-color:var(--brown)}
+.uw{position:relative;display:block}.uw input{padding-right:2.6em}
+.uw i{position:absolute;right:10px;top:50%;transform:translateY(-50%);font-style:normal;color:var(--mute);pointer-events:none}
+.help{font-size:14px;color:var(--mute);margin:0}
+.help code{font:13px Consolas,Menlo,monospace;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:0 4px;white-space:nowrap}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.btn{min-height:44px;padding:0 16px;font:600 15px Barlow,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;cursor:pointer}
+.btn:hover{border-color:var(--steel)}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+.head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:8px 20px}
+.big{font:700 clamp(36px,5vw,56px)/1 "Barlow Semi Condensed","Arial Narrow",sans-serif;letter-spacing:-.02em;margin:4px 0 6px}
+.lab{margin:0;color:var(--mute);font-size:15px}
+.subl{margin:0;font-size:17px}
+.sheet{margin-top:16px;border:1px solid var(--line);border-radius:8px;overflow:auto;background:var(--bg);max-height:720px}
+.sheet svg{display:block}
+.warn{margin:14px 0 0;padding:0;list-style:none;display:grid;gap:6px}
+.warn li{padding-left:18px;position:relative;font-size:15px}
+.warn li::before{content:"";position:absolute;left:0;top:.5em;width:9px;height:9px;border-radius:50%;background:var(--bad)}
+.warn li.okk::before{background:var(--ok)}
+.ph{display:grid;gap:8px;margin-top:16px}
+.bar{display:grid;grid-template-columns:2.4em minmax(0,1fr) 6.5em;gap:10px;align-items:center;font-size:15px}
+.tr{height:18px;background:var(--panel);border-radius:3px;position:relative}
+.tr i{position:absolute;inset:0 auto 0 0;border-radius:3px}
+.bar b{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.lower{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:start}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{font-weight:600;color:var(--mute);font-size:14px}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+td.w{white-space:normal;min-width:12em}
+tfoot td{font-weight:600;border-top:2px solid var(--ink);border-bottom:0}
+ol.steps{margin:0;padding-left:1.5em;display:grid;gap:8px;max-width:90ch}
+ol.steps li{overflow-wrap:anywhere}
+.tag{font-weight:600;white-space:nowrap}
+footer{margin-top:40px;background:var(--board);font-size:15px;color:var(--mute)}
+footer p{margin:0 0 10px;max-width:82ch}
+@media(max-width:860px){.tool,.lower{grid-template-columns:minmax(0,1fr)}textarea{min-height:260px}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 5px}}
+</style>
+<link rel="stylesheet" href="../fonts/fonts.css">
+</head>
+<body>
+<header class="band">
+  <div class="wrap">
+    <h1>Schema-Generator</h1>
+    <p class="intro">Abgänge als Text eingeben: Daraus entstehen Prinzipschema, Hutschienenbelegung, Materialliste, Klemmenplan und eine Aufbauanleitung. Hast du ein fertiges Schema als Bild oder PDF, schick es Claude im Chat, dann bekommst du die Anleitung dazu.</p>
+  </div>
+</header>
+
+<main class="band" style="padding-top:28px">
+<div class="wrap">
+<section class="tool">
+  <form class="in" id="form" onsubmit="return false">
+    <h2>Verteiler</h2>
+    <div class="two">
+      <label class="f"><span>Projekt</span><input id="v-proj" type="text" maxlength="40" value="Beispiel EFH"></label>
+      <label class="f"><span>Verteiler</span><input id="v-name" type="text" maxlength="30" value="UV Wohnung"></label>
+    </div>
+    <div class="two">
+      <label class="f"><span>Zuleitung</span><input id="v-zul" type="text" maxlength="20" value="5x10"></label>
+      <label class="f"><span>Vorsicherung</span><span class="uw"><input id="v-vs" type="number" inputmode="numeric" min="1" value="40"><i>A</i></span></label>
+    </div>
+    <div class="two">
+      <label class="f"><span>Teilungseinheiten je Reihe</span><select id="v-te"><option value="12" selected>12 TE</option><option value="18">18 TE</option><option value="24">24 TE</option></select></label>
+      <label class="f"><span>Gezeichnet</span><input id="v-aut" type="text" maxlength="30" placeholder="Name"></label>
+    </div>
+    <label class="chk"><input id="v-hs" type="checkbox" checked> Hauptschalter (Lasttrennschalter 3P+N)</label>
+    <label class="chk"><input id="v-uess" type="checkbox" checked> Überspannungsschutz Typ 2</label>
+    <label class="f"><span>Abgänge, eine Zeile pro Abgang</span><textarea id="src" spellcheck="false"></textarea></label>
+    <p class="help">Schreib Name, Schutz, Leitung und Leistung, z. B. <code>Licht Büro, B13, 3x1.5</code> oder <code>Herd, C16 3-polig, 5x2.5, 10kW</code>. <code>FI 40A 30mA</code> startet eine FI-Gruppe, <code>ohne FI</code> beendet sie. <code>FI/LS</code> in der Zeile ergibt einen FI/LS-Schalter. <code>L1</code>, <code>L2</code>, <code>L3</code> legt die Phase fest, sonst wird verteilt. <code>gG 25A</code> steht für eine Schmelzsicherung, <code># …</code> für einen Kommentar.</p>
+    <div class="acts"><button type="button" class="btn" id="reset">Beispiel laden</button><button type="button" class="btn" id="clear">Leeren</button></div>
+  </form>
+
+  <div class="out">
+    <div class="head">
+      <div><p class="lab">Prinzipschema</p><p class="big" id="o-big">–</p></div>
+      <p class="subl" id="o-sub"></p>
+    </div>
+    <ul class="warn" id="warn"></ul>
+    <div class="sheet" id="sheet"></div>
+    <div class="acts" style="margin-top:10px"><button type="button" class="btn" id="cps">SVG-Code kopieren</button></div>
+    <div class="ph" id="ph"></div>
+  </div>
+</section>
+
+<section class="lower">
+  <div>
+    <h3>Hutschienenbelegung (Frontansicht)</h3>
+    <div class="scroll" id="rails"></div>
+  </div>
+  <div>
+    <h3>Materialliste</h3>
+    <div class="scroll"><table><thead><tr><th>Material</th><th class="n">TE</th><th class="n">Anzahl</th></tr></thead><tbody id="mat"></tbody><tfoot id="matf"></tfoot></table></div>
+    <div class="acts" style="margin-top:10px"><button type="button" class="btn" id="cpm">Für Excel kopieren</button></div>
+  </div>
+</section>
+
+<section>
+  <h3>Aufbauanleitung</h3>
+  <ol class="steps" id="steps"></ol>
+  <div class="acts" style="margin-top:12px"><button type="button" class="btn" id="cpa">Anleitung kopieren</button></div>
+  <h3>Abgangsliste und Klemmenplan</h3>
+  <div class="scroll"><table><thead><tr><th>BMK</th><th>Abgang</th><th>Schutz</th><th>FI</th><th>Phase</th><th>Klemmen -X1</th><th>Leitung</th><th class="n">Leistung</th></tr></thead><tbody id="kl"></tbody></table></div>
+  <div class="acts" style="margin-top:10px"><button type="button" class="btn" id="cpk">Für Excel kopieren</button></div>
+</section>
+</div>
+</main>
+
+<footer class="band">
+  <div class="wrap">
+    <p>Das Schema ist ein vereinfachtes einpoliges Prinzipschema. Die Phasenverteilung rechnet mit den angegebenen Leistungen, fehlende werden mit 30 % des Nennstroms geschätzt. Die Querschnittsprüfung ist ein grober Richtwert, rechne kritische Abgänge mit der Elektroplaner-Toolbox nach.</p>
+    <p>Teilungseinheiten sind typische Werte (LS 1P 1 TE, FI 4P 4 TE, FI/LS 1P+N 2 TE). Prüfe sie mit dem Katalog deines Herstellers. Massgebend sind die NIN und die Werkvorschriften. Deine Eingaben bleiben in diesem Browser gespeichert.</p>
+  </div>
+</footer>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=(x,d=1)=>Number.isFinite(x)?x.toLocaleString('de-CH',{maximumFractionDigits:d}):'–';
+const nf=s=>parseFloat(String(s).replace(',','.'));
+const SAMPLE=`# Unterverteiler Wohnung (Beispiel)
+FI 40A 30mA Typ A
+Licht Wohnen/Essen, B13, 3x1.5
+Steckdosen Wohnen, B13, 3x1.5
+Steckdosen Küche, C16, 3x2.5, 2.3kW
+Geschirrspüler, C16, 3x2.5, 2.2kW
+FI 40A 30mA Typ A
+Licht Schlafen/Bad, B13, 3x1.5
+Steckdosen Zimmer, B13, 3x1.5
+Waschmaschine, C16, 3x2.5, 2.3kW
+Tumbler, C16, 3x2.5, 2.5kW
+ohne FI
+Kochherd, C16 3-polig, 5x2.5, 10kW
+Wärmepumpe, C20 3-polig, 5x4, 7kW
+FI/LS Aussensteckdose, B13, 3x1.5`;
+const KEY='schema-generator-v1',IDS=['v-proj','v-name','v-zul','v-vs','v-te','v-aut','v-hs','v-uess','src'];
+try{const st=JSON.parse(localStorage.getItem(KEY)||'null');if(st)IDS.forEach(id=>{if(st[id]!==undefined){const el=$(id);if(el.type==='checkbox')el.checked=!!st[id];else el.value=st[id]}});else $('src').value=SAMPLE}catch(e){$('src').value=SAMPLE}
+const save=()=>{try{const o={};IDS.forEach(id=>{const el=$(id);o[id]=el.type==='checkbox'?el.checked:el.value});localStorage.setItem(KEY,JSON.stringify(o))}catch(e){}};
+
+const ACAP={1.5:13,2.5:20,4:25,6:32,10:40,16:63,25:80,35:100,50:125};
+const DEFA={6:1.5,10:1.5,13:1.5,16:2.5,20:2.5,25:4,32:6,40:10,50:16,63:16};
+
+function parse(src){
+  const blocks=[{fi:null,items:[]}],warn=[];
+  src.split(/\r?\n/).forEach((raw,ln)=>{
+    const line=raw.replace(/#.*$/,'').trim();if(!line)return;
+    const low=line.toLowerCase();
+    if(/^ohne\s*fi\b/.test(low)){blocks.push({fi:null,items:[]});return}
+    if(/^(fi|rcd)\b/.test(low)&&!/^fi\s*[\/-]\s*ls/.test(low)){
+      const In=nf((low.match(/(\d+)\s*a\b/)||[])[1])||40,mA=nf((low.match(/(\d+)\s*ma\b/)||[])[1])||30,typ=((low.match(/typ\s*(b\+|[abf])/)||[])[1]||'a').toUpperCase(),poles=/\b2\s*-?\s*p(ol(ig)?)?\b/.test(low)?2:4;
+      blocks.push({fi:{In,mA,typ,poles,ln},items:[]});return;
+    }
+    let s=' '+line+' ';const it={ln:ln+1,raw:line};
+    const cut=re=>{const m=s.match(re);if(m)s=s.replace(m[0],' ');return m};
+    it.rcbo=!!cut(/fi\s*[\/-]\s*ls|rcbo/i);
+    const cb=cut(/(\d{1,2})\s*[x×*]\s*(\d+(?:[.,]\d+)?)(\s*mm2|\s*mm²)?/i);
+    const pw=cut(/(\d+(?:[.,]\d+)?)\s*(kw|w)(?=[\s,;]|$)/i);
+    const fu=cut(/\bgg\s*(\d{1,3})\s*a?\b|\b(\d{1,3})\s*a?\s*gg\b/i);
+    const pr=fu?null:cut(/(?:^|[\s,;(])(?:ls\s*)?([bcdk])\s?(\d{1,3})\s*a?(?=[\s,;)]|$)/i);
+    const ph=cut(/\bl\s?([123])\b/i);
+    const p3=cut(/3\s*~|3\s*-?\s*pol(ig)?|\b3p\b|400\s*v|drehstrom/i),p1=cut(/1\s*~|1\s*-?\s*pol(ig)?|\b1p\b|230\s*v/i);
+    it.name=s.replace(/[,;|]+/g,' ').replace(/\s+/g,' ').trim()||'Abgang Zeile '+(ln+1);
+    it.cores=cb?+cb[1]:null;it.A=cb?nf(cb[2]):null;
+    it.P=pw?nf(pw[1])*(pw[2].toLowerCase()==='kw'?1000:1):null;
+    it.three=p3?true:p1?false:(it.cores>=4);
+    if(fu)it.prot={k:'gG',In:+(fu[1]||fu[2])};else if(pr)it.prot={k:pr[1].toUpperCase(),In:+pr[2]};else{it.prot={k:'B',In:it.three?16:13};warn.push(`Zeile ${ln+1} „${it.name}“: kein Schutzorgan angegeben, ${it.prot.k}${it.prot.In} angenommen.`)}
+    if(!cb){it.cores=it.three?5:3;it.A=DEFA[it.prot.In]||2.5;warn.push(`Zeile ${ln+1} „${it.name}“: keine Leitung angegeben, ${it.cores}×${fmt(it.A)} mm² angenommen.`)}
+    it.ph=ph?+ph[1]:null;
+    blocks[blocks.length-1].items.push(it);
+  });
+  return{blocks:blocks.filter((b,i)=>b.fi||b.items.length),warn};
+}
+
+function build(){
+  const M=parse($('src').value),hs=$('v-hs').checked,uess=$('v-uess').checked,vs=+$('v-vs').value||0,rowTE=+$('v-te').value;
+  const zc=($('v-zul').value.match(/(\d{1,2})\s*[x×*]/)||[])[1];
+  const items=[];let fn=1,xn=1;
+  M.blocks.forEach((b,bi)=>{
+    if(b.fi){b.tag='-F'+fn++;b.fi.TE=b.fi.poles}
+    b.items.forEach(it=>{it.tag='-F'+fn++;it.block=b;it.TE=it.rcbo?(it.three?4:2):it.prot.k==='gG'?(it.three?4.5:1.5):(it.three?3:1);
+      const nL=it.three?3:1,hasN=it.three?it.cores>=5:true;it.kl=[];
+      for(let i=0;i<nL;i++)it.kl.push([xn++,it.three?'L'+(i+1):'L']);if(hasN)it.kl.push([xn++,'N']);it.kl.push([xn++,'PE']);
+      it.w=it.P??(it.three?Math.sqrt(3)*400:230)*it.prot.In*.3;items.push(it)});
+  });
+  // phase balancing
+  const load=[0,0,0];
+  items.filter(i=>i.three).forEach(i=>{for(let k=0;k<3;k++)load[k]+=i.w/3});
+  M.blocks.filter(b=>b.fi&&b.fi.poles===2).forEach(b=>{const one=b.items.filter(i=>!i.three),fixed=one.find(i=>i.ph);const p=fixed?fixed.ph-1:load.indexOf(Math.min(...load));one.forEach(i=>{if(i.ph&&i.ph-1!==p)M.warn.push(`${i.tag} „${i.name}“: am 2-poligen FI ${b.tag} müssen alle Abgänge auf derselben Phase liegen.`);i.phase=p+1;load[p]+=i.w})});
+  items.filter(i=>!i.three&&i.ph&&!i.phase).forEach(i=>{i.phase=i.ph;load[i.ph-1]+=i.w});
+  items.filter(i=>!i.three&&!i.phase).sort((a,b)=>b.w-a.w).forEach(i=>{const p=load.indexOf(Math.min(...load));i.phase=p+1;load[p]+=i.w});
+  // checks
+  items.forEach(it=>{
+    if(!it.rcbo&&!it.block.fi&&/steckdose|\bsd\b|aussen|garten|steck/i.test(it.name))M.warn.push(`${it.tag} „${it.name}“: Steckdosen brauchen einen FI mit 30 mA. In eine FI-Gruppe verschieben oder FI/LS verwenden.`);
+    const cap=ACAP[it.A];if(cap&&it.prot.In>cap)M.warn.push(`${it.tag} „${it.name}“: ${it.prot.In} A auf ${fmt(it.A)} mm² ist knapp. Querschnitt mit der Toolbox prüfen.`);
+    if(it.three&&it.cores<4)M.warn.push(`${it.tag} „${it.name}“: 3-poliger Abgang mit ${it.cores}-adriger Leitung.`);
+    if(it.block.fi&&it.prot.In>it.block.fi.In)M.warn.push(`${it.tag} „${it.name}“: LS ${it.prot.In} A ist grösser als der FI ${it.block.tag} mit ${it.block.fi.In} A.`);
+    if(vs&&it.prot.In>=vs)M.warn.push(`${it.tag} „${it.name}“: ${it.prot.In} A ist nicht kleiner als die Vorsicherung ${vs} A (Selektivität).`);
+  });
+  M.blocks.forEach(b=>{if(b.fi&&vs&&b.fi.In<vs&&b.items.length>0){const sum=b.items.reduce((s,i)=>s+i.w,0);if(sum/230>b.fi.In*1.5)M.warn.push(`FI ${b.tag}: hohe Belastung, Bemessungsstrom ${b.fi.In} A prüfen.`)}});
+  return{...M,items,load,hs,uess,vs,rowTE,zc:+zc||5,proj:$('v-proj').value,name:$('v-name').value,zul:$('v-zul').value,aut:$('v-aut').value};
+}
+
+const slashes=(x,y,n,ink)=>Array.from({length:Math.min(n,5)},(_,i)=>`<line x1="${x-6}" y1="${y+i*4+4}" x2="${x+6}" y2="${y+i*4-2}" stroke="${ink}" stroke-width="1.2"/>`).join('');
+const blade=(x,y,ink)=>`<line x1="${x}" y1="${y}" x2="${x}" y2="${y+16}" stroke="${ink}" stroke-width="1.6"/><line x1="${x}" y1="${y+38}" x2="${x-12}" y2="${y+18}" stroke="${ink}" stroke-width="1.6"/><line x1="${x}" y1="${y+38}" x2="${x}" y2="${y+50}" stroke="${ink}" stroke-width="1.6"/>`;
+function sym(kind,x,y,ink,bg){
+  if(kind==='gG')return`<line x1="${x}" y1="${y}" x2="${x}" y2="${y+50}" stroke="${ink}" stroke-width="1.6"/><rect x="${x-6}" y="${y+10}" width="12" height="30" fill="${bg}" stroke="${ink}" stroke-width="1.6"/><line x1="${x}" y1="${y+10}" x2="${x}" y2="${y+40}" stroke="${ink}" stroke-width="1.2"/>`;
+  let s=blade(x,y,ink);
+  if(kind==='ls'||kind==='rcbo')s+=`<path d="M${x-4} ${y+12}l8 8M${x+4} ${y+12}l-8 8" stroke="${ink}" stroke-width="1.6"/>`;
+  if(kind==='hs')s+=`<circle cx="${x}" cy="${y+16}" r="3" fill="${bg}" stroke="${ink}" stroke-width="1.4"/>`;
+  if(kind==='fi'||kind==='rcbo')s+=`<ellipse cx="${x}" cy="${y+46}" rx="9" ry="4" fill="none" stroke="${ink}" stroke-width="1.4"/><path d="M${x-9} ${y+46}H${x-16}V${y+28}H${x-7}" fill="none" stroke="${ink}" stroke-width="1.1" stroke-dasharray="3 2"/>`;
+  return s;
+}
+function schema(R,ink,bg,mute){
+  const cw=70;let x=56;const xE=x;x+=cw;let xU=null;if(R.uess){xU=x;x+=cw}
+  R.blocks.forEach(b=>{b.x1=x;if(!b.items.length)x+=cw;b.items.forEach(it=>{it.x=x;x+=cw});b.x2=Math.max(b.x1,x-cw)});
+  const W=Math.max(x+20,440),yBus=150,ySub=250,yP=272,H=640;
+  const T=(x,y,t,o='')=>`<text x="${x}" y="${y}" fill="${ink}"${o}>${esc(t)}</text>`;
+  let s=`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="Barlow, Arial, sans-serif" font-size="13">`;
+  s+=`<rect width="${W}" height="${H}" fill="${bg}"/>`;
+  s+=T(xE+12,22,'Zuleitung '+R.zul.replace(/(\d)\s*x\s*/i,'$1×')+(/mm/.test(R.zul)?'':' mm²'))+T(xE+12,40,R.vs?'Vorsicherung '+R.vs+' A':'');
+  s+=`<line x1="${xE}" y1="8" x2="${xE}" y2="64" stroke="${ink}" stroke-width="1.6"/>`+slashes(xE,30,R.zc,ink);
+  if(R.hs)s+=sym('hs',xE,64,ink,bg)+T(xE+12,90,'-Q0')+T(xE+12,106,R.vs?R.vs+' A':'')+`<line x1="${xE}" y1="114" x2="${xE}" y2="${yBus}" stroke="${ink}" stroke-width="1.6"/>`;
+  else s+=`<line x1="${xE}" y1="64" x2="${xE}" y2="${yBus}" stroke="${ink}" stroke-width="1.6"/>`;
+  const xEnd=Math.max(xE+20,...R.items.map(i=>i.x||0),...R.blocks.map(b=>b.x2),xU||0);
+  s+=`<line x1="${xE}" y1="${yBus}" x2="${xEnd}" y2="${yBus}" stroke="${ink}" stroke-width="3.2"/>`+T(xE-44,yBus+5,'L1–L3','');
+  if(xU)s+=`<line x1="${xU}" y1="${yBus}" x2="${xU}" y2="178" stroke="${ink}" stroke-width="1.6"/><rect x="${xU-11}" y="178" width="22" height="30" fill="${bg}" stroke="${ink}" stroke-width="1.6"/><path d="M${xU-4} 184l8 9h-8l8 9" fill="none" stroke="${ink}" stroke-width="1.3"/><line x1="${xU}" y1="208" x2="${xU}" y2="226" stroke="${ink}" stroke-width="1.6"/><path d="M${xU-10} 226h20M${xU-6} 231h12M${xU-2} 236h4" stroke="${ink}" stroke-width="1.6"/>`+T(xU+16,190,'-F0')+T(xU+16,206,'ÜSS T2');
+  R.blocks.forEach(b=>{
+    if(b.fi){const xc=(b.x1+b.x2)/2;s+=`<line x1="${xc}" y1="${yBus}" x2="${xc}" y2="176" stroke="${ink}" stroke-width="1.6"/>`+sym('fi',xc,176,ink,bg)+`<line x1="${xc}" y1="226" x2="${xc}" y2="${ySub}" stroke="${ink}" stroke-width="1.6"/>`+T(xc+14,192,b.tag)+T(xc+14,207,b.fi.In+' A, '+b.fi.mA+' mA')+T(xc+14,222,'Typ '+b.fi.typ+', '+b.fi.poles+'P');
+      s+=`<line x1="${Math.min(b.x1,xc)-(b.x1===b.x2?10:0)}" y1="${ySub}" x2="${Math.max(b.x2,xc)+(b.x1===b.x2?10:0)}" y2="${ySub}" stroke="${ink}" stroke-width="2.4"/>`}
+    b.items.forEach(it=>{const x=it.x,top=b.fi?ySub:yBus;
+      s+=`<circle cx="${x}" cy="${top}" r="2.6" fill="${ink}"/><line x1="${x}" y1="${top}" x2="${x}" y2="${yP}" stroke="${ink}" stroke-width="1.6"/>`;
+      s+=sym(it.prot.k==='gG'?'gG':it.rcbo?'rcbo':'ls',x,yP,ink,bg);
+      s+=T(x+10,yP+14,it.tag,' font-weight="600"')+T(x+10,yP+30,(it.prot.k==='gG'?'gG ':it.prot.k)+it.prot.In+(it.prot.k==='gG'?' A':''))+T(x+10,yP+46,it.three?'L1–L3':'L'+it.phase);
+      s+=`<line x1="${x}" y1="${yP+50}" x2="${x}" y2="398" stroke="${ink}" stroke-width="1.6"/>`+slashes(x,338,it.cores,ink)+T(x+10,372,it.cores+'×'+fmt(it.A));
+      s+=`<circle cx="${x}" cy="402" r="4" fill="${bg}" stroke="${ink}" stroke-width="1.4"/>`;
+      const nm=it.name.length>24?it.name.slice(0,23)+'…':it.name;
+      s+=`<text transform="translate(${x-5},414) rotate(90)" fill="${ink}">${esc(nm)}</text>`;
+    });
+  });
+  const bw=330,bx=W-bw-14,by=H-96,rows=[['Projekt',R.proj],['Verteiler',R.name],['Inhalt','Prinzipschema'],['Gezeichnet',R.aut]],right=[['Datum',new Date().toLocaleDateString('de-CH')],['Blatt','1 / 1']];
+  s+=`<rect x="${bx}" y="${by}" width="${bw}" height="84" fill="${bg}" stroke="${ink}" stroke-width="1.4"/><line x1="${bx+220}" y1="${by}" x2="${bx+220}" y2="${by+84}" stroke="${ink}"/>`;
+  rows.forEach(([k,v],i)=>{s+=(i?`<line x1="${bx}" y1="${by+i*21}" x2="${bx+220}" y2="${by+i*21}" stroke="${ink}" stroke-width=".8"/>`:'')+`<text x="${bx+6}" y="${by+i*21+15}" fill="${mute}" font-size="11">${k}</text>`+T(bx+70,by+i*21+15,v||'',i===1?' font-weight="600"':'')});
+  right.forEach(([k,v],i)=>{s+=(i?`<line x1="${bx+220}" y1="${by+42}" x2="${bx+bw}" y2="${by+42}" stroke="${ink}" stroke-width=".8"/>`:'')+`<text x="${bx+226}" y="${by+i*42+15}" fill="${mute}" font-size="11">${k}</text>`+T(bx+226,by+i*42+33,v)});
+  return s+'</svg>';
+}
+
+function layout(R){
+  const devs=[];
+  if(R.hs)devs.push({tag:'-Q0',TE:4,t:'hs',lab:R.vs?R.vs+' A':'HS',g:0});
+  if(R.uess)devs.push({tag:'-F0',TE:4,t:'uess',lab:'ÜSS',g:0});
+  R.blocks.forEach((b,bi)=>{const grp=[];if(b.fi)grp.push({tag:b.tag,TE:b.fi.TE,t:'fi',lab:b.fi.In+'A '+b.fi.mA+'mA'});b.items.forEach(it=>grp.push({tag:it.tag,TE:it.TE,t:it.rcbo?'rcbo':it.prot.k==='gG'?'gg':'ls',lab:(it.prot.k==='gG'?'gG':it.prot.k)+it.prot.In}));devs.push({grp})});
+  const rows=[[]];let free=R.rowTE;
+  const put=d=>{if(d.TE>free){rows.push([]);free=R.rowTE}rows[rows.length-1].push(d);free-=d.TE};
+  devs.forEach(d=>{if(d.grp){const tot=d.grp.reduce((s,x)=>s+x.TE,0);if(tot>free&&tot<=R.rowTE&&free<R.rowTE){rows.push([]);free=R.rowTE}d.grp.forEach(put)}else put(d)});
+  const used=devs.reduce((s,d)=>s+(d.grp?d.grp.reduce((a,x)=>a+x.TE,0):d.TE),0);
+  while(rows.length<Math.ceil(used*1.2/R.rowTE))rows.push([]);
+  return{rows,used,cap:rows.length*R.rowTE};
+}
+function rails(R,L){
+  const u=Math.min(34,Math.max(26,Math.floor(560/R.rowTE))),W=R.rowTE*u+24,rh=128,H=L.rows.length*rh+8;
+  const col={hs:['#fbfbf9','#c8202f'],uess:['#e4e4e0','#6b6f75'],fi:['#e3ecfb','#2d3640'],rcbo:['#e3ecfb','#2d3640'],ls:['#fbfbf9','#2d3640'],gg:['#efefeb','#2d3640']};
+  let s=`<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Hutschienenbelegung">`;
+  L.rows.forEach((r,ri)=>{const y=ri*rh+24,used=r.reduce((a,d)=>a+d.TE,0);
+    s+=`<text x="12" y="${y-8}" style="fill:var(--mute)">Reihe ${ri+1}, ${fmt(used)} von ${R.rowTE} TE</text><rect x="6" y="${y+38}" width="${W-12}" height="10" rx="2" fill="var(--steel)"/>`;
+    let x=12;r.forEach(d=>{const w=d.TE*u-2,[f,l]=col[d.t];
+      s+=`<rect x="${x}" y="${y}" width="${w}" height="88" rx="3" fill="${f}" stroke="#15171a" stroke-width="1.2"/><rect x="${x+w/2-5}" y="${y+32}" width="10" height="20" rx="2" fill="${l}"/>`;
+      if(d.t==='fi'||d.t==='rcbo')s+=`<rect x="${x+w-14}" y="${y+6}" width="9" height="9" rx="2" fill="#ffd33d" stroke="#15171a" stroke-width=".8"/>`;
+      s+=`<text x="${x+w/2}" y="${y+19}" text-anchor="middle" style="fill:#15171a;stroke:none;font-weight:600;font-size:12px">${esc(d.tag)}</text><text x="${x+w/2}" y="${y+76}" text-anchor="middle" style="fill:#15171a;stroke:none;font-size:${d.TE<2?11:12}px">${esc(d.TE<2&&d.lab.length>4?d.lab.slice(0,4):d.lab)}</text>`;
+      x+=d.TE*u});
+    const fr=R.rowTE-used;if(fr>=1)s+=`<rect x="${x}" y="${y}" width="${fr*u-2}" height="88" rx="3" fill="none" stroke="var(--steel)" stroke-dasharray="4 4"/><text x="${x+(fr*u-2)/2}" y="${y+48}" text-anchor="middle" style="fill:var(--mute)">${fr>=2?'Reserve':''}</text>`;
+  });
+  return s+'</svg>';
+}
+
+let last=null;
+function render(){
+  const R=build();last=R;
+  const L=layout(R);
+  const n=R.items.length,nfi=R.blocks.filter(b=>b.fi).length;
+  $('o-big').textContent=`${n} Abgänge`;
+  $('o-sub').textContent=`${nfi} FI-Gruppe${nfi===1?'':'n'}, ${L.rows.length} Reihen à ${R.rowTE} TE, ${fmt(L.used)} TE belegt`;
+  $('warn').innerHTML=R.warn.length?R.warn.map(w=>`<li>${esc(w)}</li>`).join(''):'<li class="okk">Keine Auffälligkeiten gefunden.</li>';
+  $('sheet').innerHTML=schema(R,'var(--ink)','var(--bg)','var(--mute)');
+  const mx=Math.max(...R.load,1),avg=(R.load[0]+R.load[1]+R.load[2])/3;
+  $('ph').innerHTML='<p class="lab">Phasenbelastung (Leistungen ohne Angabe geschätzt)</p>'+R.load.map((v,i)=>`<div class="bar"><span>L${i+1}</span><div class="tr"><i style="width:${(v/mx*100).toFixed(1)}%;background:${['var(--brown)','#3a3d42','var(--steel)'][i]}"></i></div><b>${fmt(v/1000,2)} kW</b></div>`).join('')+`<p class="help">Grösste Abweichung vom Mittel: ${fmt(avg?Math.max(...R.load.map(v=>Math.abs(v-avg)))/avg*100:0,0)} %</p>`;
+  $('rails').innerHTML=rails(R,L);
+  // material
+  const mat=new Map(),add=(k,te,c=1)=>{const o=mat.get(k)||{te,c:0};o.c+=c;mat.set(k,o)};
+  if(R.hs)add(`Lasttrennschalter 3P+N, ≥ ${R.vs||'?'} A`,4);
+  if(R.uess)add('Überspannungsschutz Typ 2, 3+NPE',4);
+  R.blocks.forEach(b=>{if(b.fi)add(`FI-Schalter ${b.fi.poles}P, ${b.fi.In} A, ${b.fi.mA} mA, Typ ${b.fi.typ}`,b.fi.TE)});
+  R.items.forEach(it=>{const p=it.three?'3P':'1P';add(it.rcbo?`FI/LS ${it.three?'3P+N':'1P+N'} ${it.prot.k}${it.prot.In}, 30 mA`:it.prot.k==='gG'?`Sicherungselement gG ${p} ${it.prot.In} A`:`LS-Schalter ${p} ${it.prot.k}${it.prot.In}`,it.TE)});
+  const kl=new Map();R.items.forEach(it=>it.kl.forEach(([,f])=>{const k=(f==='PE'?'Schutzleiterklemme ':'Durchgangsklemme ')+fmt(it.A)+' mm²';kl.set(k,(kl.get(k)||0)+1)}));
+  const rowsM=[...mat].map(([k,o])=>[k,fmt(o.te),o.c]).concat([...kl].map(([k,c])=>[k,'',c]),[['Kammschiene 3P+N, nach Belegung zuschneiden','',L.rows.length],['N-Schiene und PE-Schiene','',1],['Hutschiene, Kabelkanal, Abdeckstreifen','',L.rows.length]]);
+  $('mat').innerHTML=rowsM.map(r=>`<tr><td class="w">${esc(r[0])}</td><td class="n">${r[1]}</td><td class="n">${r[2]}</td></tr>`).join('');
+  $('matf').innerHTML=`<tr><td>Belegt / vorhanden</td><td class="n">${fmt(L.used)}</td><td class="n">${L.cap} TE</td></tr>`;
+  last.mat=rowsM;
+  // steps
+  const T=t=>`<span class="tag">${esc(t)}</span>`,st=[];
+  st.push(`Verteiler ${esc(R.name||'')} vorbereiten: ${L.rows.length} Hutschienen à ${R.rowTE} TE, PE-Schiene und N-Schiene setzen, Kabelkanäle zwischen den Reihen.`);
+  L.rows.forEach((r,i)=>{if(r.length)st.push(`Reihe ${i+1} bestücken, von links: ${r.map(d=>T(d.tag)+' '+esc(d.lab)).join(', ')}.`)});
+  st.push(`Einspeisung: Zuleitung ${esc(R.zul)} mm² einführen, L1, L2, L3 und N ${R.hs?'auf '+T('-Q0')+' oben':'auf die Sammelschiene'}, PE auf die PE-Schiene.`);
+  if(R.uess)st.push(`${T('-F0')} Überspannungsschutz nach ${R.hs?T('-Q0'):'der Einspeisung'} anschliessen (L1, L2, L3, N), Erdleiter auf kürzestem Weg zur PE-Schiene, mindestens 6 mm² Cu (Herstellerangabe prüfen).`);
+  R.blocks.forEach(b=>{
+    if(b.fi){st.push(`FI-Gruppe ${T(b.tag)} (${b.fi.In} A, ${b.fi.mA} mA, Typ ${b.fi.typ}): Eingang mit Kammschiene oder Brücken ab ${R.hs?T('-Q0'):'Einspeisung'}. Ausgang per Kammschiene auf ${b.items.filter(i=>!i.rcbo).map(i=>T(i.tag)).join(', ')||'die Abgänge'}. Wichtig: Der N dieser Abgänge kommt nur vom N-Ausgang des FI ${T(b.tag)}, nie von der gemeinsamen N-Schiene.`)}
+    else if(b.items.length)st.push(`Abgänge ohne FI (${b.items.map(i=>T(i.tag)).join(', ')}): direkt ab ${R.hs?T('-Q0'):'Einspeisung'} über Kammschiene speisen, N von der N-Schiene.`);
+  });
+  R.items.forEach(it=>{const k=it.kl.map(([n,f])=>`${f} -X1:${n}`).join(', ');st.push(`${T(it.tag)} ${esc(it.name)}: ${it.rcbo?'FI/LS':it.prot.k==='gG'?'Sicherung gG':'LS'} ${esc(it.prot.k==='gG'?it.prot.In+' A':it.prot.k+it.prot.In)} auf ${it.three?'L1, L2, L3':'L'+it.phase}, Abgang auf ${k}. Leitung ${it.cores}×${fmt(it.A)} mm² anschliessen und beschriften.`)});
+  st.push('Alle Geräte und Klemmen nach Schema beschriften, Legende in die Verteilertür.');
+  st.push(`Prüfen: Sichtkontrolle, Durchgang des Schutzleiters, Isolationswiderstand (500 V DC, mindestens 1 MΩ), Kurzschlussstrom bzw. Schleifenimpedanz, FI-Prüfung (Auslösezeit und Auslösestrom)${R.items.some(i=>i.three)?', Drehfeld bei den 3-poligen Abgängen':''}. Messwerte ins Mess- und Prüfprotokoll eintragen.`);
+  $('steps').innerHTML=st.map(x=>`<li>${x}</li>`).join('');
+  last.steps=[...$('steps').children].map((li,i)=>(i+1)+'. '+li.textContent);
+  $('kl').innerHTML=R.items.map(it=>`<tr><td class="tag">${esc(it.tag)}</td><td class="w">${esc(it.name)}</td><td>${it.rcbo?'FI/LS ':''}${esc(it.prot.k==='gG'?'gG '+it.prot.In+' A':it.prot.k+it.prot.In)}</td><td>${it.block.fi?esc(it.block.tag):it.rcbo?'eigener':'–'}</td><td>${it.three?'L1–L3':'L'+it.phase}</td><td>${it.kl[0][0]}–${it.kl[it.kl.length-1][0]}</td><td>${it.cores}×${fmt(it.A)} mm²</td><td class="n">${it.P?fmt(it.P/1000,2)+' kW':'–'}</td></tr>`).join('')||'<tr><td colspan="8">Noch keine Abgänge eingegeben.</td></tr>';
+}
+
+let tm=null;
+$('form').addEventListener('input',()=>{clearTimeout(tm);tm=setTimeout(()=>{render();save()},180)});
+$('reset').addEventListener('click',()=>{$('src').value=SAMPLE;render();save()});
+$('clear').addEventListener('click',()=>{$('src').value='FI 40A 30mA Typ A\n';$('src').focus();render();save()});
+const flash=(b,ok)=>{const t=b.textContent;b.textContent=ok?'Kopiert':'Nicht möglich';setTimeout(()=>{b.textContent=t},1600)};
+const cp=(id,fn)=>$(id).addEventListener('click',async e=>{const b=e.currentTarget;try{await navigator.clipboard.writeText(fn());flash(b,true)}catch(x){flash(b,false)}});
+cp('cps',()=>schema(build(),'#000','#fff','#555'));
+cp('cpm',()=>['Material\tTE\tAnzahl',...last.mat.map(r=>r.join('\t'))].join('\n'));
+cp('cpa',()=>last.steps.join('\n'));
+cp('cpk',()=>['BMK\tAbgang\tSchutz\tFI\tPhase\tKlemmen\tLeitung\tLeistung kW',...last.items.map(it=>[it.tag,it.name,(it.rcbo?'FI/LS ':'')+(it.prot.k==='gG'?'gG '+it.prot.In+' A':it.prot.k+it.prot.In),it.block.fi?it.block.tag:it.rcbo?'eigener':'',it.three?'L1-L3':'L'+it.phase,it.kl[0][0]+'-'+it.kl[it.kl.length-1][0],it.cores+'x'+it.A,it.P?(it.P/1000).toFixed(2):''].join('\t'))].join('\n'));
+render();
+}
+</script>
+</body>
+</html>

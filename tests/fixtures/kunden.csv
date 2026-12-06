@@ -1,0 +1,4 @@
+﻿Name;Ort;Betrag;Aktiv
+Müller;Zürich;1234,50;true
+Schmid;"Bern; Altstadt";99;false
+"Meier ""Hans""";Basel;0,5;true

@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lichtberechnung</title>
+<style>
+/* VOICE precise engineering tool for an electrical planner: dense, exact, quiet; sister of the Toolbox, Beleuchtungsplaner and Schema-Generator
+   IDEA a lighting design report: rendered room, false-colour plan with values, light distribution curve, results per surface
+   PICTURE luminance render of the room (floor and two back walls) beside the false-colour plan with grid values and luminaires
+   COLOUR white sheet, RAL 7035 board band, brown accent, classic false-colour ramp (blue, green, yellow, red) only inside the plan
+   TYPE Barlow Semi Condensed + Barlow
+   LAYOUT laptop: inputs left (360px), results right: key figures, render + plan, polar curve + surface table, then grid values; phone: one column, results first */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#131517);--ink:light-dark(#15171a,#e8e9e6);--mute:light-dark(#555b63,#a3a8ae);--panel:light-dark(#f3f3f0,#1c1f22);--line:light-dark(#cfd0cb,#3a3e43);--board:light-dark(#d5d6d1,#23262a);--steel:light-dark(#a9aba6,#4a4e53);--brown:light-dark(#8a4a1d,#e0965f);--blue:light-dark(#1b5ac2,#7aa8f4);--ok:light-dark(#1d7a39,#62d18a);--bad:light-dark(#c01628,#ff7474)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(22px,3vw,40px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin-inline:auto}
+header{background:var(--board)}
+h1{font:700 clamp(32px,4.4vw,46px)/1.05 "Barlow Semi Condensed","Arial Narrow",sans-serif;letter-spacing:-.02em;margin:0 0 8px}
+.intro{margin:0;max-width:72ch;color:var(--mute)}
+h2{font:600 22px/1.1 "Barlow Semi Condensed",sans-serif;margin:0}
+h3{font:600 19px/1.2 "Barlow Semi Condensed",sans-serif;margin:28px 0 10px}
+.in h3{margin:8px 0 0;font-size:17px;color:var(--mute)}
+.tool{display:grid;grid-template-columns:minmax(0,360px) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:start}
+.in{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px;display:grid;gap:12px}
+.f{display:grid;gap:4px}
+.f>span:first-child{font-size:14px;color:var(--mute)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+input,select{width:100%;height:44px;font:16px Barlow,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:0 10px}
+input[type=file]{height:auto;padding:9px 8px;font-size:15px}
+.uw{position:relative;display:block}.uw input{padding-right:2.4em}
+.three .uw input{padding-left:8px;padding-right:2em}
+.uw i{position:absolute;right:9px;top:50%;transform:translateY(-50%);font-style:normal;color:var(--mute);pointer-events:none;white-space:nowrap}
+.chk{display:flex;gap:10px;align-items:center;min-height:40px;font-size:15px}
+.chk input{width:22px;height:22px;accent-color:var(--brown)}
+.help{font-size:14px;color:var(--mute);margin:0}
+.lum{font-size:14px;margin:0;padding:10px 12px;background:var(--bg);border:1px solid var(--line);border-radius:6px}
+.lum b{display:block;font-size:15px}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.btn{min-height:44px;padding:0 16px;font:600 15px Barlow,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;cursor:pointer}
+.btn:hover{border-color:var(--steel)}
+.btn.pri{background:var(--brown);border-color:var(--brown);color:var(--bg)}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+.lab{margin:0;color:var(--mute);font-size:15px}
+.head{display:flex;flex-wrap:wrap;gap:6px 28px;align-items:end}
+.big{font:700 clamp(46px,7vw,78px)/1 "Barlow Semi Condensed","Arial Narrow",sans-serif;letter-spacing:-.02em;margin:4px 0 6px;white-space:nowrap}
+.kp{display:flex;flex-wrap:wrap;gap:4px 22px;margin:0 0 6px;font-size:17px}
+.kp span{white-space:nowrap}
+.verdict{margin:6px 0 0;padding-left:16px;position:relative;font-weight:500}
+.verdict::before{content:"";position:absolute;left:0;top:.45em;width:9px;height:9px;border-radius:50%;background:var(--steel)}
+.verdict.ok{color:var(--ok)}.verdict.ok::before{background:var(--ok)}
+.verdict.bad{color:var(--bad)}.verdict.bad::before{background:var(--bad)}
+.busy{color:var(--mute);font-size:15px;min-height:1.5em;margin:4px 0 0}
+.pics{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:16px}
+.pic{position:relative;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--panel)}
+.pic canvas,.pic svg{position:absolute;inset:0;width:100%;height:100%}
+.pic .cap{position:absolute;left:10px;top:8px;font-size:13px;color:var(--mute);background:color-mix(in srgb,var(--panel) 80%,transparent);padding:0 6px;border-radius:4px}
+#render{aspect-ratio:4/3.1}
+#plan{aspect-ratio:4/3.1}
+#plan{background:var(--bg)}
+svg text{font:13px Barlow,sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:3.5px}
+.scale{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;align-items:center;font-size:14px;color:var(--mute);margin-top:10px}
+.ramp{height:12px;border-radius:2px;background:linear-gradient(90deg,#1b3a8a,#1f9bd1 25%,#33b35a 50%,#f2c94c 75%,#e0482f)}
+.ticks{grid-column:2;display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}
+.mid{display:grid;grid-template-columns:minmax(0,280px) minmax(0,1fr);gap:24px;align-items:start}
+#polar{width:100%;aspect-ratio:1;display:block}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{padding:7px 9px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{font-weight:600;color:var(--mute);font-size:14px}
+th:first-child,td:first-child{text-align:left}
+td{font-variant-numeric:tabular-nums}
+.vals td,.vals th{padding:4px 6px;font-size:13px;text-align:center}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:2px;margin-top:18px;background:var(--line);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.figs div{background:var(--bg);padding:9px 12px}
+.figs span{display:block;font-size:13px;color:var(--mute)}
+.figs b{font:600 20px/1.2 "Barlow Semi Condensed",sans-serif}
+footer{margin-top:40px;background:var(--board);font-size:15px;color:var(--mute)}
+footer p{margin:0 0 10px;max-width:86ch}
+@media(max-width:1180px){.mid{grid-template-columns:minmax(0,1fr)}#polar{max-width:300px}}
+@media(max-width:860px){.tool{grid-template-columns:minmax(0,1fr)}.out{order:-1}.mid{grid-template-columns:minmax(0,1fr)}#polar{max-width:320px}}
+@media(max-width:600px){.pics{grid-template-columns:minmax(0,1fr)}table{font-size:13px}th,td{padding:6px 5px}.three{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+</style>
+<link rel="stylesheet" href="../fonts/fonts.css">
+</head>
+<body>
+<header class="band">
+  <div class="wrap">
+    <h1>Lichtberechnung</h1>
+    <p class="intro">Rechteckiger Innenraum mit echten Herstellerdaten: LDT- oder IES-Datei laden, Raum und Anordnung eingeben. Gerechnet wird das Direktlicht Punkt für Punkt aus der Lichtverteilungskurve und das reflektierte Licht mit Radiosity, ausgewertet auf dem Raster nach EN 12464-1.</p>
+  </div>
+</header>
+
+<main class="band" style="padding-top:28px">
+<div class="wrap">
+<section class="tool">
+  <form class="in" id="form" onsubmit="return false">
+    <h2>Eingaben</h2>
+    <h3>Raum</h3>
+    <div class="three">
+      <label class="f"><span>Länge a</span><span class="uw"><input id="r-a" type="number" inputmode="decimal" step="any" min="1" value="8"><i>m</i></span></label>
+      <label class="f"><span>Breite b</span><span class="uw"><input id="r-b" type="number" inputmode="decimal" step="any" min="1" value="6"><i>m</i></span></label>
+      <label class="f"><span>Höhe</span><span class="uw"><input id="r-h" type="number" inputmode="decimal" step="any" min="1.5" value="3"><i>m</i></span></label>
+    </div>
+    <div class="two">
+      <label class="f"><span>Nutzebene</span><span class="uw"><input id="r-hn" type="number" inputmode="decimal" step="any" min="0" value="0.8"><i>m</i></span></label>
+      <label class="f"><span>Randzone</span><span class="uw"><input id="r-rz" type="number" inputmode="decimal" step="0.1" min="0" value="0.5"><i>m</i></span></label>
+    </div>
+    <h3>Reflexionsgrade</h3>
+    <div class="three">
+      <label class="f"><span>Decke</span><span class="uw"><input id="r-rc" type="number" inputmode="decimal" step="1" min="0" max="95" value="70"><i>%</i></span></label>
+      <label class="f"><span>Wände</span><span class="uw"><input id="r-rw" type="number" inputmode="decimal" step="1" min="0" max="95" value="50"><i>%</i></span></label>
+      <label class="f"><span>Boden</span><span class="uw"><input id="r-rf" type="number" inputmode="decimal" step="1" min="0" max="95" value="20"><i>%</i></span></label>
+    </div>
+    <h3>Leuchte</h3>
+    <label class="f"><span>Lichtverteilung</span><select id="l-sel"></select></label>
+    <label class="f"><span>LDT- oder IES-Datei des Herstellers laden</span><input id="l-file" type="file" accept=".ldt,.LDT,.ies,.IES"></label>
+    <p class="lum" id="l-info"></p>
+    <div class="two">
+      <label class="f"><span>Leistung je Leuchte</span><span class="uw"><input id="l-w" type="number" inputmode="decimal" step="any" min="0" value="29"><i>W</i></span></label>
+      <label class="f"><span>Wartungsfaktor</span><input id="l-mf" type="number" inputmode="decimal" step="0.01" min="0.1" max="1" value="0.8"></label>
+    </div>
+    <h3>Anordnung</h3>
+    <div class="two">
+      <label class="f"><span>Anzahl in a</span><input id="l-nx" type="number" inputmode="numeric" step="1" min="1" max="30" value="4"></label>
+      <label class="f"><span>Anzahl in b</span><input id="l-ny" type="number" inputmode="numeric" step="1" min="1" max="30" value="3"></label>
+    </div>
+    <div class="two">
+      <label class="f"><span>Lichtpunkt unter Decke</span><span class="uw"><input id="l-hp" type="number" inputmode="decimal" step="0.05" min="0" value="0.05"><i>m</i></span></label>
+      <label class="f"><span>Drehung (C0-Richtung)</span><select id="l-rot"><option value="0">0° (C0 entlang a)</option><option value="90">90° (C0 entlang b)</option></select></label>
+    </div>
+    <h3>Anforderung</h3>
+    <div class="two">
+      <label class="f"><span>Ēm gefordert</span><span class="uw"><input id="z-em" type="number" inputmode="decimal" step="any" min="1" value="500"><i>lx</i></span></label>
+      <label class="f"><span>U0 gefordert</span><input id="z-u0" type="number" inputmode="decimal" step="0.05" min="0" max="1" value="0.6"></label>
+    </div>
+    <label class="f"><span>Genauigkeit</span><select id="q"><option value="1">Normal (schnell)</option><option value="2">Fein (genauer, langsamer)</option></select></label>
+    <div class="acts"><button type="button" class="btn pri" id="fit">Anzahl für Ēm anpassen</button></div>
+  </form>
+
+  <div class="out">
+    <p class="lab">Wartungswert Ēm auf der Nutzebene</p>
+    <div class="head"><p class="big" id="o-em">–</p><div class="kp" id="o-kp"></div></div>
+    <p class="verdict" id="o-v"></p>
+    <p class="busy" id="busy" aria-live="polite"></p>
+    <div class="pics">
+      <div class="pic" id="render"><canvas id="cr"></canvas><span class="cap">Leuchtdichte, Boden und zwei Wände</span></div>
+      <div class="pic" id="plan"><canvas id="cp"></canvas><svg id="sp" role="img" aria-label="Falschfarben und Rasterwerte auf der Nutzebene"></svg></div>
+    </div>
+    <div class="scale"><span>lx</span><div class="ramp"></div><div class="ticks" id="ticks"></div></div>
+    <div class="figs" id="figs"></div>
+    <div class="mid">
+      <div><h3>Lichtverteilungskurve</h3><svg id="polar" role="img" aria-label="Lichtverteilungskurve in cd/klm"></svg><p class="help">C0–C180 durchgezogen, C90–C270 gestrichelt, in cd/klm.</p></div>
+      <div><h3>Ergebnisse je Fläche</h3><div class="scroll"><table><thead><tr><th>Fläche</th><th>ρ</th><th>Ē</th><th>Emin</th><th>Emax</th><th>L̄</th></tr></thead><tbody id="surf"></tbody></table></div></div>
+    </div>
+    <div class="wayh" style="display:flex;justify-content:space-between;align-items:baseline;gap:12px"><h3 id="vh">Rasterwerte Nutzebene</h3><button type="button" class="btn" id="cpv">Für Excel kopieren</button></div>
+    <div class="scroll"><table class="vals" id="vals"></table></div>
+  </div>
+</section>
+</div>
+</main>
+
+<footer class="band">
+  <div class="wrap">
+    <p>Verfahren: Direktanteil mit der Lichtstärke I(C, γ) aus der Lichtverteilungskurve, photometrisches Entfernungsgesetz E = I · cos ε / r², grosse Leuchten in Teilquellen zerlegt. Indirektanteil mit Radiosity: Raumflächen in Patches unterteilt, Formfaktoren numerisch mit Unterteilung im Nahbereich, ideal diffuse Flächen, Nutzebene lichtdurchlässig. Raster nach EN 12464-1: p = 0.2 · 5^log10(d). Ēm, Emin und U0 enthalten den Wartungsfaktor.</p>
+    <p>Grenzen: nur leere, rechteckige Räume ohne Möbel, Fenster und Tageslicht; keine UGR-Berechnung. Die vier generischen Lichtverteilungen sind Beispiele, keine echten Produkte. Für eine verbindliche Planung lädst du die LDT- oder IES-Datei des Herstellers.</p>
+  </div>
+</footer>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const nf=v=>{const x=parseFloat(String(v??'').replace(',','.'));return Number.isFinite(x)?x:NaN};
+const fmt=(x,d=0)=>Number.isFinite(x)?x.toLocaleString('de-CH',{maximumFractionDigits:d,minimumFractionDigits:d}):'–';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const D2R=Math.PI/180,R2D=180/Math.PI;
+
+/* ---------- photometry ---------- */
+function photo(o){
+  const fold={full:c=>c,axial:()=>0,sym2:c=>c>180?360-c:c,sym3:c=>c<90?180-c:c>270?540-c:c,sym4:c=>{c=c>180?360-c:c;return c>90?180-c:c}}[o.sym]||(c=>c);
+  const cs=o.cs,gs=o.gs,V=o.vals,nc=cs.length,ng=gs.length;
+  const seg=(arr,v)=>{let j=0;while(j<arr.length-2&&v>arr[j+1])j++;return j};
+  const slowG=(row,g)=>{if(ng===1)return row[0];if(g<gs[0])return gs[0]<=1e-6?row[0]:0;if(g>gs[ng-1])return gs[ng-1]>=180-1e-6?row[ng-1]:0;const j=seg(gs,g),t=(g-gs[j])/((gs[j+1]-gs[j])||1);return row[j]+(row[j+1]-row[j])*t};
+  const slow=(C,g)=>{let c=fold(((C%360)+360)%360);if(nc===1)return slowG(V[0],g);
+    if(o.sym==='full'&&c>cs[nc-1]){const span=360+cs[0]-cs[nc-1],t=(c-cs[nc-1])/(span||1);return slowG(V[nc-1],g)*(1-t)+slowG(V[0],g)*t}
+    if(c<cs[0])c=cs[0];if(c>cs[nc-1])c=cs[nc-1];const j=seg(cs,c),t=(c-cs[j])/((cs[j+1]-cs[j])||1);return slowG(V[j],g)*(1-t)+slowG(V[j+1],g)*t};
+  const NC=144,NG=360,T=new Float32Array((NC+1)*(NG+1));
+  for(let i=0;i<=NC;i++)for(let j=0;j<=NG;j++)T[i*(NG+1)+j]=Math.max(0,slow(i*2.5,j*.5));
+  const I=(C,g)=>{const fc=C/2.5,fg=g*2;let i=fc|0,j=fg|0;if(i>=NC)i=NC-1;if(j>=NG)j=NG-1;const tc=fc-i,tg=fg-j,k=i*(NG+1)+j;return(T[k]*(1-tg)+T[k+1]*tg)*(1-tc)+(T[k+NG+1]*(1-tg)+T[k+NG+2]*tg)*tc};
+  let flux=0,down=0;for(let i=0;i<NC;i++)for(let j=0;j<NG;j++){const g=(j+.5)*.5,v=I((i+.5)*2.5,g)*Math.sin(g*D2R)*(.5*D2R)*(2.5*D2R);flux+=v;if(g<90)down+=v}
+  return{...o,I,flux,dff:down/flux};
+}
+function parseLDT(txt){
+  const L=txt.split(/\r?\n/);let i=0;const ln=()=>(L[i++]??'').trim(),nm=()=>nf(ln());
+  const man=ln();nm();const isym=nm(),Mc=nm(),Dc=nm(),Ng=nm();nm();ln();const name=ln();ln();ln();ln();
+  const len=nm(),wid=nm();nm();const la=nm(),lb=nm();ln();ln();ln();ln();nm();const lorl=nm();const conv=nm()||1;nm();
+  const sets=Math.abs(Math.round(nm()))||1,fl=[],w=[];
+  for(let k=0;k<sets;k++)ln();for(let k=0;k<sets;k++)ln();for(let k=0;k<sets;k++)fl.push(nm());for(let k=0;k<sets;k++)ln();for(let k=0;k<sets;k++)ln();for(let k=0;k<sets;k++)w.push(nm());
+  for(let k=0;k<10;k++)ln();
+  const t=L.slice(i).join(' ').trim().split(/\s+/).map(nf);
+  if(!(Mc>=1&&Ng>=2))throw new Error('Kopfzeilen nicht lesbar');
+  const cA=t.slice(0,Mc),gA=t.slice(Mc,Mc+Ng),d=t.slice(Mc+Ng);
+  let cl;if(isym===1)cl=[0];else if(isym===2)cl=cA.slice(0,Mc/2+1);else if(isym===3){const k=cA.findIndex(c=>Math.abs(c-90)<1e-6);cl=cA.slice(k,k+Mc/2+1)}else if(isym===4)cl=cA.slice(0,Mc/4+1);else cl=cA;
+  if(d.length<cl.length*Ng||d.slice(0,cl.length*Ng).some(v=>!Number.isFinite(v)))throw new Error('Lichtstärkewerte unvollständig');
+  const f=(fl[0]||1000)/1000*conv;
+  const vals=cl.map((_,c)=>gA.map((_,g)=>d[c*Ng+g]*f));
+  return{name:name||man||'LDT-Leuchte',maker:man,cs:cl,gs:gA,vals,sym:['full','axial','sym2','sym3','sym4'][isym]||'full',L:(la||len)/1000,W:(lb||wid||la||len)/1000,watt:w[0],decl:(fl[0]||0)*(lorl||100)/100};
+}
+function parseIES(txt){
+  const lines=txt.split(/\r?\n/);let name='',maker='',k=0;
+  for(;k<lines.length;k++){const l=lines[k].trim(),m=l.match(/^\[(\w+)\]\s*(.*)$/);if(m){if(/LUMINAIRE|LUMCAT/i.test(m[1])&&!name)name=m[2];if(/MANUFAC/i.test(m[1]))maker=m[2]}if(/^TILT\s*=/i.test(l))break}
+  if(k>=lines.length)throw new Error('TILT-Zeile fehlt');
+  const tilt=lines[k].split('=')[1].trim().toUpperCase(),t=lines.slice(k+1).join(' ').trim().split(/[\s,]+/).map(nf);let p=0;
+  if(tilt==='INCLUDE'){p++;const n=t[p++];p+=2*n}
+  const nL=t[p++],lpl=t[p++],mult=t[p++],nv=t[p++],nh=t[p++],pt=t[p++],un=t[p++],wd=t[p++],lg=t[p++];p++;const bf=t[p++];p++;const watts=t[p++];
+  if(pt!==1)throw new Error('Nur Photometrie Typ C wird unterstützt');
+  const vA=t.slice(p,p+nv);p+=nv;const hA=t.slice(p,p+nh);p+=nh;const cd=t.slice(p,p+nv*nh);
+  if(cd.length<nv*nh)throw new Error('Lichtstärkewerte unvollständig');
+  const vals=hA.map((_,i)=>vA.map((_,j)=>cd[i*nv+j]*mult*(bf||1))),f=un===1?.3048:1,first=hA[0],last=hA[nh-1];
+  const sym=nh===1?'axial':last===90?'sym4':first===90&&last===270?'sym3':last===180?'sym2':'full';
+  return{name:name||'IES-Leuchte',maker,cs:hA,gs:vA,vals,sym,L:Math.abs(lg)*f,W:Math.abs(wd)*f,watt:watts,decl:lpl>0?nL*lpl:null};
+}
+function generic(name,flux,watt,L,W,fn){
+  const gs=Array.from({length:181},(_,i)=>i),row=gs.map(g=>fn(g*D2R));
+  const p=photo({name,cs:[0],gs,vals:[row],sym:'axial',L,W});const s=flux/p.flux;
+  return photo({name,cs:[0],gs,vals:[row.map(v=>v*s)],sym:'axial',L,W,watt,decl:flux,gen:true});
+}
+const GEN=[
+  ()=>generic('Generisch: LED-Panel 62 × 62 cm, breitstrahlend',3600,29,.6,.6,g=>g<Math.PI/2?Math.cos(g):0),
+  ()=>generic('Generisch: Downlight, tiefstrahlend',2000,17,.18,.18,g=>g<Math.PI/2?Math.cos(g)**3:0),
+  ()=>generic('Generisch: Lichtband 1.5 m, breitstrahlend',5200,38,1.5,.1,g=>g<Math.PI/2?Math.cos(g)**.6:0),
+  ()=>generic('Generisch: Pendelleuchte direkt/indirekt 70/30',6000,45,1.5,.2,g=>g<Math.PI/2?.7*Math.cos(g):.3*-Math.cos(g))];
+let PH=null,fileTxt=null,fileName='';
+
+/* ---------- calculation ---------- */
+function calc(I){
+  const{a,b,H,hn,rz,rc,rw,rf,mf,nx,ny,hp,rot,q}=I,P=PH;
+  const zl=Math.min(H-.01,Math.max(hn+.05,H-Math.max(hp,.02))),h=zl-hn;
+  // luminaire sub-sources
+  const lx=[Math.cos(rot*D2R),Math.sin(rot*D2R)],ly=[-lx[1],lx[0]];
+  const nl=Math.max(1,Math.min(6,Math.round((P.L||0)/.3))),nw=Math.max(1,Math.min(4,Math.round((P.W||0)/.3))),wgt=1/(nl*nw);
+  const S=[],lums=[];
+  for(let i=0;i<nx;i++)for(let j=0;j<ny;j++){const cx=(i+.5)*a/nx,cy=(j+.5)*b/ny;lums.push([cx,cy]);
+    for(let u=0;u<nl;u++)for(let v=0;v<nw;v++){const ou=((u+.5)/nl-.5)*(P.L||0),ov=((v+.5)/nw-.5)*(P.W||0);S.push([cx+ou*lx[0]+ov*ly[0],cy+ou*lx[1]+ov*ly[1],zl])}}
+  const Ifn=P.I,lxx=lx[0],lxy=lx[1],lyx=ly[0],lyy=ly[1];
+  const Ed=(px,py,pz,qx,qy,qz)=>{let e=0;for(let s=0;s<S.length;s++){const dx=px-S[s][0],dy=py-S[s][1],dz=pz-S[s][2],r2=dx*dx+dy*dy+dz*dz;if(r2<1e-8)continue;const r=Math.sqrt(r2),ci=-(qx*dx+qy*dy+qz*dz)/r;if(ci<=0)continue;let cg=-dz/r;cg=cg>1?1:cg<-1?-1:cg;let C=Math.atan2(dx*lyx+dy*lyy,dx*lxx+dy*lxy)*R2D;if(C<0)C+=360;e+=Ifn(C,Math.acos(cg)*R2D)*ci/r2}return e*wgt};
+  // patches
+  const SUR=[['Boden',[0,0,0],[a,0,0],[0,b,0],[0,0,1],rf],['Decke',[0,0,H],[a,0,0],[0,b,0],[0,0,-1],rc],['Wand vorne (y = 0)',[0,0,0],[a,0,0],[0,0,H],[0,1,0],rw],['Wand hinten (y = b)',[0,b,0],[a,0,0],[0,0,H],[0,-1,0],rw],['Wand links (x = 0)',[0,0,0],[0,b,0],[0,0,H],[1,0,0],rw],['Wand rechts (x = a)',[a,0,0],[0,b,0],[0,0,H],[-1,0,0],rw]];
+  const At=2*(a*b+a*H+b*H),sz=Math.max(.15,Math.sqrt(At/(q===2?1700:850)));
+  const Pt=[];
+  SUR.forEach((s,si)=>{const lu=Math.hypot(...s[2]),lv=Math.hypot(...s[3]),nu=Math.max(1,Math.ceil(lu/sz)),nv=Math.max(1,Math.ceil(lv/sz));
+    const du=s[2].map(x=>x/nu),dv=s[3].map(x=>x/nv),A=lu/nu*lv/nv;
+    for(let i=0;i<nu;i++)for(let j=0;j<nv;j++)Pt.push({c:[0,1,2].map(k=>s[1][k]+du[k]*(i+.5)+dv[k]*(j+.5)),du,dv,n:s[4],A,rho:s[5],s:si,i,j,nu,nv,sz:Math.max(lu/nu,lv/nv)})});
+  const N=Pt.length;
+  // direct on patches (sub-sampled)
+  const EdP=new Float64Array(N);
+  for(let p=0;p<N;p++){const o=Pt[p],k=3;let e=0;for(let u=0;u<k;u++)for(let v=0;v<k;v++){const fu=(u+.5)/k-.5,fv=(v+.5)/k-.5;e+=Ed(o.c[0]+o.du[0]*fu+o.dv[0]*fv,o.c[1]+o.du[1]*fu+o.dv[1]*fv,o.c[2]+o.du[2]*fu+o.dv[2]*fv,...o.n)}EdP[p]=e/(k*k)}
+  // form factors
+  const F=new Float32Array(N*N);
+  const ff=(pi,pj,k)=>{let s=0;for(let u1=0;u1<k;u1++)for(let v1=0;v1<k;v1++){const a1=(u1+.5)/k-.5,b1=(v1+.5)/k-.5,x1=pi.c[0]+pi.du[0]*a1+pi.dv[0]*b1,y1=pi.c[1]+pi.du[1]*a1+pi.dv[1]*b1,z1=pi.c[2]+pi.du[2]*a1+pi.dv[2]*b1;
+      for(let u2=0;u2<k;u2++)for(let v2=0;v2<k;v2++){const a2=(u2+.5)/k-.5,b2=(v2+.5)/k-.5,dx=pj.c[0]+pj.du[0]*a2+pj.dv[0]*b2-x1,dy=pj.c[1]+pj.du[1]*a2+pj.dv[1]*b2-y1,dz=pj.c[2]+pj.du[2]*a2+pj.dv[2]*b2-z1,r2=dx*dx+dy*dy+dz*dz,c1=pi.n[0]*dx+pi.n[1]*dy+pi.n[2]*dz,c2=-(pj.n[0]*dx+pj.n[1]*dy+pj.n[2]*dz);if(c1>0&&c2>0)s+=c1*c2/(r2*r2)}}
+    return s*pj.A/(k*k)/(k*k)/Math.PI};
+  for(let i=0;i<N;i++){const pi=Pt[i];let sum=0;for(let j=0;j<N;j++){const pj=Pt[j];if(pj.s===pi.s)continue;const dx=pj.c[0]-pi.c[0],dy=pj.c[1]-pi.c[1],dz=pj.c[2]-pi.c[2],d=Math.sqrt(dx*dx+dy*dy+dz*dz),m=Math.max(pi.sz,pj.sz),k=d<1.2*m?4:d<2.5*m?2:1;const v=ff(pi,pj,k);F[i*N+j]=v;sum+=v}
+    if(sum>0)for(let j=0;j<N;j++)F[i*N+j]/=sum}
+  // radiosity (Gauss-Seidel)
+  const M=new Float64Array(N);for(let i=0;i<N;i++)M[i]=Pt[i].rho*EdP[i];
+  let it=0;for(;it<300;it++){let mx=0,mm=0;for(let i=0;i<N;i++){let s=0;const o=i*N;for(let j=0;j<N;j++)s+=F[o+j]*M[j];const nv=Pt[i].rho*(EdP[i]+s);mx=Math.max(mx,Math.abs(nv-M[i]));mm=Math.max(mm,nv);M[i]=nv}if(mx<=1e-5*mm)break}
+  const EiP=new Float64Array(N);for(let i=0;i<N;i++){let s=0;const o=i*N;for(let j=0;j<N;j++)s+=F[o+j]*M[j];EiP[i]=s}
+  // points on the work plane
+  const Ein=(px,py)=>{let s=0,w=0;for(let j=0;j<N;j++){const pj=Pt[j];const dx0=pj.c[0]-px,dy0=pj.c[1]-py,dz0=pj.c[2]-hn,d=Math.sqrt(dx0*dx0+dy0*dy0+dz0*dz0),k=d<1.2*pj.sz?4:d<2.5*pj.sz?2:1;let f=0;
+      for(let u=0;u<k;u++)for(let v=0;v<k;v++){const a2=(u+.5)/k-.5,b2=(v+.5)/k-.5,dx=dx0+pj.du[0]*a2+pj.dv[0]*b2,dy=dy0+pj.du[1]*a2+pj.dv[1]*b2,dz=dz0+pj.du[2]*a2+pj.dv[2]*b2,r2=dx*dx+dy*dy+dz*dz,c2=-(pj.n[0]*dx+pj.n[1]*dy+pj.n[2]*dz);if(dz>0&&c2>0)f+=dz*c2/(r2*r2)}
+      f*=pj.A/(k*k)/Math.PI;s+=f*M[j];w+=f}return w>0?s/w:0};
+  const Ept=(x,y)=>{const d=Ed(x,y,hn,0,0,1),i=Ein(x,y);return[d*mf,i*mf]};
+  // EN 12464-1 grid
+  const ca=Math.max(.1,a-2*rz),cb=Math.max(.1,b-2*rz),dmax=Math.max(ca,cb),pG=Math.min(10,.2*Math.pow(5,Math.log10(dmax))),gx=Math.max(1,Math.ceil(ca/pG)),gy=Math.max(1,Math.ceil(cb/pG));
+  const xs=Array.from({length:gx},(_,i)=>rz+(i+.5)*ca/gx),ys=Array.from({length:gy},(_,j)=>rz+(j+.5)*cb/gy),G=[];let sd=0,si=0;
+  for(let j=0;j<gy;j++)for(let i=0;i<gx;i++){const[d,e]=Ept(xs[i],ys[j]);G.push(d+e);sd+=d;si+=e}
+  const Em=G.reduce((s,v)=>s+v,0)/G.length,Emin=Math.min(...G),Emax=Math.max(...G);
+  // display grid
+  const dc=Math.max(a,b)/(q===2?64:44),cols=Math.ceil(a/dc),rows=Math.ceil(b/dc),Dg=new Float32Array(cols*rows);
+  for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){const[d,e]=Ept((i+.5)*a/cols,(j+.5)*b/rows);Dg[j*cols+i]=d+e}
+  // per surface
+  const surf=SUR.map((s,k)=>{let A=0,E=0,mn=Infinity,mx=0;Pt.forEach((p,i)=>{if(p.s!==k)return;const e=(EdP[i]+EiP[i])*mf;A+=p.A;E+=e*p.A;mn=Math.min(mn,e);mx=Math.max(mx,e)});const Em_=E/A;return{name:s[0],rho:s[5],E:Em_,Emin:mn,Emax:mx,L:s[5]*Em_/Math.PI}});
+  const Phi=lums.length*P.flux;let dirHit=0,absorb=0;Pt.forEach((p,i)=>{dirHit+=EdP[i]*p.A;absorb+=(1-p.rho)*(EdP[i]+EiP[i])*p.A});
+  return{Em,Emin,Emax,U0:Emin/Em,Ud:Emin/Emax,dirShare:sd/(sd+si),xs,ys,gx,gy,G,pG,cols,rows,Dg,surf,Pt,EdP,EiP,M,lums,zl,h,N,it,
+    bal:dirHit/Phi,absorb:absorb/Phi,Phi,mf,ca,cb};
+}
+
+/* ---------- drawing ---------- */
+const RAMP=[[0,[27,58,138]],[.25,[31,155,209]],[.5,[51,179,90]],[.75,[242,201,76]],[1,[224,72,47]]];
+const fc=t=>{t=Math.max(0,Math.min(1,t));for(let i=1;i<RAMP.length;i++)if(t<=RAMP[i][0]){const[a0,c0]=RAMP[i-1],[a1,c1]=RAMP[i],u=(t-a0)/(a1-a0);return`rgb(${c0.map((c,k)=>Math.round(c+(c1[k]-c)*u)).join(',')})`}return'rgb(224,72,47)'};
+const fit=(cv)=>{const r=cv.getBoundingClientRect(),dpr=window.devicePixelRatio||1;cv.width=Math.max(1,Math.round(r.width*dpr));cv.height=Math.max(1,Math.round(r.height*dpr));const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);return[g,r.width,r.height]};
+let RES=null,INP=null,scaleMax=1;
+function drawPlan(){
+  const cv=$('cp'),sv=$('sp');if(!RES){sv.innerHTML='';return}
+  const[g,W,H]=fit(cv);if(W<80||H<80)return;const{a,b}=INP,m=26,sc=Math.min((W-2*m)/a,(H-2*m)/b),x0=(W-a*sc)/2,y0=(H-b*sc)/2;
+  g.clearRect(0,0,W,H);const cw=a/RES.cols*sc,ch=b/RES.rows*sc;
+  for(let j=0;j<RES.rows;j++)for(let i=0;i<RES.cols;i++){g.fillStyle=fc(RES.Dg[j*RES.cols+i]/scaleMax);g.fillRect(x0+i*cw,y0+(RES.rows-1-j)*ch,cw+.7,ch+.7)}
+  const X=x=>x0+x*sc,Y=y=>y0+(b-y)*sc;
+  let s=`<rect x="${X(0)}" y="${Y(b)}" width="${a*sc}" height="${b*sc}" fill="none" stroke="var(--ink)" stroke-width="2"/>`;
+  if(INP.rz>0)s+=`<rect x="${X(INP.rz)}" y="${Y(b-INP.rz)}" width="${RES.ca*sc}" height="${RES.cb*sc}" fill="none" stroke="#fff" stroke-dasharray="5 4" stroke-width="1.2"/>`;
+  const L=Math.max((PH.L||.2)*sc,6),Wd=Math.max((PH.W||.2)*sc,6),rt=INP.rot===90;
+  RES.lums.forEach(([x,y])=>{const w=rt?Wd:L,h=rt?L:Wd;s+=`<rect x="${X(x)-w/2}" y="${Y(y)-h/2}" width="${w}" height="${h}" fill="#fffdf2" stroke="#15171a" stroke-width="1.3"/>`});
+  const sp=Math.min(RES.ca/RES.gx,RES.cb/RES.gy)*sc,step=sp>=34?1:sp>=17?2:sp>=9?4:0;
+  if(step)for(let j=0;j<RES.gy;j+=step)for(let i=0;i<RES.gx;i+=step)s+=`<text x="${X(RES.xs[i])}" y="${Y(RES.ys[j])+4}" text-anchor="middle" style="font-size:12px">${fmt(RES.G[j*RES.gx+i])}</text>`;
+  s+=`<text x="${X(a/2)}" y="${Y(0)+18}" text-anchor="middle">a = ${fmt(a,2)} m</text><text x="10" y="18" style="fill:var(--mute)">Nutzebene ${fmt(INP.hn,2)} m, Falschfarben in lx</text>`;
+  sv.innerHTML=s;
+}
+function drawRender(){
+  const cv=$('cr');if(!RES)return;const[g,W,H]=fit(cv);if(W<80||H<80)return;g.clearRect(0,0,W,H);
+  const{a,b,H:Hr}=INP,R=[Math.SQRT1_2,Math.SQRT1_2,0],D0=[-1,1,-.95],dl=Math.hypot(...D0),D=D0.map(v=>v/dl);
+  let U=[R[1]*D[2]-R[2]*D[1],R[2]*D[0]-R[0]*D[2],R[0]*D[1]-R[1]*D[0]];const ul=Math.hypot(...U);U=U.map(v=>v/ul);if(U[2]<0)U=U.map(v=>-v);
+  const pr=p=>[p[0]*R[0]+p[1]*R[1],-(p[0]*U[0]+p[1]*U[1]+p[2]*U[2])];
+  const corners=[[0,0,0],[a,0,0],[0,b,0],[a,b,0],[0,0,Hr],[0,b,Hr],[a,b,Hr]].map(pr),mnx=Math.min(...corners.map(c=>c[0])),mxx=Math.max(...corners.map(c=>c[0])),mny=Math.min(...corners.map(c=>c[1])),mxy=Math.max(...corners.map(c=>c[1]));
+  const m=18,sc=Math.min((W-2*m)/(mxx-mnx),(H-2*m)/(mxy-mny)),ox=(W-(mxx-mnx)*sc)/2-mnx*sc,oy=(H-(mxy-mny)*sc)/2-mny*sc,P2=p=>{const q=pr(p);return[ox+q[0]*sc,oy+q[1]*sc]};
+  const vis=[0,3,4],Ls=[];RES.Pt.forEach((p,i)=>{if(vis.includes(p.s))Ls.push(p.rho*(RES.EdP[i]+RES.EiP[i])*RES.mf/Math.PI)});
+  const srt=[...Ls].sort((x,y)=>x-y),Lw=srt[Math.floor(srt.length*.97)]||1;
+  const tone=[[248,246,240],[248,246,240],[246,246,244],[236,236,234],[240,238,232],[240,238,232]];
+  [3,4,0].forEach(si=>RES.Pt.forEach((p,i)=>{if(p.s!==si)return;const L=p.rho*(RES.EdP[i]+RES.EiP[i])*RES.mf/Math.PI,v=Math.pow(Math.min(1.15,L/Lw),1/2.2)*.9+.04;
+    const c=[[-.5,-.5],[.5,-.5],[.5,.5],[-.5,.5]].map(([u,w])=>P2([0,1,2].map(k=>p.c[k]+p.du[k]*u*1.02+p.dv[k]*w*1.02)));
+    g.fillStyle=`rgb(${tone[si].map(t=>Math.min(255,Math.round(t*v))).join(',')})`;g.beginPath();g.moveTo(...c[0]);c.slice(1).forEach(q=>g.lineTo(...q));g.closePath();g.fill()}));
+  g.strokeStyle='rgba(20,20,20,.55)';g.lineWidth=1.2;g.beginPath();[[[0,0,0],[a,0,0]],[[a,0,0],[a,b,0]],[[0,0,0],[0,0,Hr]],[[0,b,0],[0,b,Hr]],[[a,b,0],[a,b,Hr]],[[0,0,Hr],[0,b,Hr]],[[0,b,Hr],[a,b,Hr]]].forEach(([p,q])=>{g.moveTo(...P2(p));g.lineTo(...P2(q))});g.stroke();
+  const rt=INP.rot===90,hl=(PH.L||.2)/2,hw=(PH.W||.2)/2;
+  RES.lums.forEach(([x,y])=>{const ex=rt?hw:hl,ey=rt?hl:hw,c=[[x-ex,y-ey],[x+ex,y-ey],[x+ex,y+ey],[x-ex,y+ey]].map(([u,w])=>P2([u,w,RES.zl]));g.fillStyle='rgba(255,253,236,.95)';g.strokeStyle='rgba(30,30,30,.7)';g.beginPath();g.moveTo(...c[0]);c.slice(1).forEach(q=>g.lineTo(...q));g.closePath();g.fill();g.stroke()});
+}
+function drawPolar(){
+  const s=$('polar');if(!PH)return;const W=300,c=W/2,R=W/2-26,k=1000/PH.flux;
+  let mx=0;for(let g=0;g<=180;g+=1)for(const C of[0,90,180,270])mx=Math.max(mx,PH.I(C,g)*k);
+  const step=[10,20,25,50,100,200,250,500,1000].find(v=>mx/v<=5)||Math.ceil(mx/5),top=Math.ceil(mx/step)*step||1;
+  let h=`<g fill="none" stroke="var(--line)">`;for(let r=step;r<=top;r+=step)h+=`<circle cx="${c}" cy="${c}" r="${r/top*R}"/>`;for(let a=0;a<180;a+=30){const x=Math.sin(a*D2R)*R,y=Math.cos(a*D2R)*R;h+=`<line x1="${c-x}" y1="${c-y}" x2="${c+x}" y2="${c+y}"/>`}h+='</g>';
+  const curve=(C1,C2,dash,col)=>{let d='';for(let g=0;g<=180;g+=2){const r=PH.I(C1,g)*k/top*R;d+=(d?'L':'M')+(c+Math.sin(g*D2R)*r).toFixed(1)+' '+(c+Math.cos(g*D2R)*r).toFixed(1)}for(let g=180;g>=0;g-=2){const r=PH.I(C2,g)*k/top*R;d+='L'+(c-Math.sin(g*D2R)*r).toFixed(1)+' '+(c+Math.cos(g*D2R)*r).toFixed(1)}return`<path d="${d}Z" fill="none" stroke="${col}" stroke-width="2.2"${dash?' stroke-dasharray="6 4"':''}/>`};
+  h+=curve(90,270,true,'var(--blue)')+curve(0,180,false,'var(--brown)');
+  for(let r=step;r<=top;r+=step*(top/step>3?2:1))h+=`<text x="${c+4}" y="${c+r/top*R-3}" style="font-size:11px;fill:var(--mute)">${r}</text>`;
+  h+=`<text x="${c}" y="${W-6}" text-anchor="middle" style="font-size:12px">0°</text><text x="${c}" y="14" text-anchor="middle" style="font-size:12px">180°</text><text x="${W-4}" y="${c+4}" text-anchor="end" style="font-size:12px">90°</text>`;
+  s.setAttribute('viewBox',`0 0 ${W} ${W}`);s.innerHTML=h;
+}
+
+/* ---------- UI ---------- */
+const IDS=['r-a','r-b','r-h','r-hn','r-rz','r-rc','r-rw','r-rf','l-sel','l-w','l-mf','l-nx','l-ny','l-hp','l-rot','z-em','z-u0','q'];
+const KEY='lichtberechnung-v1';
+function selOpts(){$('l-sel').innerHTML=GEN.map((_,i)=>`<option value="g${i}">${esc(GEN[i]().name)}</option>`).join('')+(fileTxt?`<option value="file">Datei: ${esc(fileName)}</option>`:'')}
+const GENC=GEN.map(f=>f());GEN.forEach((_,i)=>{GEN[i]=()=>GENC[i]});
+function loadFile(txt,name){const p=/\.ies$/i.test(name)||/^IESNA|TILT\s*=/im.test(txt)?parseIES(txt):parseLDT(txt);const ph=photo(p);if(!(ph.flux>0))throw new Error('Lichtstrom ist null');fileTxt=txt;fileName=name;return ph}
+function pick(){const v=$('l-sel').value;if(v==='file'&&fileTxt){try{PH=loadFile(fileTxt,fileName)}catch(e){PH=GENC[0]}}else PH=GENC[+String(v).slice(1)||0];
+  const dec=PH.decl&&!PH.gen?`, laut Datei ${fmt(PH.decl)} lm`:'';
+  $('l-info').innerHTML=`<b>${esc(PH.name)}</b>${PH.maker?esc(PH.maker)+'<br>':''}Lichtstrom ${fmt(PH.flux)} lm (integriert${dec}), ${fmt(PH.dff*100)} % nach unten, Leuchtfläche ${fmt((PH.L||0)*1000)} × ${fmt((PH.W||0)*1000)} mm${PH.gen?'<br>Generische Verteilung, kein echtes Produkt.':''}`}
+try{const st=JSON.parse(localStorage.getItem(KEY)||'null');if(st){if(st.fileTxt){fileTxt=st.fileTxt;fileName=st.fileName}selOpts();IDS.forEach(id=>{if(st[id]!=null&&$(id))$(id).value=st[id]})}else selOpts()}catch(e){selOpts()}
+const save=()=>{try{const o={};IDS.forEach(id=>o[id]=$(id).value);if(fileTxt&&fileTxt.length<400000){o.fileTxt=fileTxt;o.fileName=fileName}localStorage.setItem(KEY,JSON.stringify(o))}catch(e){}};
+const read=()=>{const v=id=>nf($(id).value);return{a:v('r-a'),b:v('r-b'),H:v('r-h'),hn:v('r-hn')||0,rz:Math.max(0,v('r-rz')||0),rc:v('r-rc')/100,rw:v('r-rw')/100,rf:v('r-rf')/100,mf:v('l-mf'),w:v('l-w')||0,nx:Math.max(1,Math.min(30,Math.round(v('l-nx'))||1)),ny:Math.max(1,Math.min(30,Math.round(v('l-ny'))||1)),hp:Math.max(0,v('l-hp')||0),rot:+$('l-rot').value,em:v('z-em'),u0:v('z-u0'),q:+$('q').value}};
+function bad(msg){RES=null;$('o-em').textContent='–';$('o-kp').innerHTML='';const v=$('o-v');v.className='verdict bad';v.textContent=msg;$('busy').textContent='';drawPlan();const g=$('cr').getContext('2d');g.clearRect(0,0,9999,9999)}
+function run(){
+  const I=read();INP=I;
+  if(!(I.a>=1&&I.b>=1&&I.H>=1.5))return bad('Raum: Länge und Breite mindestens 1 m, Höhe mindestens 1.5 m.');
+  if(!(I.hn>=0&&I.hn<I.H-.3))return bad('Die Nutzebene muss mindestens 0.3 m unter der Decke liegen.');
+  if(I.hp>I.H-I.hn-.1)return bad('Die Leuchten hängen zu tief: Lichtpunkt muss über der Nutzebene liegen.');
+  if([I.rc,I.rw,I.rf].some(r=>!(r>=0&&r<=.95)))return bad('Reflexionsgrade zwischen 0 und 95 % eingeben.');
+  if(!(I.mf>0&&I.mf<=1))return bad('Wartungsfaktor zwischen 0.1 und 1 eingeben.');
+  if(I.rz*2>=Math.min(I.a,I.b))return bad('Die Randzone ist zu gross für diesen Raum.');
+  $('busy').textContent='Rechnet …';
+  setTimeout(()=>{const t0=performance.now();let R;try{R=calc(I)}catch(e){console.error(e);return bad('Berechnung fehlgeschlagen: '+e.message)}
+    RES=R;const n=R.lums.length,P=n*I.w,A=I.a*I.b;
+    $('o-em').textContent=fmt(R.Em)+' lx';
+    $('o-kp').innerHTML=`<span>Emin ${fmt(R.Emin)} lx</span><span>Emax ${fmt(R.Emax)} lx</span><span>U0 ${fmt(R.U0,2)}</span>`;
+    const okE=!(I.em>0)||R.Em>=I.em,okU=!(I.u0>0)||R.U0>=I.u0,v=$('o-v');v.className='verdict '+(okE&&okU?'ok':'bad');
+    v.textContent=!okE?`Zu wenig Licht: Ēm liegt unter ${fmt(I.em)} lx. „Anzahl für Ēm anpassen“ schlägt eine Anordnung vor.`:!okU?`Ēm reicht, aber U0 = ${fmt(R.U0,2)} liegt unter ${fmt(I.u0,2)}. Mehr Leuchten mit kleinerem Lichtstrom oder breitere Verteilung wählen.`:`Erfüllt: Ēm ≥ ${fmt(I.em)} lx und U0 ≥ ${fmt(I.u0,2)}.`;
+    scaleMax=Math.max(I.em*1.4||0,R.Emax*1.02,1);$('ticks').innerHTML=[0,.25,.5,.75,1].map(t=>`<span>${fmt(scaleMax*t)}</span>`).join('');
+    const sw=R.surf.slice(2),wa=sw.reduce((s,x,i)=>s+x.E*(i<2?I.a:I.b),0)/(2*(I.a+I.b));
+    $('figs').innerHTML=[['Leuchten',`${n} (${I.nx} × ${I.ny})`],['Anschlussleistung',fmt(P)+' W'],['Leistungsdichte',fmt(P/A,1)+' W/m²'],['Je 100 lx',fmt(P/A/(R.Em/100),2)+' W/m²'],['Emin / Emax',fmt(R.Ud,2)],['Direktanteil',fmt(R.dirShare*100)+' %'],['Ē Wände',fmt(wa)+' lx'],['Ē Decke',fmt(R.surf[1].E)+' lx'],['Rasterweite',`${fmt(R.pG,2)} m, ${R.gx} × ${R.gy} Punkte`],['Lichtpunkthöhe',fmt(R.zl,2)+' m'],['Lichtstrombilanz',fmt(R.bal*100,1)+' %'],['Rechenzeit',`${fmt((performance.now()-t0)/1000,1)} s, ${R.N} Patches`]].map(([l,x])=>`<div><span>${l}</span><b>${x}</b></div>`).join('');
+    $('surf').innerHTML=[{name:'Nutzebene',rho:null,E:R.Em,Emin:R.Emin,Emax:R.Emax,L:null},...R.surf].map(s=>`<tr><td>${s.name}</td><td>${s.rho==null?'–':fmt(s.rho*100)+' %'}</td><td>${fmt(s.E)} lx</td><td>${fmt(s.Emin)} lx</td><td>${fmt(s.Emax)} lx</td><td>${s.L==null?'–':fmt(s.L,1)+' cd/m²'}</td></tr>`).join('');
+    $('vh').textContent=`Rasterwerte Nutzebene in lx (${R.gx} × ${R.gy}, y nach oben)`;
+    let t='<thead><tr><th>y \\ x</th>'+R.xs.map(x=>`<th>${fmt(x,2)}</th>`).join('')+'</tr></thead><tbody>';for(let j=R.gy-1;j>=0;j--)t+=`<tr><th>${fmt(R.ys[j],2)}</th>`+R.xs.map((_,i)=>`<td>${fmt(R.G[j*R.gx+i])}</td>`).join('')+'</tr>';$('vals').innerHTML=t+'</tbody>';
+    $('busy').textContent='';drawPlan();drawRender();
+  },30);
+}
+let tm=null;const later=()=>{clearTimeout(tm);tm=setTimeout(()=>{save();run()},450)};
+$('form').addEventListener('input',e=>{if(e.target.id==='l-file')return;if(e.target.id==='l-sel'){pick();drawPolar();if(PH.watt>0)$('l-w').value=+PH.watt.toFixed(1)}later()});
+$('l-file').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{try{const txt=String(rd.result);loadFile(txt,f.name);selOpts();$('l-sel').value='file';pick();drawPolar();if(PH.watt>0)$('l-w').value=+PH.watt.toFixed(1);save();run()}catch(err){$('l-info').innerHTML=`<b>Datei nicht lesbar</b>${esc(f.name)}: ${esc(err.message)}`}};rd.readAsText(f,'ISO-8859-1')});
+$('fit').addEventListener('click',()=>{if(!RES||!INP)return;const n0=RES.lums.length,per=RES.Em/n0,need=Math.max(1,Math.ceil(INP.em/per*1.0001));let best=null;for(let nx=1;nx<=30;nx++){const ny=Math.max(1,Math.ceil(need/nx)),sc=nx*ny+2.5*Math.abs(Math.log((INP.a/nx)/(INP.b/ny)));if(!best||sc<best.sc)best={nx,ny,sc}}$('l-nx').value=best.nx;$('l-ny').value=best.ny;save();run()});
+$('cpv').addEventListener('click',async e=>{const b=e.currentTarget,t0=b.textContent;if(!RES)return;const rows=['y \\ x\t'+RES.xs.map(x=>x.toFixed(2)).join('\t')];for(let j=RES.gy-1;j>=0;j--)rows.push(RES.ys[j].toFixed(2)+'\t'+RES.xs.map((_,i)=>RES.G[j*RES.gx+i].toFixed(0)).join('\t'));try{await navigator.clipboard.writeText(rows.join('\n'));b.textContent='Kopiert'}catch(x){b.textContent='Nicht möglich'}setTimeout(()=>{b.textContent=t0},1600)});
+const ro=new ResizeObserver(()=>{drawPlan();drawRender()});ro.observe($('plan'));ro.observe($('render'));
+window.__lc={calc,photo,parseLDT,parseIES,generic,setPH:p=>{PH=p},GENC};
+pick();drawPolar();run();
+}
+</script>
+</body>
+</html>

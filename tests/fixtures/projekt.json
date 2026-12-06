@@ -1,0 +1,22 @@
+{
+  "projekt": "OpenLux",
+  "version": 3,
+  "raeume": [
+    {
+      "name": "Büro",
+      "flaeche": 22.04,
+      "leuchten": {
+        "typ": "Panel",
+        "anzahl": 6
+      }
+    },
+    {
+      "name": "Küche",
+      "flaeche": 12.5,
+      "leuchten": {
+        "typ": "Downlight",
+        "anzahl": 4
+      }
+    }
+  ]
+}

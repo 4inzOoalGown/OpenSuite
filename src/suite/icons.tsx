@@ -1,0 +1,37 @@
+// Einfache Strich-Symbole (24er Raster), Farbe über currentColor
+const P: Record<string, string> = {
+  home: 'M3 11l9-7 9 7M5 10v10h5v-6h4v6h5V10',
+  lightcalc: 'M12 3v2M5.6 5.6L7 7M3 12h2M18.4 5.6L17 7M21 12h-2M8 12a4 4 0 0 1 8 0M4 16h16M4 20h16M8 16v4M12 16v4M16 16v4',
+  rooms: 'M3 4h18v16H3zM12 4v9M3 13h9M15 13h6M16.5 8.5h.01',
+  bolt: 'M13 2L4 14h7l-1 8 9-12h-7z',
+  board: 'M4 3h16v18H4zM4 8h16M4 14h16M7.5 10.5v1.5M10.5 10.5v1.5M13.5 10.5v1.5M7.5 16.5v1.5M10.5 16.5v1.5',
+  qr: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM6.5 6.5h1v1h-1zM16.5 6.5h1v1h-1zM6.5 16.5h1v1h-1zM14 14h2v2h-2zM18 14h2M14 18h2M18 18h2v2M17 17h1',
+  folders: 'M3 7h6l2 2h10v10H3zM6 4h5l2 2h8',
+  grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  win: 'M3 5h18v14H3zM3 9h18M14 13l3 2-3 2',
+  convert: 'M4 7h13l-3-3M20 17H7l3 3M17 4l3 3-3 3M7 14l-3 3 3 3',
+  lux: 'M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z',
+  cad: 'M3 21L21 3M3 21h6M3 21v-6M14 4h6v6M7 17l3 0M10 14l3 0',
+  bim: 'M3 9l9-6 9 6v11H3zM3 9l9 6 9-6M12 15v6',
+  pdf: 'M7 3h7l5 5v13H7zM14 3v5h5M9.5 13h5M9.5 16.5h5',
+  storage: 'M4 5h16v5H4zM4 14h16v5H4zM7.5 7.5h.01M7.5 16.5h.01',
+  circuit: 'M4 12h4l2-4 4 8 2-4h4M2 12h2M20 12h2',
+  calc: 'M6 3h12v18H6zM8.5 6.5h7v3h-7zM9 13h.01M12 13h.01M15 13h.01M9 16.5h.01M12 16.5h.01M15 16.5h.01',
+  system: 'M3 4h18v12H3zM8 20h8M12 16v4M7 12l3-3 2 2 4-4',
+  scan: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M12 7l5 3v5l-5 3-5-3v-5z',
+  print: 'M6 3h12v6H6zM4 9h16v8H4zM7 17h10v4H7zM8 13h3',
+  settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
+  download: 'M12 4v11M7 10l5 5 5-5M5 20h14',
+  folder: 'M3 6h6l2 2h10v11H3z',
+  x: 'M6 6l12 12M18 6L6 18',
+  play: 'M7 5l12 7-12 7z',
+  plus: 'M12 5v14M5 12h14',
+  menu: 'M4 6h16M4 12h16M4 18h16',
+  sun: 'M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4',
+  moon: 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z',
+  zip: 'M6 3h12v18H6zM11 3v2h2v2h-2v2h2v2h-2v2',
+  retry: 'M4 4v6h6M20 20v-6h-6M5.5 15a7 7 0 0 0 12.3 2M18.5 9A7 7 0 0 0 6.2 7',
+};
+export function Icon({ name }: { name: keyof typeof P | string }) {
+  return <svg viewBox="0 0 24 24" aria-hidden="true"><path d={P[name] || P.home} /></svg>;
+}

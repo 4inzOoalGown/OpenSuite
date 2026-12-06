@@ -1,0 +1,112 @@
+// Selbsttest der Desktop-Funktionen: echtes ffmpeg, HTML→PDF (Chromium-Druck), Speichern in Ordner.
+// Start: npx electron . --selftest   (Fenster bleibt unsichtbar, Ergebnis auf der Konsole)
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const { app } = require('electron');
+
+module.exports = (win, suite) => {
+  const FX = path.join(__dirname, '..', 'tests', 'fixtures');
+  // In der fertigen App fehlen die Testdateien: dann nur Launcher und Lichtplaner prüfen
+  const HAVE_FX = fs.existsSync(path.join(FX, 'clip.mp4'));
+  const files = HAVE_FX ? ['clip.mp4', 'ton.wav', 'offerte.docx', 'notiz.md', 'plan.pdf'].map((n) => ({ n, b64: fs.readFileSync(path.join(FX, n)).toString('base64') })) : [];
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'opensuite-out-'));
+  const script = `(async () => {
+    while (!window.__engine) await new Promise((r) => setTimeout(r, 50));
+    const E = window.__engine, api = window.opensuite, res = [];
+    const F = {};
+    for (const f of ${JSON.stringify(files)}) F[f.n] = new File([Uint8Array.from(atob(f.b64), (c) => c.charCodeAt(0))], f.n);
+    const O = { quality: 0.9, maxW: 0, maxH: 0, videoQ: 'mittel', audioKbps: 192, gifFps: 12, pdfDpi: 150, cadScale: 1, cadText: true, cadFills: false, traceColors: 2, csvSep: ';', merge: false };
+    const go = async (n, to, check) => {
+      const t0 = performance.now(); let prog = 0;
+      try {
+        const outs = await E.convert(F[n], to, O, { signal: new AbortController().signal, jobId: 'j' + Math.random().toString(36).slice(2), progress: (p) => { prog = Math.max(prog, p); } });
+        const head = new Uint8Array(await outs[0].blob.slice(0, 12).arrayBuffer());
+        const s = String.fromCharCode(...head);
+        res.push({ fall: n + ' → ' + to, ok: check(s, head, outs), info: outs[0].blob.size + ' B, ' + Math.round(performance.now() - t0) + ' ms, Fortschritt ' + Math.round(prog * 100) + ' %' });
+        return outs;
+      } catch (e) { res.push({ fall: n + ' → ' + to, ok: false, info: String(e && e.message || e) }); return []; }
+    };
+    const mp4 = await go('clip.mp4', 'mp4', (s) => s.slice(4, 8) === 'ftyp');
+    await go('clip.mp4', 'webm', (s, h) => h[0] === 0x1a);
+    await go('clip.mp4', 'gif', (s) => s.startsWith('GIF8'));
+    await go('ton.wav', 'mp3', (s, h) => s.startsWith('ID3') || h[0] === 0xff);
+    await go('ton.wav', 'flac', (s) => s.startsWith('fLaC'));
+    const pdf = await go('offerte.docx', 'pdf', (s) => s.startsWith('%PDF'));
+    await go('notiz.md', 'pdf', (s) => s.startsWith('%PDF'));
+    await go('plan.pdf', 'dxf', (s) => s.includes('0'));
+    const saved = await api.saveFiles(${JSON.stringify(outDir)}, await Promise.all([...mp4, ...pdf, ...pdf].map(async (o) => ({ name: o.name, data: new Uint8Array(await o.blob.arrayBuffer()) }))));
+    res.push({ fall: 'In Ordner speichern (ohne Überschreiben)', ok: saved.length === 3 && saved[2].includes('(2)'), info: saved.map((p) => p.split(/[\\/]/).pop()).join(', ') });
+    return res;
+  })()`;
+  win.webContents.once('did-finish-load', async () => {
+    let code = 1;
+    try {
+      const res = HAVE_FX ? await win.webContents.executeJavaScript(script, true) : [];
+      // Mitgeliefertes ffmpeg (auch in der fertigen, portablen App): erzeugter Ton → MP3
+      const ff = await win.webContents.executeJavaScript(`(async () => {
+        while (!window.__engine) await new Promise((r) => setTimeout(r, 50));
+        const n = 22050, b = new DataView(new ArrayBuffer(44 + n * 2)), w = (o, s) => [...s].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+        w(0, 'RIFF'); b.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true);
+        b.setUint32(24, 22050, true); b.setUint32(28, 44100, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); w(36, 'data'); b.setUint32(40, n * 2, true);
+        for (let i = 0; i < n; i++) b.setInt16(44 + i * 2, Math.sin(i / 10) * 8000, true);
+        const O = { quality: 0.9, maxW: 0, maxH: 0, videoQ: 'mittel', audioKbps: 128, gifFps: 12, pdfDpi: 150, cadScale: 1, cadText: true, cadFills: false, traceColors: 2, csvSep: ';', merge: false };
+        try { const o = await window.__engine.convert(new File([b.buffer], 'ton.wav'), 'mp3', O, { signal: new AbortController().signal, jobId: 'ff1', progress: () => {} }); return o[0].blob.size; } catch (e) { return String(e && e.message || e); }
+      })()`);
+      res.push({ fall: 'Mitgeliefertes ffmpeg: WAV → MP3', ok: typeof ff === 'number' && ff > 1000, info: String(ff) + (typeof ff === 'number' ? ' B' : '') });
+      // Launcher: Programme in eigenen Fenstern starten
+      const wait = (w) => new Promise((r) => (w.webContents.isLoading() ? w.webContents.once('did-finish-load', r) : r()));
+      const progs = await win.webContents.executeJavaScript('window.opensuite.programs()');
+      res.push({ fall: 'Launcher kennt Programme', ok: progs.some((p) => p.id === 'lux') && progs.some((p) => p.id === 'convert'), info: progs.map((p) => p.id + (p.version ? ' ' + p.version : '')).join(', ') });
+      const lux = suite.launch('lux'); await wait(lux.window); await new Promise((r) => setTimeout(r, 1500));
+      const lr = await lux.window.webContents.executeJavaScript(`(async () => { const lib = await window.lp.libLoad(); await window.lp.libSave(lib); return { app: !!window.__lp, canvas: !!document.querySelector('canvas'), lib: JSON.parse(lib).length, title: document.title }; })()`);
+      const dwg = await lux.window.webContents.executeJavaScript(`(async () => { const m = await window.__lp.cad(); try { await m.readDWG(new Uint8Array(4096)); return 'gelesen'; } catch (e) { return String(e && e.message || e); } })()`);
+      res.push({ fall: 'Lichtplaner: DWG-Leser (WebAssembly) lädt', ok: !/fetch|compile|wasm|mime|Failed to load|404/i.test(dwg), info: 'Leere DWG ergibt: ' + dwg.slice(0, 120) });
+      const luxWorker = fs.readdirSync(path.join(__dirname, '..', 'programs', 'lux', 'app', 'assets')).find((f) => /^worker-.*\.js$/.test(f));
+      const wk = await lux.window.webContents.executeJavaScript(`new Promise((res) => { const w = new Worker('./assets/${luxWorker}', { type: 'module' }); w.onerror = (e) => res('Fehler: ' + (e.message || 'Worker lädt nicht')); setTimeout(() => { w.terminate(); res('ok'); }, 800); })`);
+      res.push({ fall: 'Lichtplaner: Rechen-Worker lädt', ok: wk === 'ok', info: wk });
+      res.push({ fall: 'Lichtplaner startet im eigenen Fenster', ok: lr.app && lr.canvas, info: JSON.stringify(lr) });
+      const again = suite.launch('lux');
+      res.push({ fall: 'Zweites Starten holt das Fenster nach vorne', ok: again.already === true && suite.running.size === 1 });
+      const after = await win.webContents.executeJavaScript('window.opensuite.programs()');
+      res.push({ fall: 'Launcher zeigt „läuft“', ok: after.find((p) => p.id === 'lux').running === true });
+      const cv = suite.launch('convert'); await wait(cv.window); await new Promise((r) => setTimeout(r, 1200));
+      const cr = await cv.window.webContents.executeJavaScript(`({ drop: !!document.querySelector('.drop'), nav: !!document.querySelector('.nav'), title: document.title })`);
+      res.push({ fall: 'Dateikonverter startet im eigenen Fenster (ohne Launcher-Leiste)', ok: cr.drop && !cr.nav, info: JSON.stringify(cr) });
+      for (const t of ['lichtberechnung', 'elektro', 'beleuchtung', 'schema']) {
+        const p = progs.find((x) => x.id === t);
+        if (!p) { res.push({ fall: `Seite ${t} im Launcher`, ok: false, info: 'fehlt' }); continue; }
+        const tw = suite.launch(t); await wait(tw.window);
+        const tr = await tw.window.webContents.executeJavaScript(`document.fonts.ready.then(() => ({ title: document.title, fonts: document.fonts.check('600 16px "Barlow Semi Condensed"') && document.fonts.check('400 16px Barlow'), extern: performance.getEntriesByType('resource').filter((r) => !r.name.startsWith(location.origin)).length, inputs: document.querySelectorAll('input,select').length }))`);
+        res.push({ fall: `${p.title} startet im eigenen Fenster, offline`, ok: tr.title === p.title && tr.fonts && tr.extern === 0 && tr.inputs > 0, info: JSON.stringify(tr) });
+        tw.window.close();
+      }
+      // Ordner-Vorlagen: echte Ordner anlegen, zweites Mal nichts doppelt, ungültige Namen abgelehnt
+      const fbase = fs.mkdtempSync(path.join(os.tmpdir(), 'opensuite-ordner-'));
+      const mk = (root, paths) => win.webContents.executeJavaScript(`window.opensuite.makeFolders(${JSON.stringify(fbase)}, ${JSON.stringify(root)}, ${JSON.stringify(paths)}).then((r) => r, (e) => ({ fehler: String(e.message || e) }))`);
+      const r1 = await mk('26-104_MFH Seestrasse', ['01_Pläne', '01_Pläne/Elektro', '02_Fotos']);
+      const r2 = await mk('26-104_MFH Seestrasse', ['01_Pläne', '03_Neu']);
+      const r3 = await mk('x', ['../ausbruch']);
+      const r4 = await mk('CON', []);
+      const made = fs.existsSync(path.join(fbase, '26-104_MFH Seestrasse', '01_Pläne', 'Elektro')) && fs.existsSync(path.join(fbase, '26-104_MFH Seestrasse', '03_Neu'));
+      res.push({ fall: 'Ordner-Vorlagen: Ordner anlegen und ergänzen', ok: made && r1.created === 4 && r2.created === 1 && r2.existed === 2, info: JSON.stringify([r1.created, r2.created, r2.existed]) });
+      res.push({ fall: 'Ordner-Vorlagen: ungültige Namen abgelehnt', ok: !!r3.fehler && !!r4.fehler && !fs.existsSync(path.join(fbase, 'ausbruch')), info: [r3.fehler, r4.fehler].join(' | ') });
+      fs.rmSync(fbase, { recursive: true, force: true });
+      for (const id of ['folders', 'qr']) {
+        const w2 = suite.launch(id); await wait(w2.window); await new Promise((r) => setTimeout(r, 900));
+        const sel = id === 'qr' ? '.qr' : '.fold';
+        const q = await w2.window.webContents.executeJavaScript(`({ title: document.title, ui: !!document.querySelector('${sel}'), nav: !!document.querySelector('.nav') })`);
+        res.push({ fall: `${id === 'qr' ? 'QR-Codes' : 'Ordner-Vorlagen'} startet im eigenen Fenster`, ok: q.ui && !q.nav, info: JSON.stringify(q) });
+        w2.window.close();
+      }
+      lux.window.close(); await new Promise((r) => setTimeout(r, 300));
+      res.push({ fall: 'Fenster schliessen meldet sich ab', ok: !suite.running.has('lux') });
+      for (const r of res) console.log(`${r.ok ? 'OK  ' : 'FEHL'} ${r.fall}${r.info ? ': ' + r.info : ''}`);
+      const bad = res.filter((r) => !r.ok).length;
+      console.log(`\n${res.length - bad} von ${res.length} bestanden`);
+      code = bad ? 1 : 0;
+    } catch (e) { console.log('Selbsttest abgebrochen:', e); }
+    fs.rmSync(outDir, { recursive: true, force: true });
+    app.exit(code);
+  });
+};
