@@ -1,6 +1,6 @@
 {
   "name": "opensuite",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "OpenSuite: Launcher für Planung, Dateien, Technik und 3D. Portabel (USB-Stick) und im Browser.",
   "main": "electron/main.cjs",
   "license": "GPL-3.0-or-later",

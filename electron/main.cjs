@@ -154,6 +154,7 @@ require('./usb.cjs')(ipcMain, { app });
 require('./photos.cjs')(ipcMain);
 require('./net.cjs')(ipcMain);
 require('./backup.cjs')(ipcMain, { app });
+require('./update.cjs')(ipcMain, { app });
 require('./storage.cjs')(ipcMain, { BrowserWindow, dialog, shell });
 
 // ---------- Launcher ----------

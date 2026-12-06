@@ -16,10 +16,16 @@ export interface SuiteSettings {
   launched: Record<string, string>;
   /** beim Start fragen, ob mit Administratorrechten neu gestartet werden soll */
   adminAsk: boolean;
+  /** beim Start auf GitHub nach einer neueren Version suchen */
+  updateCheck: boolean;
+  /** diese Version nicht mehr anbieten */
+  skipVersion: string;
+  /** zuletzt gestartete Version (Hinweis „aktualisiert“) */
+  lastVersion: string;
 }
 
 const KEY = 'opensuite.settings.v1';
-const DEFAULTS: SuiteSettings = { theme: 'system', navCollapsed: false, outDir: '', openAfterSave: true, modules: {}, selected: 'lux', launched: {}, adminAsk: true };
+const DEFAULTS: SuiteSettings = { theme: 'system', navCollapsed: false, outDir: '', openAfterSave: true, modules: {}, selected: 'lux', launched: {}, adminAsk: true, updateCheck: true, skipVersion: '', lastVersion: '' };
 
 function load(): SuiteSettings {
   try {

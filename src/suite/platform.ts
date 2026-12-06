@@ -2,6 +2,7 @@
 export interface FfmpegJob { inputPath?: string; inputData?: Uint8Array; inputExt: string; args: string[]; outExt: string; jobId: string }
 export interface GpuInfo { name: string; temp: number | null; load: number | null; power: number | null; powerLimit: number | null; memUsed: number | null; memTotal: number | null; clock: number | null; fan: number | null }
 export interface DavConn { url: string; user: string; pass: string; insecure: boolean }
+export interface UpdateInfo { current: string; newer: boolean; reason?: string; version?: string; notes?: string; page?: string; asset?: { name: string; size: number; url: string } | null; canInstall?: boolean }
 export interface ProgramState { id: string; title: string; version: string | null; running: boolean }
 export interface DesktopApi {
   version: string;
@@ -30,6 +31,10 @@ export interface DesktopApi {
   backupTempDir(): Promise<string>;
   chooseFile(filters?: { name: string; extensions: string[] }[]): Promise<string | null>;
   relaunch(): Promise<void>;
+  updateCheck(): Promise<UpdateInfo>;
+  updateInstall(): Promise<boolean>;
+  updateCancel(): Promise<void>;
+  onUpdateProgress(cb: (p: { stage: string; pct: number }) => void): () => void;
   speechModels(): Promise<{ ok: boolean; models: { file: string; label: string; mb: number; have: boolean }[] }>;
   speechDownload(file: string): Promise<boolean>;
   speechRun(job: { model: string; lang: string; prompt?: string; path?: string; data?: Uint8Array; ext?: string }): Promise<{ text: string; srt: string; seconds: number; model: string }>;

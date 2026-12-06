@@ -1,9 +1,31 @@
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { GROUPS, MODULES, type Group, type SuiteModule } from './modules';
 import { Icon } from './icons';
 import { applyTheme, getSettings, setSettings, useSettings } from './settings';
-import { desktop, isDesktop, type ProgramState } from './platform';
+import { desktop, isDesktop, type ProgramState, type UpdateInfo } from './platform';
 import { dumpLocalStorage, restoreLocalStorage } from './backup';
+
+declare const __APP_VERSION__: string;
+const VERSION = __APP_VERSION__;
+const errText = (e: any) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+
+// Update-Zustand, geteilt zwischen dem Hinweis beim Start und den Einstellungen
+type Upd = { info: UpdateInfo | null; checking: boolean; busy: { stage: string; pct: number } | null; err: string; later: boolean };
+let upd: Upd = { info: null, checking: false, busy: null, err: '', later: false };
+const updSubs = new Set<() => void>();
+const setUpd = (p: Partial<Upd>) => { upd = { ...upd, ...p }; updSubs.forEach((f) => f()); };
+const useUpd = () => useSyncExternalStore((f) => { updSubs.add(f); return () => { updSubs.delete(f); }; }, () => upd);
+async function checkUpdate() {
+  if (!desktop || upd.checking) return;
+  setUpd({ checking: true, err: '' });
+  try { setUpd({ info: await desktop.updateCheck() }); } catch (e) { setUpd({ err: errText(e) }); } finally { setUpd({ checking: false }); }
+}
+async function installUpdate() {
+  setUpd({ busy: { stage: 'Verbinden', pct: -1 }, err: '' });
+  const off = desktop!.onUpdateProgress((b) => setUpd({ busy: b }));
+  try { await desktop!.updateInstall(); } catch (e) { setUpd({ err: errText(e), busy: null }); off(); }
+}
+const notesText = (t = '') => t.replace(/\*\*/g, '').replace(/`/g, '').replace(/\r/g, '').trim();
 
 function useRoute(): [string, (r: string) => void] {
   const read = () => location.hash.replace(/^#\/?/, '') || 'home';
@@ -70,7 +92,7 @@ export function Shell() {
       <nav className="nav">
         <div className="brand" onClick={() => go('home')} title="Bibliothek">
           <img src="./icon.svg" alt="" />
-          <div><b>OpenSuite</b><small>{isDesktop ? 'Launcher' : 'Browser'} · v0.6</small></div>
+          <div><b>OpenSuite</b><small>{isDesktop ? 'Launcher' : 'Browser'} · v{VERSION}</small></div>
         </div>
         <button className={'nl' + (route === 'home' ? ' on' : '')} onClick={() => go('home')}><Icon name="grid" /><span>Bibliothek</span></button>
         {!isDesktop && mod?.component && <button className="nl on" onClick={() => go(mod.id)}><Icon name={mod.icon} /><span>{mod.title}</span></button>}
@@ -79,10 +101,82 @@ export function Shell() {
         <button className="nl" onClick={() => setSettings({ navCollapsed: !s.navCollapsed })} title="Leiste ein-/ausklappen"><Icon name="menu" /><span>Leiste einklappen</span></button>
         <div style={{ height: 10 }} />
       </nav>
-      <AdminAsk />
+      <div className="toasts"><UpdateAsk /><AdminAsk /></div>
       <main className="page">
         {route === 'settings' ? <SettingsPage /> : mod?.component && !isDesktop ? <ModulePage m={mod} back={() => go('home')} /> : <Library go={go} />}
       </main>
+    </div>
+  );
+}
+
+/** beim Start: neuere Version auf GitHub? */
+function UpdateAsk() {
+  const s = useSettings();
+  const u = useUpd();
+  const [updated, setUpdated] = useState('');
+  useEffect(() => {
+    if (!desktop) return;
+    const last = getSettings().lastVersion;
+    if (last !== VERSION) { if (last) setUpdated(VERSION); setSettings({ lastVersion: VERSION }); }
+    if (getSettings().updateCheck) checkUpdate();
+  }, []);
+  if (updated) return (
+    <div className="admin-ask card">
+      <b>OpenSuite ist jetzt auf Version {updated}.</b>
+      <div className="row"><button className="btn sm" onClick={() => setUpdated('')}>OK</button></div>
+    </div>
+  );
+  const i = u.info;
+  if (u.busy) return <div className="admin-ask card"><UpdateBusy /></div>;
+  if (!i?.newer || u.later || i.version === s.skipVersion) return null;
+  return (
+    <div className="admin-ask card">
+      <b>Update verfügbar: Version {i.version}</b>
+      <p>Du hast {i.current}.{i.asset ? ` Download ${Math.round(i.asset.size / 1048576)} MB, danach startet OpenSuite neu. Offene Programme werden geschlossen, der Ordner „Daten“ bleibt.` : ''}</p>
+      {i.notes && <details><summary>Was ist neu</summary><p className="upd-notes">{notesText(i.notes)}</p></details>}
+      {u.err && <p className="bad">{u.err}</p>}
+      <div className="row">
+        {i.canInstall ? <button className="btn sm pri" onClick={installUpdate}>Jetzt aktualisieren</button>
+          : <button className="btn sm pri" onClick={() => window.open(i.page)}>Download-Seite öffnen</button>}
+        <button className="btn sm" onClick={() => setUpd({ later: true })}>Später</button>
+        <button className="btn sm ghost" onClick={() => setSettings({ skipVersion: i.version || '' })}>Auslassen</button>
+      </div>
+    </div>
+  );
+}
+
+function UpdateBusy() {
+  const u = useUpd();
+  if (!u.busy) return null;
+  const dl = u.busy.pct >= 0 && u.busy.pct < 1;
+  return (<>
+    <b>{u.busy.stage}</b>
+    <div className="prog"><div style={{ width: u.busy.pct >= 0 ? `${Math.max(3, u.busy.pct * 100)}%` : '100%', opacity: u.busy.pct >= 0 ? 1 : 0.4 }} /></div>
+    <p>Danach kopiert ein kleines Fenster die neuen Dateien. Den Stick erst abziehen, wenn OpenSuite wieder offen ist.</p>
+    {dl && <div className="row"><button className="btn sm" onClick={() => desktop!.updateCancel()}>Abbrechen</button></div>}
+  </>);
+}
+
+function UpdateCard() {
+  const s = useSettings();
+  const u = useUpd();
+  if (!desktop) return null;
+  const i = u.info;
+  return (
+    <div className="card">
+      <h3>Updates</h3>
+      <label className="chk"><input type="checkbox" checked={s.updateCheck} onChange={(e) => setSettings({ updateCheck: e.target.checked })} /> Beim Start nachsehen, ob es eine neue Version gibt</label>
+      <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>Fragt nur GitHub nach der neuesten Versionsnummer, es werden keine Daten gesendet. Ohne Internet passiert nichts.</p>
+      <div className="row">
+        <button className="btn sm" disabled={u.checking || !!u.busy} onClick={() => { setUpd({ later: false }); checkUpdate(); }}>{u.checking ? 'Suche …' : 'Jetzt suchen'}</button>
+        <span className="muted" style={{ fontSize: 13 }}>Installiert: {VERSION}</span>
+      </div>
+      {u.busy ? <UpdateBusy /> : i && !u.checking && (i.newer
+        ? <div className="row"><b style={{ fontSize: 13 }}>Version {i.version} ist da.</b>
+            {i.canInstall ? <button className="btn sm pri" onClick={installUpdate}>Jetzt aktualisieren</button> : <button className="btn sm" onClick={() => window.open(i.page)}>Download-Seite öffnen</button>}
+            {!i.canInstall && i.asset && <small className="muted">Hier nicht automatisch möglich (Entwicklerversion oder schreibgeschützter Ordner).</small>}</div>
+        : <p className="hint" style={{ margin: 0 }}>{i.reason ? `Keine Prüfung: ${i.reason}.` : `Du hast die neueste Version (${i.current}).`}</p>)}
+      {u.err && <p className="bad" style={{ margin: 0 }}>{u.err}</p>}
     </div>
   );
 }
@@ -290,6 +384,7 @@ function SettingsPage() {
         </div>
         <UsbCard />
         <BackupCard />
+        <UpdateCard />
         {isDesktop && (
           <div className="card">
             <h3>Start</h3>
@@ -307,7 +402,7 @@ function SettingsPage() {
         )}
         <div className="card">
           <h3>Über</h3>
-          <p className="muted" style={{ margin: 0 }}>OpenSuite 0.6 · {isDesktop ? `Desktop-App (${desktop!.version})` : 'Browser-Version'} · Lizenz GPL-3.0. Dateien werden nur auf diesem Gerät verarbeitet und nirgends hochgeladen.</p>
+          <p className="muted" style={{ margin: 0 }}>OpenSuite {VERSION} · {isDesktop ? `Desktop-App (${desktop!.version})` : 'Browser-Version'} · Lizenz GPL-3.0. Dateien werden nur auf diesem Gerät verarbeitet und nirgends hochgeladen.</p>
         </div>
       </div>
     </div>

@@ -74,6 +74,12 @@ Lichtberechnung, Elektroplaner-Toolbox, Beleuchtungsplaner und Schema-Generator 
 - **Als Admin ausführen?** Beim Start fragt OpenSuite oben rechts klein nach. „Ja“ startet neu mit Windows-Rückfrage (UAC). Abschaltbar.
 - **Daten sichern**: Einstellungen, Lichtplaner-Bibliothek und auf Wunsch die 3D-Scans in eine ZIP. „NAS & Daten“ legt sie aufs NAS (Ordner `OpenSuite-Sicherungen`, die letzten 5) und holt die neueste auf einen neuen Stick zurück.
 
+### Updates
+
+Beim Start fragt OpenSuite die GitHub-Releases nach der neuesten Version (nur die Versionsnummer, ohne Internet passiert nichts). Ist eine neuere da, erscheint unten rechts „Update verfügbar“ mit **Jetzt aktualisieren**, **Später** und **Auslassen**. Aktualisieren lädt `OpenSuite-Portable-<Version>.zip`, entpackt sie in den Temp-Ordner, schliesst OpenSuite und startet ein kleines PowerShell-Skript (`electron/update.cjs`). Es wartet, bis OpenSuite zu ist, kopiert die neuen Dateien (`resources` und `locales` gespiegelt, `Daten` unberührt) und startet OpenSuite neu. Bei Fehlern bleibt die alte Version lauffähig, das Protokoll liegt in `Daten/Update-Fehler.log`. Ist der Programmordner schreibgeschützt, bietet OpenSuite die Download-Seite an. Abschaltbar unter Einstellungen → Updates. Zum Testen lässt sich die Quelle mit `OS_UPDATE_URL` umlenken.
+
+Damit es funktioniert, muss jedes Release die ZIP als Datei `OpenSuite-Portable-<Version>.zip` haben und der Tag `v<Version>` heissen (so wie `npm run dist` sie baut).
+
 ### Portabel
 
 - Die fertige App legt beim Start `Daten` neben `OpenSuite.exe` an und schreibt alles dorthin (auch Browser-Speicher und Caches). In `%APPDATA%` landet nichts.

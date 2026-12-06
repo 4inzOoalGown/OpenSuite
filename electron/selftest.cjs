@@ -154,6 +154,11 @@ module.exports = (win, suite) => {
         const flat = (sp.text || '').toLowerCase().replace(/\s+/g, ''); const words = ['leitung', 'fertigverlegt', 'montieren', 'verteiler', 'fehlerstromschutzschalter']; const hit = words.filter((w) => flat.includes(w)).length;
         res.push({ fall: 'Sprache zu Text (Deutsch)', ok: hit >= 4, info: sp.err || `${hit}/5 Wörter erkannt, ${Math.round((Date.now() - t2) / 1000)} s: „${(sp.text || '').replace(/\s+/g, ' ')}“` });
       }
+      // Update-Prüfung (fertige Version: echtes GitHub; offline zählt als bestanden, es darf nur nichts kaputtgehen)
+      try {
+        const up = await win.webContents.executeJavaScript('window.opensuite.updateCheck()');
+        res.push({ fall: 'Update-Prüfung', ok: !!up.current && (up.newer ? !!up.asset : true), info: up.reason ? `${up.current}: ${up.reason}` : `installiert ${up.current}, auf GitHub ${up.version}${up.newer ? ' (neuer)' : ''}, ZIP ${up.asset ? Math.round(up.asset.size / 1048576) + ' MB' : 'fehlt'}` });
+      } catch (e) { res.push({ fall: 'Update-Prüfung', ok: false, info: String(e.message || e) }); }
       // Netzwerk: eigene Adressen und Ping ans Gateway
       try {
         const ni = await win.webContents.executeJavaScript('window.opensuite.netInfo()');
