@@ -14,3 +14,7 @@ declare module 'gifenc' {
 declare module 'dxf-parser' {
   export default class DxfParser { parseSync(s: string): any }
 }
+declare module 'occt-import-js' {
+  const init: (o?: { locateFile?: () => string }) => Promise<any>;
+  export default init;
+}

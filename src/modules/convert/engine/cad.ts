@@ -513,7 +513,7 @@ export function drawingToSvg(d: Drawing): string {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${+W.toFixed(3)}mm" height="${+H.toFixed(3)}mm" viewBox="0 0 ${+W.toFixed(3)} ${+H.toFixed(3)}">\n<rect width="100%" height="100%" fill="#fff"/>\n${paths}\n<g font-family="Arial, sans-serif">\n${texts}\n</g>\n</svg>\n`;
 }
 
-async function drawingToPdf(d: Drawing): Promise<Uint8Array> {
+export async function drawingToPdf(d: Drawing): Promise<Uint8Array> {
   const [x0, y0, x1, y1] = bbox(d);
   const w = Math.max(x1 - x0, 1e-3), h = Math.max(y1 - y0, 1e-3);
   // A3, Ausrichtung nach Seitenverhältnis, 10 mm Rand, auf Blatt eingepasst

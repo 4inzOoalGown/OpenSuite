@@ -6,18 +6,23 @@ Ein **Launcher** für Werkzeuge rund um Planung, Dateien, Technik und 3D, aufgeb
 - **Ein Electron für alle Programme:** Jedes Programm läuft als eigenes Fenster in derselben App. Das spart pro Programm rund 250 MB gegenüber einzelnen Desktop-Apps.
 - **Auch im Browser:** Die Bibliothek und der Dateikonverter laufen ohne Installation im Browser. Die vier einzelnen Seiten öffnen sich dort in einem neuen Tab. Der Lichtplaner braucht vorerst die Desktop-App.
 
-| Bereich | Programm | Stand |
+| Bereich | Programm | Was es kann |
 |---|---|---|
-| Dateien | **Dateikonverter** (OpenConvert) | fertig |
-| Planen & Bauen | **Lichtplaner** (OpenLux), eigenes Projekt, wird mitgeliefert | fertig (v0.6) |
-| Planen & Bauen | **Lichtberechnung**, **Beleuchtungsplaner** (einzelne Seiten) | fertig |
-| Technik | **Elektroplaner-Toolbox**, **Schema-Generator** (einzelne Seiten) | fertig |
-| Dateien | **Ordner-Vorlagen** | fertig |
-| Alltag | **QR-Codes** | fertig |
-| Dateien | Dokumente (OpenPDF), NAS & Daten (OpenStorage) | geplant |
-| Planen & Bauen | Zeichnen (OpenCAD), IFC-Modelle (OpenBIM) | geplant |
-| Technik | Schaltungen (OpenCircuit), Berechnungen (OpenCalc), PC-Analyse (OpenSystem) | geplant |
-| 3D | 3D-Scanning (OpenScan), 3D-Druck (OpenPrint) | geplant |
+| Dateien | **Dateikonverter** | Bilder, Audio/Video, Dokumente, Daten, CAD (PDF/SVG → DXF), 3D |
+| Dateien | **Ordner-Vorlagen** | Projektordner aus eigener Vorlage direkt auf dem Stick |
+| Dateien | **Dokumente** | PDF: Seiten sortieren/drehen/löschen/zusammenfügen, Text, Stift, Markieren, Pfeile, Stempel, Unterschrift, Formulare |
+| Dateien | **NAS & Daten** | WebDAV (von überall) durchsuchen, hoch- und herunterladen; Netzlaufwerk verbinden; Zugänge verschlüsselt |
+| Planen & Bauen | **Lichtplaner** (OpenLux, eigenes Projekt) | Lichtberechnung mit DWG/DXF, LDT/IES, Radiosity, UGR |
+| Planen & Bauen | **Lichtberechnung**, **Beleuchtungsplaner** | einzelne Rechenseiten |
+| Planen & Bauen | **Zeichnen** | 2D-CAD: Linie, Polylinie, Rechteck, Kreis, Bogen, Text, Bemassung, Layer, Fang, Ortho, Masse tippen, DXF/PDF/SVG |
+| Planen & Bauen | **IFC-Modelle** | IFC2x3/IFC4 in 3D, Geschosse, Bauteiltypen, Eigenschaften, Schnitt, Messen, Mengen als CSV |
+| Technik | **Berechnungen** | Spannungsfall, Querschnitt, max. Leitungslänge (Abschaltung), Rohr-/Kanalbelegung, Motorstrom, Kompensation, Strom/Leistung, Ohm, Boiler, Energie, Akku, LED – mit Rechenweg |
+| Technik | **Schaltungen** | Steuerungen im Stromlaufplan simulieren: Taster, Schütze, Selbsthaltung, Verriegelung, Zeitrelais, Motorschutz, Endschalter |
+| Technik | **PC-Analyse** | Prozessor, Mainboard, RAM, Grafik, SSDs, Auslastung je Kern, Programme nach Verbrauch |
+| Technik | **Elektroplaner-Toolbox**, **Schema-Generator** | einzelne Rechen- und Planungsseiten |
+| Alltag | **QR-Codes** | mit Bild im Code, Logo, Farben, WLAN, Kontakt, Lesbarkeits-Prüfung |
+| 3D | **3D-Druck** | Grundformen, Löcher, Vorlagen, STL/OBJ/3MF/STEP/IGES reinziehen, Export STL/3MF, „Drucken“ öffnet den Slicer (Bambu Studio, OrcaSlicer, PrusaSlicer, Cura) |
+| 3D | **3D-Scanning** | Punktwolken und Scans (PLY, XYZ, PTS, LAS, OBJ, STL, GLB) ansehen, messen, Massstab setzen, ausdünnen; **Fotos → 3D** mit COLMAP |
 
 ## Herunterladen
 
@@ -27,6 +32,7 @@ Die fertige portable Version liegt unter **Releases** als `OpenSuite-Portable-<V
 
 ```
 npm install
+# COLMAP 4.2.1 (ohne CUDA) von github.com/colmap/colmap nach vendor/colmap-x entpacken (für Fotos → 3D)
 npm run sync:lux   # Lichtplaner bauen und nach programs/lux holen (sucht ../Lichtplaner oder Desktop\Lichtplaner, sonst LUX_DIR)
 npm run sync:tools # Lichtberechnung, Elektroplaner-Toolbox, Beleuchtungsplaner, Schema-Generator nach public/tools holen
 npm run dev        # Browser-Version: http://localhost:5173
@@ -111,7 +117,11 @@ Im Browser mit `(await import('/tests/selftest.ts')).run({ media: true })` in de
 | PDF + Bild zusammenfügen | 3 Seiten |
 | OBJ (6 Vierecke) → STL | 12 Dreiecke |
 
-Desktop-App mit `npm test` (26 Prüfungen, alle bestanden): MP4 → MP4/WEBM/GIF, WAV → MP3/FLAC mit echtem ffmpeg, DOCX/Markdown → PDF, Speichern ohne Überschreiben, Launcher kennt die Programme, Lichtplaner startet im eigenen Fenster (DWG-Leser und Rechen-Worker laden), zweites Starten holt das Fenster nach vorne, Konverter im eigenen Fenster, die vier Seiten im eigenen Fenster mit mitgelieferten Schriften und ohne Internet, Ordner-Vorlagen legen echte Ordner an und ergänzen nur, ungültige Namen werden abgelehnt, QR-Codes und Ordner-Vorlagen im eigenen Fenster, Schliessen meldet sich ab.
+Desktop-App mit `npm test` (36 Prüfungen, alle bestanden): ffmpeg, DOCX/Markdown → PDF, Speichern ohne Überschreiben, Launcher, Lichtplaner (DWG-Leser, Rechen-Worker), alle Programme im eigenen Fenster, Ordner-Vorlagen, NAS über WebDAV gegen einen lokalen Testserver (Ordner, Hochladen mit Umlaut, Umbenennen, Herunterladen, Löschen, falsches Passwort). Mit `OS_SELFTEST_SCAN=1` zusätzlich Fotos → 3D: 36 gerenderte Fotos, alle verwendet, rund 8800 Punkte in 28 s.
+
+Portable Version, in einen anderen Ordner kopiert und von dort gestartet: alle Programme, COLMAP und ffmpeg laufen, Daten landen in `Daten`.
+
+Weitere Prüfungen im Browser (von Hand nachgerechnet): 3D-Druck-Volumen Box mit Deckel exakt (41 900.8 mm³), STEP-Würfel geschlossen; alle Elektro-Rechner gegen Handrechnung; Steuerungen (Selbsthaltung, Motorschutz, Wendeschaltung mit Tasterverriegelung, Stern-Dreieck nach 5 s, Treppenlicht nach 10 s, schwingende Schaltung erkannt); 2D-CAD Fang (Ende, Mitte, Schnittpunkt), Masseingabe, DXF hin und zurück; PDF mit Formular, gedrehter Seite und Anmerkungen; IFC-Haus mit Geschossen und Eigenschaften; Tresor (falsches Master-Passwort abgelehnt).
 
 Portable Version, in einen anderen Ordner kopiert und von dort gestartet: Daten landen in `Daten` daneben, mitgeliefertes ffmpeg und alle Launcher-Prüfungen laufen (13 von 13).
 
@@ -136,6 +146,8 @@ Ein neues Programm: Ordner unter `src/modules/` anlegen und in `src/suite/module
 - HEIC (iPhone-Fotos), RAW-Fotos, PowerPoint, ODT
 - PDF → Word
 - Bilder nachzeichnen ist für Strichzeichnungen gedacht, nicht für Fotos
+- Fotos → 3D liefert eine Punktwolke (sparse). Ein dichtes Netz bräuchte zusätzlich OpenMVS oder eine NVIDIA-Grafikkarte mit der CUDA-Version von COLMAP
+- PC-Analyse: Temperaturen und Grafikauslastung gibt Windows ohne Administratorrechte nicht heraus
 - Lichtplaner im Browser (braucht Ersatz für Öffnen/Speichern/Bibliothek ohne Desktop)
 - `.lpj`-Dateien per Doppelklick in der Suite öffnen (geht weiterhin mit dem eigenständigen Lichtplaner)
 

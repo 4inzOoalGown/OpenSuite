@@ -41,7 +41,10 @@ protocol.registerSchemesAsPrivileged([
 // Eingebaute Programme laufen aus dist/, mitgelieferte (z. B. Lichtplaner) aus programs/<id>/app.
 const readInfo = (id) => { try { return JSON.parse(fs.readFileSync(path.join(PROGRAMS_DIR, id, 'info.json'), 'utf8')); } catch { return null; } };
 // Eingebaute Programme (React-Module der Suite), je ein Fenster mit #/app/<id>
-const BUILTIN = { convert: ['Dateikonverter', 1320, 880], folders: ['Ordner-Vorlagen', 1280, 840], qr: ['QR-Codes', 1240, 880] };
+const BUILTIN = {
+  convert: ['Dateikonverter', 1320, 880], folders: ['Ordner-Vorlagen', 1280, 840], qr: ['QR-Codes', 1240, 880],
+  print: ['3D-Druck', 1440, 900], scan: ['3D-Scanning', 1440, 900], bim: ['IFC-Modelle', 1480, 920], system: ['PC-Analyse', 1180, 820], calc: ['Berechnungen', 1280, 860], pdf: ['Dokumente', 1400, 920], storage: ['NAS & Daten', 1300, 860], cad: ['Zeichnen', 1500, 940], circuit: ['Schaltungen', 1500, 940],
+};
 const PROGRAMS = {};
 for (const [id, [title, w, h]] of Object.entries(BUILTIN)) {
   PROGRAMS[id] = { title, url: () => (DEV ? `http://localhost:5173/#/app/${id}` : `app://local/index.html#/app/${id}`), preload: path.join(__dirname, 'preload.cjs'), w, h };
@@ -140,6 +143,10 @@ app.whenReady().then(() => {
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 
+// ---------- PC-Analyse ----------
+require('./system.cjs')(ipcMain);
+require('./storage.cjs')(ipcMain, { BrowserWindow, dialog, shell });
+
 // ---------- Launcher ----------
 ipcMain.handle('programs', () => programList());
 ipcMain.handle('launch', (_e, id) => { const r = launch(String(id)); return { id: r.id, already: r.already }; });
@@ -234,6 +241,118 @@ ipcMain.handle('make-folders', (_e, base, root, paths) => {
   }
   return { root: top, created, existed };
 });
+// ---------- 3D-Scan aus Fotos (COLMAP, ohne CUDA) ----------
+// COLMAP liegt in der fertigen App unter resources/colmap, in der Entwicklung unter vendor/colmap-x.
+// Windows lädt die DLLs nicht aus sehr langen Pfaden: dann eine Kopie im Temp-Ordner verwenden.
+function colmapDir() {
+  const src = app.isPackaged ? path.join(process.resourcesPath, 'colmap') : path.join(ROOT, 'vendor', 'colmap-x');
+  if (!fs.existsSync(path.join(src, 'bin', 'colmap.exe'))) return null;
+  if (src.length < 120) return src;
+  const tmp = path.join(os.tmpdir(), 'opensuite-colmap');
+  if (!fs.existsSync(path.join(tmp, 'bin', 'colmap.exe'))) fs.cpSync(src, tmp, { recursive: true });
+  return tmp;
+}
+let scanProc = null, scanCancel = false;
+function runColmap(dir, args, onLine) {
+  return new Promise((resolve, reject) => {
+    const env = { ...process.env, PATH: path.join(dir, 'bin') + ';' + process.env.PATH, QT_PLUGIN_PATH: path.join(dir, 'plugins'), QT_QPA_PLATFORM: 'offscreen' };
+    const p = spawn(path.join(dir, 'bin', 'colmap.exe'), args, { env, windowsHide: true });
+    scanProc = p;
+    let tail = '';
+    const on = (b) => { const t = b.toString(); tail = (tail + t).slice(-3000); t.split(/\r?\n/).forEach((l) => l.trim() && onLine(l)); };
+    p.stdout.on('data', on); p.stderr.on('data', on);
+    p.on('error', reject);
+    p.on('close', (code) => { scanProc = null; if (scanCancel) reject(new Error('Abgebrochen.')); else if (code !== 0) reject(new Error(tail.split(/\r?\n/).filter((l) => /error|fail|exception/i.test(l)).slice(-2).join(' ') || `COLMAP Fehlercode ${code}`)); else resolve(tail); });
+  });
+}
+ipcMain.handle('scan-available', () => !!colmapDir());
+ipcMain.handle('scan-cancel', () => { scanCancel = true; if (scanProc) scanProc.kill(); });
+ipcMain.handle('scan-run', async (e, job) => {
+  const dir = colmapDir();
+  if (!dir) throw new Error('COLMAP fehlt in dieser Version.');
+  scanCancel = false;
+  const send = (stage, pct, line) => { if (!e.sender.isDestroyed()) e.sender.send('scan-progress', { stage, pct, line }); };
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'opensuite-scan-'));
+  const img = path.join(ws, 'images'); fs.mkdirSync(img);
+  try {
+    // 1. Fotos
+    job.files.forEach((f, i) => {
+      const name = String(i).padStart(4, '0') + '_' + path.basename(String(f.name)).replace(/[^\w.-]/g, '_');
+      if (f.path && fs.existsSync(f.path)) fs.copyFileSync(f.path, path.join(img, name)); else fs.writeFileSync(path.join(img, name), Buffer.from(f.data));
+      send('Fotos vorbereiten', (i + 1) / job.files.length, '');
+    });
+    const n = job.files.length, db = path.join(ws, 'database.db');
+    const size = { schnell: 1600, normal: 2400, genau: 3200 }[job.quality] || 2400;
+    // 2. Merkmale
+    await runColmap(dir, ['feature_extractor', '--database_path', db, '--image_path', img, '--ImageReader.single_camera', '1', '--FeatureExtraction.use_gpu', '0', '--FeatureExtraction.max_image_size', String(size)], (l) => {
+      const m = l.match(/\[(\d+)\/(\d+)\]/); send('Merkmale finden', m ? +m[1] / +m[2] : -1, l);
+    });
+    // 3. Abgleichen
+    const seq = job.order === 'reihenfolge' || n > 80;
+    await runColmap(dir, [seq ? 'sequential_matcher' : 'exhaustive_matcher', '--database_path', db, '--FeatureMatching.use_gpu', '0', ...(seq ? ['--SequentialMatching.overlap', '15'] : [])], (l) => {
+      const m = l.match(/\[(\d+)\/(\d+)/); send('Fotos abgleichen', m ? +m[1] / +m[2] : -1, l);
+    });
+    // 4. Rekonstruieren
+    const sparse = path.join(ws, 'sparse'); fs.mkdirSync(sparse);
+    const seen = new Set();
+    await runColmap(dir, ['mapper', '--database_path', db, '--image_path', img, '--output_path', sparse], (l) => {
+      const m = l.match(/Registering image #(\d+)/); if (m) seen.add(m[1]);
+      send('3D rekonstruieren', seen.size ? Math.min(1, seen.size / n) : -1, l);
+    });
+    const models = fs.readdirSync(sparse).filter((d) => fs.existsSync(path.join(sparse, d, 'points3D.bin')));
+    if (!models.length) throw new Error('Aus diesen Fotos liess sich kein 3D-Modell bilden. Mehr Überlappung (jedes Motiv auf 3+ Fotos), mehr Struktur, weniger spiegelnde Flächen.');
+    // grösstes Teilmodell nehmen
+    const best = models.map((d) => ({ d, size: fs.statSync(path.join(sparse, d, 'points3D.bin')).size })).sort((a, b) => b.size - a.size)[0].d;
+    // Anzahl verwendeter Fotos steht am Anfang von images.bin (uint64)
+    let reg = 0;
+    try { reg = Number(fs.readFileSync(path.join(sparse, best, 'images.bin')).readBigUInt64LE(0)); } catch { reg = seen.size; }
+    const ply = path.join(ws, 'modell.ply');
+    await runColmap(dir, ['model_converter', '--input_path', path.join(sparse, best), '--output_path', ply, '--output_type', 'PLY'], () => send('Speichern', -1, ''));
+    const outDir = path.join(app.getPath('userData'), '3D-Scans'); fs.mkdirSync(outDir, { recursive: true });
+    const safe = String(job.name || 'Scan').replace(/[<>:"/\\|?*]/g, '_');
+    const out = path.join(outDir, `${safe} ${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.ply`);
+    fs.copyFileSync(ply, out);
+    return { path: out, data: new Uint8Array(fs.readFileSync(ply)), registered: reg, total: n, models: models.length };
+  } finally {
+    try { fs.rmSync(ws, { recursive: true, force: true }); } catch { /* bleibt im Temp */ }
+  }
+});
+
+// 3D-Druck: installierte Slicer finden und ein Modell darin öffnen
+function findSlicers() {
+  const PF = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs')].filter(Boolean);
+  const want = [
+    ['Bambu Studio', ['Bambu Studio/bambu-studio.exe']],
+    ['OrcaSlicer', ['OrcaSlicer/orca-slicer.exe']],
+    ['PrusaSlicer', ['Prusa3D/PrusaSlicer/prusa-slicer.exe', 'PrusaSlicer/prusa-slicer.exe']],
+    ['Creality Print', ['Creality/Creality Print/CrealityPrint.exe']],
+    ['UltiMaker Cura', null],
+  ];
+  const out = [];
+  for (const [name, rels] of want) {
+    for (const base of PF) {
+      let hit = null;
+      if (rels) hit = rels.map((r) => path.join(base, r)).find((f) => fs.existsSync(f));
+      else { // Cura: Ordner mit Versionsnummer
+        try { const d = fs.readdirSync(base).filter((n) => /^(UltiMaker|Ultimaker) Cura/i.test(n)).sort().pop(); if (d) hit = ['UltiMaker-Cura.exe', 'Ultimaker-Cura.exe'].map((e) => path.join(base, d, e)).find((f) => fs.existsSync(f)); } catch { /* kein Zugriff */ }
+      }
+      if (hit) { out.push({ name, exe: hit }); break; }
+    }
+  }
+  return out;
+}
+ipcMain.handle('slicers', () => findSlicers().map((s) => s.name));
+ipcMain.handle('open-in-slicer', (_e, slicer, fileName, data) => {
+  const dir = path.join(app.getPath('userData'), '3D-Druck');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, path.basename(String(fileName)).replace(/[<>:"/\\|?*]/g, '_'));
+  fs.writeFileSync(file, Buffer.from(data));
+  const s = findSlicers().find((x) => x.name === slicer);
+  if (s) spawn(s.exe, [file], { detached: true, stdio: 'ignore' }).unref();
+  else shell.openPath(file); // Standardprogramm für .3mf
+  return file;
+});
+
 ipcMain.handle('open-path', (_e, p) => { if (p && fs.existsSync(p)) shell.openPath(p); });
 
 // HTML → PDF über den Chromium-Druck

@@ -1,6 +1,6 @@
 {
   "name": "opensuite",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "OpenSuite: Launcher für Planung, Dateien, Technik und 3D. Portabel (USB-Stick) und im Browser.",
   "main": "electron/main.cjs",
   "license": "GPL-3.0-or-later",
@@ -39,7 +39,9 @@
     "jsqr": "^1.4.0",
     "jszip": "^3.10.2",
     "mammoth": "^1.13.1",
+    "manifold-3d": "^3.5.5",
     "marked": "^18.4.0",
+    "occt-import-js": "^0.0.23",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",
     "qrcode": "^1.5.4",
@@ -51,6 +53,8 @@
     "typescript": "^7.0.2",
     "utif": "^3.1.0",
     "vite": "^8.4.1",
+    "web-ifc": "^0.0.81",
+    "webdav-server": "^2.6.3",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "yaml": "^2.9.1"
   },
@@ -83,7 +87,18 @@
         "dir"
       ],
       "icon": "build/icon.png"
-    }
+    },
+    "extraResources": [
+      {
+        "from": "vendor/colmap-x",
+        "to": "colmap",
+        "filter": [
+          "**/*",
+          "!bin/*_test.exe",
+          "!RUN_TESTS.bat"
+        ]
+      }
+    ]
   },
   "repository": {
     "type": "git",

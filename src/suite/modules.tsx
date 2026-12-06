@@ -19,6 +19,8 @@ export interface SuiteModule {
   features?: string[];
   /** eigenständiges Programm, das die Desktop-App mitliefert (programs/<id>) */
   external?: boolean;
+  /** braucht die Desktop-App (im Browser nicht möglich) */
+  desktopOnly?: boolean;
   /** einzelne Seite unter public/tools/ (läuft im Browser und in der Desktop-App) */
   page?: string;
 }
@@ -46,13 +48,15 @@ export const MODULES: SuiteModule[] = [
   },
   {
     id: 'pdf', name: 'OpenPDF', title: 'Dokumente', icon: 'pdf', group: 'Dateien',
-    blurb: 'PDFs ansehen, zusammenfügen, teilen, drehen, beschriften.', hue: 0,
-    planned: ['PDF-Seiten sortieren, drehen, löschen, teilen', 'Kommentare, Stempel, Unterschrift', 'Texterkennung (OCR) für Scans', 'Formulare ausfüllen'],
+    blurb: 'Kleine Änderungen an PDFs: Seiten sortieren, drehen, löschen, Text, Markierungen, Stempel, Unterschrift, Formulare.', hue: 0,
+    features: ['Seiten sortieren, drehen, löschen, zusammenfügen', 'Text, Stift, Markieren, Pfeile, Stempel', 'Unterschrift oder Bild einsetzen', 'Formulare ausfüllen'],
+    component: lazy(() => import('../modules/pdf/PdfModule')),
   },
   {
-    id: 'storage', name: 'OpenStorage', title: 'NAS & Daten', icon: 'storage', group: 'Dateien',
-    blurb: 'Speicher im Netzwerk überblicken, Duplikate finden, sichern.', hue: 200,
-    planned: ['Netzlaufwerke und Ordner einbinden', 'Belegung als Kachelkarte', 'Doppelte Dateien finden', 'Sicherungen planen'],
+    id: 'storage', name: 'OpenStorage', title: 'NAS & Daten', icon: 'storage', group: 'Dateien', desktopOnly: true,
+    blurb: 'Vom Stick aus aufs NAS: WebDAV von überall, Netzlaufwerk im eigenen Netz. Zugänge verschlüsselt gespeichert.', hue: 200,
+    features: ['WebDAV: durchsuchen, hoch- und herunterladen', 'Netzlaufwerk mit einem Klick verbinden', 'Zugangsdaten verschlüsselt (Master-Passwort)', 'Funktioniert an jedem PC'],
+    component: lazy(() => import('../modules/storage/StorageModule')),
   },
   {
     id: 'lux', name: 'OpenLux', title: 'Lichtplaner', icon: 'lux', group: 'Planen & Bauen',
@@ -71,13 +75,15 @@ export const MODULES: SuiteModule[] = [
   },
   {
     id: 'cad', name: 'OpenCAD', title: 'Zeichnen', icon: 'cad', group: 'Planen & Bauen',
-    blurb: '2D-Zeichnen und Bemassen, DXF/DWG öffnen und speichern.', hue: 210,
-    planned: ['Linien, Polylinien, Kreise, Bögen, Text', 'Layer, Fang, Bemassung', 'DXF lesen und schreiben, DWG lesen', 'Pläne als PDF drucken'],
+    blurb: 'Einfaches 2D-CAD: Linien, Polylinien, Kreise, Bögen, Text, Bemassung, Layer, Fang. DXF öffnen und speichern.', hue: 210,
+    features: ['Linie, Rechteck, Kreis, Bogen, Text, Masse', 'Fang, Ortho, Masse tippen (4500<90)', 'Layer, Verschieben, Kopieren, Drehen', 'DXF öffnen/speichern, PDF, SVG'],
+    component: lazy(() => import('../modules/cad/CadModule')),
   },
   {
     id: 'bim', name: 'OpenBIM', title: 'IFC-Modelle', icon: 'bim', group: 'Planen & Bauen',
-    blurb: 'IFC-Gebäudemodelle in 3D ansehen, prüfen und auswerten.', hue: 160,
-    planned: ['IFC öffnen und in 3D ansehen', 'Bauteile, Geschosse, Räume durchsuchen', 'Mengen und Flächen auslesen', 'Räume an OpenLux übergeben'],
+    blurb: 'IFC-Gebäudemodelle in 3D ansehen: Geschosse, Bauteile, Eigenschaften, Schnitt, Mengen.', hue: 160,
+    features: ['IFC2x3 und IFC4 in 3D', 'Geschosse und Bauteiltypen ein/aus', 'Eigenschaften, Material, Psets', 'Schnitt, Messen, Mengenliste als CSV'],
+    component: lazy(() => import('../modules/bim/BimModule')),
   },
   {
     id: 'elektro', name: 'Elektroplaner-Toolbox', title: 'Elektroplaner-Toolbox', icon: 'bolt', group: 'Technik', page: 'tools/elektro/index.html',
@@ -91,27 +97,32 @@ export const MODULES: SuiteModule[] = [
   },
   {
     id: 'circuit', name: 'OpenCircuit', title: 'Schaltungen', icon: 'circuit', group: 'Technik',
-    blurb: 'Elektrische Schaltungen zeichnen und simulieren.', hue: 140,
-    planned: ['Schaltplan-Editor', 'Gleich- und Wechselstrom-Simulation', 'Messgeräte (Spannung, Strom, Oszilloskop)', 'Bauteil-Bibliothek'],
+    blurb: 'Steuerungen im Stromlaufplan simulieren: Taster, Schütze, Selbsthaltung, Verriegelung, Zeitrelais, Lampen, Motoren.', hue: 140,
+    features: ['Stromlaufplan mit Strompfaden L–N', 'Taster drücken, Strom fliesst live', 'Zeitrelais anzug- und abfallverzögert', 'Beispiele: Wendeschaltung, Stern-Dreieck, Treppenhaus'],
+    component: lazy(() => import('../modules/circuit/CircuitModule')),
   },
   {
     id: 'calc', name: 'OpenCalc', title: 'Berechnungen', icon: 'calc', group: 'Technik',
-    blurb: 'Technische Rechner: Elektro, Licht, Bau, Einheiten.', hue: 260,
-    planned: ['Leitungsquerschnitt und Spannungsfall', 'Einheiten umrechnen', 'Flächen, Volumen, Gefälle', 'Eigene Formeln speichern'],
+    blurb: 'Elektrotechnik mit Rechenweg: Spannungsfall, Querschnitt, Abschaltung, Rohrbelegung, Motor, Kompensation.', hue: 260,
+    features: ['Spannungsfall und Querschnitt', 'Max. Leitungslänge für die Abschaltung', 'Rohr- und Kanalbelegung', 'Motor, Kompensation, Boiler, Akku, LED'],
+    component: lazy(() => import('../modules/calc/CalcModule')),
   },
   {
-    id: 'system', name: 'OpenSystem', title: 'PC-Analyse', icon: 'system', group: 'Technik',
-    blurb: 'Hardware, Auslastung und Temperaturen des PCs.', hue: 190,
-    planned: ['CPU, GPU, RAM, Laufwerke', 'Auslastung live', 'Autostart und grosse Dateien finden'],
+    id: 'system', name: 'OpenSystem', title: 'PC-Analyse', icon: 'system', group: 'Technik', desktopOnly: true,
+    blurb: 'Was steckt im PC und was braucht wie viel: Prozessor, Speicher, Grafik, Laufwerke, Auslastung live.', hue: 190,
+    features: ['Prozessor, Mainboard, RAM, Grafik, SSDs', 'Auslastung je Kern, live', 'Welche Programme am meisten brauchen', 'Bericht als Textdatei'],
+    component: lazy(() => import('../modules/system/SystemModule')),
   },
   {
     id: 'scan', name: 'OpenScan', title: '3D-Scanning', icon: 'scan', group: '3D',
-    blurb: 'Punktwolken und Scans ansehen, bereinigen, vermessen.', hue: 290,
-    planned: ['PLY, OBJ, E57, LAS öffnen', 'Punktwolke ausdünnen und bereinigen', 'Distanzen und Flächen messen', 'Aus Fotos ein 3D-Modell erzeugen'],
+    blurb: 'Punktwolken und Scans ansehen und vermessen. Aus 20–80 Fotos ein 3D-Modell berechnen.', hue: 290,
+    features: ['PLY, XYZ, PTS, LAS, OBJ, STL, GLB', 'Messen, Massstab setzen, ausdünnen', 'Fotos → 3D-Punktwolke (COLMAP)', 'Export PLY / STL'],
+    component: lazy(() => import('../modules/scan/ScanModule')),
   },
   {
     id: 'print', name: 'OpenPrint', title: '3D-Druck', icon: 'print', group: '3D',
-    blurb: 'Modelle prüfen, reparieren und für den Druck vorbereiten.', hue: 320,
-    planned: ['STL/3MF/OBJ ansehen', 'Löcher und Fehler finden', 'Druckzeit und Filamentbedarf schätzen', 'Drucker im Netzwerk ansteuern'],
+    blurb: 'Eigene Teile für den 3D-Drucker zusammenstellen: Grundformen, Löcher, Vorlagen. Export als STL und 3MF.', hue: 320,
+    features: ['Quader, Zylinder, Kugel, Kegel, Rohr, Prisma', 'Löcher abziehen, immer druckbar', 'Vorlagen: Box mit Deckel, Hülse, Platte, Winkel', 'Gewicht und Filament, Messen'],
+    component: lazy(() => import('../modules/print/PrintModule')),
   },
 ];

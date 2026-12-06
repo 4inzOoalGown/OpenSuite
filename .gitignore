@@ -4,3 +4,6 @@ release/
 *.log
 programs/
 .claude/
+vendor/
+tests/fixtures/*.ifc
+tests/fixtures/*.stp

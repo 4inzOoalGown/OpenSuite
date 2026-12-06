@@ -99,6 +99,48 @@ module.exports = (win, suite) => {
         res.push({ fall: `${id === 'qr' ? 'QR-Codes' : 'Ordner-Vorlagen'} startet im eigenen Fenster`, ok: q.ui && !q.nav, info: JSON.stringify(q) });
         w2.window.close();
       }
+      if (process.env.OS_SELFTEST_SCAN) {
+        // Fotos → 3D mit COLMAP (dauert einige Minuten)
+        const t0 = Date.now();
+        const sr = await win.webContents.executeJavaScript(`(async () => { const files = await window.__scanTest(); try { const r = await window.opensuite.scanRun({ name: 'Selbsttest', quality: 'schnell', order: 'frei', files }); return { ok: true, registered: r.registered, total: r.total, bytes: r.data.length, head: new TextDecoder().decode(r.data.slice(0, 60)), path: r.path }; } catch (e) { return { ok: false, err: String(e.message || e) }; } })()`);
+        const pts = sr.ok ? Number((sr.head.match(/element vertex (\d+)/) || [])[1] || 0) : 0;
+        res.push({ fall: 'Fotos → 3D (COLMAP)', ok: sr.ok && sr.registered >= 30 && pts > 500, info: sr.ok ? `${sr.registered} von ${sr.total} Fotos verwendet, ${pts} Punkte, ${Math.round((Date.now() - t0) / 1000)} s` : sr.err });
+        if (sr.ok) try { fs.rmSync(sr.path, { force: true }); } catch {}
+      }
+      // NAS: WebDAV gegen einen lokalen Testserver
+      let webdavOk = true; try { require.resolve('webdav-server'); } catch { webdavOk = false; } // nur in der Entwicklung vorhanden
+      if (webdavOk) try {
+        const webdav = require('webdav-server').v2;
+        const um = new webdav.SimpleUserManager(); const user = um.addUser('test', 'geheim', false);
+        const pm = new webdav.SimplePathPrivilegeManager(); pm.setRights(user, '/', ['all']);
+        const srv = new webdav.WebDAVServer({ port: 19876, httpAuthentication: new webdav.HTTPBasicAuthentication(um, 'Test'), privilegeManager: pm });
+        await new Promise((r) => srv.start(r));
+        const dl = fs.mkdtempSync(path.join(os.tmpdir(), 'opensuite-dav-'));
+        const dr = await win.webContents.executeJavaScript(`(async () => {
+          const c = { url: 'http://127.0.0.1:19876/', user: 'test', pass: 'geheim', insecure: false }, o = window.opensuite, r = {};
+          await o.davMkdir(c, 'Projekte');
+          await o.davUpload(c, 'Projekte', [{ name: 'Notiz Ä.txt', data: new TextEncoder().encode('Hallo NAS') }]);
+          const xml = await o.davList(c, 'Projekte'); r.liste = (xml.match(/Notiz/g) || []).length;
+          await o.davMove(c, 'Projekte/Notiz Ä.txt', 'Projekte/Umbenannt.txt');
+          const saved = await o.davDownload(c, [{ path: 'Projekte/Umbenannt.txt', name: 'Umbenannt.txt' }], ${JSON.stringify(dl)}); r.download = saved && saved.length;
+          await o.davDelete(c, 'Projekte'); r.nachLoeschen = (await o.davList(c, '')).includes('Projekte');
+          try { await o.davList({ ...c, pass: 'falsch' }, ''); r.falsch = 'nicht erkannt'; } catch (e) { r.falsch = String(e.message).replace(/^.*Error: /, ''); }
+          return r; })()`);
+        const content = fs.existsSync(path.join(dl, 'Umbenannt.txt')) ? fs.readFileSync(path.join(dl, 'Umbenannt.txt'), 'utf8') : '';
+        res.push({ fall: 'NAS über WebDAV: Ordner, Hochladen, Umbenennen, Herunterladen, Löschen', ok: dr.liste >= 1 && dr.download === 1 && content === 'Hallo NAS' && dr.nachLoeschen === false && /falsch/.test(dr.falsch), info: JSON.stringify({ ...dr, inhalt: content }) });
+        srv.stop(() => {}); fs.rmSync(dl, { recursive: true, force: true });
+      } catch (e) { res.push({ fall: 'NAS über WebDAV', ok: false, info: String(e.message || e) }); }
+      // Alle neuen Programme im eigenen Fenster
+      const NEW = { print: ['.p3', "document.querySelector('.p3-info')?.innerText.includes('cm³')"], scan: ['.scan', 'true'], bim: ['.bim', 'true'], system: ['.sys', "document.querySelector('.sys-card')?.innerText.length > 10"],
+        calc: ['.calc', "document.querySelector('.calc-res')?.innerText.includes('A')"], pdf: ['.pdfe', 'true'], storage: ['.nas-lock', 'true'], cad: ['.cad-canvas', 'true'], circuit: ['.circ-svg', "!!document.querySelector('.circ-svg rect')"] };
+      for (const [id, [selector, extra]] of Object.entries(NEW)) {
+        try {
+          const w2 = suite.launch(id); await wait(w2.window); await new Promise((r) => setTimeout(r, id === 'system' ? 9000 : 2500));
+          const q = await w2.window.webContents.executeJavaScript(`({ ui: !!document.querySelector('${selector}'), extra: !!(${extra}), title: document.title })`);
+          res.push({ fall: `${q.title.replace(' – OpenSuite', '')} startet`, ok: q.ui && q.extra, info: JSON.stringify(q) });
+          w2.window.close();
+        } catch (e) { res.push({ fall: `${id} startet`, ok: false, info: String(e.message || e) }); }
+      }
       lux.window.close(); await new Promise((r) => setTimeout(r, 300));
       res.push({ fall: 'Fenster schliessen meldet sich ab', ok: !suite.running.has('lux') });
       for (const r of res) console.log(`${r.ok ? 'OK  ' : 'FEHL'} ${r.fall}${r.info ? ': ' + r.info : ''}`);

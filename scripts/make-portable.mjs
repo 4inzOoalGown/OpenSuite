@@ -4,6 +4,7 @@ import path from 'path';
 import { execFileSync } from 'child_process';
 
 const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+const NL = String.fromCharCode(13, 10); // Windows-Zeilenende für die Textdateien
 const src = path.resolve('release', 'win-unpacked');
 if (!fs.existsSync(path.join(src, 'OpenSuite.exe'))) { console.error('release/win-unpacked/OpenSuite.exe fehlt – zuerst electron-builder --win dir'); process.exit(1); }
 const out = path.resolve('release', 'OpenSuite');
@@ -26,14 +27,34 @@ fs.writeFileSync(path.join(out, 'LIESMICH.txt'), [
   '"Weitere Informationen" > "Trotzdem ausführen".',
   '',
   'Enthalten: Lichtplaner, Dateikonverter, Lichtberechnung, Beleuchtungsplaner,',
-  'Elektroplaner-Toolbox, Schema-Generator, Ordner-Vorlagen, QR-Codes.',
+  'Elektroplaner-Toolbox, Schema-Generator, Ordner-Vorlagen, QR-Codes, 3D-Druck,',
+  '3D-Scanning (mit COLMAP), IFC-Modelle, PC-Analyse, Berechnungen, Dokumente (PDF),',
+  'NAS & Daten, Zeichnen (2D-CAD), Schaltungen.',
   '',
   'Ordner-Vorlagen legen neue Projektordner standardmässig neben dem Ordner',
   '"OpenSuite" an, auf dem Stick also direkt auf dem Laufwerk.',
   '',
-].join('\r\n'));
+].join(NL));
+fs.writeFileSync(path.join(out, 'DRITTANBIETER.txt'), [
+  'OpenSuite verwendet folgende Open-Source-Programme und -Bibliotheken:',
+  '',
+  'Electron (MIT) – Chromium (BSD und weitere, siehe LICENSES.chromium.html)',
+  'FFmpeg über ffmpeg-static (GPL) – Audio und Video',
+  'COLMAP 4.2.1 (BSD, Copyright ETH Zurich and UNC Chapel Hill) – 3D aus Fotos, Ordner resources/colmap',
+  'OpenCascade über occt-import-js (LGPL-2.1) – STEP/IGES lesen',
+  'web-ifc (MPL-2.0) – IFC lesen',
+  'manifold-3d (Apache-2.0) – Körper verrechnen im 3D-Druck',
+  'three.js (MIT), pdf.js (Apache-2.0), pdf-lib (MIT), SheetJS (Apache-2.0), mammoth (BSD-2), marked (MIT),',
+  'turndown (MIT), yaml (ISC), fast-xml-parser (MIT), smol-toml (BSD-3), dxf-parser (MIT), imagetracerjs (Unlicense),',
+  'gifenc (MIT), UTIF (MIT), jszip (MIT/GPLv3), qrcode (MIT), jsQR (Apache-2.0), React (MIT)',
+  'Schriften Barlow und Barlow Semi Condensed (SIL Open Font License 1.1)',
+  '',
+  'COLMAP: Redistribution and use in source and binary forms, with or without modification, are permitted',
+  'provided that the conditions of the BSD license are met (see https://colmap.github.io/license.html).',
+  '',
+].join(NL));
 const zip = path.resolve('release', `OpenSuite-Portable-${pkg.version}.zip`);
 fs.rmSync(zip, { force: true });
 // Windows-eigenes tar (bsdtar) schreibt ZIP
-execFileSync(path.join(process.env.SystemRoot || 'C:\Windows', 'System32', 'tar.exe'), ['-a', '-cf', zip, '-C', path.resolve('release'), 'OpenSuite'], { stdio: 'ignore' });
+execFileSync(path.join(process.env.SystemRoot || 'C:/Windows', 'System32', 'tar.exe'), ['-a', '-cf', zip, '-C', path.resolve('release'), 'OpenSuite'], { stdio: 'ignore' });
 console.log(`Portabler Ordner: ${out}\nZIP: ${zip} (${(fs.statSync(zip).size / 1048576).toFixed(0)} MB)`);
