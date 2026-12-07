@@ -140,7 +140,10 @@ module.exports = (win, suite) => {
       // Alle neuen Programme im eigenen Fenster
       const NEW = { print: ['.p3', "document.querySelector('.p3-info')?.innerText.includes('cm³')"], scan: ['.scan', 'true'], bim: ['.bim', 'true'], system: ['.sys', "document.querySelector('.sys-card')?.innerText.length > 10 && document.body.innerText.includes('/s') && (document.body.innerText.includes('°C') || !document.body.innerText.includes('NVIDIA')) && document.body.innerText.includes('Als Administrator neu starten')"],
         notes: ['.notes', 'true'], checklist: ['.chk-wrap', 'true'], photos: ['.photos', 'true'], net: ['.netw', 'true'], speech: ['.speech', "!!document.querySelector('.speech-sum')"],
-        calc: ['.calc', "document.querySelector('.calc-res')?.innerText.includes('A')"], pdf: ['.pdfe', 'true'], storage: ['.nas-lock', 'true'], cad: ['.cad-canvas', 'true'], circuit: ['.circ-svg', "!!document.querySelector('.circ-svg rect')"] };
+        calc: ['.calc', "document.querySelector('.calc-res')?.innerText.includes('A')"], pdf: ['.pdfe', 'true'], storage: ['.nas-lock', 'true'], cad: ['.cad-canvas', 'true'], circuit: ['.circ-svg', "!!document.querySelector('.circ-svg rect')"],
+        board: ['.ph-svg', "document.querySelectorAll('.ph-hole').length === 4 && document.body.innerText.includes('Alle Prüfungen bestanden')"],
+        route: ['.tp-svg', "document.querySelectorAll('.tp-bom tbody tr').length > 3"], site: ['.bs', "document.querySelectorAll('.bs-item').length > 0"],
+        knx: ['.kx', "document.querySelectorAll('.kx-w').length > 0"], trainer: ['.tn-empty', "document.body.innerText.includes('in Überarbeitung')"] };
       for (const [id, [selector, extra]] of Object.entries(NEW)) {
         try {
           const w2 = suite.launch(id); await wait(w2.window); await new Promise((r) => setTimeout(r, id === 'system' ? 9000 : 2500));
@@ -249,6 +252,99 @@ module.exports = (win, suite) => {
         res.push({ fall: 'DWG schreiben (LibreDWG) und wieder lesen', ok: r.ver === 'AC1015' && r.polys === 2 && r.circles === 1 && r.arcs === 1 && r.text === 'Küche 12 m² Ø' && Math.abs(r.w - 5000) < 0.01,
           info: `${r.name} ${r.ver}, ${r.kb} KB, ${r.ms} ms; zurück: ${r.polys} Linien, ${r.circles} Kreis, ${r.arcs} Bogen, Text „${r.text}“` });
       } catch (e) { res.push({ fall: 'DWG schreiben', ok: false, info: String(e.message || e) }); }
+      // Platinenhalter: Testbeispiel 80 × 50, Löcher an der richtigen Stelle, Netz dicht; ungültige Eingabe gesperrt
+      try {
+        const r = await win.webContents.executeJavaScript(`(async () => {
+          const M = await window.__extra.board();
+          const v = M.validate(M.DEFAULTS), r = await M.build(v.p), a = M.analyze(r);
+          const holes = v.p.holes.map((h) => !M.inside(r, h.x, h.y, 6) && M.inside(r, h.x + 1.85, h.y, 6) && M.inside(r, h.x, h.y, 1.2));
+          const bad = structuredClone(M.DEFAULTS); bad.holes[1].x = 82;
+          const b = M.validate(bad);
+          return { closed: a.closed, tris: r.tris, holes, size: [r.max[0] - r.min[0], r.max[1] - r.min[1], r.max[2] - r.min[2]].map((x) => +x.toFixed(2)), badErr: b.errors.map((e) => e.fix)[0] || '', scad: M.scadText(v.p).includes('[76, 46, 3.2]') };
+        })()`);
+        res.push({ fall: 'Platinenhalter: Testbeispiel 80 × 50 und ungültige Eingabe', ok: r.closed && r.holes.every(Boolean) && r.size.join() === '90,60,8.5' && /Setze X von Loch 2 auf 1,6 … 78,4 mm/.test(r.badErr) && r.scad,
+          info: `${r.size.join(' × ')} mm, ${r.tris} Dreiecke, dicht: ${r.closed}, Löcher ok: ${r.holes.filter(Boolean).length}/4; ungültig → „${r.badErr}“` });
+      } catch (e) { res.push({ fall: 'Platinenhalter', ok: false, info: String(e.message || e) }); }
+      // Trassenplaner: Beispielprojekt → Formteile, T-Stück, Ausweichung; IFC-Grundriss (falls Testdatei da)
+      try {
+        const ifcFile = path.join(FX, 'fzk-haus.ifc');
+        const b64 = fs.existsSync(ifcFile) ? fs.readFileSync(ifcFile).toString('base64') : '';
+        const r = await win.webContents.executeJavaScript(`(async () => {
+          const M = await window.__extra.route();
+          const b = M.bom(M.EXAMPLE);
+          const q = (t) => b.lines.filter((l) => l.text.includes(t)).reduce((s, l) => s + l.qty, 0);
+          let tooLong = '';
+          try { M.insertBypass(M.EXAMPLE.routes[1], 1, { at: 5, dz: -0.3, length: 3, ramp: 0.2 }); } catch (e) { tooLong = e.message; }
+          let ifc = null;
+          if (${JSON.stringify(b64)}) {
+            const I = await window.__extra.ifc(), P = await window.__extra.routePlans();
+            const m = await I.loadIfc(Uint8Array.from(atob(${JSON.stringify(b64)}), (c) => c.charCodeAt(0)));
+            const st = P.storeys(m), segs = P.ifcSection(m, st[0].base + 1), bb = P.bounds(segs);
+            ifc = { storeys: st.length, segs: segs.length / 4, w: +(bb[2] - bb[0]).toFixed(2), h: +(bb[3] - bb[1]).toFixed(2), snap: P.snapIndex(segs)(0.03, -0.04, 0.2) };
+            I.close(m);
+          }
+          return { tee: q('T-Stück'), fall: q('Fallbogen'), steig: q('Steigbogen'), bogen: q('Bogen 90° R'), winkel: q('Winkel 90°'), len: +M.routeLength(M.EXAMPLE.routes[0]).toFixed(2), tooLong, ifc };
+        })()`);
+        const ifcOk = !r.ifc || (r.ifc.storeys === 2 && r.ifc.w === 12 && r.ifc.h === 10 && Math.abs(r.ifc.snap[0]) < 1e-6);
+        res.push({ fall: 'Trassenplaner: Formteile, T-Stück, Ausweichung, IFC-Grundriss', ok: r.tee === 1 && r.fall === 2 && r.steig === 2 && r.bogen === 1 && r.winkel === 1 && /braucht 8,40 m/.test(r.tooLong) && ifcOk,
+          info: `${r.len} m, T ${r.tee}, Fall ${r.fall}, Steig ${r.steig}, Bogen ${r.bogen}, Winkel ${r.winkel}` + (r.ifc ? `; IFC ${r.ifc.storeys} Geschosse, ${r.ifc.segs} Wandlinien, ${r.ifc.w} × ${r.ifc.h} m` : '; IFC übersprungen') });
+      } catch (e) { res.push({ fall: 'Trassenplaner', ok: false, info: String(e.message || e) }); }
+      // Baustellen-Manager: Foto speichern (IndexedDB), PDF-Liste mit Plan, ZIP hin und zurück
+      try {
+        const r = await win.webContents.executeJavaScript(`(async () => {
+          const S = await window.__extra.site(), R = await window.__extra.siteReport();
+          const c = document.createElement('canvas'); c.width = 2400; c.height = 1600; const g = c.getContext('2d'); g.fillStyle = '#8a9'; g.fillRect(0, 0, 2400, 1600);
+          const jpg = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.9));
+          const ph = await S.storeImage(jpg, 'foto.jpg'), plan = await S.storeImage(jpg, 'plan.jpg', 2400);
+          const site = S.newSite('Selbsttest Baustelle'); site.plan = { ...plan, name: 'plan.jpg' };
+          site.items = [{ ...S.newItem(site, 'mangel'), title: 'Abschottung fehlt → EI 60', firm: 'Brandschutz AG', due: '2020-01-01', photos: [ph.id], pin: { x: 0.5, y: 0.5 } }];
+          const pdf = await R.siteReport(site, { title: 'Mängelliste', items: site.items, photos: true, plan: true, filter: 'alle', author: 'Selbsttest' });
+          const back = await S.importZip(await S.exportZip(site));
+          const ok = !!(await S.getBlob(back.items[0].photos[0]));
+          for (const id of [ph.id, plan.id]) await S.delBlob(id);
+          return { w: ph.w, pdf: pdf.length, head: new TextDecoder().decode(pdf.slice(0, 5)), late: S.overdue(site.items[0]), back: back.items.length, ok };
+        })()`);
+        res.push({ fall: 'Baustellen-Manager: Foto, PDF-Liste mit Plan, ZIP', ok: r.w === 1600 && r.head === '%PDF-' && r.pdf > 20000 && r.late && r.back === 1 && r.ok, info: `Foto ${r.w} px, PDF ${Math.round(r.pdf / 1024)} KB, überfällig erkannt: ${r.late}, ZIP zurück: ${r.ok}` });
+      } catch (e) { res.push({ fall: 'Baustellen-Manager', ok: false, info: String(e.message || e) }); }
+      // KNX: DPT, ETS-Projekt (selbst gebaut), Tunnel zu einer simulierten KNX-IP-Schnittstelle
+      try {
+        const K = require('./knx.cjs');
+        const srv = require('dgram').createSocket('udp4');
+        let seqIn = 0;
+        srv.on('message', (m, r) => {
+          const svc = m.readUInt16BE(2), b = m.subarray(6);
+          const reply = (s2, body) => srv.send(K.frame(s2, body), r.port, r.address);
+          if (svc === 0x0205) reply(0x0206, Buffer.concat([Buffer.from([7, 0]), K.hpai('127.0.0.1', srv.address().port), Buffer.from([4, 4, 0x11, 0xfa])]));
+          else if (svc === 0x0420) {
+            reply(0x0421, Buffer.from([4, b[1], b[2], 0]));
+            const cemi = Buffer.from(b.subarray(4)), ind = Buffer.from(cemi);
+            ind[0] = 0x29; ind.writeUInt16BE(0x1101, 4); ind.writeUInt16BE(cemi.readUInt16BE(6) + 1, 6); // Aktor 1.1.1 meldet Status auf Adresse + 1
+            setTimeout(() => reply(0x0420, Buffer.concat([Buffer.from([4, 7, seqIn++ & 0xff, 0]), ind])), 30);
+          } else if (svc === 0x0209) reply(0x020a, Buffer.from([b[0], 0]));
+        });
+        await new Promise((ok) => srv.bind(0, '127.0.0.1', ok));
+        const r = await win.webContents.executeJavaScript(`(async () => {
+          const K = await window.__extra.knx();
+          const JSZip = (await window.__extra.zip()).default;
+          const z = new JSZip();
+          z.file('P-0001/project.xml', '<KNX><Project><ProjectInformation Name="Testhaus"/></Project></KNX>');
+          z.file('P-0001/0.xml', '<KNX><Project Id="P-0001"><Installations><Installation><Topology><Area Address="1"><Line Address="1"><DeviceInstance Id="d1" Address="5" Name="Schaltaktor"/></Line></Area></Topology>'
+            + '<GroupAddresses><GroupRanges><GroupRange Name="Licht"><GroupRange Name="Wohnen"><GroupAddress Id="g1" Address="2048" Name="Wohnen Licht schalten" DatapointType="DPST-1-1"/><GroupAddress Id="g2" Address="2049" Name="Wohnen Licht Status" DatapointType="DPST-1-1"/><GroupAddress Id="g3" Address="2304" Name="Wohnen Temperatur" DatapointType="DPST-9-1"/></GroupRange></GroupRange></GroupRanges></GroupAddresses></Installation></Installations></Project></KNX>');
+          const pr = await K.readKnxproj(await z.generateAsync({ type: 'blob' }), 'test.knxproj');
+          const got = [];
+          const off = window.opensuite.onKnxTelegram((t) => got.push(t));
+          const st = await window.opensuite.knxConnect({ ip: '127.0.0.1', port: ${srv.address().port} });
+          await window.opensuite.knxSend({ dst: '1/0/0', kind: 'write', data: K.encode('1.001', 1) });
+          await window.opensuite.knxSend({ dst: '1/1/0', kind: 'write', data: K.encode('9.001', 21.5) });
+          await new Promise((ok) => setTimeout(ok, 300));
+          await window.opensuite.knxDisconnect(); off();
+          return { name: pr.name, gas: pr.gas.map((g) => g.addr + ' ' + g.dpt).join(', '), dev: pr.devices[0]?.pa, widgets: pr.rooms.flatMap((r) => r.widgets.map((w) => w.kind)).join(','), connected: st.connected, pa: st.pa,
+            got: got.map((t) => t.dst + '=' + K.fmtValue(t.dst === '1/0/1' ? '1.001' : '9.001', t.data)).join(', '), f16: K.f16dec(K.f16enc(-12.34)), pct: K.encode('5.001', 40)[0] };
+        })()`);
+        srv.close();
+        res.push({ fall: 'KNX: ETS-Projekt, Datenpunkte, Tunnel (simulierte Schnittstelle)', ok: r.name === 'Testhaus' && r.gas === '1/0/0 1.001, 1/0/1 1.001, 1/1/0 9.001' && r.dev === '1.1.5' && /switch/.test(r.widgets) && r.connected && r.pa === '1.1.250' && r.got.includes('1/0/1=Ein') && r.got.includes('1/1/1=21,5 °C') && Math.abs(r.f16 + 12.34) < 0.02 && r.pct === 102,
+          info: `${r.name}: ${r.gas}; Gerät ${r.dev}; Elemente ${r.widgets}; Tunnel als ${r.pa}, empfangen: ${r.got}` });
+      } catch (e) { res.push({ fall: 'KNX', ok: false, info: String(e.message || e) }); }
       // DWG lesen (nur wenn eine Test-DWG vorhanden ist; fremde Pläne liegen nicht im Projekt)
       const dwgFile = process.env.OS_DWG || path.join(FX, 'plan-klein.dwg');
       if (fs.existsSync(dwgFile)) try {

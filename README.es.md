@@ -6,7 +6,7 @@
 
 # OpenSuite
 
-**21 herramientas de planificación, archivos, técnica y 3D en un solo lanzador. Desde un USB, sin instalación.**
+**26 herramientas de planificación, archivos, técnica y 3D en un solo lanzador. Desde un USB, sin instalación.**
 
 [![Versión](https://img.shields.io/github/v/release/4inzOoalGown/OpenSuite?style=flat-square&color=c8834f&label=versi%C3%B3n)](https://github.com/4inzOoalGown/OpenSuite/releases/latest)
 [![Aplicación web](https://img.shields.io/badge/aplicaci%C3%B3n%20web-abrir%20en%20el%20navegador-c8834f?style=flat-square)](https://4inzooalgown.github.io/OpenSuite/)
@@ -37,12 +37,16 @@ OpenSuite funciona como un lanzador de juegos: abres la biblioteca, eliges un pr
 | Planificar y construir | **Lichtplaner** ([OPENLUX](https://github.com/4inzOoalGown/OPENLUX), proyecto propio) | Cálculo de iluminación con DWG/DXF, LDT/IES, radiosidad, UGR |
 | Planificar y construir | **Cálculo de iluminación**, **planificador de alumbrado** | páginas de cálculo independientes |
 | Planificar y construir | **Dibujo** | CAD 2D: línea, polilínea, rectángulo, círculo, arco, texto, cotas, capas, referencias, referencia paralela (misma longitud, alineada), orto, medidas tecleadas, DXF/PDF/SVG |
+| Planificar y construir | **Planificador de bandejas** | Bandejas de cables de punto a punto sobre el plano (planta IFC, DXF/DWG, PDF o imagen de fondo, captura en esquinas de muros), pieza de esquina o curva en cada esquina, ancho/alto, desvíos hacia abajo o arriba, vista 3D, lista de material con accesorios, uniones, soportes, grado de ocupación, DXF/DWG |
+| Planificar y construir | **Obra** | Defectos y pendientes por obra con fotos (también iPhone), lugar, empresa, plazo, estado, vencidos; marca en el plano; lista PDF por empresa, CSV, compartir como ZIP |
 | Planificar y construir | **Modelos IFC** | IFC2x3/IFC4 en 3D, plantas, tipos de elemento y capas IFC activables, ocultar o aislar elementos sueltos, separar plantas, rayos X, propiedades, sección, medición, cantidades en CSV |
 | Técnica | **Cálculos** | Línea y protección según NIN 2020 (Ib ≤ In ≤ Iz, método de instalación, temperatura, agrupamiento, comparación de todas las secciones), caída de tensión (también en continua, con reactancia), cortocircuito y desconexión, potencia y compensación, RLC, ocupación de tubos/canales, corriente de motor, calefacción, termo, energía, batería, LED, siempre con el desarrollo del cálculo |
+| Técnica | **KNX Studio** | Leer proyectos ETS (.knxproj) y CSV, editar direcciones de grupo y exportarlas para ETS, manejar la instalación por una interfaz KNX IP (luces, reguladores, persianas, escenas, temperatura), monitor de grupo; simulación sin instalación |
 | Técnica | **Circuitos** | Simular mandos en un esquema eléctrico: pulsadores, contactores, autorretención, enclavamiento, relés temporizados, guardamotor, finales de carrera |
 | Técnica | **Análisis del PC** | Procesador, placa base, RAM, gráfica, SSD, carga por núcleo, programas por consumo, velocidad de red/unidades, NVIDIA en directo (temperatura, carga, potencia, memoria); como administrador también temperatura de los SSD, desgaste, horas de uso y errores |
 | Técnica | **Generador de esquemas** | página de planificación independiente |
 | Día a día | **Códigos QR** | con imagen en el código, logotipo, colores, wifi, contacto, comprobación de legibilidad |
+| Día a día | **Entrenador de exámenes** *(en revisión)* | Práctica adaptativa (los temas débiles salen más), simulación de examen con tiempo y nota, análisis de errores y progreso; la colección de preguntas es privada y no se incluye |
 | Día a día | **Notas** | notas con listas de tareas, fijar, colores, guardar como Markdown |
 | Día a día | **Listas de control de proyecto** | una lista por proyecto (plantillas de obra nueva/reforma/fotovoltaica con certificado de seguridad, aviso de instalación …), hecho/no aplica, plazos, notas, archivo, PDF, carpeta de proyecto a partir de una plantilla |
 | Día a día | **Fotos de obra** | ordenar y numerar fotos por fecha de captura (`{Proyecto}_{Nº}_{Fecha}`), renombrar o copiar, fecha sobre la imagen, reducir (se conserva el EXIF), deshacer; **informe fotográfico** en PDF (1, 2, 4 o 6 fotos por página, número, hora de captura, observación); fotos de iPhone (HEIC) |
@@ -50,6 +54,7 @@ OpenSuite funciona como un lanzador de juegos: abres la biblioteca, eliges un pr
 | Día a día | **Voz a texto** | dictar o arrastrar audio/vídeo, sin conexión con whisper.cpp, términos técnicos, TXT/SRT, como nota; modelo más preciso descargable; **acta (IA)**: resumen, acuerdos, tareas pendientes y preguntas abiertas con un modelo de lenguaje local |
 | 3D | **Impresión 3D** | formas básicas, agujeros, plantillas, arrastrar STL/OBJ/3MF/STEP/IGES, exportar STL/3MF, «Imprimir» abre el laminador (Bambu Studio, OrcaSlicer, PrusaSlicer, Cura) |
 | 3D | **Escaneo 3D** | ver nubes de puntos y escaneos (PLY, XYZ, PTS, LAS, OBJ, STL, GLB), medir, fijar la escala, aligerar; **fotos → 3D**: nube de puntos o malla 3D densa con textura (COLMAP + OpenMVS; con NVIDIA, OpenMVS calcula en la tarjeta gráfica) |
+| 3D | **Soporte de placas** | Soporte con separadores para una placa: medidas y agujeros (tabla o doble clic, arrastrables), agujero piloto o pasante, alojamiento de tuerca, esquinas redondeadas, plantillas (Raspberry Pi, Arduino), comprobación con propuesta de corrección, STL/3MF/OpenSCAD, laminador |
 
 ## Descarga
 
@@ -57,10 +62,22 @@ En **[Releases](https://github.com/4inzOoalGown/OpenSuite/releases/latest)** est
 
 O sin descargar nada: abre la **[aplicación web](https://4inzooalgown.github.io/OpenSuite/)**.
 
-## Novedades de la 0.8
+## Novedades de la 0.9
+
+- **Cinco programas nuevos:** planificador de bandejas, obra (defectos y pendientes), KNX Studio, soporte de placas y entrenador de exámenes (en revisión, con tu propia colección privada de preguntas).
+- **Planificador de bandejas:** plano desde IFC (corte por planta, edificio en 3D), DXF/DWG, PDF o imagen; los puntos se ajustan a las esquinas de los muros. Pieza de esquina o curva en cada esquina, desvíos bajo o sobre obstáculos, curvas ascendentes y descendentes, piezas en T, lista de material, grado de ocupación, DXF/DWG.
+- **Calcar planos:** escaneos, fotos del móvil y PDF escaneados se convierten en DXF con una línea por trazo (en lugar de dos contornos); se compensan sombras y ruido, escala y dpi correctos.
+- **Guardar como DWG** en el conversor de archivos y en el planificador de bandejas (aplicación de escritorio, GNU LibreDWG).
+- **KNX Studio:** túnel KNXnet/IP, búsqueda de interfaces, monitor de grupo, manejo por estancia, simulación; leer proyectos ETS y CSV, exportar para ETS.
+- **Soporte de placas:** adoptado de una herramienta propia y ampliado (alojamiento de tuerca, esquinas redondeadas, plantillas, 3MF, laminador). STL comprobado: estanco, agujeros exactos, laminado en Bambu Studio.
+
+<details>
+<summary><b>Novedades de la 0.8</b></summary>
 
 - **Cálculos incluye ahora la caja de herramientas Elektroplaner:** línea y protección según NIN 2020 (Ib ≤ In ≤ Iz, método de instalación, temperatura ambiente, agrupamiento, comparación de todas las secciones), caída de tensión (también en continua y en aluminio, con reactancia), cortocircuito y desconexión (sección de PE propia), potencia y compensación, RLC. Las mismas tablas y fórmulas que la caja de herramientas, comprobadas frente a ella en 16 casos: resultado y cada paso idénticos. Desaparece el mosaico propio de la caja de herramientas.
 - **Nuevo diseño:** colores de envolvente como en un cuadro eléctrico (RAL 7035 claro, RAL 7016 oscuro), cobre solo para las acciones y las cinco áreas en los colores de los conductores (archivos marrón, planificar y construir negro, técnica gris, día a día azul, 3D verde-amarillo). La biblioteca muestra el programa elegido como placa de características y debajo los programas en un carril por área. Tipografía Barlow / Barlow Semi Condensed (incluida).
+
+</details>
 
 <details>
 <summary><b>Novedades de la 0.7</b></summary>
@@ -83,6 +100,7 @@ O sin descargar nada: abre la **[aplicación web](https://4inzooalgown.github.io
 | Vídeo: MP4, MKV, WEBM, MOV, AVI, FLV, WMV, M4V, MPG, TS, 3GP | MP4 (H.264), WEBM, MKV, MOV, AVI, GIF animado, pista de audio como MP3, WAV, OGG, FLAC, M4A, OPUS |
 | Audio: MP3, WAV, OGG, FLAC, M4A, AAC, OPUS, WMA, AIFF, AMR | MP3, WAV, OGG, FLAC, M4A, OPUS, AAC |
 | PDF | PNG/JPG (un archivo por página), texto, **DXF**, SVG, guardado de nuevo; **unir** varios PDF e imágenes **en un solo PDF** |
+| PDF (también escaneado), escaneo o foto de un plano | **DXF como líneas** (una línea por trazo, superficies rellenas como contorno, a escala), en la aplicación de escritorio también **DWG** |
 | Word (DOCX), Markdown, HTML, texto | PDF, HTML, Markdown, texto |
 | Datos: Excel (XLSX/XLS), Calc (ODS), CSV, TSV, JSON, YAML, XML, TOML | todos entre sí, además de tabla HTML y Markdown |
 | CAD: DXF | SVG, PDF (ajustado a A3), PNG, JPG |

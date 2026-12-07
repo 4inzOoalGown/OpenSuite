@@ -13,7 +13,7 @@ applyTheme(getSettings().theme);
 if (location.search.includes('selftest')) {
   import('./modules/convert/engine').then((m) => { (window as any).__engine = m; });
   (window as any).__scanTest = () => import('./modules/scan/testimages').then((m) => m.renderTestPhotos());
-  (window as any).__extra = { types: () => import('./modules/convert/engine/types'), heic: () => import('./modules/shared/heic'), report: () => import('./modules/photos/report'), cad: () => import('./modules/convert/engine/cad') };
+  (window as any).__extra = { types: () => import('./modules/convert/engine/types'), heic: () => import('./modules/shared/heic'), report: () => import('./modules/photos/report'), cad: () => import('./modules/convert/engine/cad'), board: () => import('./modules/board/model'), route: () => import('./modules/route/model'), routePlans: () => import('./modules/route/plans'), ifc: () => import('./modules/bim/ifc'), site: () => import('./modules/site/store'), siteReport: () => import('./modules/site/report'), knx: () => import('./modules/knx/model'), zip: () => import('jszip') };
 }
 createRoot(document.getElementById('root')!).render(<Shell />);
 

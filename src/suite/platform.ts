@@ -40,6 +40,13 @@ export interface DesktopApi {
   llmSummarize(text: string, opts?: { context?: string }): Promise<{ text: string; seconds: number; device: string; parts: number }>;
   llmCancel(): Promise<void>;
   dwgAvailable?(): Promise<boolean>;
+  knxSearch(): Promise<{ ip: string; port: number; name: string; pa: string; via: string }[]>;
+  knxConnect(o: { ip: string; port?: number }): Promise<{ connected: boolean; ip: string; pa: string; error: string }>;
+  knxDisconnect(): Promise<boolean>;
+  knxSend(o: { dst: string; kind: 'write' | 'read' | 'response'; data: number | number[] }): Promise<boolean>;
+  knxState(): Promise<{ connected: boolean; ip: string; pa: string; error: string }>;
+  onKnxTelegram(cb: (t: unknown) => void): () => void;
+  onKnxState(cb: (s: { connected: boolean; ip: string; pa: string; error: string }) => void): () => void;
   dxfToDwg?(dxf: string, version?: string): Promise<Uint8Array>;
   onLlmProgress(cb: (p: { stage: string; pct: number; partial?: string }) => void): () => void;
   speechModels(): Promise<{ ok: boolean; models: { file: string; label: string; mb: number; have: boolean }[] }>;

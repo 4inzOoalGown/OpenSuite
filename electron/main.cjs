@@ -44,6 +44,7 @@ const readInfo = (id) => { try { return JSON.parse(fs.readFileSync(path.join(PRO
 const BUILTIN = {
   convert: ['Dateikonverter', 1320, 880], folders: ['Ordner-Vorlagen', 1280, 840], qr: ['QR-Codes', 1240, 880],
   print: ['3D-Druck', 1440, 900], scan: ['3D-Scanning', 1440, 900], bim: ['IFC-Modelle', 1480, 920], system: ['PC-Analyse', 1180, 820], calc: ['Berechnungen', 1280, 860], pdf: ['Dokumente', 1400, 920], storage: ['NAS & Daten', 1300, 860], cad: ['Zeichnen', 1500, 940], circuit: ['Schaltungen', 1500, 940],
+  board: ['Platinenhalter', 1500, 940], route: ['Trassenplaner', 1560, 960], site: ['Baustelle', 1400, 900], knx: ['KNX-Studio', 1400, 900], trainer: ['Prüfungstrainer', 1200, 900],
   notes: ['Notizen', 1100, 760], checklist: ['Projekt-Checklisten', 1300, 860], photos: ['Baustellenfotos', 1300, 860], net: ['Netzwerk', 1300, 860], speech: ['Sprache zu Text', 1200, 840],
 };
 const PROGRAMS = {};
@@ -404,6 +405,7 @@ ipcMain.handle('scan-run', async (e, job) => {
 require('./speech.cjs')(ipcMain, { app, ROOT, toolDir, ffmpegPath: () => ffmpegPath() });
 require('./llm.cjs')(ipcMain, { app, ROOT, toolDir });
 require('./dwg.cjs')(ipcMain, { toolDir });
+require('./knx.cjs')(ipcMain, { BrowserWindow });
 
 // 3D-Druck: installierte Slicer finden und ein Modell darin öffnen
 function findSlicers() {

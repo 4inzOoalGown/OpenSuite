@@ -71,6 +71,12 @@ export const MODULES: SuiteModule[] = [
     component: lazy(() => import('../modules/speech/SpeechModule')),
   },
   {
+    id: 'trainer', name: 'Prüfungstrainer', title: 'Prüfungstrainer', icon: 'learn', group: 'Alltag',
+    blurb: 'In Überarbeitung: Prüfungsaufgaben adaptiv üben, Prüfung mit Zeit und Note simulieren, Fehleranalyse pro Thema. Mit eigener, privater Fragensammlung.', hue: 200,
+    features: ['Schwache Themen kommen öfter', 'Prüfungssimulation mit Note', 'Fehleranalyse und Lernfortschritt', 'Fragensammlung bleibt privat'],
+    component: lazy(() => import('../modules/trainer/TrainerModule')),
+  },
+  {
     id: 'qr', name: 'QR-Code-Generator', title: 'QR-Codes', icon: 'qr', group: 'Alltag',
     blurb: 'QR-Codes mit Bild, Logo, Farben und runden Punkten. Für Links, WLAN, Kontakte, E-Mail und Telefon.', hue: 270,
     features: ['Bild im Code, Logo in der Mitte', 'Farben, runde Punkte, eigene Ecken', 'WLAN, Kontakt (vCard), Link, E-Mail', 'Prüft selbst, ob der Code lesbar ist'],
@@ -104,6 +110,18 @@ export const MODULES: SuiteModule[] = [
     features: ['Raum und Anforderung', 'Leuchte und Anordnung', 'Rechenweg', 'Alle Räume im Überblick'],
   },
   {
+    id: 'site', name: 'Baustellen-Manager', title: 'Baustelle', icon: 'site', group: 'Planen & Bauen',
+    blurb: 'Pendenzen und Mängel pro Baustelle erfassen: mit Foto, Ort, verantwortlicher Firma und Termin, auf dem Plan markiert, als PDF-Liste.', hue: 15,
+    features: ['Mängel und Pendenzen mit Fotos (auch iPhone)', 'Firma, Termin, Status, überfällig', 'Markierung auf dem Plan', 'PDF-Liste je Firma, CSV, ZIP weitergeben'],
+    component: lazy(() => import('../modules/site/SiteModule')),
+  },
+  {
+    id: 'route', name: 'Trassenplaner', title: 'Trassenplaner', icon: 'route', group: 'Planen & Bauen',
+    blurb: 'Kabeltrassen grob planen: von Punkt zu Punkt im Grundriss, Eckstücke oder Bögen, Ausweichungen nach unten oder oben, 3D und Stückliste.', hue: 25,
+    features: ['Grundriss (PDF/Bild) hinterlegen und einmessen', 'Eckstück oder Bogen je Ecke, Breite, Höhe', 'Ausweichung um Hindernisse', 'Stückliste, Füllgrad, DXF/DWG'],
+    component: lazy(() => import('../modules/route/RouteModule')),
+  },
+  {
     id: 'cad', name: 'OpenCAD', title: 'Zeichnen', icon: 'cad', group: 'Planen & Bauen',
     blurb: 'Einfaches 2D-CAD: Linien, Polylinien, Kreise, Bögen, Text, Bemassung, Layer, Fang. DXF und DWG öffnen, DXF speichern.', hue: 210,
     features: ['Linie, Rechteck, Kreis, Bogen, Text, Masse', 'Fang, Parallel-Fang, Ortho, Masse tippen', 'Layer, Verschieben, Kopieren, Drehen', 'DWG/DXF öffnen, DXF, PDF, SVG speichern'],
@@ -127,6 +145,12 @@ export const MODULES: SuiteModule[] = [
     component: lazy(() => import('../modules/circuit/CircuitModule')),
   },
   {
+    id: 'knx', name: 'KNX-Studio', title: 'KNX-Studio', icon: 'knx', group: 'Technik',
+    blurb: 'ETS-Projekt einlesen, Gruppenadressen planen, die Anlage über eine KNX-IP-Schnittstelle bedienen und mitlesen. Mit Simulation ohne Anlage.', hue: 140,
+    features: ['ETS-Projekt (.knxproj) und CSV lesen', 'Gruppenadressen bearbeiten, Export für die ETS', 'Bedienen: Licht, Dimmer, Storen, Szenen', 'Gruppenmonitor, Simulation'],
+    component: lazy(() => import('../modules/knx/KnxModule')),
+  },
+  {
     id: 'calc', name: 'OpenCalc', title: 'Berechnungen', icon: 'calc', group: 'Technik',
     blurb: 'Leitung und Absicherung nach NIN, Spannungsfall, Kurzschluss und Abschaltung, Leistung und Kompensation, RLC, Rohrbelegung, Motor, Energie – mit Rechenweg.', hue: 260,
     features: ['Leitung und Absicherung (Ib ≤ In ≤ Iz)', 'Spannungsfall, Kurzschluss, Abschaltung', 'Leistung, Kompensation, RLC', 'Rohrbelegung, Motor, Energie, Akku'],
@@ -143,6 +167,12 @@ export const MODULES: SuiteModule[] = [
     blurb: 'Punktwolken und Scans ansehen und vermessen. Aus 20–80 Fotos ein 3D-Modell berechnen.', hue: 290,
     features: ['PLY, XYZ, PTS, LAS, OBJ, STL, GLB', 'Messen, Massstab setzen, ausdünnen', 'Fotos → 3D-Punktwolke (COLMAP)', 'Export PLY / STL'],
     component: lazy(() => import('../modules/scan/ScanModule')),
+  },
+  {
+    id: 'board', name: 'Platinenhalter', title: 'Platinenhalter', icon: 'pcb', group: '3D',
+    blurb: 'Halter mit Abstandshaltern für eine Platine: Masse und Löcher eingeben, prüfen, als STL, 3MF oder OpenSCAD drucken.', hue: 300,
+    features: ['Löcher per Tabelle oder Doppelklick, ziehbar', 'Pilot- oder Durchgangsloch, Mutterfalle', 'Prüfung mit Korrekturvorschlag', 'STL, 3MF, OpenSCAD, Slicer'],
+    component: lazy(() => import('../modules/board/BoardModule')),
   },
   {
     id: 'print', name: 'OpenPrint', title: '3D-Druck', icon: 'print', group: '3D',

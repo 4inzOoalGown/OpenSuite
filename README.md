@@ -6,7 +6,7 @@
 
 # OpenSuite
 
-**21 Werkzeuge für Planung, Dateien, Technik und 3D in einem Launcher. Vom USB-Stick, ohne Installation.**
+**26 Werkzeuge für Planung, Dateien, Technik und 3D in einem Launcher. Vom USB-Stick, ohne Installation.**
 
 [![Release](https://img.shields.io/github/v/release/4inzOoalGown/OpenSuite?style=flat-square&color=c8834f)](https://github.com/4inzOoalGown/OpenSuite/releases/latest)
 [![Web-App](https://img.shields.io/badge/Web--App-im%20Browser%20%C3%B6ffnen-c8834f?style=flat-square)](https://4inzooalgown.github.io/OpenSuite/)
@@ -35,12 +35,16 @@ OpenSuite ist aufgebaut wie ein Spiele-Launcher: Bibliothek öffnen, Programm w�
 | Planen & Bauen | **Lichtplaner** ([OPENLUX](https://github.com/4inzOoalGown/OPENLUX), eigenes Projekt) | Lichtberechnung mit DWG/DXF, LDT/IES, Radiosity, UGR |
 | Planen & Bauen | **Lichtberechnung**, **Beleuchtungsplaner** | einzelne Rechenseiten |
 | Planen & Bauen | **Zeichnen** | 2D-CAD: Linie, Polylinie, Rechteck, Kreis, Bogen, Text, Bemassung, Layer, Fang, Parallel-Fang (gleich lang, bündig), Ortho, Masse tippen, DXF/PDF/SVG |
+| Planen & Bauen | **Trassenplaner** | Kabeltrassen von Punkt zu Punkt im Grundriss (IFC-Geschoss, DXF/DWG, PDF oder Bild hinterlegen, Fang an Wandecken), Eckstück oder Bogen je Ecke, Breite/Höhe, Ausweichungen nach unten oder oben, 3D-Ansicht, Stückliste mit Formteilen, Verbindern, Abhängern, Füllgrad, DXF/DWG |
+| Planen & Bauen | **Baustelle** | Mängel und Pendenzen pro Baustelle mit Fotos (auch iPhone), Ort, Firma, Termin, Status, überfällig; Markierung auf dem Plan; PDF-Liste je Firma, CSV, als ZIP weitergeben |
 | Planen & Bauen | **IFC-Modelle** | IFC2x3/IFC4 in 3D, Geschosse, Bauteiltypen und IFC-Layer ein/aus, einzelne Bauteile ausblenden oder isolieren, Stockwerke auseinanderziehen, Röntgen, Eigenschaften, Schnitt, Messen, Mengen als CSV |
 | Technik | **Berechnungen** | Leitung und Absicherung nach NIN 2020 (Ib ≤ In ≤ Iz, Verlegeart, Temperatur, Häufung, Vergleich aller Querschnitte), Spannungsfall (auch Gleichstrom, mit Reaktanz), Kurzschluss und Abschaltung, Leistung und Kompensation, RLC, Rohr-/Kanalbelegung, Motorstrom, Heizung, Boiler, Energie, Akku, LED, jeweils mit Rechenweg |
+| Technik | **KNX-Studio** | ETS-Projekt (.knxproj) und CSV lesen, Gruppenadressen bearbeiten und für die ETS exportieren, Anlage über KNX-IP-Schnittstelle bedienen (Licht, Dimmer, Storen, Szenen, Temperatur), Gruppenmonitor; Simulation ohne Anlage |
 | Technik | **Schaltungen** | Steuerungen im Stromlaufplan simulieren: Taster, Schütze, Selbsthaltung, Verriegelung, Zeitrelais, Motorschutz, Endschalter |
 | Technik | **PC-Analyse** | Prozessor, Mainboard, RAM, Grafik, SSDs, Auslastung je Kern, Programme nach Verbrauch, Datenrate Netzwerk/Laufwerke, NVIDIA live (Temperatur, Last, Leistung, Speicher); als Administrator auch SSD-Temperatur, Abnutzung, Betriebsstunden und Fehler |
 | Technik | **Schema-Generator** | einzelne Planungsseite |
 | Alltag | **QR-Codes** | mit Bild im Code, Logo, Farben, WLAN, Kontakt, Lesbarkeits-Prüfung |
+| Alltag | **Prüfungstrainer** *(in Überarbeitung)* | Aufgaben adaptiv üben (schwache Themen öfter), Prüfung mit Zeit und Note simulieren, Fehleranalyse und Lernfortschritt; die Fragensammlung ist privat und nicht enthalten |
 | Alltag | **Notizen** | Notizen mit Abhaklisten, anheften, Farben, als Markdown speichern |
 | Alltag | **Projekt-Checklisten** | pro Projekt eine Liste (Vorlagen Neubau/Umbau/PV mit SiNa, Installationsanzeige …), erledigt/entfällt, Fälligkeiten, Notizen, Archiv, PDF, Projektordner aus Ordner-Vorlage |
 | Alltag | **Baustellenfotos** | Fotos nach Aufnahmedatum sortieren und nummerieren (`{Projekt}_{Nr}_{Datum}`), umbenennen oder als Kopie, Datum ins Bild, verkleinern (EXIF bleibt), Rückgängig; **Fotobericht** als PDF (1, 2, 4 oder 6 Fotos pro Seite, Nummer, Aufnahmezeit, Bemerkung); iPhone-Fotos (HEIC) |
@@ -48,6 +52,7 @@ OpenSuite ist aufgebaut wie ein Spiele-Launcher: Bibliothek öffnen, Programm w�
 | Alltag | **Sprache zu Text** | diktieren oder Audio/Video reinziehen, offline mit whisper.cpp, Fachbegriffe, TXT/SRT, als Notiz; genaueres Modell nachladbar; **Protokoll (KI)**: Zusammenfassung, Beschlüsse, Pendenzen und offene Fragen mit einem lokalen Sprachmodell |
 | 3D | **3D-Druck** | Grundformen, Löcher, Vorlagen, STL/OBJ/3MF/STEP/IGES reinziehen, Export STL/3MF, „Drucken“ öffnet den Slicer (Bambu Studio, OrcaSlicer, PrusaSlicer, Cura) |
 | 3D | **3D-Scanning** | Punktwolken und Scans (PLY, XYZ, PTS, LAS, OBJ, STL, GLB) ansehen, messen, Massstab setzen, ausdünnen; **Fotos → 3D**: Punktwolke oder dichtes 3D-Netz mit Textur (COLMAP + OpenMVS; mit NVIDIA rechnet OpenMVS auf der Grafikkarte) |
+| 3D | **Platinenhalter** | Halter mit Abstandshaltern für eine Platine: Masse und Löcher (Tabelle oder Doppelklick, ziehbar), Pilot- oder Durchgangsloch, Mutterfalle, runde Ecken, Vorlagen (Raspberry Pi, Arduino), Prüfung mit Korrekturvorschlag, STL/3MF/OpenSCAD, Slicer |
 
 ## Herunterladen
 
@@ -55,10 +60,22 @@ Unter **[Releases](https://github.com/4inzOoalGown/OpenSuite/releases/latest)** 
 
 Oder ohne Download: die **[Web-App](https://4inzooalgown.github.io/OpenSuite/)** öffnen.
 
-## Neu in 0.8
+## Neu in 0.9
+
+- **Fünf neue Programme:** Trassenplaner, Baustelle (Mängel und Pendenzen), KNX-Studio, Platinenhalter und Prüfungstrainer (in Überarbeitung, mit eigener privater Fragensammlung).
+- **Trassenplaner:** Grundriss aus IFC (Schnitt pro Geschoss, Gebäude in 3D), DXF/DWG, PDF oder Bild; Punkte fangen an Wandecken. Eckstück oder Bogen je Ecke, Ausweichungen unter oder über Hindernissen, Steig- und Fallbögen, T-Stücke, Stückliste, Füllgrad, DXF/DWG.
+- **Pläne nachzeichnen:** Scans, Handyfotos und gescannte PDF werden zu DXF mit einer Linie pro Strich (statt zwei Umrissen); Schatten und Rauschen werden ausgeglichen, Massstab und dpi stimmen.
+- **DWG speichern** im Dateikonverter und im Trassenplaner (Desktop-App, GNU LibreDWG).
+- **KNX-Studio:** KNXnet/IP-Tunneling, Suche der Schnittstellen, Gruppenmonitor, Bedienen pro Raum, Simulation; ETS-Projekt und CSV lesen, Export für die ETS.
+- **Platinenhalter:** aus einem eigenen Werkzeug übernommen und ausgebaut (Mutterfalle, runde Ecken, Vorlagen, 3MF, Slicer). STL geprüft: dicht, Löcher exakt, in Bambu Studio geschnitten.
+
+<details>
+<summary><b>Neu in 0.8</b></summary>
 
 - **Berechnungen enthält jetzt die Elektroplaner-Toolbox:** Leitung und Absicherung nach NIN 2020 (Ib ≤ In ≤ Iz, Verlegeart, Umgebungstemperatur, Häufung, Vergleich aller Querschnitte), Spannungsfall (auch Gleichstrom, Aluminium, mit Reaktanz), Kurzschluss und Abschaltung (eigener PE-Querschnitt), Leistung und Kompensation, RLC. Gleiche Tabellen und Formeln wie die Toolbox, in 16 Fällen gegen sie nachgerechnet: Ergebnis und jeder Rechenschritt identisch. Die eigene Toolbox-Kachel entfällt.
 - **Neues Design:** Gehäusefarben wie im Schaltschrank (RAL 7035 hell, RAL 7016 dunkel), Kupfer nur für Aktionen, die fünf Bereiche in den Aderfarben (Dateien braun, Planen & Bauen schwarz, Technik grau, Alltag blau, 3D grün-gelb). Die Bibliothek zeigt das gewählte Programm als Typenschild, darunter die Programme auf einer Schiene pro Bereich. Schrift Barlow / Barlow Semi Condensed (mitgeliefert).
+
+</details>
 
 <details>
 <summary><b>Neu in 0.7</b></summary>
@@ -81,6 +98,7 @@ Oder ohne Download: die **[Web-App](https://4inzooalgown.github.io/OpenSuite/)**
 | Video: MP4, MKV, WEBM, MOV, AVI, FLV, WMV, M4V, MPG, TS, 3GP | MP4 (H.264), WEBM, MKV, MOV, AVI, animiertes GIF, Tonspur als MP3, WAV, OGG, FLAC, M4A, OPUS |
 | Audio: MP3, WAV, OGG, FLAC, M4A, AAC, OPUS, WMA, AIFF, AMR | MP3, WAV, OGG, FLAC, M4A, OPUS, AAC |
 | PDF | PNG/JPG (eine Datei pro Seite), Text, **DXF**, SVG, neu gespeichert; mehrere PDFs und Bilder **zu einer PDF zusammenfügen** |
+| PDF (auch gescannt), Scan oder Foto eines Plans | **DXF als Linien** (eine Linie pro Strich, gefüllte Flächen als Umriss, massgenau), in der Desktop-App auch **DWG** |
 | Word (DOCX), Markdown, HTML, Text | PDF, HTML, Markdown, Text |
 | Daten: Excel (XLSX/XLS), Calc (ODS), CSV, TSV, JSON, YAML, XML, TOML | alle untereinander, dazu HTML- und Markdown-Tabelle |
 | CAD: DXF | SVG, PDF (A3 eingepasst), PNG, JPG |

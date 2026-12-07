@@ -6,7 +6,7 @@
 
 # OpenSuite
 
-**21 tools for planning, files, engineering and 3D in one launcher. Runs from a USB stick, no installation.**
+**26 tools for planning, files, engineering and 3D in one launcher. Runs from a USB stick, no installation.**
 
 [![Release](https://img.shields.io/github/v/release/4inzOoalGown/OpenSuite?style=flat-square&color=c8834f)](https://github.com/4inzOoalGown/OpenSuite/releases/latest)
 [![Web app](https://img.shields.io/badge/web%20app-open%20in%20browser-c8834f?style=flat-square)](https://4inzooalgown.github.io/OpenSuite/)
@@ -37,12 +37,16 @@ OpenSuite works like a game launcher: open the library, pick a program, hit **St
 | Plan & build | **Lichtplaner** ([OPENLUX](https://github.com/4inzOoalGown/OPENLUX), a project of its own) | Lighting calculation with DWG/DXF, LDT/IES, radiosity, UGR |
 | Plan & build | **Lighting calculation**, **lighting planner** | standalone calculation pages |
 | Plan & build | **Drawing** | 2D CAD: line, polyline, rectangle, circle, arc, text, dimensions, layers, snapping, parallel snap (same length, aligned), ortho, typed dimensions, DXF/PDF/SVG |
+| Plan & build | **Cable tray planner** | Cable trays from point to point on a floor plan (IFC storey, DXF/DWG, PDF or image underneath, snaps to wall corners), corner piece or bend per corner, width/height, detours down or up, 3D view, bill of materials with fittings, couplers, hangers, fill level, DXF/DWG |
+| Plan & build | **Construction site** | Defects and open items per site with photos (iPhone too), location, company, due date, status, overdue; marker on the plan; PDF list per company, CSV, share as ZIP |
 | Plan & build | **IFC models** | IFC2x3/IFC4 in 3D, storeys, element types and IFC layers on/off, hide or isolate single elements, pull storeys apart, X-ray, properties, section, measuring, quantities as CSV |
 | Engineering | **Calculations** | Cable and protection according to NIN 2020 (Ib ≤ In ≤ Iz, installation method, temperature, grouping, comparison of every cross-section), voltage drop (DC too, with reactance), short circuit and disconnection, power and compensation, RLC, conduit/trunking fill, motor current, heating, water heater, energy, battery, LED, each with the working shown |
+| Engineering | **KNX studio** | Read ETS projects (.knxproj) and CSV, edit group addresses and export them for ETS, operate the installation via a KNX IP interface (lights, dimmers, blinds, scenes, temperature), group monitor; simulation without an installation |
 | Engineering | **Circuits** | Simulate control circuits in a circuit diagram: push buttons, contactors, self-holding, interlocking, timer relays, motor protection, limit switches |
 | Engineering | **PC analysis** | CPU, motherboard, RAM, graphics, SSDs, load per core, programs by usage, network/drive throughput, NVIDIA live (temperature, load, power, memory); as administrator also SSD temperature, wear, power-on hours and errors |
 | Engineering | **Schematic generator** | standalone planning page |
 | Everyday | **QR codes** | with a picture in the code, logo, colours, Wi-Fi, contact, readability check |
+| Everyday | **Exam trainer** *(work in progress)* | Adaptive practice (weak topics more often), timed exam simulation with grade, error analysis and progress; the question collection is private and not included |
 | Everyday | **Notes** | notes with checklists, pinning, colours, saved as Markdown |
 | Everyday | **Project checklists** | one list per project (templates for new build/renovation/PV with safety certificate, installation notice …), done/not applicable, due dates, notes, archive, PDF, project folder from a folder template |
 | Everyday | **Site photos** | sort and number photos by capture date (`{Project}_{No}_{Date}`), rename or copy, stamp the date onto the picture, shrink (EXIF kept), undo; **photo report** as PDF (1, 2, 4 or 6 photos per page, number, capture time, remark); iPhone photos (HEIC) |
@@ -50,6 +54,7 @@ OpenSuite works like a game launcher: open the library, pick a program, hit **St
 | Everyday | **Speech to text** | dictate or drop in audio/video, offline with whisper.cpp, technical terms, TXT/SRT, as a note; a more accurate model can be downloaded; **minutes (AI)**: summary, decisions, action items and open questions with a local language model |
 | 3D | **3D printing** | basic shapes, holes, templates, drop in STL/OBJ/3MF/STEP/IGES, export STL/3MF, "Print" opens the slicer (Bambu Studio, OrcaSlicer, PrusaSlicer, Cura) |
 | 3D | **3D scanning** | view point clouds and scans (PLY, XYZ, PTS, LAS, OBJ, STL, GLB), measure, set the scale, thin out; **photos → 3D**: point cloud or dense textured 3D mesh (COLMAP + OpenMVS; with NVIDIA, OpenMVS runs on the graphics card) |
+| 3D | **PCB holder** | Holder with standoffs for a circuit board: dimensions and holes (table or double-click, draggable), pilot or through hole, nut trap, rounded corners, templates (Raspberry Pi, Arduino), checks with suggested fix, STL/3MF/OpenSCAD, slicer |
 
 ## Download
 
@@ -57,10 +62,22 @@ OpenSuite works like a game launcher: open the library, pick a program, hit **St
 
 Or skip the download and open the **[web app](https://4inzooalgown.github.io/OpenSuite/)**.
 
-## New in 0.8
+## New in 0.9
+
+- **Five new programs:** cable tray planner, construction site (defects and open items), KNX studio, PCB holder and exam trainer (work in progress, with your own private question collection).
+- **Cable tray planner:** floor plan from IFC (section per storey, building in 3D), DXF/DWG, PDF or image; points snap to wall corners. Corner piece or bend per corner, detours under or over obstacles, rising and falling bends, tees, bill of materials, fill level, DXF/DWG.
+- **Trace plans:** scans, phone photos and scanned PDFs become DXF with one line per stroke (instead of two outlines); shadows and noise are evened out, scale and dpi are correct.
+- **Save as DWG** in the file converter and the cable tray planner (desktop app, GNU LibreDWG).
+- **KNX studio:** KNXnet/IP tunnelling, interface search, group monitor, operation per room, simulation; read ETS projects and CSV, export for ETS.
+- **PCB holder:** taken over from a separate tool and extended (nut trap, rounded corners, templates, 3MF, slicer). STL checked: watertight, holes exact, sliced in Bambu Studio.
+
+<details>
+<summary><b>New in 0.8</b></summary>
 
 - **Calculations now includes the Elektroplaner toolbox:** cable and protection according to NIN 2020 (Ib ≤ In ≤ Iz, installation method, ambient temperature, grouping, comparison of every cross-section), voltage drop (DC and aluminium too, with reactance), short circuit and disconnection (separate PE cross-section), power and compensation, RLC. Same tables and formulas as the toolbox, checked against it in 16 cases: the result and every step identical. The separate toolbox tile is gone.
 - **New design:** enclosure colours like a switch cabinet (RAL 7035 light, RAL 7016 dark), copper only for actions, the five areas in the wire colours (files brown, plan & build black, engineering grey, everyday blue, 3D green-yellow). The library shows the selected program as a rating plate, with the programs below on one rail per area. Typeface Barlow / Barlow Semi Condensed (bundled).
+
+</details>
 
 <details>
 <summary><b>New in 0.7</b></summary>
@@ -83,6 +100,7 @@ Or skip the download and open the **[web app](https://4inzooalgown.github.io/Ope
 | Video: MP4, MKV, WEBM, MOV, AVI, FLV, WMV, M4V, MPG, TS, 3GP | MP4 (H.264), WEBM, MKV, MOV, AVI, animated GIF, audio track as MP3, WAV, OGG, FLAC, M4A, OPUS |
 | Audio: MP3, WAV, OGG, FLAC, M4A, AAC, OPUS, WMA, AIFF, AMR | MP3, WAV, OGG, FLAC, M4A, OPUS, AAC |
 | PDF | PNG/JPG (one file per page), text, **DXF**, SVG, re-saved; **merge** several PDFs and images **into one PDF** |
+| PDF (scanned too), scan or photo of a plan | **DXF as lines** (one line per stroke, filled areas as outlines, true to scale), in the desktop app also **DWG** |
 | Word (DOCX), Markdown, HTML, text | PDF, HTML, Markdown, text |
 | Data: Excel (XLSX/XLS), Calc (ODS), CSV, TSV, JSON, YAML, XML, TOML | any to any, plus HTML and Markdown tables |
 | CAD: DXF | SVG, PDF (fitted to A3), PNG, JPG |
