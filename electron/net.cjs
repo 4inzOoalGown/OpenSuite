@@ -85,6 +85,7 @@ module.exports = function register(ipcMain) {
   });
   ipcMain.handle('net-trace', (e, host) => new Promise((resolve) => {
     const p = spawn('tracert', ['-d', '-h', '20', '-w', '600', host], { windowsHide: true });
+    p.on('error', () => {}); // ohne tracert: leeres Ergebnis statt Absturz
     const hops = []; let buf = '';
     p.stdout.on('data', (b) => {
       buf += Buffer.from(b).toString('latin1');

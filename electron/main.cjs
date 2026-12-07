@@ -167,9 +167,17 @@ const stickDir = () => (app.isPackaged ? path.dirname(path.dirname(process.execP
 ipcMain.handle('suite-info', () => ({ portable: portableDir, dataDir: app.getPath('userData'), electron: process.versions.electron, stickDir: stickDir() }));
 
 // ---------- ffmpeg ----------
+let ffCache = null;
 function ffmpegPath() {
+  if (ffCache && fs.existsSync(ffCache)) return ffCache;
   const p = require('ffmpeg-static');
-  return p ? p.replace('app.asar', 'app.asar.unpacked') : 'ffmpeg';
+  let exe = p ? p.replace('app.asar', 'app.asar.unpacked') : 'ffmpeg';
+  // Windows startet keine Programme mit Pfaden über 260 Zeichen: dann eine Kopie im Temp-Ordner
+  if (exe.length > 240 && fs.existsSync(exe)) {
+    const tmp = path.join(os.tmpdir(), 'opensuite-ffmpeg', 'ffmpeg.exe');
+    try { if (!fs.existsSync(tmp) || fs.statSync(tmp).size !== fs.statSync(exe).size) { fs.mkdirSync(path.dirname(tmp), { recursive: true }); fs.copyFileSync(exe, tmp); } exe = tmp; } catch { /* Original versuchen */ }
+  }
+  return (ffCache = exe);
 }
 const jobs = new Map();
 const secs = (t) => { const m = t.match(/(\d+):(\d+):(\d+(?:\.\d+)?)/); return m ? +m[1] * 3600 + +m[2] * 60 + +m[3] : 0; };
@@ -197,7 +205,7 @@ ipcMain.handle('ffmpeg', async (e, job) => {
         const t = s.match(/time=(\d+:\d+:\d+(?:\.\d+)?)/g);
         if (t && dur && !e.sender.isDestroyed()) e.sender.send('ffmpeg-progress', job.jobId, Math.min(1, secs(t[t.length - 1]) / dur));
       });
-      p.on('error', reject);
+      p.on('error', (err) => { jobs.delete(id); reject(new Error('ffmpeg konnte nicht gestartet werden: ' + err.message)); });
       p.on('close', (code, sig) => {
         jobs.delete(id);
         if (sig) return reject(new Error('Abgebrochen.'));

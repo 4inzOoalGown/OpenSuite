@@ -50,6 +50,7 @@ module.exports = function register(ipcMain, { app, ROOT, toolDir, ffmpegPath }) 
       await new Promise((resolve, reject) => {
         const p = spawn(ffmpegPath(), ['-hide_banner', '-nostdin', '-y', '-i', input, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', wav], { windowsHide: true });
         proc = p; let log = ''; p.stderr.on('data', (b) => { log = (log + b).slice(-1500); });
+        p.on('error', (err) => { proc = null; reject(new Error('ffmpeg konnte nicht gestartet werden: ' + err.message)); });
         p.on('close', (c) => { proc = null; c === 0 ? resolve() : reject(new Error(cancelled ? 'Abgebrochen.' : 'Audio konnte nicht gelesen werden.')); });
       });
       const secs = (fs.statSync(wav).size - 44) / 32000;
@@ -59,6 +60,7 @@ module.exports = function register(ipcMain, { app, ROOT, toolDir, ffmpegPath }) 
       await new Promise((resolve, reject) => {
         const p = spawn(path.join(bin, 'whisper-cli.exe'), args, { cwd: bin, windowsHide: true });
         proc = p; let log = '';
+        p.on('error', (e) => { proc = null; reject(new Error('whisper konnte nicht gestartet werden: ' + e.message)); });
         const on = (b) => { const t = b.toString(); log = (log + t).slice(-3000); const m = t.match(/progress\s*=\s*(\d+)%/); if (m) send('Sprache erkennen', +m[1] / 100); };
         p.stdout.on('data', on); p.stderr.on('data', on);
         p.on('close', (c) => { proc = null; c === 0 ? resolve() : reject(new Error(cancelled ? 'Abgebrochen.' : log.split(/\r?\n/).filter((l) => /error|fail/i.test(l)).slice(-2).join(' ') || `whisper: Fehlercode ${c}`)); });

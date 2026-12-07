@@ -63,7 +63,7 @@ module.exports = function register(ipcMain, { app }) {
       // 2. entpacken und prüfen
       send('Entpacken', -1);
       const tar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
-      await new Promise((res, rej) => { const p = spawn(tar, ['-xf', zip, '-C', work], { windowsHide: true }); p.on('close', (c) => (c === 0 ? res() : rej(new Error('ZIP konnte nicht entpackt werden.')))); p.on('error', rej); });
+      await new Promise((res, rej) => { const p = spawn(tar, ['-xf', zip, '-C', work], { windowsHide: true }); p.on('error', (e) => rej(new Error('Entpacken nicht möglich: ' + e.message))); p.on('close', (c) => (c === 0 ? res() : rej(new Error('ZIP konnte nicht entpackt werden.')))); p.on('error', rej); });
       fs.rmSync(zip, { force: true });
       const src = path.join(work, 'OpenSuite');
       if (!fs.existsSync(path.join(src, 'OpenSuite.exe')) || !fs.existsSync(path.join(src, 'resources', 'app.asar'))) throw new Error('Die heruntergeladene Version ist unvollständig.');

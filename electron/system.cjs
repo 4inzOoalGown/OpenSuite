@@ -101,6 +101,7 @@ module.exports.extra = function registerExtra(ipcMain, { app }) {
     const wc = e.sender;
     if (loops.has(wc.id)) return true;
     const ps = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', PERF], { windowsHide: true });
+    ps.on('error', () => {}); // ohne PowerShell: keine Leistungsdaten statt Absturz
     let buf = '';
     ps.stdout.on('data', (b) => {
       buf += b.toString();
