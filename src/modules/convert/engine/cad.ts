@@ -2,6 +2,7 @@
 // Alles in Millimetern, Y nach oben (wie im CAD).
 import { OPS } from 'pdfjs-dist';
 import { PDFDocument, StandardFonts, degrees, rgb as pdfRgb } from 'pdf-lib';
+import { centerlines } from './centerline';
 import { openPdf } from './docs';
 import { decodeImage, encodeImage, fit } from './image';
 import { type Ctx, type Opts, type Out, UserError, base, blob, extOf } from './types';
@@ -217,7 +218,7 @@ export async function pdfToDrawings(file: Blob, o: Opts, ctx?: Ctx): Promise<Dra
     const out = (q: P): P => [q[0] * k, (vp.height - q[1]) * k];
     const d = empty();
     const ops = await page.getOperatorList();
-    let ctm: M = vt, stroke: number | null = null, fillc: number | null = null;
+    let ctm: M = vt, stroke: number | null = null, fillc: number | null = null, images = 0, imgArea = 0;
     const stack: [M, number | null, number | null][] = [];
     const tolPt = 0.25; // Kurven-Genauigkeit in pt (ca. 0.09 mm)
     for (let i = 0; i < ops.fnArray.length; i++) {
@@ -228,6 +229,7 @@ export async function pdfToDrawings(file: Blob, o: Opts, ctx?: Ctx): Promise<Dra
         case OPS.transform: ctm = mul(ctm, a as M); break;
         case OPS.paintFormXObjectBegin: stack.push([ctm, stroke, fillc]); if (a?.[0]) ctm = mul(ctm, a[0] as M); break;
         case OPS.paintFormXObjectEnd: { const s = stack.pop(); if (s) [ctm, stroke, fillc] = s; break; }
+        case OPS.paintImageXObject: case OPS.paintInlineImageXObject: case OPS.paintImageMaskXObject: images++; imgArea += Math.abs(ctm[0] * ctm[3] - ctm[1] * ctm[2]); break;
         case OPS.setStrokeRGBColor: stroke = hexToRgb(a?.[0] ?? a); break;
         case OPS.setFillRGBColor: fillc = hexToRgb(a?.[0] ?? a); break;
         case OPS.constructPath: {
@@ -266,6 +268,20 @@ export async function pdfToDrawings(file: Blob, o: Opts, ctx?: Ctx): Promise<Dra
         const h = Math.hypot(t[2], t[3]) * k;
         d.texts.push({ p, h: h || 2.5, rot: (Math.atan2(dir[1], dir[0]) * 180) / Math.PI, s: it.str, layer: 'PDF-TEXT', rgb: null });
       }
+    }
+    // Scan (Bild über grosse Teile der Seite oder kaum Linien): ganze Seite rendern und Mittellinien nachzeichnen.
+    // Die Vektorlinien sind dann im Bild enthalten und werden mit nachgezeichnet. Viele Vektorlinien (echter Plan
+    // mit Hintergrundbild, z. B. Luftbild) haben Vorrang.
+    if (images && (d.polys.length < 20 || (imgArea > 0.3 * vp.width * vp.height && d.polys.length < 500)) && o.traceMode !== 'umriss') {
+      const dpi = Math.min(300, 5000 / (Math.max(vp.width, vp.height) / 72));
+      const sv = page.getViewport({ scale: dpi / 72 });
+      const c = document.createElement('canvas');
+      c.width = Math.ceil(sv.width); c.height = Math.ceil(sv.height);
+      const g = c.getContext('2d', { willReadFrequently: true })!;
+      g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+      await page.render({ canvas: c, canvasContext: g, viewport: sv }).promise;
+      const t = traceCanvas(c, (25.4 / dpi) * (o.cadScale || 1));
+      d.polys = t.polys;
     }
     pages.push(d);
     page.cleanup();
@@ -345,6 +361,60 @@ export function svgToDrawing(svgText: string, o: Pick<Opts, 'cadScale' | 'cadTex
 }
 
 // ---------- Bild nachzeichnen ----------
+/** Mittellinien eines Bildes als Zeichnung; mm = Millimeter pro Pixel */
+export function traceCanvas(c: HTMLCanvasElement, mm: number): Drawing {
+  const img = c.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, c.width, c.height);
+  const { lines, outlines } = centerlines(img);
+  const d = empty();
+  for (const l of [...outlines, ...lines]) {
+    if (l.length < 2) continue;
+    const closed = l.length > 3 && l[0][0] === l[l.length - 1][0] && l[0][1] === l[l.length - 1][1];
+    const pts = (closed ? l.slice(0, -1) : l).map(([x, y]) => [x * mm, (c.height - y) * mm] as P);
+    d.polys.push({ pts, closed, layer: 'NACHGEZEICHNET', rgb: null });
+  }
+  return d;
+}
+
+/** Auflösung aus der Bilddatei (PNG pHYs, JPEG JFIF/EXIF, TIFF), sonst null */
+export function imageDpi(b: Uint8Array): number | null {
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const ok = (v: number) => (v >= 100 && v <= 4800 ? v : null);
+  if (b[0] === 0x89 && b[1] === 0x50) {
+    for (let i = 8; i + 12 <= b.length;) {
+      const len = dv.getUint32(i), type = String.fromCharCode(b[i + 4], b[i + 5], b[i + 6], b[i + 7]);
+      if (type === 'pHYs' && b[i + 16] === 1) return ok(Math.round(dv.getUint32(i + 8) * 0.0254));
+      if (type === 'IDAT') break;
+      i += 12 + len;
+    }
+    return null;
+  }
+  const tiff = (o: number): number | null => {
+    const le = b[o] === 0x49, u16 = (p: number) => dv.getUint16(o + p, le), u32 = (p: number) => dv.getUint32(o + p, le);
+    const ifd = u32(4), n = u16(ifd);
+    let x: number | null = null, unit = 2;
+    for (let k = 0; k < n; k++) {
+      const e = ifd + 2 + k * 12, tag = u16(e);
+      if (tag === 282) { const p = u32(e + 8); x = u32(p) / (u32(p + 4) || 1); }
+      if (tag === 296) unit = u16(e + 8);
+    }
+    return x == null ? null : ok(Math.round(unit === 3 ? x * 2.54 : x));
+  };
+  if ((b[0] === 0x49 && b[1] === 0x49) || (b[0] === 0x4d && b[1] === 0x4d)) { try { return tiff(0); } catch { return null; } }
+  if (b[0] === 0xff && b[1] === 0xd8) {
+    for (let i = 2; i + 4 < b.length && b[i] === 0xff;) {
+      const m = b[i + 1], len = dv.getUint16(i + 2);
+      if (m === 0xe0 && String.fromCharCode(...b.slice(i + 4, i + 8)) === 'JFIF') {
+        const u = b[i + 11], x = dv.getUint16(i + 12);
+        if (u === 1) return ok(x); if (u === 2) return ok(Math.round(x * 2.54));
+      }
+      if (m === 0xe1 && String.fromCharCode(...b.slice(i + 4, i + 8)) === 'Exif') { try { const r = tiff(i + 10); if (r) return r; } catch { /* weiter */ } }
+      if (m === 0xda) break;
+      i += 2 + len;
+    }
+  }
+  return null;
+}
+
 export async function traceToSvg(file: File, o: Opts): Promise<string> {
   const c = fit(await decodeImage(file, file.name, { maxW: 0, maxH: 0 }), { maxW: 2400, maxH: 2400 });
   const img = c.getContext('2d')!.getImageData(0, 0, c.width, c.height);
@@ -581,12 +651,25 @@ async function svgToRaster(svg: string, to: string, o: Opts, name: string): Prom
 // ---------- Einstieg ----------
 export async function convertCad(file: File, to: string, o: Opts, ctx: Ctx): Promise<Out[]> {
   const ext = extOf(file.name), b = base(file.name);
+  // DWG: erst DXF erzeugen, dann mit LibreDWG (Desktop-App) als DWG 2000 speichern
+  if (to === 'dwg') {
+    const { desktop } = await import('../../../suite/platform');
+    if (!desktop?.dxfToDwg) throw new UserError('DWG speichern geht nur in der Desktop-App. Hier als DXF speichern, das öffnet jedes CAD-Programm.');
+    const dxfs = ext === 'dxf' ? [{ name: `${b}.dxf`, blob: file as Blob }] : await convertCad(file, 'dxf', o, { ...ctx, progress: (p) => ctx.progress(p * 0.8) });
+    const out: Out[] = [];
+    for (const d of dxfs) {
+      try { out.push({ name: d.name.replace(/\.dxf$/i, '.dwg'), blob: blob(await desktop.dxfToDwg(await d.blob.text()), 'image/vnd.dwg') }); }
+      catch (e: any) { throw new UserError(String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')); }
+    }
+    ctx.progress(1);
+    return out;
+  }
   const dxfOut = (ds: Drawing[], suffix = '') => ds.filter((d) => count(d)).map((d, i, all) => ({
     name: all.length > 1 ? `${b}${suffix}-S${i + 1}.dxf` : `${b}${suffix}.dxf`, blob: blob(writeDxf(d), 'image/vnd.dxf'),
   }));
   if (ext === 'pdf') {
     const pages = await pdfToDrawings(file, o, ctx);
-    if (!pages.some(count)) throw new UserError('In der PDF wurden keine Linien gefunden. Vermutlich ist es ein Scan (nur Bild). Wandle die PDF zuerst in PNG um und dann das PNG in DXF (nachzeichnen).');
+    if (!pages.some(count)) throw new UserError('In der PDF wurden keine Linien gefunden.');
     if (to === 'dxf') return dxfOut(pages);
     if (to === 'svg') return pages.filter(count).map((d, i, all) => ({ name: all.length > 1 ? `${b}-S${i + 1}.svg` : `${b}.svg`, blob: blob(drawingToSvg(d), 'image/svg+xml') }));
   }
@@ -607,7 +690,20 @@ export async function convertCad(file: File, to: string, o: Opts, ctx: Ctx): Pro
     if (to === 'pdf') return [{ name: `${b}.pdf`, blob: blob(await drawingToPdf(d), 'application/pdf') }];
     if (to === 'png' || to === 'jpg') return [{ name: `${b}.${to}`, blob: await svgToRaster(svg, to, o, file.name) }];
   }
-  // Bild nachzeichnen
+  // Bild nachzeichnen: Linien (Mittellinie)
+  if ((to === 'svg' || to === 'dxf') && o.traceMode !== 'umriss') {
+    const raw = new Uint8Array(await file.arrayBuffer());
+    const full = await decodeImage(new Blob([raw]), file.name, { maxW: 0, maxH: 0 });
+    const c = fit(full, { maxW: 4000, maxH: 4000 });
+    ctx.progress(0.2);
+    const dpi = imageDpi(raw) || 96;
+    const d = traceCanvas(c, (25.4 / dpi) * (full.width / c.width) * (o.cadScale || 1));
+    ctx.progress(0.8);
+    if (!count(d)) throw new UserError('Beim Nachzeichnen wurden keine Linien gefunden.');
+    if (to === 'svg') return [{ name: `${b}.svg`, blob: blob(drawingToSvg(d), 'image/svg+xml') }];
+    return dxfOut([d]);
+  }
+  // Bild nachzeichnen: Umrisse
   if (to === 'svg' || to === 'dxf') {
     const svg = await traceToSvg(file, o);
     ctx.progress(0.7);

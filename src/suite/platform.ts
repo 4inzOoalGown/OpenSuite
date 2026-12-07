@@ -39,6 +39,8 @@ export interface DesktopApi {
   llmDownload(): Promise<boolean>;
   llmSummarize(text: string, opts?: { context?: string }): Promise<{ text: string; seconds: number; device: string; parts: number }>;
   llmCancel(): Promise<void>;
+  dwgAvailable?(): Promise<boolean>;
+  dxfToDwg?(dxf: string, version?: string): Promise<Uint8Array>;
   onLlmProgress(cb: (p: { stage: string; pct: number; partial?: string }) => void): () => void;
   speechModels(): Promise<{ ok: boolean; models: { file: string; label: string; mb: number; have: boolean }[] }>;
   speechDownload(file: string): Promise<boolean>;

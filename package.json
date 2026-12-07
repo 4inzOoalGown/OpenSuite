@@ -143,6 +143,16 @@
         ]
       },
       {
+        "from": "vendor/libredwg",
+        "to": "libredwg",
+        "filter": [
+          "dxf2dwg.exe",
+          "libredwg-0.dll",
+          "libiconv-2.dll",
+          "README.txt"
+        ]
+      },
+      {
         "from": "vendor/llama",
         "to": "llama",
         "filter": [

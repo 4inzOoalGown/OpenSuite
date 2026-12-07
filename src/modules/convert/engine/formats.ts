@@ -1,5 +1,9 @@
 // Welche Formate gelesen werden und wohin sie umgewandelt werden können.
+import { isDesktop } from '../../../suite/platform';
 import type { Cat } from './types';
+
+/** DWG schreiben geht nur in der Desktop-App (LibreDWG) */
+const withDwg = (t: string[]) => (isDesktop ? t.flatMap((x) => (x === 'dxf' ? ['dxf', 'dwg'] : [x])) : t);
 
 export const CAT_NAMES: Record<Cat, string> = {
   bild: 'Bilder', media: 'Audio & Video', dok: 'Dokumente & PDF', daten: 'Daten & Tabellen', cad: 'CAD & Vektor', d3: '3D-Modelle',
@@ -40,7 +44,7 @@ export function targetsFor(ext: string): string[] {
   const me = norm(ext);
   let t: string[] = [];
   if (ext === 'svg') t = ['dxf', 'png', 'jpg', 'webp', 'pdf', 'ico', 'bmp', 'tiff', 'gif'];
-  else if (ext === 'dxf') t = ['svg', 'pdf', 'png', 'jpg'];
+  else if (ext === 'dxf') t = ['svg', 'pdf', 'png', 'jpg', ...(isDesktop ? ['dwg'] : [])];
   else if (ext === 'dwg') t = ['pdf', 'dxf', 'svg', 'png', 'jpg'];
   else if (ext === 'gif') t = [...IMG_OUT, 'mp4', 'webm'];
   else if (IMG_IN.includes(ext)) t = IMG_OUT;
@@ -50,7 +54,7 @@ export function targetsFor(ext: string): string[] {
   else if (DATA_IO.includes(ext)) t = DATA_OUT;
   else if (MODEL_IN.includes(ext)) t = MODEL_OUT;
   // pdf → pdf bleibt erlaubt (zusammenfügen), sonst nicht ins gleiche Format
-  return t.filter((x) => x !== me || (me === 'pdf'));
+  return withDwg(t).filter((x) => x !== me || (me === 'pdf'));
 }
 
 export const LABEL: Record<string, string> = {

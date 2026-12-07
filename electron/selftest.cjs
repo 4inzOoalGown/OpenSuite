@@ -203,6 +203,52 @@ module.exports = (win, suite) => {
         res.push({ fall: 'iPhone-Fotos (HEIC): Datum, JPG mit Kameradaten, Fotobericht', ok: taken === '2026-03-14T07:45:12' && r.dat === '2026:03:14 07:45:12' && r.head === '%PDF-' && r.pdf > 5000,
           info: `Aufnahme ${taken}, JPG ${Math.round(r.jpg / 1024)} KB mit ${r.dat}, Bericht ${Math.round(r.pdf / 1024)} KB` });
       } catch (e) { res.push({ fall: 'iPhone-Fotos (HEIC)', ok: false, info: String(e.message || e) }); }
+      // Scan und Foto eines Plans → DXF (Mittellinien, gefüllte Fläche als Umriss)
+      try {
+        const r = await win.webContents.executeJavaScript(`(async () => {
+          const ty = await window.__extra.types(), cad = await window.__extra.cad();
+          const ctx = { signal: new AbortController().signal, jobId: 'tr', progress: () => {} };
+          const c = document.createElement('canvas'); c.width = 2000; c.height = 1400;
+          const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 2000, 1400);
+          g.strokeStyle = '#000'; g.lineWidth = 6; g.strokeRect(200, 200, 1600, 1000);
+          g.lineWidth = 4; g.beginPath(); g.moveTo(1000, 200); g.lineTo(1000, 1200); g.stroke();
+          g.fillStyle = '#000'; g.fillRect(1400, 600, 80, 80);
+          // Foto: ungleichmässig belichtet, verrauscht, JPEG
+          const gr = g.createLinearGradient(0, 0, 2000, 1400); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(70,60,40,0.5)');
+          const f = document.createElement('canvas'); f.width = 2000; f.height = 1400; const fg = f.getContext('2d');
+          fg.drawImage(c, 0, 0); fg.globalCompositeOperation = 'multiply'; fg.fillStyle = gr; fg.fillRect(0, 0, 2000, 1400);
+          const id = fg.getImageData(0, 0, 2000, 1400); for (let i = 0; i < id.data.length; i += 4) { const n = ((i * 7919) % 41) - 20; id.data[i] += n; id.data[i + 1] += n; id.data[i + 2] += n; } fg.putImageData(id, 0, 0);
+          const png = await new Promise((ok) => c.toBlob(ok, 'image/png'));
+          const jpg = await new Promise((ok) => f.toBlob(ok, 'image/jpeg', 0.6));
+          const scan = (await window.__engine.convert(new File([png], 'scan.png'), 'pdf', ty.DEFAULT_OPTS, ctx))[0].blob;
+          const run = async (file) => { const t0 = performance.now(); const o = await window.__engine.convert(file, 'dxf', ty.DEFAULT_OPTS, ctx); const d = await cad.dxfToDrawing(await o[0].blob.text());
+            const xs = d.polys.flatMap((p) => p.pts.map((q) => q[0])), ys = d.polys.flatMap((p) => p.pts.map((q) => q[1]));
+            const rect = d.polys.some((p) => p.closed && p.pts.length === 4), small = d.polys.some((p) => p.closed && p.pts.length <= 8 && Math.abs(Math.max(...p.pts.map((q) => q[0])) - Math.min(...p.pts.map((q) => q[0])) - (Math.max(...xs) - Math.min(...xs)) * 0.05) < (Math.max(...xs) - Math.min(...xs)) * 0.01);
+            return { n: d.polys.length, rect, small, ratio: (Math.max(...xs) - Math.min(...xs)) / (Math.max(...ys) - Math.min(...ys)), ms: Math.round(performance.now() - t0) }; };
+          return { pdf: await run(new File([scan], 'scan.pdf')), foto: await run(new File([jpg], 'foto.jpg')) };
+        })()`);
+        const good = (x) => x.n >= 3 && x.n <= 12 && x.rect && x.small && Math.abs(x.ratio - 1.6) < 0.02;
+        res.push({ fall: 'Plan nachzeichnen: gescannte PDF und Foto → DXF', ok: good(r.pdf) && good(r.foto), info: `PDF ${r.pdf.n} Linien (${r.pdf.ms} ms), Foto ${r.foto.n} Linien (${r.foto.ms} ms), Seitenverhältnis ${r.pdf.ratio.toFixed(3)} / ${r.foto.ratio.toFixed(3)}` });
+      } catch (e) { res.push({ fall: 'Plan nachzeichnen', ok: false, info: String(e.message || e) }); }
+      // DWG schreiben (LibreDWG): eigene DXF mit Linien, Kreis, Bogen und Umlaut-Text → DWG → wieder lesen
+      try {
+        const r = await win.webContents.executeJavaScript(`(async () => {
+          const ty = await window.__extra.types(), cad = await window.__extra.cad();
+          const ctx = { signal: new AbortController().signal, jobId: 'dw', progress: () => {} };
+          const d = { polys: [{ pts: [[0, 0], [5000, 0], [5000, 3000], [0, 3000]], closed: true, layer: 'WAND', rgb: null }, { pts: [[0, 1500], [2500, 1500]], closed: false, layer: 'WAND', rgb: 0xff0000 }],
+            circles: [{ c: [1000, 1000], r: 120, layer: 'ELEKTRO', rgb: null }], arcs: [{ c: [2500, 0], r: 900, a0: 90, a1: 180, layer: 'TUER', rgb: null }],
+            texts: [{ p: [300, 2500], h: 250, rot: 0, s: 'Küche 12 m² Ø', layer: 'TEXT', rgb: null }] };
+          const t0 = performance.now();
+          const o = await window.__engine.convert(new File([cad.writeDxf(d)], 'plan.dxf'), 'dwg', ty.DEFAULT_OPTS, ctx);
+          const u = new Uint8Array(await o[0].blob.arrayBuffer());
+          const back = await cad.dxfToDrawing(await cad.dwgToDxf(u));
+          return { name: o[0].name, ver: new TextDecoder().decode(u.slice(0, 6)), kb: Math.round(u.length / 1024), ms: Math.round(performance.now() - t0),
+            polys: back.polys.length, circles: back.circles.length, arcs: back.arcs.length, text: back.texts.map((t) => t.s).join('|'),
+            w: Math.max(...back.polys.flatMap((p) => p.pts.map((q) => q[0]))) };
+        })()`);
+        res.push({ fall: 'DWG schreiben (LibreDWG) und wieder lesen', ok: r.ver === 'AC1015' && r.polys === 2 && r.circles === 1 && r.arcs === 1 && r.text === 'Küche 12 m² Ø' && Math.abs(r.w - 5000) < 0.01,
+          info: `${r.name} ${r.ver}, ${r.kb} KB, ${r.ms} ms; zurück: ${r.polys} Linien, ${r.circles} Kreis, ${r.arcs} Bogen, Text „${r.text}“` });
+      } catch (e) { res.push({ fall: 'DWG schreiben', ok: false, info: String(e.message || e) }); }
       // DWG lesen (nur wenn eine Test-DWG vorhanden ist; fremde Pläne liegen nicht im Projekt)
       const dwgFile = process.env.OS_DWG || path.join(FX, 'plan-klein.dwg');
       if (fs.existsSync(dwgFile)) try {

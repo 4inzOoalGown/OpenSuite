@@ -7,8 +7,8 @@ export async function convert(file: File, to: string, o: Opts, ctx: Ctx): Promis
   const cat = categoryOf(ext);
   if (!cat) throw new UserError(`Das Format .${ext || '?'} wird (noch) nicht unterstützt.`);
   if (cat === 'media' || (ext === 'gif' && (to === 'mp4' || to === 'webm'))) return (await import('./media')).convertMedia(file, to, o, ctx);
-  if (cat === 'cad' || (ext === 'pdf' && (to === 'dxf' || to === 'svg')) || (cat === 'bild' && (to === 'svg' || to === 'dxf'))) {
-    if (ext === 'svg' && to !== 'dxf') return (await import('./image')).convertImage(file, to, o);
+  if (cat === 'cad' || (ext === 'pdf' && (to === 'dxf' || to === 'dwg' || to === 'svg')) || (cat === 'bild' && (to === 'svg' || to === 'dxf' || to === 'dwg'))) {
+    if (ext === 'svg' && to !== 'dxf' && to !== 'dwg') return (await import('./image')).convertImage(file, to, o);
     return (await import('./cad')).convertCad(file, to, o, ctx);
   }
   if (cat === 'bild') return (await import('./image')).convertImage(file, to, o);

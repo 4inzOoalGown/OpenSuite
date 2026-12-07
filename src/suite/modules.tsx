@@ -31,7 +31,7 @@ export const MODULES: SuiteModule[] = [
   {
     id: 'convert', name: 'OpenConvert', title: 'Dateikonverter', icon: 'convert', group: 'Dateien',
     blurb: 'Bilder, Audio, Video, Dokumente, Daten, CAD und 3D-Modelle umwandeln.', hue: 24,
-    features: ['Bilder (auch iPhone-HEIC), Audio, Video, Dokumente, Daten', 'DWG → PDF/DXF, PDF und SVG → DXF', '3D-Modelle für den 3D-Druck', 'Alles offline, nichts wird hochgeladen'],
+    features: ['Bilder (auch iPhone-HEIC), Audio, Video, Dokumente, Daten', 'PDF, Scans und Fotos von Plänen → DXF; DWG → PDF/DXF', '3D-Modelle für den 3D-Druck', 'Alles offline, nichts wird hochgeladen'],
     component: lazy(() => import('../modules/convert/ConvertModule')),
   },
   {

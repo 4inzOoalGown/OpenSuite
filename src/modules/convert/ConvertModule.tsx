@@ -207,7 +207,7 @@ export default function ConvertModule() {
             <div><b>Audio & Video</b><span>MP4, MKV, WEBM, MOV, AVI, GIF, MP3, WAV, OGG, FLAC, M4A, OPUS{isDesktop ? '' : ' · im Browser langsamer, grosse Videos besser in der Desktop-App'}</span></div>
             <div><b>Dokumente</b><span>PDF → Bilder/Text, PDFs zusammenfügen, DOCX/Markdown/HTML/TXT → PDF, HTML, Markdown, Text</span></div>
             <div><b>Daten</b><span>Excel, Calc, CSV, TSV, JSON, YAML, XML, TOML, auch nach HTML- und Markdown-Tabelle</span></div>
-            <div><b>CAD</b><span>PDF/SVG → DXF (Linien, Bögen, Text), DXF → SVG/PDF/PNG, Scan/Bild → DXF (nachzeichnen)</span></div>
+            <div><b>CAD</b><span>PDF/SVG → DXF (Linien, Bögen, Text), gescannte PDF, Scan oder Foto eines Plans → DXF (nachzeichnen als Linien), DWG/DXF → SVG/PDF/PNG</span></div>
             <div><b>3D</b><span>STL, OBJ, PLY, GLB, GLTF, 3MF → STL, OBJ, PLY, GLB</span></div>
           </div>
         </div>
@@ -247,10 +247,11 @@ function Options({ opts, set, cats, merge }: { opts: Opts; set: (p: Partial<Opts
       )}
       {(all || cats.has('cad') || cats.has('dok') || cats.has('bild')) && (<>
         <label className="fld"><span>CAD: Massstab 1 :</span><input type="number" min={1} value={opts.cadScale} onChange={(e) => set({ cadScale: num(e.target.value, 1) })} /></label>
-        <p className="hint" style={{ margin: 0 }}>Bei PDF → DXF: Plan im Massstab 1:{opts.cadScale} wird in echte Millimeter umgerechnet.</p>
+        <p className="hint" style={{ margin: 0 }}>PDF- oder Bild-Plan im Massstab 1:{opts.cadScale} wird in echte Millimeter umgerechnet. Bei Bildern zählt die Auflösung (dpi) aus der Datei.</p>
         <label className="chk"><input type="checkbox" checked={opts.cadText} onChange={(e) => set({ cadText: e.target.checked })} /> Texte übernehmen</label>
         <label className="chk"><input type="checkbox" checked={opts.cadFills} onChange={(e) => set({ cadFills: e.target.checked })} /> Gefüllte Flächen übernehmen</label>
-        <label className="fld"><span>Nachzeichnen: Farben</span><select value={opts.traceColors} onChange={(e) => set({ traceColors: Number(e.target.value) })}><option value={2}>2 (Schwarz/Weiss, für Pläne)</option><option value={4}>4</option><option value={8}>8</option><option value={16}>16 (Logos, Grafiken)</option></select></label>
+        <label className="fld"><span>Bild oder Scan nachzeichnen</span><select value={opts.traceMode} onChange={(e) => set({ traceMode: e.target.value as Opts['traceMode'] })}><option value="linien">Linien (Pläne, Skizzen)</option><option value="umriss">Umrisse (Logos, Flächen)</option></select></label>
+        {opts.traceMode === 'umriss' && <label className="fld"><span>Umrisse: Farben</span><select value={opts.traceColors} onChange={(e) => set({ traceColors: Number(e.target.value) })}><option value={2}>2 (Schwarz/Weiss)</option><option value={4}>4</option><option value={8}>8</option><option value={16}>16 (Logos, Grafiken)</option></select></label>}
       </>)}
     </div>
   );

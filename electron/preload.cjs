@@ -50,6 +50,8 @@ contextBridge.exposeInMainWorld('opensuite', {
   updateCancel: () => ipcRenderer.invoke('update-cancel'),
   onUpdateProgress: (cb) => { const f = (_e, v) => cb(v); ipcRenderer.on('update-progress', f); return () => ipcRenderer.removeListener('update-progress', f); },
   llmInfo: () => ipcRenderer.invoke('llm-info'),
+  dwgAvailable: () => ipcRenderer.invoke('dwg-available'),
+  dxfToDwg: (dxf, version) => ipcRenderer.invoke('dxf-to-dwg', dxf, version),
   llmDownload: () => ipcRenderer.invoke('llm-download'),
   llmSummarize: (text, opts) => ipcRenderer.invoke('llm-summarize', text, opts),
   llmCancel: () => ipcRenderer.invoke('llm-cancel'),

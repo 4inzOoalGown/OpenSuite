@@ -20,7 +20,9 @@ export interface Opts {
   cadText: boolean;
   /** CAD: Flächen (Füllungen) übernehmen */
   cadFills: boolean;
-  /** Bild nachzeichnen: Anzahl Farben (2 = schwarz/weiss) */
+  /** Bild nachzeichnen: Linien (Mittellinie, für Pläne/Skizzen) oder Umrisse (Logos, Flächen) */
+  traceMode: 'linien' | 'umriss';
+  /** Umriss-Nachzeichnen: Anzahl Farben (2 = schwarz/weiss) */
   traceColors: number;
   /** CSV: Trennzeichen */
   csvSep: ';' | ',' | '\t';
@@ -30,7 +32,7 @@ export interface Opts {
 
 export const DEFAULT_OPTS: Opts = {
   quality: 0.9, maxW: 0, maxH: 0, videoQ: 'mittel', audioKbps: 192, gifFps: 12, pdfDpi: 150,
-  cadScale: 1, cadText: true, cadFills: false, traceColors: 2, csvSep: ';', merge: false,
+  cadScale: 1, cadText: true, cadFills: false, traceMode: 'linien', traceColors: 2, csvSep: ';', merge: false,
 };
 
 export interface Ctx {
