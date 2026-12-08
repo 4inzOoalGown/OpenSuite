@@ -31,19 +31,19 @@ export function Modal({ title, onClose, children, wide, foot, className }: { tit
   );
 }
 
-type Ask = { kind: 'confirm' | 'prompt' | 'alert'; title: string; text?: ReactNode; value?: string; ok?: string; danger?: boolean; select?: [number, number]; validate?: (v: string) => string; resolve: (v: any) => void };
-let pushAsk: ((a: Ask) => void) | null = null;
+type Ask = { kind: 'confirm' | 'prompt' | 'alert'; title: string; text?: ReactNode; value?: string; ok?: string; danger?: boolean; select?: [number, number]; validate?: (v: string) => string; resolve: (v: any) => void; id?: number };
+let pushAsk: ((a: Ask) => void) | null = null, askSeq = 0;
 export const confirmDlg = (title: string, text?: ReactNode, o: { ok?: string; danger?: boolean } = {}) => new Promise<boolean>((resolve) => pushAsk?.({ kind: 'confirm', title, text, resolve, ...o }));
 export const promptDlg = (title: string, value = '', o: { text?: ReactNode; ok?: string; select?: [number, number]; validate?: (v: string) => string } = {}) => new Promise<string | null>((resolve) => pushAsk?.({ kind: 'prompt', title, value, resolve, ...o }));
 export const alertDlg = (title: string, text?: ReactNode) => new Promise<void>((resolve) => pushAsk?.({ kind: 'alert', title, text, resolve }));
 
 export function DialogHost() {
   const [q, setQ] = useState<Ask[]>([]);
-  useEffect(() => { pushAsk = (a) => setQ((x) => [...x, a]); return () => { pushAsk = null; }; }, []);
+  useEffect(() => { pushAsk = (a) => setQ((x) => [...x, { ...a, id: ++askSeq }]); return () => { pushAsk = null; }; }, []);
   const a = q[0];
   if (!a) return null;
   const done = (v: any) => { a.resolve(v); setQ((x) => x.slice(1)); };
-  return <AskView key={q.length + a.title} a={a} done={done} />;
+  return <AskView key={a.id} a={a} done={done} />;
 }
 
 function AskView({ a, done }: { a: Ask; done: (v: any) => void }) {

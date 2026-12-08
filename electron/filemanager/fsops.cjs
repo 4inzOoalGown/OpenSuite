@@ -74,7 +74,8 @@ async function rename(p, newName) {
   const f = absPath(p);
   const t = childOf(path.dirname(f), newName);
   if (t === f) return f;
-  const caseOnly = t.toLowerCase() === f.toLowerCase();
+  let caseOnly = t.toLowerCase() === f.toLowerCase();
+  if (caseOnly) { try { const [x, y] = await Promise.all([fsp.lstat(f), fsp.lstat(t)]); caseOnly = x.ino === y.ino && x.dev === y.dev; } catch { caseOnly = false; } }
   if (!caseOnly && (await exists(t))) throw new FmError(`„${newName}“ gibt es in diesem Ordner schon`, 'EEXIST');
   try {
     if (caseOnly && WIN) { const tmp = f + `.openfile-${process.pid}-${Date.now()}`; await fsp.rename(f, tmp); await fsp.rename(tmp, t); }

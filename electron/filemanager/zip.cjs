@@ -108,7 +108,10 @@ async function readEntry(file, entry, max = 32 * 1048576) {
   const parts = await entryStream(file, entry);
   const chunks = [];
   let n = 0;
-  await pipeline(...parts, new Transform({ transform(c, _e, cb) { const room = max - n; if (room > 0) chunks.push(room >= c.length ? c : c.subarray(0, room)); n += c.length; cb(); } }));
+  const full = new Error('voll');
+  try {
+    await pipeline(...parts, new Transform({ transform(c, _e, cb) { const room = max - n; if (room > 0) chunks.push(room >= c.length ? c : c.subarray(0, room)); n += c.length; cb(n > max ? full : null); } }));
+  } catch (e) { if (e !== full) throw e; }
   return { data: Buffer.concat(chunks), truncated: n > max };
 }
 

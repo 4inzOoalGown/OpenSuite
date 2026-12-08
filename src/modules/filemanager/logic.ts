@@ -103,7 +103,7 @@ const KINDS: [Kind, string[]][] = [
   ['cad', ['dxf', 'dwg', 'ifc']],
 ];
 const KIND_MAP = new Map<string, Kind>(KINDS.flatMap(([k, xs]) => xs.map((x) => [x, k] as [string, Kind])));
-export function kindOf(e: { name: string; dir: boolean }): Kind { return e.dir ? 'ordner' : KIND_MAP.get(extOf(e.name)) || (/^(readme|license|makefile|dockerfile)$/i.test(e.name) ? 'text' : 'datei'); }
+export function kindOf(e: { name: string; dir: boolean }): Kind { return e.dir ? 'ordner' : KIND_MAP.get(extOf(e.name) || (e.name.startsWith('.') ? e.name.slice(1).toLowerCase() : '')) || (/^(readme|license|makefile|dockerfile)$/i.test(e.name) ? 'text' : 'datei'); }
 
 export const KIND_LABEL: Record<Kind, string> = { ordner: 'Ordner', bild: 'Bild', pdf: 'PDF-Dokument', text: 'Text', code: 'Quelltext', markdown: 'Markdown', audio: 'Audio', video: 'Video', '3d': '3D-Modell', archiv: 'Archiv', office: 'Office-Dokument', cad: 'CAD/BIM', datei: 'Datei' };
 
@@ -148,7 +148,7 @@ export function nameProblem(n: string): string {
 const pad2 = (n: number) => String(n).padStart(2, '0');
 export function applyPattern(e: { name: string; mtime: number; path: string; dir?: boolean }, i: number, o: RenameOpts): string {
   const isDir = !!e.dir;
-  const stem = isDir ? e.name : stemOf(e.name), ext = isDir ? '' : extOf(e.name);
+  const stem = isDir ? e.name : stemOf(e.name), ext = isDir || stem === e.name ? '' : e.name.slice(stem.length + 1);
   const d = new Date(e.mtime || Date.now());
   const counter = (padTo: number) => String(o.start + i * o.step).padStart(padTo, '0');
   let out = o.pattern.replace(/\[(N|E|C|D|T|P|Y)(?::?(\d+)(?:-(\d+))?)?\]/g, (_m, t: string, a?: string, b?: string) => {
@@ -164,7 +164,7 @@ export function applyPattern(e: { name: string; mtime: number; path: string; dir
     }
   });
   if (o.find) {
-    if (o.regex) { try { out = out.replace(new RegExp(o.find, 'g'), o.replace); } catch { /* ungültiger Ausdruck: unverändert */ } }
+    if (o.regex) out = out.replace(new RegExp(o.find, 'g'), o.replace);
     else out = out.split(o.find).join(o.replace);
   }
   if (o.caseMode === 'lower') out = out.toLowerCase();
@@ -184,7 +184,7 @@ export function planRename(items: { name: string; path: string; mtime: number; d
   const stay = new Set(others.map(fold).filter((n) => !moving.has(n)));
   for (const r of rows) {
     r.changed = r.to !== r.from;
-    r.error = nameProblem(r.to) || ((count.get(fold(r.to)) || 0) > 1 ? 'doppelt' : '') || (r.changed && stay.has(fold(r.to)) ? 'gibt es schon' : '');
+    r.error = !r.changed ? '' : (/^\./.test(r.to) && !r.from.startsWith('.') ? 'Name fehlt' : nameProblem(r.to)) || ((count.get(fold(r.to)) || 0) > 1 ? 'doppelt' : '') || (r.changed && stay.has(fold(r.to)) ? 'gibt es schon' : '');
   }
   return rows;
 }
@@ -225,25 +225,40 @@ export function squarify<T extends { size: number }>(items: T[], box: Rect): (Re
 }
 
 export type DiffOp = { t: '=' | '-' | '+'; a?: number; b?: number; text: string };
-export function diffLines(a: string[], b: string[], maxD = 4000): DiffOp[] | null {
-  const n = a.length, m = b.length, max = Math.min(n + m, maxD);
-  const v = new Map<number, number>([[1, 0]]);
-  const trace: Map<number, number>[] = [];
+export function diffLines(a: string[], b: string[], maxD = 3000): DiffOp[] | null {
+  let pre = 0, suf = 0;
+  while (pre < a.length && pre < b.length && a[pre] === b[pre]) pre++;
+  while (suf < a.length - pre && suf < b.length - pre && a[a.length - 1 - suf] === b[b.length - 1 - suf]) suf++;
+  const A = a.slice(pre, a.length - suf), B = b.slice(pre, b.length - suf);
+  const mid = myers(A, B, maxD);
+  if (!mid) return null;
+  const ops: DiffOp[] = [];
+  for (let i = 0; i < pre; i++) ops.push({ t: '=', a: i, b: i, text: a[i] });
+  for (const o of mid) ops.push({ ...o, a: o.a === undefined ? undefined : o.a + pre, b: o.b === undefined ? undefined : o.b + pre });
+  for (let i = suf; i > 0; i--) ops.push({ t: '=', a: a.length - i, b: b.length - i, text: a[a.length - i] });
+  return ops;
+}
+
+function myers(a: string[], b: string[], maxD: number): DiffOp[] | null {
+  const n = a.length, m = b.length, max = Math.min(n + m, maxD), off = max + 1;
+  const v = new Int32Array(2 * max + 3).fill(-1);
+  v[off + 1] = 0;
+  const trace: Int32Array[] = [];
   for (let d = 0; d <= max; d++) {
-    trace.push(new Map(v));
+    trace.push(v.slice(off - d - 1, off + d + 2));
     for (let k = -d; k <= d; k += 2) {
-      let x = k === -d || (k !== d && (v.get(k - 1) ?? -1) < (v.get(k + 1) ?? -1)) ? (v.get(k + 1) ?? 0) : (v.get(k - 1) ?? 0) + 1;
+      let x = k === -d || (k !== d && v[off + k - 1] < v[off + k + 1]) ? v[off + k + 1] : v[off + k - 1] + 1;
       let y = x - k;
       while (x < n && y < m && a[x] === b[y]) { x++; y++; }
-      v.set(k, x);
+      v[off + k] = x;
       if (x >= n && y >= m) {
         const ops: DiffOp[] = [];
         let cx = n, cy = m;
         for (let dd = d; dd > 0; dd--) {
-          const pv = trace[dd];
+          const pv = trace[dd], at = (k: number) => pv[k + dd + 1];
           const kk = cx - cy;
-          const prevK = kk === -dd || (kk !== dd && (pv.get(kk - 1) ?? -1) < (pv.get(kk + 1) ?? -1)) ? kk + 1 : kk - 1;
-          const px = pv.get(prevK) ?? 0, py = px - prevK;
+          const prevK = kk === -dd || (kk !== dd && at(kk - 1) < at(kk + 1)) ? kk + 1 : kk - 1;
+          const px = at(prevK), py = px - prevK;
           while (cx > px && cy > py) { cx--; cy--; ops.push({ t: '=', a: cx, b: cy, text: a[cx] }); }
           if (cx === px) { cy--; ops.push({ t: '+', b: cy, text: b[cy] }); } else { cx--; ops.push({ t: '-', a: cx, text: a[cx] }); }
         }
@@ -256,6 +271,7 @@ export function diffLines(a: string[], b: string[], maxD = 4000): DiffOp[] | nul
 }
 
 export function looksBinary(u: Uint8Array): boolean {
+  if ((u[0] === 0xff && u[1] === 0xfe) || (u[0] === 0xfe && u[1] === 0xff)) return false;
   const n = Math.min(u.length, 8000);
   let odd = 0;
   for (let i = 0; i < n; i++) { const c = u[i]; if (c === 0) return true; if (c < 7 || (c > 14 && c < 32 && c !== 27)) odd++; }
@@ -265,7 +281,9 @@ export function looksBinary(u: Uint8Array): boolean {
 export function decodeText(u: Uint8Array): string {
   if (u[0] === 0xff && u[1] === 0xfe) return new TextDecoder('utf-16le').decode(u.subarray(2));
   if (u[0] === 0xfe && u[1] === 0xff) return new TextDecoder('utf-16be').decode(u.subarray(2));
-  try { return new TextDecoder('utf-8', { fatal: true }).decode(u); } catch { return new TextDecoder('windows-1252').decode(u); }
+  const utf8 = new TextDecoder('utf-8', { fatal: true });
+  for (let cut = 0; cut < 4 && cut < u.length; cut++) { try { return utf8.decode(cut ? u.subarray(0, u.length - cut) : u); } catch { /* weiter */ } }
+  return new TextDecoder('windows-1252').decode(u);
 }
 
 export function parseChecksumFile(text: string): { hash: string; name: string; algo: string }[] {
@@ -275,7 +293,9 @@ export function parseChecksumFile(text: string): { hash: string; name: string; a
     let m = l.match(/^([0-9a-fA-F]{8,128})\s+\*?(.+)$/);
     if (m && algoOf(m[1])) { out.push({ hash: m[1].toLowerCase(), name: m[2].trim(), algo: algoOf(m[1]) }); continue; }
     m = l.match(/^(MD5|SHA1|SHA256|SHA512)\s*\((.+)\)\s*=\s*([0-9a-fA-F]+)$/i);
-    if (m) out.push({ hash: m[3].toLowerCase(), name: m[2], algo: m[1].toLowerCase() });
+    if (m) { out.push({ hash: m[3].toLowerCase(), name: m[2], algo: m[1].toLowerCase() }); continue; }
+    m = l.match(/^([^;].*?)\s+([0-9a-fA-F]{8})$/);
+    if (m) out.push({ hash: m[2].toLowerCase(), name: m[1].trim(), algo: 'crc32' });
   }
   return out;
 }

@@ -13,10 +13,11 @@ const { Queue, makeOps, POLICIES } = require('./queue.cjs');
 const { History } = require('./history.cjs');
 const { WIN, FmError, absPath, str, errText, nameError } = require('./safe.cjs');
 
+const DEV = process.argv.includes('--dev');
 const ALLOWED = (url) => {
   try {
     const u = new URL(url);
-    const okOrigin = (u.protocol === 'app:' && u.host === 'local') || (u.protocol === 'http:' && u.hostname === 'localhost');
+    const okOrigin = (u.protocol === 'app:' && u.host === 'local') || (DEV && u.protocol === 'http:' && u.hostname === 'localhost' && u.port === '5173');
     return okOrigin && /^#\/app\/filemanager(\/|$|\?)/.test(u.hash);
   } catch { return false; }
 };
@@ -33,14 +34,18 @@ module.exports = function register(ipcMain, { app, BrowserWindow, shell, nativeI
   const lists = new Map();
 
   function startJob(sender, job, args) {
+    if ([...jobs.values()].filter((j) => j.sender === sender).length >= 6) throw new FmError('Zu viele Aufträge gleichzeitig, bitte warten');
     const id = `j${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const w = new Worker(path.join(__dirname, 'worker.cjs'), { workerData: { job, args }, resourceLimits: { maxOldGenerationSizeMb: 2048 } });
     const t0 = Date.now();
+    w.sender = sender;
     jobs.set(id, w);
+    const stop = () => w.terminate();
+    sender.once('destroyed', stop);
     const send = (m) => { if (!sender.isDestroyed()) sender.send('fm-event', { ...m, kind: m.type, type: 'job', id }); };
     w.on('message', (m) => { if (m.type === 'done') send({ ...m, ms: Date.now() - t0 }); else send(m); });
     w.on('error', (e) => send({ type: 'error', message: errText(e) }));
-    w.on('exit', (code) => { if (jobs.get(id) === w) { jobs.delete(id); if (code && code !== 0) send({ type: 'cancelled' }); } });
+    w.on('exit', (code) => { if (!sender.isDestroyed()) sender.removeListener('destroyed', stop); if (jobs.get(id) === w) { jobs.delete(id); if (code && code !== 0) send({ type: 'cancelled' }); } });
     return id;
   }
 
@@ -159,7 +164,7 @@ module.exports = function register(ipcMain, { app, BrowserWindow, shell, nativeI
   };
 
   ipcMain.handle('fm', async (e, method, ...args) => {
-    if (!ALLOWED(e.senderFrame?.url || '')) throw new Error('OpenFile: nicht erlaubt');
+    if (!ALLOWED(e.senderFrame?.url || '') || e.senderFrame?.parent) throw new Error('OpenFile: nicht erlaubt');
     if (typeof method !== 'string' || !Object.prototype.hasOwnProperty.call(API, method)) throw new Error('OpenFile: unbekannte Funktion');
     try { return await API[method](e, ...args); }
     catch (err) { throw new Error(err instanceof FmError ? err.message : errText(err)); }

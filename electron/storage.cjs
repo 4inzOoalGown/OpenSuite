@@ -36,7 +36,9 @@ function dav(conn, method, rel, { headers = {}, body = null, bodyFile = null, to
       res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, text: Buffer.concat(chunks).toString('utf8') }));
     });
     req.on('timeout', () => req.destroy(new Error('Zeitüberschreitung: NAS nicht erreichbar')));
-    signal?.addEventListener('abort', () => req.destroy(new Error('Abgebrochen')), { once: true });
+    const onAbort = () => req.destroy(new Error('Abgebrochen'));
+    signal?.addEventListener('abort', onAbort, { once: true });
+    req.on('close', () => signal?.removeEventListener('abort', onAbort));
     req.on('error', (e) => reject(new Error(/CERT|SELF_SIGNED|UNABLE_TO_VERIFY/i.test(e.code || e.message) ? 'Zertifikat nicht vertrauenswürdig (selbst signiert?). Bei deinem eigenen NAS: „Zertifikat nicht prüfen“ einschalten.' : /ENOTFOUND|EAI_AGAIN/.test(e.code) ? 'Adresse nicht gefunden' : /ECONNREFUSED/.test(e.code) ? 'Verbindung abgelehnt (Port oder WebDAV nicht aktiv?)' : e.message)));
     if (bodyFile) {
       let sent = 0; const rs = fs.createReadStream(bodyFile);

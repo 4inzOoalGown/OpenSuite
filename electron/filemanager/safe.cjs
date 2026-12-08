@@ -56,7 +56,7 @@ function isInside(parent, child) {
 function safeRelJoin(root, rel) {
   const parts = String(rel).replace(/\\/g, '/').split('/').filter((x) => x && x !== '.');
   if (parts.some((x) => x === '..')) throw new FmError(`Unsicherer Pfad im Archiv: ${rel}`, 'ETRAVERSAL');
-  const clean = parts.map((x) => (nameError(x) ? x.replace(BAD_CHARS, '_').replace(/[. ]+$/, '_') : x));
+  const clean = parts.map((x) => (nameError(x) ? x.replace(new RegExp(BAD_CHARS.source, 'g'), '_').replace(/[. ]+$/, '_') : x));
   const t = path.join(root, ...clean);
   if (!isInside(root, t)) throw new FmError(`Unsicherer Pfad im Archiv: ${rel}`, 'ETRAVERSAL');
   return t;

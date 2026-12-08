@@ -1,5 +1,5 @@
 // OpenFile: Werkzeuge (Speicheranalyse, Duplikate, Vergleiche, Umbenennen, Prüfsummen, Index, Verlauf)
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { I } from './icons';
 import { cleanErr, fm, hasFm, runJob, type HistItem } from './api';
 import { baseName, decodeText, diffLines, extOf, formatDate, formatSize, joinPath, looksBinary, parentPath, parseChecksumFile, planRename, RENAME_DEFAULTS, squarify, type Entry, type RenameOpts } from './logic';
@@ -93,33 +93,34 @@ function Treemap({ node, onZoom, onOpen, onDeep }: { node: TNode; onZoom: (n: TN
     return () => ro.disconnect();
   }, []);
   const rects = useMemo(() => squarify((node.children || []).filter((c) => c.size > 0), { x: 0, y: 0, w: box.w, h: box.h }), [node, box]);
+  const tiles = useMemo(() => rects.map((r) => {
+    const n = r.item, big = r.w > 60 && r.h > 28;
+    return (
+      <div key={n.path + n.name} className={'of-tm' + (n.file ? ' f' : '')} style={{ left: r.x, top: r.y, width: Math.max(0, r.w - 1), height: Math.max(0, r.h - 1), background: n.file ? `hsl(${hueOf(n)} 45% 62%)` : undefined }}
+        tabIndex={0} role="button" aria-label={`${n.name}, ${formatSize(n.size)}`}
+        onMouseMove={(e) => setTip({ x: e.clientX, y: e.clientY, n })}
+        onClick={() => { if (!n.file && n.children?.length) onZoom(n); else if (!n.file && n.deep) onDeep(n); }}
+        onDoubleClick={() => onOpen(n)}
+        onKeyDown={(e) => { if (e.key === 'Enter') { if (!n.file && n.children?.length) onZoom(n); else onOpen(n); } }}>
+        {!n.file && n.children?.length ? <InnerMap node={n} w={r.w} h={r.h} /> : null}
+        {big && <span className="lbl">{n.name}<small>{formatSize(n.size)}</small></span>}
+      </div>
+    );
+  }), [rects, onZoom, onOpen, onDeep]);
   return (
     <div ref={ref} className="of-tmap" onMouseLeave={() => setTip(null)}>
       {!rects.length && <div className="empty">{node.deep ? <button className="btn" onClick={() => onDeep(node)}>Diesen Ordner einzeln analysieren</button> : 'Leer'}</div>}
-      {rects.map((r) => {
-        const n = r.item, big = r.w > 60 && r.h > 28;
-        return (
-          <div key={n.path + n.name} className={'of-tm' + (n.file ? ' f' : '')} style={{ left: r.x, top: r.y, width: Math.max(0, r.w - 1), height: Math.max(0, r.h - 1), background: n.file ? `hsl(${hueOf(n)} 45% 62%)` : undefined }}
-            tabIndex={0} role="button" aria-label={`${n.name}, ${formatSize(n.size)}`}
-            onMouseMove={(e) => setTip({ x: e.clientX, y: e.clientY, n })}
-            onClick={() => { if (!n.file && n.children?.length) onZoom(n); else if (!n.file && n.deep) onDeep(n); }}
-            onDoubleClick={() => onOpen(n)}
-            onKeyDown={(e) => { if (e.key === 'Enter') { if (!n.file && n.children?.length) onZoom(n); else onOpen(n); } }}>
-            {!n.file && n.children?.length ? <InnerMap node={n} w={r.w} h={r.h} /> : null}
-            {big && <span className="lbl">{n.name}<small>{formatSize(n.size)}</small></span>}
-          </div>
-        );
-      })}
+      {tiles}
       {tip && <div className="of-tip" style={{ left: Math.min(tip.x + 14, innerWidth - 300), top: tip.y + 14 }}><b>{tip.n.name}</b><br />{formatSize(tip.n.size)}{tip.n.files != null && !tip.n.file ? ` · ${tip.n.files.toLocaleString('de-CH')} Dateien` : ''}{tip.n.rest ? ' (kleinere Dateien zusammengefasst)' : ''}</div>}
     </div>
   );
 }
 
-function InnerMap({ node, w, h }: { node: TNode; w: number; h: number }) {
+const InnerMap = memo(function InnerMap({ node, w, h }: { node: TNode; w: number; h: number }) {
   if (w < 40 || h < 40) return null;
   const rects = squarify((node.children || []).filter((c) => c.size > 0).slice(0, 60), { x: 2, y: 16, w: w - 4, h: h - 18 });
   return <>{rects.map((r) => <i key={r.item.path + r.item.name} style={{ left: r.x, top: r.y, width: Math.max(0, r.w - 1), height: Math.max(0, r.h - 1), background: r.item.file ? `hsl(${hueOf(r.item)} 40% 66%)` : undefined }} />)}</>;
-}
+});
 
 function SelTable({ rows, head, sel, toggle, setSel, onOpen }: { rows: { key: string; cells: string[] }[]; head: string[]; sel: Set<string>; toggle: (k: string) => void; setSel: (s: Set<string>) => void; onOpen: (k: string) => void }) {
   return (
@@ -189,7 +190,7 @@ export function CompareTool({ left, right, sep, env, onClose }: { left: string; 
   const rows = (job.res?.rows || []).filter((r) => show.has(r.status));
   const counts = (job.res?.rows || []).reduce((m, r) => (m[r.status] = (m[r.status] || 0) + 1, m), {} as Record<string, number>);
   const native = (rel: string) => rel.split('/').join(sep);
-  const top = (list: string[]) => list.filter((r) => !list.some((o) => o !== r && r.startsWith(o + '/')));
+  const top = (list: string[]) => { const set = new Set(list); return list.filter((r) => { for (let i = r.lastIndexOf('/'); i > 0; i = r.lastIndexOf('/', i - 1)) if (set.has(r.slice(0, i))) return false; return true; }); };
   async function copyDir(dir: 'lr' | 'rl') {
     const from = dir === 'lr' ? left : right, to = dir === 'lr' ? right : left;
     const want = (job.res?.rows || []).filter((r) => sel.has(r.rel) && (dir === 'lr' ? r.left : r.right) && r.status !== 'gleich' && r.status !== 'typ').map((r) => r.rel);
@@ -231,7 +232,7 @@ export function CompareTool({ left, right, sep, env, onClose }: { left: string; 
 }
 
 // Dateivergleich
-export function FileCompareTool({ a, b, read, onClose }: { a: Entry; b: Entry; read: (e: Entry, max: number) => Promise<{ data: Uint8Array; truncated: boolean }>; onClose: () => void }) {
+export function FileCompareTool({ a, b, local, read, onClose }: { a: Entry; b: Entry; local: boolean; read: (e: Entry, max: number) => Promise<{ data: Uint8Array; truncated: boolean }>; onClose: () => void }) {
   const [out, setOut] = useState<{ text?: { ops: ReturnType<typeof diffLines>; trunc: boolean }; bin?: any; err?: string } | null>(null);
   useEffect(() => {
     let alive = true;
@@ -245,8 +246,10 @@ export function FileCompareTool({ a, b, read, onClose }: { a: Entry; b: Entry; r
           return;
         }
       }
-      if (!hasFm) {
-        const [x, y] = await Promise.all([read(a, 512 * 1048576), read(b, 512 * 1048576)]);
+      if (!hasFm || !local) {
+        const lim = 512 * 1048576;
+        if (a.size > lim || b.size > lim) throw new Error('Dateien über 512 MB lassen sich nur auf dem PC vergleichen.');
+        const [x, y] = await Promise.all([read(a, lim), read(b, lim)]);
         let diff = 0, first = -1;
         for (let i = 0; i < Math.min(x.data.length, y.data.length); i++) if (x.data[i] !== y.data[i]) { diff++; if (first < 0) first = i; }
         if (alive) setOut({ bin: { sizeA: a.size, sizeB: b.size, equal: !diff && a.size === b.size, diffBytes: diff + Math.abs(a.size - b.size), first: first >= 0 ? first : a.size !== b.size ? Math.min(a.size, b.size) : -1, ranges: [] } });
@@ -338,13 +341,13 @@ export function ChecksumTool({ files, dir, env, onClose }: { files: Entry[]; dir
   const [err, setErr] = useState('');
   const [expect, setExpect] = useState('');
   const cancel = useRef<() => void>(() => {});
-  async function run(list: string[], al: string[], exp?: Map<string, { hash: string; algo: string }>) {
+  async function run(list: string[], al: string[], exp?: { hash: string; algo: string }[]) {
     setErr(''); setRows(null); setProg({});
     const j = runJob<{ rows: any[] }>('checksums', { files: list, algos: al }, { onProgress: setProg });
     cancel.current = j.cancel;
     try {
       const r = await j.done;
-      setRows(r.rows.map((x) => { const e = exp?.get(x.path); return e ? { ...x, expect: e.hash, algo: e.algo } : x; }));
+      setRows(r.rows.map((x, i) => exp ? { ...x, expect: exp[i].hash, algo: exp[i].algo } : x));
     } catch (e) { setErr(cleanErr(e)); } finally { setProg(null); }
   }
   async function verifyFile() {
@@ -353,8 +356,9 @@ export function ChecksumTool({ files, dir, env, onClose }: { files: Entry[]; dir
       const list = parseChecksumFile(decodeText(r.data));
       if (!list.length) return setErr('In der Datei stehen keine Prüfsummen.');
       const base = parentPath(sumFile!.path)!;
-      const exp = new Map(list.map((x) => [joinPath(base, x.name.replace(/[\\/]/g, sumFile!.path.includes('\\') ? '\\' : '/')), { hash: x.hash.toLowerCase(), algo: x.algo }]));
-      await run([...exp.keys()], [...new Set(list.map((x) => x.algo))], exp);
+      const sp = sumFile!.path.includes('\\') ? '\\' : '/';
+      const paths = list.map((x) => { const n = x.name.replace(/[\\/]/g, sp).replace(/^\.[\\/]/, ''); return /^([A-Za-z]:|[\\/])/.test(n) ? n : joinPath(base, n); });
+      await run(paths, [...new Set(list.map((x) => x.algo))], list.map((x) => ({ hash: x.hash.toLowerCase(), algo: x.algo })));
     } catch (e) { setErr(cleanErr(e)); }
   }
   useEffect(() => { if (sumFile) verifyFile(); else run(files.map((f) => f.path), algos); return () => cancel.current(); }, []);
@@ -362,14 +366,17 @@ export function ChecksumTool({ files, dir, env, onClose }: { files: Entry[]; dir
   const match = (r: { sums: Record<string, string> }) => ex && Object.values(r.sums).some((h) => h === ex);
   async function writeFile() {
     if (!rows) return;
-    const algo = algos.includes('sha256') ? 'sha256' : algos[0];
+    const have = Object.keys(rows.find((r) => !r.error)?.sums || {});
+    const algo = have.includes('sha256') ? 'sha256' : have[0];
+    if (!algo) return;
     const name = await promptDlg('Prüfsummen-Datei speichern', `pruefsummen.${algo === 'crc32' ? 'sfv' : algo}`, { text: `Wird in ${dir} gespeichert.` });
     if (!name) return;
     const text = rows.filter((r) => !r.error).map((r) => algo === 'crc32' ? `${baseName(r.path)} ${r.sums.crc32}` : `${r.sums[algo]} *${relTo(dir, r.path)}`).join('\n') + '\n';
     try { await fm.newFile(dir, name); await fm.writeText(joinPath(dir, name), text); env.note(`„${name}“ gespeichert`); env.refresh(); } catch (e) { setErr(cleanErr(e)); }
   }
-  const okCount = rows?.filter((r) => r.expect && r.sums[r.algo!] === r.expect).length || 0;
-  const badCount = rows?.filter((r) => r.expect && (r.error || r.sums[r.algo!] !== r.expect)).length || 0;
+  const good = (r: { sums: Record<string, string>; expect?: string; algo?: string; error: string }) => !r.error && !!r.expect && !!r.algo && r.sums[r.algo] === r.expect;
+  const okCount = rows?.filter(good).length || 0;
+  const badCount = (rows?.length || 0) - okCount;
   return (
     <Modal title={sumFile ? `Prüfen mit „${sumFile.name}“` : 'Prüfsummen'} onClose={onClose} wide="xl" foot={<>{!sumFile && <button className="btn" disabled={!rows} onClick={writeFile}>Als Prüfsummen-Datei speichern</button>}<button className="btn" onClick={onClose}>Schliessen</button></>}>
       {!sumFile && <div className="row">{ALGOS.map((a) => <label key={a} className="of-chk"><input type="checkbox" checked={algos.includes(a)} onChange={() => setAlgos((x) => x.includes(a) ? x.filter((y) => y !== a) : [...x, a])} />{a.toUpperCase()}</label>)}<button className="btn sm" disabled={!algos.length || !!prog} onClick={() => run(files.map((f) => f.path), algos)}>Berechnen</button></div>}
@@ -379,7 +386,7 @@ export function ChecksumTool({ files, dir, env, onClose }: { files: Entry[]; dir
       {rows && <div className="of-scroll"><table className="tbl2 of-sums"><thead><tr><th>Datei</th><th>Grösse</th><th>Prüfsumme</th>{sumFile && <th>Ergebnis</th>}</tr></thead><tbody>{rows.map((r) => (
         <tr key={r.path} className={match(r) ? 'on' : ''}><td className="of-pathcell" title={r.path}>{relTo(dir, r.path)}</td><td>{r.error ? '' : formatSize(r.size)}</td>
           <td>{r.error ? <span className="bad">{r.error === 'ENOENT' ? 'fehlt' : r.error}</span> : Object.entries(r.sums).map(([k, v]) => <div key={k} className="of-hash"><small>{k}</small><code>{v}</code><button className="btn ghost sm" title="Kopieren" onClick={() => navigator.clipboard.writeText(v).then(() => env.note('Kopiert'))}><I name="copy" /></button></div>)}</td>
-          {sumFile && <td>{r.error ? <span className="bad">fehlt</span> : r.sums[r.algo!] === r.expect ? <span className="ok">stimmt</span> : <span className="bad">falsch</span>}</td>}</tr>))}</tbody></table></div>}
+          {sumFile && <td>{r.error ? <span className="bad">fehlt</span> : good(r) ? <span className="ok">stimmt</span> : <span className="bad">falsch</span>}</td>}</tr>))}</tbody></table></div>}
       {!sumFile && rows && <label className="fld"><span>Erwartete Prüfsumme (z. B. von der Download-Seite) zum Vergleichen</span><input value={expect} onChange={(e) => setExpect(e.target.value)} spellCheck={false} placeholder="einfügen …" /></label>}
       {ex && rows && <p className={rows.some(match) ? 'ok' : 'bad'}><b>{rows.some(match) ? 'Stimmt überein.' : 'Stimmt mit keiner Datei überein.'}</b></p>}
     </Modal>

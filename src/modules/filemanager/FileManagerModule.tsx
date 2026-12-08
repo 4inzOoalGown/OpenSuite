@@ -6,7 +6,7 @@ import {
   browserCopy, browserFile, browserMkdir, browserNewFile, browserRemove, browserRename, browserRoots, browserWrite, cleanErr, fm, forgetBrowserRoot, hasFm, hasFsAccess,
   listBrowser, listDav, listLocal, listSftp, onEvent, pickBrowserRoot, remoteJoin, restoreBrowserRoots, runJob, walkBrowser, type InitInfo, type OpSnap, type SftpConn,
 } from './api';
-import { baseName, extOf, filterEntries, formatDate, formatSize, joinPath, kindOf, nameProblem, parentPath, sortEntries, stemOf, toolsFor, type Entry, type SortKey } from './logic';
+import { baseName, extOf, filterEntries, formatDate, formatSize, joinPath, nameProblem, parentPath, sortEntries, stemOf, toolsFor, type Entry, type SortKey } from './logic';
 import { archiveChildren, canWrite, EMPTY, HOME, isLocalish, locKey, locTitle, newId, newTab, parentLoc, sameLoc, type Loc, type PaneState, type Tab, type TabData } from './model';
 import { addrText, Pane, type PaneApi } from './Pane';
 import { Preview, type PreviewSource } from './Preview';
@@ -76,21 +76,23 @@ export default function FileManagerModule() {
   const afterOp = useRef(new Map<string, (status: string) => void>());
   const drag = useRef<{ loc: Loc; items: Entry[] } | null>(null);
   const typeahead = useRef({ s: '', t: 0 });
-  const rootRef = useRef<HTMLDivElement>(null);
   const S = useRef<any>({});
 
   const tabOf = (p: number) => panes[p].tabs[panes[p].active];
   const dataOf = (p: number) => data[tabOf(p).id] || EMPTY;
   const t0 = tabOf(0), t1 = tabOf(1);
   const d0 = data[t0.id] || EMPTY, d1 = data[t1.id] || EMPTY;
-  const view = (d: TabData, t: Tab) => { const f = filterEntries(d.entries, t.filter, showHidden); return t.loc.kind === 'home' ? f : sortEntries(f, t.sort, t.desc); };
-  const items0 = useMemo(() => view(d0, t0), [d0.entries, t0.filter, t0.sort, t0.desc, t0.loc.kind, showHidden]);
-  const items1 = useMemo(() => view(d1, t1), [d1.entries, t1.filter, t1.sort, t1.desc, t1.loc.kind, showHidden]);
+  const sorted0 = useMemo(() => t0.loc.kind === 'home' ? d0.entries : sortEntries(d0.entries, t0.sort, t0.desc), [d0.entries, t0.sort, t0.desc, t0.loc.kind]);
+  const sorted1 = useMemo(() => t1.loc.kind === 'home' ? d1.entries : sortEntries(d1.entries, t1.sort, t1.desc), [d1.entries, t1.sort, t1.desc, t1.loc.kind]);
+  const items0 = useMemo(() => filterEntries(sorted0, t0.filter, showHidden), [sorted0, t0.filter, showHidden]);
+  const items1 = useMemo(() => filterEntries(sorted1, t1.filter, showHidden), [sorted1, t1.filter, showHidden]);
   const itemsOf = (p: number) => (p === 0 ? items0 : items1);
   const fIdx0 = useMemo(() => (d0.focus ? items0.findIndex((e) => e.path === d0.focus) : -1), [items0, d0.focus]);
   const fIdx1 = useMemo(() => (d1.focus ? items1.findIndex((e) => e.path === d1.focus) : -1), [items1, d1.focus]);
   const fIdxOf = (p: number) => (p === 0 ? fIdx0 : fIdx1);
-  const selOf = (p: number) => { const d = p === 0 ? d0 : d1; return d.sel.size ? itemsOf(p).filter((e) => d.sel.has(e.path)) : []; };
+  const sel0 = useMemo(() => d0.sel.size ? items0.filter((e) => d0.sel.has(e.path)) : [], [items0, d0.sel]);
+  const sel1 = useMemo(() => d1.sel.size ? items1.filter((e) => d1.sel.has(e.path)) : [], [items1, d1.sel]);
+  const selOf = (p: number) => (p === 0 ? sel0 : sel1);
   const focusedOf = (p: number) => itemsOf(p)[fIdxOf(p)] || null;
   const other = dual ? 1 - ap : -1;
   S.current = { panes, ap, data };
@@ -113,24 +115,27 @@ export default function FileManagerModule() {
       else if (m.type === 'op-done') {
         const cb = afterOp.current.get(m.id); if (cb) { afterOp.current.delete(m.id); cb(m.status); }
         if (m.status === 'fehler') note('Auftrag mit Fehlern beendet, siehe Aufträge', true);
-        reloadVisible(true);
+        S.current.reload(true);
       }
     });
     const iv = hasFm ? setInterval(() => { if (document.visibilityState === 'visible') fm.drives().then((d) => setInfo((i) => (i && JSON.stringify(i.drives) !== JSON.stringify(d) ? { ...i, drives: d } : i)), () => {}); }, 8000) : 0;
     let lastFocus = Date.now();
-    const onFocus = () => { if (Date.now() - lastFocus > 2000) reloadVisible(true, true); lastFocus = Date.now(); };
+    const onFocus = () => { if (Date.now() - lastFocus > 2000) S.current.reload(true, true); lastFocus = Date.now(); };
     addEventListener('focus', onFocus);
-    return () => { off(); clearInterval(iv); removeEventListener('focus', onFocus); loaders.current.forEach((l) => l.cancel()); };
+    const endDrag = () => { drag.current = null; };
+    addEventListener('dragend', endDrag);
+    return () => { off(); clearInterval(iv); removeEventListener('focus', onFocus); removeEventListener('dragend', endDrag); loaders.current.forEach((l) => l.cancel()); };
   }, []);
 
   // Einstellungen speichern
+  const savedJson = JSON.stringify({
+    panes: panes.map((p) => { const tabs = p.tabs.filter((t) => t.loc.kind !== 'search'); return { tabs: (tabs.length ? tabs : [newTab(START)]).map((t) => ({ loc: t.loc, sort: t.sort, desc: t.desc, view: t.view })), active: Math.max(0, tabs.indexOf(p.tabs[p.active])) }; }),
+    activePane: ap, dual, showHidden, preview, previewW, sideW, favorites: favs, recent, sftp, verify, searchQ,
+  } satisfies Saved);
   useEffect(() => {
-    const t = setTimeout(() => {
-      const ps = panes.map((p) => { const tabs = p.tabs.filter((t) => t.loc.kind !== 'search'); return { tabs: (tabs.length ? tabs : [newTab(START)]).map((t) => ({ loc: t.loc, sort: t.sort, desc: t.desc, view: t.view })), active: Math.min(p.active, Math.max(0, tabs.length - 1)) }; });
-      saveModule('filemanager', { panes: ps, activePane: ap, dual, showHidden, preview, previewW, sideW, favorites: favs, recent, sftp, verify, searchQ } satisfies Saved);
-    }, 500);
+    const t = setTimeout(() => saveModule('filemanager', JSON.parse(savedJson)), 500);
     return () => clearTimeout(t);
-  }, [panes, ap, dual, showHidden, preview, previewW, sideW, favs, recent, sftp, verify, searchQ]);
+  }, [savedJson]);
 
   const patch = (id: string, f: (d: TabData) => TabData) => setData((all) => ({ ...all, [id]: f(all[id] || EMPTY) }));
 
@@ -154,12 +159,13 @@ export default function FileManagerModule() {
       case 'sftp': return simple(() => listSftp(sftpConn(loc.conn), loc.path || '/'));
       case 'archive': return simple(async () => {
         let all = archives.current.get(loc.path);
-        if (!all) { all = (await fm.archiveList(loc.path)).entries; archives.current.set(loc.path, all); }
+        if (!all) { all = (await fm.archiveList(loc.path)).entries; archives.current.set(loc.path, all); if (archives.current.size > 8) archives.current.delete(archives.current.keys().next().value!); }
         return archiveChildren(all, loc.sub || '');
       });
       case 'search': {
         const q = loc.q!;
         const toE = (x: any): Entry => ({ name: x.name, path: x.path, dir: x.dir, link: x.link, size: x.size, mtime: x.mtime, where: parentPath(x.path) || '' });
+        let scanned = 0, hits = 0;
         if (!hasFm) return simple(async () => {
           const a = searchArgs(q);
           const words = q.name.toLowerCase().split(/\s+/).filter(Boolean);
@@ -178,8 +184,9 @@ export default function FileManagerModule() {
             if (batch.length >= 100) { onChunk(batch); batch = []; }
           }
           onChunk(batch);
-          return n;
-        });
+          scanned = n; hits = found;
+          return found;
+        }, () => `${hits.toLocaleString('de-CH')} Treffer in ${scanned.toLocaleString('de-CH')} Einträgen`);
         const j = loc.index ? runJob<any>('queryIndex', { q: searchArgs(q) }, { onPartial: (x) => onChunk(x.map(toE)) }) : runJob<any>('search', { ...searchArgs(q), roots: loc.roots }, { onPartial: (x) => onChunk(x.map(toE)), onProgress: (p) => p.count && onCount(p.count) });
         return { cancel: j.cancel, done: j.done.then((r) => ({ total: r.count ?? r.found, ms: r.ms, note: `${r.found.toLocaleString('de-CH')} Treffer${r.count ? ` in ${r.count.toLocaleString('de-CH')} Einträgen` : ''}, ${(r.ms / 1000).toFixed(1)} s${r.limited ? ' (Höchstzahl erreicht, Suche eingrenzen)' : ''}${r.errorCount ? `, ${r.errorCount} nicht lesbar` : ''}` })) };
       }
@@ -189,6 +196,7 @@ export default function FileManagerModule() {
   function load(tab: Tab, keep = false) {
     const key = locKey(tab.loc);
     loaders.current.get(tab.id)?.cancel();
+    if (keep && tab.loc.kind === 'archive') archives.current.delete(tab.loc.path);
     let cancelled = false, timer: any = 0;
     const buf: Entry[] = [];
     const prev = S.current.data[tab.id] as TabData | undefined;
@@ -231,11 +239,13 @@ export default function FileManagerModule() {
   const visKey = visible.map((t) => t.id + '§' + locKey(t.loc)).join('\n');
   useEffect(() => {
     if (hasFm && !info) return;
-    for (const t of visible) { const l = loaders.current.get(t.id); if (!l || l.key !== locKey(t.loc)) load(t); }
+    for (const t of visible) { const l = loaders.current.get(t.id); if (!l || l.key !== locKey(t.loc) || S.current.data[t.id]?.error) load(t); }
   }, [visKey, !!info]);
   useEffect(() => { if (vault) for (const t of visible) if (t.loc.kind === 'dav') load(t); }, [vault]);
-  useEffect(() => { if (info) for (const t of visible) if (t.loc.kind === 'home') load(t, true); }, [info?.drives]);
+  const drivesSeen = useRef<unknown>(null);
+  useEffect(() => { if (!info) return; const first = !drivesSeen.current; drivesSeen.current = info.drives; if (!first) for (const t of visible) if (t.loc.kind === 'home') load(t, true); }, [info?.drives]);
 
+  S.current.reload = reloadVisible;
   function reloadVisible(keep = true, onlyLocal = false) {
     const { panes: ps } = S.current;
     const vis = [ps[0].tabs[ps[0].active], ...(dualRef.current ? [ps[1].tabs[ps[1].active]] : [])] as Tab[];
@@ -490,7 +500,12 @@ export default function FileManagerModule() {
       if (loc.kind !== 'local' && loc.kind !== 'browser') return note('Mehrfach umbenennen geht nur auf dem PC', true);
       setDlg(<RenameTool items={items} siblings={dataOf(p).entries.map((e) => e.name)} onClose={() => setDlg(null)} apply={async (pairs) => {
         if (loc.kind === 'local') { await fm.renameMany(pairs); }
-        else for (const x of pairs) await browserRename(x.from, x.to);
+        else {
+          const tag = `.~of${Date.now().toString(36)}`, done: { tmp: string; from: string }[] = [];
+          try { for (const [i, x] of pairs.entries()) { const tmp = `${tag}${i}`; await browserRename(x.from, tmp); done.push({ tmp: remoteJoin(parentPath(x.from) || '/', tmp), from: x.from }); } }
+          catch (err) { for (const d of done.reverse()) await browserRename(d.tmp, baseName(d.from)).catch(() => {}); throw err; }
+          for (const [i, x] of pairs.entries()) await browserRename(done[i].tmp, x.to);
+        }
         load(tabOf(p), true); note(`${pairs.length} umbenannt`);
       }} />);
       return;
@@ -508,10 +523,12 @@ export default function FileManagerModule() {
       else if (loc.kind === 'browser') { await browserRename(e.path, n); np = remoteJoin(parentPath(e.path) || '/', n); }
       else if (loc.kind === 'dav') { np = remoteJoin(parentPath(e.path) || '/', n); await desktop!.davMove(davConn(loc.conn), rel(e.path), rel(np)); }
       else if (loc.kind === 'sftp') { np = remoteJoin(parentPath(e.path) || '/', n); await fm.sftpRename(sftpConn(loc.conn), e.path, np); }
+      if (loc.kind === 'search') { patch(tabOf(p).id, (d) => ({ ...d, entries: d.entries.map((x) => (x.path === e.path ? { ...x, name: n, path: np } : x)), focus: np, anchor: np, sel: new Set([np]) })); return; }
       if (np) pendingFocus.current.set(tabOf(p).id, np);
       load(tabOf(p), true);
     } catch (x) { note(cleanErr(x), true); }
   }
+  const dropFromTab = (p: number, items: Entry[]) => { const gone = new Set(items.map((e) => e.path)); patch(tabOf(p).id, (d) => ({ ...d, entries: d.entries.filter((e) => !gone.has(e.path)) })); };
   async function trash(p = ap, permanent = false) {
     const loc = tabOf(p).loc, items = selOf(p);
     if (!items.length) return;
@@ -521,9 +538,11 @@ export default function FileManagerModule() {
       if (isLocalish(loc) && !permanent) {
         if (!(await confirmDlg('In den Papierkorb', <>{what} in den Papierkorb verschieben?{list}</>, { ok: 'In den Papierkorb', danger: true }))) return;
         await fm.trash(items.map((e) => e.path));
+        if (loc.kind === 'search') dropFromTab(p, items);
       } else if (isLocalish(loc)) {
         if (!(await confirmDlg('Endgültig löschen', <>{what} <b>endgültig</b> löschen? Das geht nicht rückgängig, es gibt keinen Papierkorb.{list}</>, { ok: 'Endgültig löschen', danger: true }))) return;
         await fm.remove(items.map((e) => e.path));
+        if (loc.kind === 'search') dropFromTab(p, items);
       } else if (loc.kind === 'browser' || loc.kind === 'dav' || loc.kind === 'sftp') {
         if (loc.kind === 'browser' && loc.path === '/') { items.forEach((e) => forgetBrowserRoot(e.name)); setRoots(browserRoots()); load(tabOf(p), true); return; }
         if (!(await confirmDlg('Endgültig löschen', <>{what} {loc.kind === 'browser' ? 'löschen? Im Browser gibt es keinen Papierkorb.' : 'auf dem Server löschen? Ob es dort einen Papierkorb gibt, hängt vom Server ab.'}{list}</>, { ok: 'Löschen', danger: true }))) return;
@@ -604,7 +623,7 @@ export default function FileManagerModule() {
       const pair = a.length === 2 ? [a[0], a[1], tabOf(ap).loc, tabOf(ap).loc] : a.length === 1 && b.length === 1 ? [a[0], b[0], tabOf(ap).loc, tabOf(other).loc] : null;
       if (!pair) return note('Zwei Dateien wählen (oder je eine links und rechts)', true);
       const [x, y, lx, ly] = pair as [Entry, Entry, Loc, Loc];
-      setDlg(<FileCompareTool a={x} b={y} read={(e, max) => readEntry(e === x ? lx : ly)(e, max)} onClose={() => setDlg(null)} />);
+      setDlg(<FileCompareTool a={x} b={y} local={isLocalish(lx) && isLocalish(ly)} read={(e, max) => readEntry(e === x ? lx : ly)(e, max)} onClose={() => setDlg(null)} />);
     },
     checksums: () => { const f = selOf(ap).filter((e) => !e.dir); if (!f.length || !isLocalish(tabOf(ap).loc)) return note('Dateien auf dem PC wählen', true); setDlg(<ChecksumTool files={f} dir={localDir(ap) || parentPath(f[0].path)!} env={env} onClose={() => setDlg(null)} />); },
     index: () => setDlg(<IndexTool current={localDir(ap)} env={{ ...env, note: (m, b) => { note(m, b); fm.indexList().then((l) => setIndexOk(l.length > 0), () => {}); } }} onClose={() => { setDlg(null); fm.indexList().then((l) => setIndexOk(l.length > 0), () => {}); }} />),
@@ -630,7 +649,7 @@ export default function FileManagerModule() {
     const m: MenuItem[] = [];
     if (e) {
       const one = items.length === 1 ? items[0] : null;
-      m.push({ label: one?.dir ? 'Öffnen' : 'Öffnen', icon: 'open', key: 'Enter', run: () => openEntry(p, e) });
+      m.push({ label: 'Öffnen', icon: 'open', key: 'Enter', run: () => openEntry(p, e) });
       if (one?.dir) { m.push({ label: 'In neuem Tab öffnen', icon: 'plus', run: () => openTab(p, entryLoc(loc, one)!, false) }); m.push({ label: 'Im anderen Bereich öffnen', icon: 'dual', run: () => { if (!dual) setDual(true); navigate(1 - p, entryLoc(loc, one)!); } }); }
       if (one && !one.dir && local && hasFm) {
         if (win) m.push({ label: 'Öffnen mit …', icon: 'external', run: () => fm.openWith(one.path).catch((x) => note(cleanErr(x), true)) });
@@ -684,6 +703,7 @@ export default function FileManagerModule() {
 
   // Ziehen und Ablegen
   function dragStart(p: number, ev: React.DragEvent, e: Entry) {
+    if (tabOf(p).loc.kind === 'home') { ev.preventDefault(); return; }
     const d = dataOf(p);
     const items = d.sel.has(e.path) ? selOf(p) : [e];
     if (!d.sel.has(e.path)) setSel(p, () => ({ sel: new Set([e.path]), focus: e.path, anchor: e.path }));
@@ -738,6 +758,9 @@ export default function FileManagerModule() {
       if (c && K === 'l' || (ev.altKey && K === 'd')) return run(() => setSig((s) => ({ ...s, addr: s.addr + 1 })));
       if (c && K === 'f') return run(() => setSig((s) => ({ ...s, filter: s.filter + 1 })));
       if (typing) return;
+      const inPane = !tg || tg === document.body || !!tg.closest?.('.of-pane');
+      const sel = getSelection();
+      if (c && (K === 'c' || K === 'a') && sel && !sel.isCollapsed && !sel.anchorNode?.parentElement?.closest('.of-pane')) return;
       if (ev.altKey && K === 'ArrowLeft') return run(() => goBack(ap));
       if (ev.altKey && K === 'ArrowRight') return run(() => goFwd(ap));
       if (ev.altKey && K === 'ArrowUp') return run(() => goUp(ap));
@@ -747,7 +770,7 @@ export default function FileManagerModule() {
       if (c && K === 't') return run(() => openTab(ap, tabOf(ap).loc));
       if (c && K === 'w') return run(() => closeTab(ap, panes[ap].active));
       if (c && K === 'Tab') return run(() => setPanes((ps) => ps.map((pn, i) => (i !== ap ? pn : { ...pn, active: (pn.active + (ev.shiftKey ? pn.tabs.length - 1 : 1)) % pn.tabs.length }))));
-      if (K === 'Tab' && dual && !c && !ev.altKey) return run(() => { setAp(1 - ap); setSig((s) => ({ ...s, list: s.list + 1 })); });
+      if (K === 'Tab' && dual && inPane && !c && !ev.altKey) return run(() => { setAp(1 - ap); setSig((s) => ({ ...s, list: s.list + 1 })); });
       if (c && K === 'a') return run(() => setSel(ap, () => ({ sel: new Set(itemsOf(ap).map((e) => e.path)) })));
       if (c && K === 'i') return run(() => setSel(ap, (d) => ({ sel: new Set(itemsOf(ap).filter((e) => !d.sel.has(e.path)).map((e) => e.path)) })));
       if (c && K === 'c') return run(() => copyClip(false));
@@ -841,11 +864,11 @@ export default function FileManagerModule() {
   // Anzeige
   const mkApi = (p: number): PaneApi => ({
     activate: () => { if (ap !== p) setAp(p); }, selectTab: (i) => { setAp(p); setPanes((ps) => ps.map((x, k) => (k === p ? { ...x, active: i } : x))); }, closeTab: (i) => closeTab(p, i), newTab: () => openTab(p, tabOf(p).loc),
-    moveTab: () => {}, navigate: (l) => navigate(p, l), navText: (t) => navText(p, t), up: () => goUp(p), back: () => goBack(p), fwd: () => goFwd(p), reload: () => load(tabOf(p), true),
+    navigate: (l) => navigate(p, l), navText: (t) => navText(p, t), up: () => goUp(p), back: () => goBack(p), fwd: () => goFwd(p), reload: () => load(tabOf(p), true),
     setFilter: (q) => updTab(p, (t) => ({ ...t, filter: q })), setSort: (k) => setSort(p, k), open: (e) => openEntry(p, e),
     rowDown: (ev, i) => rowDown(p, ev, i), rowClick: (ev, i) => { const e = itemsOf(p)[i]; if (e && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey && ev.button === 0) setSel(p, (d) => (d.sel.size > 1 ? { sel: new Set([e.path]) } : {})); }, clearSel: () => setSel(p, () => ({ sel: new Set() })), keyDown: (ev) => listKey(p, ev),
     context: (ev, e) => contextMenu(p, ev, e), dragStart: (ev, e) => dragStart(p, ev, e), drop: (ev, t) => drop(p, ev, t), canDrop: (t) => canDrop(p, t), openNet: tools.net,
-    toggleFav: () => toggleFav(p), isFav: isFav(tabOf(p).loc), connName,
+    toggleFav: () => toggleFav(p), connName,
     tabDragged: (ev, to) => {
       const src = JSON.parse(ev.dataTransfer.getData('application/x-openfile-tab') || 'null');
       if (!src) return;
@@ -853,7 +876,8 @@ export default function FileManagerModule() {
         const n = ps.map((x) => ({ ...x, tabs: [...x.tabs] }));
         const [t] = n[src.pane].tabs.splice(src.i, 1);
         if (!n[src.pane].tabs.length) n[src.pane].tabs.push(newTab(START));
-        n[src.pane].active = Math.min(n[src.pane].active, n[src.pane].tabs.length - 1);
+        if (src.i < n[src.pane].active) n[src.pane].active--;
+        n[src.pane].active = Math.max(0, Math.min(n[src.pane].active, n[src.pane].tabs.length - 1));
         n[p].tabs.splice(Math.min(to, n[p].tabs.length), 0, t);
         n[p].active = n[p].tabs.indexOf(t);
         return n;
@@ -863,6 +887,10 @@ export default function FileManagerModule() {
 
   const running = ops.filter((o) => o.status === 'läuft' || o.status === 'wartet' || o.status === 'wartet auf Entscheidung');
   const conflictOp = ops.find((o) => o.status === 'wartet auf Entscheidung' && o.conflict);
+  const liveApi = useRef<PaneApi[]>([]);
+  liveApi.current = [mkApi(0), mkApi(1)];
+  const stableApi = useMemo(() => [0, 1].map((p) => new Proxy({} as PaneApi, { get: (_t, k) => (liveApi.current[p] as any)[k] })), []);
+  const connKey = useMemo(() => [...(vault?.conns || []), ...sftp].map((c) => c.id + '=' + c.name).join('|'), [vault, sftp]);
   const cutSet = useMemo(() => new Set(clip?.cut ? clip.items.map((e) => e.path) : []), [clip]);
   const aD = ap === 0 ? d0 : d1, aItems = itemsOf(ap), aLoc = tabOf(ap).loc;
   const selSize = sel.reduce((a, e) => a + (e.dir ? 0 : e.size), 0);
@@ -906,7 +934,7 @@ export default function FileManagerModule() {
   );
 
   return (
-    <div className="of" ref={rootRef}>
+    <div className="of">
       <div className="of-bar" role="toolbar" aria-label="Befehle">
         <Tb icon="newfolder" label="Neuer Ordner (Ctrl+Shift+N)" onClick={() => newFolder()} disabled={!canWrite(aLoc)} />
         <Tb icon="newfile" label="Neue Datei (Ctrl+Alt+N)" onClick={() => newFile()} disabled={aLoc.kind !== 'local' && !(aLoc.kind === 'browser' && aLoc.path !== '/')} />
@@ -948,7 +976,7 @@ export default function FileManagerModule() {
         <Splitter onDrag={(dx) => setSideW((w) => Math.max(150, Math.min(380, w + dx)))} />
         <div className={'of-panes' + (dual ? ' dual' : '')}>
           {[0, ...(dual ? [1] : [])].map((p) => (
-            <Pane key={p} idx={p} pane={panes[p]} active={ap === p} data={p === 0 ? d0 : d1} items={itemsOf(p)} focusIdx={fIdxOf(p)} showHidden={showHidden} cut={cutSet} api={mkApi(p)}
+            <Pane key={p} idx={p} pane={panes[p]} active={ap === p} data={p === 0 ? d0 : d1} items={itemsOf(p)} focusIdx={fIdxOf(p)} showHidden={showHidden} cut={cutSet} api={stableApi[p]} fav={isFav(tabOf(p).loc)} connKey={connKey}
               platform={info?.platform || ''} editAddr={sig.addr} focusFilter={sig.filter} focusList={sig.list} dual={dual} />
           ))}
         </div>

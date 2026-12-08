@@ -71,11 +71,13 @@ class Queue {
       setTotal(bytes, files) { op.bytes = bytes; op.files = files; q.push(op); },
       add(bytes, file) { op.bytesDone += bytes; if (file) op.filesDone++; q.push(op); },
       cur(p) { op.current = p; q.push(op); },
-      error(p, e, src) { op.errors.push({ path: p, msg: e instanceof FmError ? e.message : errText(e, p), src }); q.push(op); },
+      error(p, e, src, to) { op.errors.push({ path: p, msg: e instanceof FmError ? e.message : errText(e, p), src, to }); q.push(op); },
       async conflict(info) {
         if (op.sticky) return op.sticky;
         op.conflict = info; op.status = 'wartet auf Entscheidung'; q.push(op, true);
-        const d = await new Promise((res) => { op.decide = res; op.ac.signal.addEventListener('abort', () => res({ action: 'cancel' }), { once: true }); });
+        let onAbort;
+        const d = await new Promise((res) => { op.decide = res; onAbort = () => res({ action: 'cancel' }); op.ac.signal.addEventListener('abort', onAbort, { once: true }); });
+        op.ac.signal.removeEventListener('abort', onAbort);
         op.conflict = null; op.decide = null; op.status = 'läuft'; q.push(op, true);
         if (d.action === 'cancel') { op.ac.abort(); throw new FmError('Abgebrochen', 'ECANCEL'); }
         if (d.all) op.sticky = d.action;
@@ -92,13 +94,17 @@ class Queue {
     op.decide({ action, all: !!all }); return true;
   }
   clear() { for (const id of [...this.order]) { const o = this.ops.get(id); if (['fertig', 'fehler', 'abgebrochen'].includes(o.status)) { this.ops.delete(id); this.order.splice(this.order.indexOf(id), 1); } } this.emit({ type: 'ops', ops: this.list() }); }
-  retry(id) { const op = this.ops.get(id); if (!op?.retry) throw new FmError('Nicht wiederholbar'); const srcs = [...new Set(op.errors.filter((e) => e.src).map((e) => e.src))]; return op.retry(srcs); }
+  retry(id) { const op = this.ops.get(id); if (!op?.retry) throw new FmError('Nicht wiederholbar'); const groups = new Map();
+    for (const e of op.errors) if (e.src) { const k = e.to || ''; if (!groups.has(k)) groups.set(k, new Set()); groups.get(k).add(e.src); }
+    let last = null;
+    for (const [to, srcs] of groups) last = op.retry([...srcs], to || undefined);
+    return last; }
 }
 
 async function lst(p) { try { return await fsp.lstat(p); } catch { return null; } }
 
-async function measure(sources, ctx) {
-  let bytes = 0, files = 0;
+async function measure(sources, ctx, base = { bytes: 0, files: 0 }) {
+  let bytes = base.bytes, files = base.files;
   const stack = [...sources];
   while (stack.length) {
     ctx.check();
@@ -157,6 +163,7 @@ async function copyLink(src, dst) {
 async function resolveConflict(src, dst, sst, ctx, policy) {
   const dstat = await lst(dst);
   if (!dstat) return { dst, action: 'new' };
+  if (dstat.ino && dstat.ino === sst.ino && dstat.dev === sst.dev) return { dst, action: 'same' };
   if (sst.isDirectory() && dstat.isDirectory() && !dstat.isSymbolicLink()) return { dst, action: 'merge' };
   let action = policy;
   if (action === 'ask') action = await ctx.conflict({ src, dst, srcSize: sst.size, srcTime: sst.mtimeMs, dstSize: dstat.size, dstTime: dstat.mtimeMs, srcDir: sst.isDirectory(), dstDir: dstat.isDirectory() });
@@ -178,21 +185,22 @@ async function copyTree(src, dst, ctx, opts, created) {
   ctx.check();
   const sst = await fsp.lstat(src);
   const r = await resolveConflict(src, dst, sst, ctx, opts.policy);
+  if (r.action === 'same') throw new FmError(`Quelle und Ziel sind dieselbe Datei: ${src}`, 'ESELF');
   if (r.action === 'skip') { ctx.add(sst.isDirectory() ? 0 : sst.size, true); return; }
   ctx.cur(src);
   if (sst.isSymbolicLink()) {
     try { if (r.action === 'overwrite') await removeTree(r.dst); await copyLink(src, r.dst); created?.push(r.dst); }
-    catch (e) { ctx.error(src, new FmError(`Verknüpfung nicht kopiert (${errText(e)}): ${src}`), src); }
+    catch (e) { ctx.error(src, new FmError(`Verknüpfung nicht kopiert (${errText(e)}): ${src}`), src, path.dirname(r.dst)); }
     ctx.add(0, true); return;
   }
   if (sst.isDirectory()) {
     if (r.action === 'new') { await fsp.mkdir(r.dst); created?.push(r.dst); }
     ctx.add(0, true);
     let names;
-    try { names = await fsp.readdir(src); } catch (e) { ctx.error(src, e, src); return; }
+    try { names = await fsp.readdir(src); } catch (e) { ctx.error(src, e); return; }
     for (const n of names) {
       try { await copyTree(path.join(src, n), path.join(r.dst, n), ctx, opts, null); }
-      catch (e) { if (e.code === 'ECANCEL' || ctx.signal.aborted) throw e; ctx.error(path.join(src, n), e, path.join(src, n)); }
+      catch (e) { if (e.code === 'ECANCEL' || ctx.signal.aborted) throw e; ctx.error(path.join(src, n), e, path.join(src, n), r.dst); }
     }
     await fsp.utimes(r.dst, sst.atime, sst.mtime).catch(() => {});
     return;
@@ -214,6 +222,59 @@ async function removeTree(p, ctx) {
     try { await fsp.unlink(p); } catch (e) { if (e.code === 'EPERM' && WIN) { await fsp.chmod(p, 0o666); await fsp.unlink(p); } else throw e; }
   }
   ctx?.add(st.isDirectory() ? 0 : st.size, true);
+}
+
+async function moveTree(src, dst, ctx, opts, pairs, sameDev) {
+  ctx.check();
+  const sst = await fsp.lstat(src);
+  const r = await resolveConflict(src, dst, sst, ctx, opts.policy);
+  if (r.action === 'skip' || r.action === 'same') { ctx.add(sst.isDirectory() ? 0 : sst.size, true); return r.action === 'same'; }
+  ctx.cur(src);
+  if (r.action !== 'merge' && sameDev) {
+    try { await fsp.rename(src, r.dst); pairs.push({ from: src, to: r.dst }); ctx.add(sst.isDirectory() ? 0 : sst.size, true); return true; }
+    catch (e) { if (e.code !== 'EXDEV') throw e; }
+  }
+  if (sst.isDirectory()) {
+    if (r.action === 'new') await fsp.mkdir(r.dst);
+    ctx.add(0, true);
+    const mine = [];
+    let complete = true;
+    for (const n of await fsp.readdir(src)) {
+      try { if (!(await moveTree(path.join(src, n), path.join(r.dst, n), ctx, opts, mine, sameDev))) complete = false; }
+      catch (e) { if (e.code === 'ECANCEL' || ctx.signal.aborted) { pairs.push(...mine); throw e; } complete = false; ctx.error(path.join(src, n), e, path.join(src, n), r.dst); }
+    }
+    if (complete) { try { await fsp.rmdir(src); } catch (e) { complete = false; ctx.error(src, new FmError(`Verschoben, aber Ordner nicht gelöscht: ${errText(e, src)}`)); } }
+    await fsp.utimes(r.dst, sst.atime, sst.mtime).catch(() => {});
+    if (complete && r.action === 'new') pairs.push({ from: src, to: r.dst }); else pairs.push(...mine);
+    return complete;
+  }
+  if (r.action === 'overwrite' && sst.isSymbolicLink()) await removeTree(r.dst);
+  if (sst.isSymbolicLink()) await copyLink(src, r.dst);
+  else await copyFileStream(src, r.dst, sst, ctx, opts);
+  try { await fsp.unlink(src); } catch (e) { ctx.error(src, new FmError(`Kopiert, aber Quelle nicht gelöscht: ${errText(e, src)}`)); ctx.add(0, true); return false; }
+  pairs.push({ from: src, to: r.dst });
+  ctx.add(0, true);
+  return true;
+}
+
+async function sameFolder(a, b) {
+  const fold = (p) => (WIN || process.platform === 'darwin' ? p.toLowerCase() : p);
+  if (fold(a) === fold(b)) return true;
+  try { const [x, y] = await Promise.all([fsp.stat(a), fsp.stat(b)]); return !!x.ino && x.ino === y.ino && x.dev === y.dev; } catch { return false; }
+}
+
+function isDriveRoot(p) {
+  const strip = (x) => x.replace(/[\\/]+$/, '');
+  if (strip(path.parse(p).root) === strip(p) || p === path.parse(p).root) return true;
+  return WIN && /^\\\\(\?\\UNC\\)?[^\\]+\\[^\\]+\\?$/i.test(p);
+}
+
+async function isMount(p) {
+  try {
+    const st = await fsp.lstat(p);
+    if (st.isSymbolicLink() || !st.isDirectory()) return false;
+    return st.dev !== (await fsp.stat(path.dirname(p))).dev;
+  } catch { return false; }
 }
 
 async function sameDevice(a, b) { try { return (await fsp.stat(a)).dev === (await fsp.stat(b)).dev; } catch { return false; } }
@@ -242,17 +303,19 @@ function makeOps(queue, { shell }) {
       const { bytes } = await measure(src, ctx);
       if (bytes > (await freeSpace(d))) throw new FmError(`Zu wenig Platz auf dem Ziel (${(bytes / 1e9).toFixed(2)} GB nötig)`, 'ENOSPC');
       const created = [];
+      try {
       for (const s of src) {
         try {
-          const same = path.dirname(s) === d;
+          const same = await sameFolder(path.dirname(s), d);
           let t = path.join(d, path.basename(s));
           if (same) { const names = new Set(await fsp.readdir(d)); t = path.join(d, uniqueName(path.basename(s).replace(/(\.[^.]+)?$/, ' - Kopie$1'), (n) => names.has(n))); }
           await copyTree(s, t, ctx, opts, created);
         } catch (e) { if (e.code === 'ECANCEL' || ctx.signal.aborted) throw e; ctx.error(s, e, s); }
       }
+      } catch (e) { if (created.length) H.add({ kind: 'kopieren', title: title + ' (abgebrochen)', undo: { type: 'trash', paths: created }, count: created.length }); throw e; }
       H.add({ kind: 'kopieren', title, undo: created.length ? { type: 'trash', paths: created } : null, count: created.length });
       return { created };
-    }, { dest: d, retry: (failed) => copy(failed, d, o) });
+    }, { dest: d, retry: (failed, to) => copy(failed, to || d, o) });
   }
 
   function move(sources, dest, o = {}) {
@@ -260,49 +323,32 @@ function makeOps(queue, { shell }) {
     checkTargets(src, d);
     const opts = { policy: pol(o.policy), verify: o.verify !== false };
     const title = `${src.length === 1 ? `„${path.basename(src[0])}“` : `${src.length} Elemente`} verschieben nach ${path.basename(d) || d}`;
+    const saveMove = (pairs) => H.add({ kind: 'verschieben', title, undo: pairs.length ? { type: 'move-back', pairs } : null, count: pairs.length });
     return queue.add('verschieben', title, async (ctx) => {
       const st = await lst(d);
       if (!st || !st.isDirectory()) throw new FmError(`Zielordner gibt es nicht: ${d}`, 'ENOENT');
       const pairs = [];
-      const cross = [];
+      const later = [];
       ctx.setTotal(0, src.length);
       for (const s of src) {
         ctx.check();
-        if (path.dirname(s) === d) { ctx.add(0, true); continue; }
-        const sst = await lst(s);
-        if (!sst) { ctx.error(s, new FmError(`Nicht gefunden: ${s}`), s); continue; }
-        if (!(await sameDevice(s, d))) { cross.push(s); continue; }
-        try {
-          const r = await resolveConflict(s, path.join(d, path.basename(s)), sst, ctx, opts.policy);
-          if (r.action === 'skip') { ctx.add(0, true); continue; }
-          if (r.action === 'merge') { cross.push(s); continue; }
-          if (r.action === 'overwrite') await removeTree(r.dst);
-          ctx.cur(s);
-          await fsp.rename(s, r.dst);
-          pairs.push({ from: s, to: r.dst });
-          ctx.add(sst.isDirectory() ? 0 : sst.size, true);
-        } catch (e) {
-          if (e.code === 'ECANCEL' || ctx.signal.aborted) throw e;
-          if (e.code === 'EXDEV') cross.push(s); else ctx.error(s, e, s);
+        if (await sameFolder(path.dirname(s), d)) { ctx.add(0, true); continue; }
+        if (!(await lst(s))) { ctx.error(s, new FmError(`Nicht gefunden: ${s}`), s); continue; }
+        if (!(await sameDevice(s, d))) { later.push(s); continue; }
+        try { await moveTree(s, path.join(d, path.basename(s)), ctx, opts, pairs, true); }
+        catch (e) { if (e.code === 'ECANCEL' || ctx.signal.aborted) { saveMove(pairs); throw e; } ctx.error(s, e, s); }
+      }
+      if (later.length) {
+        const { bytes } = await measure(later, ctx, { bytes: ctx.op.bytesDone, files: ctx.op.filesDone });
+        if (bytes - ctx.op.bytesDone > (await freeSpace(d))) { saveMove(pairs); throw new FmError('Zu wenig Platz auf dem Ziel', 'ENOSPC'); }
+        for (const s of later) {
+          try { await moveTree(s, path.join(d, path.basename(s)), ctx, opts, pairs, false); }
+          catch (e) { if (e.code === 'ECANCEL' || ctx.signal.aborted) { saveMove(pairs); throw e; } ctx.error(s, e, s); }
         }
       }
-      if (cross.length) {
-        const { bytes } = await measure(cross, ctx);
-        if (bytes > (await freeSpace(d))) throw new FmError('Zu wenig Platz auf dem Ziel', 'ENOSPC');
-        for (const s of cross) {
-          const errs = ctx.op.errors.length;
-          const created = [];
-          try { await copyTree(s, path.join(d, path.basename(s)), ctx, { ...opts, verify: opts.verify }, created); }
-          catch (e) { if (e.code === 'ECANCEL' || ctx.signal.aborted) throw e; ctx.error(s, e, s); continue; }
-          if (ctx.op.errors.length === errs) {
-            try { await removeTree(s); pairs.push({ from: s, to: path.join(d, path.basename(s)), copied: true }); }
-            catch (e) { ctx.error(s, new FmError(`Kopiert, aber Quelle nicht gelöscht: ${errText(e, s)}`), s); }
-          }
-        }
-      }
-      H.add({ kind: 'verschieben', title, undo: pairs.length ? { type: 'move-back', pairs } : null, count: pairs.length });
+      saveMove(pairs);
       return { pairs };
-    }, { dest: d, retry: (failed) => move(failed, d, o) });
+    }, { dest: d, retry: (failed, to) => move(failed, to || d, o) });
   }
 
   function trash(paths) {
@@ -325,9 +371,10 @@ function makeOps(queue, { shell }) {
   function remove(paths, confirmed) {
     if (confirmed !== true) throw new FmError('Endgültiges Löschen muss bestätigt werden', 'ECONFIRM');
     const src = norm(paths);
-    for (const p of src) if (path.parse(p).root === p) throw new FmError('Ein ganzes Laufwerk kann nicht gelöscht werden', 'EROOT');
+    for (const p of src) if (isDriveRoot(p)) throw new FmError('Ein ganzes Laufwerk kann nicht gelöscht werden', 'EROOT');
     const title = `${src.length === 1 ? `„${path.basename(src[0])}“` : `${src.length} Elemente`} endgültig löschen`;
     return queue.add('löschen', title, async (ctx) => {
+      for (const p of src) if (await isMount(p)) throw new FmError(`„${p}“ ist ein eingebundenes Laufwerk und wird nicht gelöscht`, 'EROOT');
       await measure(src, ctx);
       for (const p of src) {
         ctx.cur(p);
@@ -350,7 +397,10 @@ function makeOps(queue, { shell }) {
         const { entries } = await zip.list(f);
         const pick = names ? entries.filter((e) => names.some((n) => e.name === n || e.name.startsWith(n + '/'))) : entries;
         const strip = o.stripPrefix ? String(o.stripPrefix).replace(/\/+$/, '') + '/' : '';
-        ctx.setTotal(pick.reduce((a, e) => a + (e.dir ? 0 : e.size), 0), pick.length);
+        const need = pick.reduce((a, e) => a + (e.dir ? 0 : e.size), 0);
+        if (need > (await freeSpace(d))) throw new FmError(`Zu wenig Platz zum Entpacken (${(need / 1e9).toFixed(2)} GB nötig)`, 'ENOSPC');
+        ctx.setTotal(need, pick.length);
+        try {
         for (const e of pick) {
           ctx.check();
           const rel = strip && e.name.startsWith(strip) ? e.name.slice(strip.length) : e.name;
@@ -375,6 +425,7 @@ function makeOps(queue, { shell }) {
             ctx.add(0, true);
           } catch (err) { if (err.code === 'ECANCEL' || ctx.signal.aborted) throw err; ctx.error(e.name, err); }
         }
+        } finally { if (ctx.signal.aborted && created.length) H.add({ kind: 'entpacken', title: title + ' (abgebrochen)', undo: { type: 'trash', paths: created }, count: created.length }); }
       } else {
         const stage = await fsp.mkdtemp(path.join(d, '.openfile-entpacken-'));
         try {
@@ -404,14 +455,16 @@ function makeOps(queue, { shell }) {
     const title = `${src.length === 1 ? `„${path.basename(src[0])}“` : `${src.length} Elemente`} packen als ${path.basename(target)}`;
     return queue.add('packen', title, async (ctx) => {
       if (await lst(target)) throw new FmError(`„${path.basename(target)}“ gibt es schon`, 'EEXIST');
-      if (format !== 'zip') { await archive.create(target, src, { format, signal: ctx.signal }); H.add({ kind: 'packen', title, undo: { type: 'trash', paths: [target] }, count: 1 }); return { file: target }; }
+      if (format !== 'zip') {
+        try { await archive.create(target, src, { format, signal: ctx.signal }); } catch (e) { await fsp.rm(target, { force: true }).catch(() => {}); throw e; }
+        H.add({ kind: 'packen', title, undo: { type: 'trash', paths: [target] }, count: 1 }); return { file: target }; }
       await measure(src, ctx);
       const w = await zip.ZipWriter.create(target);
       try {
         const stack = src.map((s) => ({ p: s, rel: path.basename(s) }));
-        while (stack.length) {
+        for (let qi = 0; qi < stack.length; qi++) {
           ctx.check();
-          const { p, rel } = stack.shift();
+          const { p, rel } = stack[qi];
           const st = await lst(p);
           if (!st) continue;
           ctx.cur(p);

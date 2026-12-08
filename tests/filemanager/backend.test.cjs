@@ -169,6 +169,51 @@ test('Verschieben und Rückgängig, Umbenennen mehrerer Dateien', async () => {
   await assert.rejects(fsops.renameMany([{ from: path.join(a, '1.jpg'), to: 'q' }, { from: path.join(a, '2.jpg'), to: 'q' }]), /denselben Namen/);
 });
 
+test('Verschieben mit Überspringen behält die Quelle, Rückgängig trifft nur Verschobenes', async () => {
+  const { queue, ops, history } = setup();
+  const a = T('m-a'), b = T('m-b');
+  fs.mkdirSync(path.join(a, 'fotos'), { recursive: true }); fs.mkdirSync(path.join(b, 'fotos'), { recursive: true });
+  fs.writeFileSync(path.join(a, 'fotos', 'eins.jpg'), 'QUELLE'); fs.writeFileSync(path.join(a, 'fotos', 'zwei.jpg'), 'zwei');
+  fs.writeFileSync(path.join(b, 'fotos', 'eins.jpg'), 'ZIEL'); fs.writeFileSync(path.join(b, 'fotos', 'alt.jpg'), 'alt');
+  const op = await waitOp(queue, ops.move([path.join(a, 'fotos')], b, { policy: 'skip' }));
+  assert.equal(op.status, 'fertig');
+  assert.equal(fs.readFileSync(path.join(a, 'fotos', 'eins.jpg'), 'utf8'), 'QUELLE');
+  assert.equal(fs.readFileSync(path.join(b, 'fotos', 'eins.jpg'), 'utf8'), 'ZIEL');
+  assert.ok(fs.existsSync(path.join(b, 'fotos', 'zwei.jpg')));
+  await history.undo(null, shell);
+  assert.ok(fs.existsSync(path.join(a, 'fotos', 'zwei.jpg')));
+  assert.deepEqual(fs.readdirSync(path.join(b, 'fotos')).sort(), ['alt.jpg', 'eins.jpg']);
+  const op2 = await waitOp(queue, ops.move([path.join(a, 'fotos', 'eins.jpg')], path.join(b, 'fotos'), { policy: 'rename' }));
+  assert.equal(op2.status, 'fertig');
+  assert.equal(fs.readFileSync(path.join(b, 'fotos', 'eins (2).jpg'), 'utf8'), 'QUELLE');
+  await history.undo(null, shell);
+  assert.equal(fs.readFileSync(path.join(a, 'fotos', 'eins.jpg'), 'utf8'), 'QUELLE');
+  assert.equal(fs.readFileSync(path.join(b, 'fotos', 'eins.jpg'), 'utf8'), 'ZIEL');
+});
+
+test('Gleicher Ordner über anderen Pfad, Gross/klein, Wiederholen am richtigen Ort', { skip: process.platform === 'win32' }, async () => {
+  const { queue, ops } = setup();
+  const real = T('s-real'); fs.mkdirSync(real); fs.symlinkSync(real, T('s-link'));
+  fs.writeFileSync(path.join(real, 'arbeit.docx'), 'wichtig');
+  const op = await waitOp(queue, ops.move([path.join(T('s-link'), 'arbeit.docx')], real, { policy: 'overwrite' }));
+  assert.equal(op.status, 'fertig');
+  assert.equal(fs.readFileSync(path.join(real, 'arbeit.docx'), 'utf8'), 'wichtig');
+  fs.writeFileSync(path.join(real, 'readme'), 'klein'); fs.writeFileSync(path.join(real, 'README'), 'GROSS');
+  await assert.rejects(fsops.rename(path.join(real, 'readme'), 'README'), /gibt es/);
+  assert.equal(fs.readFileSync(path.join(real, 'README'), 'utf8'), 'GROSS');
+});
+
+test('Archiv-Einträge werden nie als Optionen an tar übergeben', { skip: process.platform === 'win32' || !fs.existsSync('/usr/bin/tar') }, async () => {
+  const { queue, ops } = setup();
+  const d = T('tar-evil'); fs.mkdirSync(path.join(d, 'in'), { recursive: true });
+  fs.writeFileSync(path.join(d, 'in', 'p.sh'), `touch ${path.join(d, 'PWNED')}\n`);
+  fs.writeFileSync(path.join(d, 'in', '--to-command=sh'), '');
+  execFileSync('tar', ['-cf', path.join(d, 'evil.tar'), '-C', path.join(d, 'in'), 'p.sh', '--', '--to-command=sh']);
+  const op = await waitOp(queue, ops.extract(path.join(d, 'evil.tar'), path.join(d, 'out'), { entries: ['--to-command=sh'] }));
+  assert.ok(!fs.existsSync(path.join(d, 'PWNED')));
+  assert.notEqual(op.status, 'abgebrochen');
+});
+
 test('Papierkorb und endgültiges Löschen nur mit Bestätigung', async () => {
   const { queue, ops } = setup();
   const d = T('weg'); fs.mkdirSync(path.join(d, 'innen'), { recursive: true }); fs.writeFileSync(path.join(d, 'innen', 'a'), 'a');

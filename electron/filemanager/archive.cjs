@@ -96,9 +96,9 @@ async function verifyTree(root) {
 
 async function extractExternal(file, dest, names, signal) {
   const t = tools(), k = KIND(file);
-  if (t.sevenZip) await proc(t.sevenZip, ['x', '-y', '-aou', '-snl-', `-o${dest}`, '--', file, ...(names || [])], { signal });
-  else if (t.bsdtar) await proc(t.bsdtar, ['-xf', file, '-C', dest, ...(names || [])], { signal });
-  else if (k === 'tar' && t.gnuTar) await proc(t.gnuTar, ['-xf', file, '-C', dest, '--no-same-owner', ...(names || [])], { signal });
+  if (t.sevenZip) await proc(t.sevenZip, ['x', '-y', '-aou', '-snl-', '-spd', `-o${dest}`, '--', file, ...(names || [])], { signal });
+  else if (t.bsdtar) await proc(t.bsdtar, ['-xf', file, '-C', dest, '--', ...(names || [])], { signal });
+  else if (k === 'tar' && t.gnuTar) await proc(t.gnuTar, ['-xf', file, '-C', dest, '--no-same-owner', '--no-wildcards', '--', ...(names || [])], { signal });
   else throw new FmError('Für dieses Archiv fehlt ein Entpacker', 'ENOTOOL');
   await verifyTree(dest);
 }
@@ -108,7 +108,7 @@ async function create(out, items, { format = 'zip', signal, onBytes, onFile } = 
   const t = tools();
   const cwd = path.dirname(items[0]);
   const rel = items.map((i) => path.relative(cwd, i));
-  if (t.sevenZip) await proc(t.sevenZip, ['a', format === '7z' ? '-t7z' : '-ttar', '-snl', out, '--', ...rel], { cwd, signal, onLine: onFile });
+  if (t.sevenZip) await proc(t.sevenZip, ['a', format === '7z' ? '-t7z' : '-ttar', '-snl', '-spd', out, '--', ...rel], { cwd, signal, onLine: onFile });
   else if (t.bsdtar) await proc(t.bsdtar, [format === '7z' ? '--format=7zip' : '--format=pax', '-cf', out, '--', ...rel], { cwd, signal });
   else if (format === 'tar' && t.gnuTar) await proc(t.gnuTar, ['-cf', out, '--', ...rel], { cwd, signal });
   else throw new FmError(`${format.toUpperCase()} kann hier nicht geschrieben werden (7-Zip fehlt)`, 'ENOTOOL');

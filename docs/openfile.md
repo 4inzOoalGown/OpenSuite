@@ -87,22 +87,25 @@ Nur in der Desktop-App: Laufwerke und Benutzerordner, Papierkorb und Rückgängi
 
 ## Geprüft
 
-`node --test tests/filemanager/*.test.cjs` (13 Tests) und `node --experimental-strip-types --test tests/filemanager/logic.test.mts` (6 Tests), dazu `xvfb-run -a node tests/filemanager/e2e.electron.cjs` in der echten Desktop-App (20 Schritte). Gemessen unter Linux in einer VM ohne Grafikkarte:
+`node --test tests/filemanager/*.test.cjs` (16 Tests) und `node --experimental-strip-types --test tests/filemanager/logic.test.mts` (6 Tests), dazu `xvfb-run -a node tests/filemanager/e2e.electron.cjs` in der echten Desktop-App (20 Schritte). Gemessen unter Linux in einer VM ohne Grafikkarte:
 
 | Was | Ergebnis |
 |---|---|
 | Ordner mit 100 000 Dateien lesen (Worker) | 304–338 ms, 20 Teile, Speicherzuwachs 2 MB |
-| … bis alle 100 000 in der Liste stehen (Oberfläche) | 876 ms |
+| … bis alle 100 000 in der Liste stehen (Oberfläche) | 875–950 ms |
 | Zeilen im DOM bei 100 000 Einträgen | 34 |
-| Ans Ende springen / alles wählen / filtern / umsortieren | 35 ms / 34 ms / 163 ms / 117 ms |
-| JS-Speicher des Fensters mit 100 000 Einträgen | 63 MB |
+| Ans Ende springen / alles wählen / filtern / umsortieren | 28 ms / 35 ms / 129 ms / 99 ms |
+| JS-Speicher des Fensters mit 100 000 Einträgen | 52 MB |
 | 1 GB kopieren, mittendrin abbrechen | keine Reste im Ziel |
 | Konflikt beim Kopieren | immer Rückfrage, nie still überschrieben |
 | Unicode-Namen, Pfad über 1200 Zeichen, Verknüpfungsschleife | gelesen, kopiert, keine Endlosschleife |
 | Ordner ohne Leserecht | gemeldet, der Rest wird kopiert |
 | WebDAV: Verbindung bricht ab / Abbrechen | erkannt, keine Teildatei |
 | ZIP mit `../` im Namen, ZIP mit falscher CRC | abgewiesen |
-| Markdown mit `<script>` | Skript läuft nicht |
+| Markdown mit `<script>` oder Bildern aus dem Netz | Skript läuft nicht, nichts wird nachgeladen |
+| TAR-Eintrag mit Namen wie `--to-command=sh` | wird als Datei entpackt, nicht als Option |
+| Verschieben mit „Überspringen“ in einen Ordner mit gleichen Namen | Übersprungenes bleibt an der Quelle |
+| Textvergleich zweier völlig verschiedener Dateien mit 4000 Zeilen | 79 ms |
 
 Die Oberflächenprüfung umfasst: Dieser PC, Adresszeile, leerer Ordner, Text-/Markdown-/Bild-/ZIP-Vorschau, F5 kopieren, Konflikt „Beide behalten“, F2 und Ctrl+Z, neuer Ordner, Papierkorb, Abbrechen beim endgültigen Löschen, ZIP als Ordner, Suche, Befehlspalette, Kacheln mit Vorschaubild, Speicheranalyse, Duplikate, Ordnervergleich, 100 000 Einträge.
 

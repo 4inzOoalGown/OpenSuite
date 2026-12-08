@@ -7,12 +7,13 @@ import { Modal } from './ui';
 
 export interface SearchQ { name: string; regex: boolean; caseSensitive: boolean; type: 'all' | 'file' | 'dir'; exts: string; minSize: string; maxSize: string; after: string; before: string; text: string; hidden: boolean; scope: 'here' | 'both' | 'index' }
 export const SEARCH_DEFAULTS: SearchQ = { name: '', regex: false, caseSensitive: false, type: 'all', exts: '', minSize: '', maxSize: '', after: '', before: '', text: '', hidden: true, scope: 'here' };
+const localDay = (s: string, add = 0) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d + add).getTime(); };
 export function searchArgs(q: SearchQ) {
   const mb = (s: string) => (s.trim() ? Math.round(parseFloat(s.replace(',', '.')) * 1048576) : undefined);
   return {
     name: q.name, regex: q.regex, caseSensitive: q.caseSensitive, type: q.type === 'all' ? undefined : q.type,
     exts: q.exts.split(/[\s,;]+/).filter(Boolean), minSize: mb(q.minSize), maxSize: mb(q.maxSize),
-    after: q.after ? Date.parse(q.after) : undefined, before: q.before ? Date.parse(q.before) + 86400000 - 1 : undefined,
+    after: q.after ? localDay(q.after) : undefined, before: q.before ? localDay(q.before, 1) - 1 : undefined,
     text: q.text || undefined, hidden: q.hidden, max: 20000,
   };
 }
@@ -57,11 +58,13 @@ export function PropsDialog({ entries, local, onClose, onOpenSystem }: { entries
   const [sum, setSum] = useState<{ bytes: number; count: number; dirs: number; busy: boolean; cancel?: () => void } | null>(null);
   const one = entries.length === 1 ? entries[0] : null;
   useEffect(() => { if (one && local && hasFm) fm.props(one.path).then(setP, (e) => setErr(cleanErr(e))); }, []);
+  const stopRef = useRef<() => void>(() => {});
   function measure() {
     const dirs = entries.filter((e) => e.dir);
     let bytes = entries.filter((e) => !e.dir).reduce((a, e) => a + e.size, 0), count = entries.length - dirs.length, nd = dirs.length;
     setSum({ bytes, count, dirs: nd, busy: true });
     let stop = false; const cancels: (() => void)[] = [];
+    stopRef.current = () => { stop = true; cancels.forEach((c) => c()); };
     (async () => {
       for (const d of dirs) {
         if (stop) break;
@@ -73,7 +76,7 @@ export function PropsDialog({ entries, local, onClose, onOpenSystem }: { entries
       setSum({ bytes, count, dirs: nd, busy: false });
     })();
   }
-  useEffect(() => { if (local && hasFm && entries.some((e) => e.dir)) measure(); else setSum({ bytes: entries.reduce((a, e) => a + (e.dir ? 0 : e.size), 0), count: entries.filter((e) => !e.dir).length, dirs: entries.filter((e) => e.dir).length, busy: false }); return () => sum?.cancel?.(); }, []);
+  useEffect(() => { if (local && hasFm && entries.some((e) => e.dir)) measure(); else setSum({ bytes: entries.reduce((a, e) => a + (e.dir ? 0 : e.size), 0), count: entries.filter((e) => !e.dir).length, dirs: entries.filter((e) => e.dir).length, busy: false }); return () => stopRef.current(); }, []);
   const rows: [string, string][] = [];
   if (one) {
     rows.push(['Name', one.name], ['Art', p?.link ? `Verknüpfung auf ${p.target}${p.broken ? ' (Ziel fehlt)' : ''}` : KIND_LABEL[kindOf(one)]], ['Ort', one.path]);

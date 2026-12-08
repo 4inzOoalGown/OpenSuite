@@ -86,6 +86,8 @@ async function sftpMkdir(c, p) { await sftpRun(sftpConn(c), [`mkdir ${q(rpath(p)
 async function sftpRemove(c, p, isDir) { await sftpRun(sftpConn(c), [`${isDir ? 'rmdir' : 'rm'} ${q(rpath(p))}`]); return true; }
 async function sftpRename(c, from, to) { await sftpRun(sftpConn(c), [`rename ${q(rpath(from))} ${q(rpath(to))}`]); return true; }
 
+const nthName = (name, k) => { const ext = path.extname(name), has = ext && ext !== name; return `${has ? name.slice(0, -ext.length) : name} (${k})${has ? ext : ''}`; };
+
 async function localTarget(dir, name, policy, ctx) {
   const d = absPath(dir, 'Ziel');
   let t = path.join(d, name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_'));
@@ -141,12 +143,18 @@ function makeRemoteOps(queue) {
       for (const [i, f] of files.entries()) {
         ctx.check(); ctx.cur(f);
         if (sizes[i] < 0) { ctx.error(f, new FmError(sizes[i] === -1 ? `Ordner werden nicht hochgeladen: ${path.basename(f)}` : `Nicht gefunden: ${f}`), f); continue; }
-        const rel = (base ? base + '/' : '') + path.basename(f);
+        let rel = (base ? base + '/' : '') + path.basename(f);
         try {
-          const head = await storage.dav(c, 'PROPFIND', rel, { headers: { Depth: '0', 'Content-Type': 'application/xml' }, body: storage.PROPFIND, signal: ctx.signal });
-          if (head.status === 207 && o.policy !== 'overwrite') {
+          const there = async (r) => (await storage.dav(c, 'PROPFIND', r, { headers: { Depth: '0', 'Content-Type': 'application/xml' }, body: storage.PROPFIND, signal: ctx.signal })).status === 207;
+          if (o.policy !== 'overwrite' && (await there(rel))) {
             const a = o.policy === 'ask' || !o.policy ? await ctx.conflict({ src: f, dst: rel, remote: true }) : o.policy;
-            if (a !== 'overwrite') { ctx.add(sizes[i], true); continue; }
+            if (a === 'rename') {
+              for (let k = 2; ; k++) {
+                if (k > 200) throw new FmError('Kein freier Name gefunden');
+                const cand = (base ? base + '/' : '') + nthName(path.basename(f), k);
+                if (!(await there(cand))) { rel = cand; break; }
+              }
+            } else if (a !== 'overwrite') { ctx.add(sizes[i], true); continue; }
           }
           let last = 0;
           const r = await storage.dav(c, 'PUT', rel, { bodyFile: f, signal: ctx.signal, onProgress: (p) => { const now = Math.round(p * sizes[i]); ctx.add(now - last); last = now; } });
@@ -198,9 +206,13 @@ function makeRemoteOps(queue) {
       const existing = new Set(parseLs(await sftpRun(c, [`ls -la ${q(rpath(dirRel))}`], { signal: ctx.signal })).map((x) => x.n));
       for (const [i, f] of files.entries()) {
         ctx.check(); ctx.cur(f);
-        const name = path.basename(f), rel = rpath(dirRel).replace(/\/+$/, '') + '/' + name;
+        let name = path.basename(f), rel = rpath(dirRel).replace(/\/+$/, '') + '/' + name;
         try {
-          if (existing.has(name)) { const a = !o.policy || o.policy === 'ask' ? await ctx.conflict({ src: f, dst: rel, remote: true }) : o.policy; if (a !== 'overwrite') { ctx.add(sizes[i], true); continue; } }
+          if (existing.has(name)) {
+            const a = !o.policy || o.policy === 'ask' ? await ctx.conflict({ src: f, dst: rel, remote: true }) : o.policy;
+            if (a === 'rename') { name = uniqueName(name, (x) => existing.has(x)); rel = rpath(dirRel).replace(/\/+$/, '') + '/' + name; existing.add(name); }
+            else if (a !== 'overwrite') { ctx.add(sizes[i], true); continue; }
+          }
           await sftpRun(c, [`put -p ${q(f)} ${q(rel)}`], { signal: ctx.signal, timeout: 24 * 3600e3 });
           const after = parseLs(await sftpRun(c, [`ls -la ${q(rpath(dirRel))}`], { signal: ctx.signal })).find((x) => x.n === name);
           if (!after || after.s !== sizes[i]) throw new FmError('Grösse auf dem Server stimmt nicht', 'EVERIFY');

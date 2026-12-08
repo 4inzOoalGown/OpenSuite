@@ -22,8 +22,18 @@ class History {
     return item;
   }
   save() {
-    try { fs.mkdirSync(path.dirname(this.file), { recursive: true }); fs.writeFileSync(this.file, this.items.map((x) => JSON.stringify(x)).join('\n') + '\n'); }
-    catch { /* Verlauf nur im Speicher */ }
+    if (this.timer) return;
+    this.timer = setTimeout(() => { this.timer = null; this.flush(); }, 300);
+    this.timer.unref?.();
+  }
+  flush() {
+    clearTimeout(this.timer); this.timer = null;
+    const text = this.items.map((x) => JSON.stringify(x)).join('\n') + '\n';
+    this.writing = (this.writing || Promise.resolve()).then(async () => {
+      try { await fsp.mkdir(path.dirname(this.file), { recursive: true }); await fsp.writeFile(this.file + '.tmp', text); await fsp.rename(this.file + '.tmp', this.file); }
+      catch { /* Verlauf nur im Speicher */ }
+    });
+    return this.writing;
   }
   list() { return [...this.items].reverse(); }
   clear() { this.items = []; this.save(); }
@@ -53,12 +63,13 @@ class History {
       for (const p of u.paths) {
         try {
           const st = await fsp.lstat(p);
-          if (st.isDirectory() && (await fsp.readdir(p)).length) { await shell.trashItem(p); } else if (!st.isDirectory() && st.size > 0 && st.mtimeMs > Date.parse(item.date) + 2000) { await shell.trashItem(p); } else await fsp.rm(p, { recursive: false, force: true }).catch(async () => fsp.rmdir(p));
+          if (st.isDirectory() ? (await fsp.readdir(p)).length > 0 : st.size > 0) await shell.trashItem(p); else await fsp.rm(p, { recursive: false, force: true }).catch(async () => fsp.rmdir(p));
           done++;
         } catch (e) { errors.push(errText(e, p)); }
       }
     }
-    item.undone = true; this.save();
+    if (done > 0 || !errors.length) item.undone = true;
+    this.save();
     this.emit?.({ type: 'history-changed' });
     return { done, errors, title: item.title };
   }

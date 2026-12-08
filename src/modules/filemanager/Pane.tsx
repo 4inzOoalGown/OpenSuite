@@ -8,12 +8,12 @@ import { describeQ } from './dialogs';
 import { VirtualList } from './ui';
 
 export interface PaneApi {
-  activate: () => void; selectTab: (i: number) => void; closeTab: (i: number) => void; newTab: () => void; moveTab: (from: number, to: number) => void;
+  activate: () => void; selectTab: (i: number) => void; closeTab: (i: number) => void; newTab: () => void;
   navigate: (loc: Loc) => void; navText: (text: string) => void; up: () => void; back: () => void; fwd: () => void; reload: () => void;
   setFilter: (q: string) => void; setSort: (k: SortKey) => void; open: (e: Entry) => void;
   rowDown: (ev: React.MouseEvent, i: number) => void; rowClick: (ev: React.MouseEvent, i: number) => void; clearSel: () => void; keyDown: (ev: React.KeyboardEvent) => void;
   context: (ev: React.MouseEvent, e: Entry | null) => void; dragStart: (ev: React.DragEvent, e: Entry) => void; drop: (ev: React.DragEvent, target: Entry | null) => void;
-  canDrop: (target: Entry | null) => boolean; openNet: () => void; toggleFav: () => void; isFav: boolean; connName: (id: string) => string; tabDragged: (ev: React.DragEvent, i: number) => void;
+  canDrop: (target: Entry | null) => boolean; openNet: () => void; toggleFav: () => void; connName: (id: string) => string; tabDragged: (ev: React.DragEvent, i: number) => void;
 }
 
 const thumbCache = new Map<string, string | null>();
@@ -71,8 +71,8 @@ const Row = memo(function Row({ e, i, sel, foc, cut, where, drop, api, now }: { 
   );
 });
 
-export function Pane({ idx, pane, active, data, items, focusIdx, showHidden, cut, api, platform, editAddr, focusFilter, focusList, dual }: {
-  idx: number; pane: PaneState; active: boolean; data: TabData; items: Entry[]; focusIdx: number; showHidden: boolean; cut: Set<string>; api: PaneApi; platform: string;
+export const Pane = memo(function Pane({ idx, pane, active, data, items, focusIdx, showHidden, cut, api, fav, platform, editAddr, focusFilter, focusList, dual }: {
+  idx: number; pane: PaneState; active: boolean; data: TabData; items: Entry[]; focusIdx: number; showHidden: boolean; cut: Set<string>; api: PaneApi; fav: boolean; connKey: string; platform: string;
   editAddr: number; focusFilter: number; focusList: number; dual: boolean;
 }) {
   const tab = pane.tabs[pane.active];
@@ -92,8 +92,8 @@ export function Pane({ idx, pane, active, data, items, focusIdx, showHidden, cut
     return () => ro.disconnect();
   }, []);
   const where = tab.loc.kind === 'search';
-  const hiddenCount = data.entries.length - (showHidden ? data.entries.length : data.entries.filter((e) => !e.hidden).length);
-  const now = Date.now();
+  const hiddenCount = items.length || showHidden ? 0 : data.entries.reduce((n, e) => n + (e.hidden ? 1 : 0), 0);
+  const now = Math.floor(Date.now() / 60000) * 60000;
   const onDragOverList = (ev: React.DragEvent) => {
     const row = (ev.target as HTMLElement).closest('.of-row,.of-tile') as HTMLElement | null;
     const e = row ? items[+row.dataset.i!] : null;
@@ -149,10 +149,10 @@ export function Pane({ idx, pane, active, data, items, focusIdx, showHidden, cut
             onBlur={() => setEditing(false)} onKeyDown={(e) => { if (e.key === 'Enter') { setEditing(false); api.navText(addr); } if (e.key === 'Escape') setEditing(false); }} />
         ) : (
           <div className="of-crumbs" onClick={(e) => { if (e.target === e.currentTarget) { setAddr(addrText(tab.loc, api.connName)); setEditing(true); } }} title="Klicken zum Eintippen (Ctrl+L)">
-            {crumbList(tab.loc, api.connName).map((c, i, a) => <span key={i} className="c">{i > 0 && <span className="sep">›</span>}<button onClick={() => api.navigate(c.loc)} disabled={i === a.length - 1 && false}>{c.label}</button></span>)}
+            {crumbList(tab.loc, api.connName).map((c, i) => <span key={i} className="c">{i > 0 && <span className="sep">›</span>}<button onClick={() => api.navigate(c.loc)}>{c.label}</button></span>)}
           </div>
         )}
-        <button className={'btn ghost sm' + (api.isFav ? ' fav' : '')} onClick={api.toggleFav} disabled={tab.loc.kind === 'search' || tab.loc.kind === 'home'} title={api.isFav ? 'Aus Favoriten entfernen (Ctrl+B)' : 'Zu Favoriten (Ctrl+B)'} aria-label="Favorit"><I name="star" /></button>
+        <button className={'btn ghost sm' + (fav ? ' fav' : '')} onClick={api.toggleFav} disabled={tab.loc.kind === 'search' || tab.loc.kind === 'home'} title={fav ? 'Aus Favoriten entfernen (Ctrl+B)' : 'Zu Favoriten (Ctrl+B)'} aria-label="Favorit"><I name="star" /></button>
         <div className="of-filter"><I name="filter" /><input ref={filterRef} value={tab.filter} onChange={(e) => api.setFilter(e.target.value)} placeholder="Filtern" aria-label="Filtern (Ctrl+F)" spellCheck={false}
           onKeyDown={(e) => { if (e.key === 'Escape') { api.setFilter(''); boxRef.current?.querySelector<HTMLElement>('.of-vlist')?.focus(); } if (e.key === 'ArrowDown' || e.key === 'Enter') { e.preventDefault(); boxRef.current?.querySelector<HTMLElement>('.of-vlist')?.focus(); } }} />{tab.filter && <button className="x" onClick={() => api.setFilter('')} aria-label="Filter löschen"><I name="x" /></button>}</div>
       </div>
@@ -180,7 +180,7 @@ export function Pane({ idx, pane, active, data, items, focusIdx, showHidden, cut
       {dual && !active && <div className="of-pane-dim" />}
     </section>
   );
-}
+});
 
 function tabIcon(l: Loc) { return l.kind === 'home' ? 'desktop' : l.kind === 'search' ? 'search' : l.kind === 'dav' || l.kind === 'sftp' ? 'network' : l.kind === 'archive' ? 'zip' : 'folder'; }
 
@@ -212,5 +212,3 @@ function crumbList(l: Loc, connName: (id: string) => string): { label: string; l
   }
 }
 
-export const sortTitle: Record<SortKey, string> = { name: 'Name', size: 'Grösse', mtime: 'Datum', type: 'Art' };
-export type { Tab };

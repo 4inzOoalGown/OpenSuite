@@ -76,8 +76,9 @@ export const fm = {
 };
 
 export function runJob<T = any>(job: string, args: any, h: { onProgress?: (p: any) => void; onPartial?: (items: any[]) => void } = {}): { cancel: () => void; done: Promise<T & { ms: number }> } {
-  let id = '', cancelled = false, off = () => {};
+  let id = '', cancelled = false, off = () => {}, rejectFn: (e: Error) => void = () => {};
   const done = new Promise<any>((resolve, reject) => {
+    rejectFn = reject;
     const early: any[] = [];
     const dispatch = (m: any) => {
       if (m.kind === 'done') { off(); resolve({ ...m.result, ms: m.ms }); }
@@ -93,7 +94,7 @@ export function runJob<T = any>(job: string, args: any, h: { onProgress?: (p: an
       for (const m of early.splice(0)) if (m.id === id) dispatch(m);
     }, (e) => { off(); reject(e); });
   });
-  return { cancel: () => { cancelled = true; if (id) call('jobCancel', id); off(); }, done };
+  return { cancel: () => { if (cancelled) return; cancelled = true; if (id) call('jobCancel', id); off(); rejectFn(new Error('Abgebrochen')); }, done };
 }
 
 const toEntry = (dir: string, r: Raw, join = joinPath): Entry => ({ name: r.n, path: join(dir, r.n), dir: !!r.d, size: r.s, mtime: r.m, ctime: r.c, link: !!r.l, hidden: !!r.h, broken: !!r.x, err: r.err });
@@ -121,9 +122,11 @@ export function parseDavEntries(xml: string, baseUrl: string, dirRel: string): E
   const out: Entry[] = [];
   const self = dirRel.replace(/^\/+|\/+$/g, '');
   for (const r of Array.from(doc.getElementsByTagNameNS('DAV:', 'response'))) {
-    const href = decodeURIComponent(r.getElementsByTagNameNS('DAV:', 'href')[0]?.textContent || '');
-    const p = href.startsWith('http') ? new URL(href).pathname : href;
-    const rel = decodeURIComponent(p).replace(basePath, '').replace(/^\/+|\/+$/g, '');
+    const raw = (r.getElementsByTagNameNS('DAV:', 'href')[0]?.textContent || '').trim();
+    const p = /^https?:/i.test(raw) ? new URL(raw).pathname : raw;
+    let dec = p;
+    try { dec = decodeURIComponent(p); } catch { /* roh */ }
+    const rel = (dec.startsWith(basePath) ? dec.slice(basePath.length) : dec).replace(/^\/+|\/+$/g, '');
     if (rel === self) continue;
     const t = (n: string) => r.getElementsByTagNameNS('DAV:', n)[0]?.textContent || '';
     const name = rel.split('/').pop() || t('displayname');
@@ -202,17 +205,17 @@ export async function listBrowser(dir: string, onChunk: (e: Entry[]) => void): P
   onChunk(batch);
   return n;
 }
-export async function* walkBrowser(dir: string, signal?: { aborted: boolean }): AsyncGenerator<Entry & { file?: File }> {
+export async function* walkBrowser(dir: string, signal?: { aborted: boolean }, skipped?: string[]): AsyncGenerator<Entry & { file?: File }> {
   const stack = [dir];
   while (stack.length) {
     if (signal?.aborted) return;
     const d = stack.pop()!;
     let h: FileSystemDirectoryHandle;
-    try { h = await browserDir(d); } catch { continue; }
+    try { h = await browserDir(d); } catch { skipped?.push(d); continue; }
     for await (const [name, child] of (h as any).entries() as AsyncIterable<[string, FileSystemHandle]>) {
       const p = remoteJoin(d, name);
       if (child.kind === 'directory') { stack.push(p); yield { name, path: p, dir: true, size: 0, mtime: 0 }; }
-      else { try { const f = await (child as FileSystemFileHandle).getFile(); yield { name, path: p, dir: false, size: f.size, mtime: f.lastModified, file: f }; } catch { /* nicht lesbar */ } }
+      else { try { const f = await (child as FileSystemFileHandle).getFile(); yield { name, path: p, dir: false, size: f.size, mtime: f.lastModified, file: f }; } catch { skipped?.push(p); } }
     }
   }
 }
@@ -254,16 +257,20 @@ export async function browserCopy(src: string, destDir: string, onBytes?: (n: nu
   let isDir = false;
   try { await browserDir(src); isDir = true; } catch { /* Datei */ }
   if (!isDir) { const f = await browserFile(src); await browserWrite(destDir, baseName(src), f); onBytes?.(f.size); return 1; }
+  if (destDir === src || destDir.startsWith(src.replace(/\/$/, '') + '/')) throw new Error('Ein Ordner kann nicht in sich selbst kopiert werden');
   const d = await browserDir(destDir);
   if (await browserExists(d, baseName(src))) throw new Error(`„${baseName(src)}“ gibt es im Ziel schon`);
   await d.getDirectoryHandle(baseName(src), { create: true });
   let n = 0;
   const target = remoteJoin(destDir, baseName(src));
-  for await (const e of walkBrowser(src, signal)) {
+  const skipped: string[] = [];
+  for await (const e of walkBrowser(src, signal, skipped)) {
     const rel = e.path.slice(src.length + 1);
     const to = remoteJoin(target, rel);
     if (e.dir) await browserMkdir(parentPath(to)!, baseName(to)).catch(() => {});
     else if (e.file) { await browserWrite(parentPath(to)!, baseName(to), e.file); onBytes?.(e.size); n++; }
   }
+  if (signal?.aborted) throw new Error('Abgebrochen');
+  if (skipped.length) throw new Error(`${skipped.length} nicht lesbar, z. B. ${baseName(skipped[0])}`);
   return n;
 }

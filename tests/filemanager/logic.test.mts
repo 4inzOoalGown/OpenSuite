@@ -40,7 +40,7 @@ test('Massenumbenennung: Muster, Zähler, Konflikte', () => {
   const items = ['IMG_001.JPG', 'IMG_002.JPG', 'IMG_003.JPG'].map((n, i) => ({ name: n, path: '/Fotos/' + n, mtime: Date.UTC(2026, 0, 2 + i, 9) }));
   const o = { ...RENAME_DEFAULTS, pattern: 'Baustelle [P] [C:2]', caseMode: 'lower' as const };
   const rows = planRename(items, o, ['anderes.txt']);
-  assert.deepEqual(rows.map((r) => r.to), ['baustelle fotos 01.jpg', 'baustelle fotos 02.jpg', 'baustelle fotos 03.jpg']);
+  assert.deepEqual(rows.map((r) => r.to), ['baustelle fotos 01.JPG', 'baustelle fotos 02.JPG', 'baustelle fotos 03.JPG']);
   assert.ok(rows.every((r) => !r.error && r.changed));
   const same = planRename(items, { ...RENAME_DEFAULTS, pattern: 'gleich' });
   assert.ok(same.every((r) => r.error === 'doppelt'));
