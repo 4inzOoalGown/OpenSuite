@@ -48,6 +48,8 @@ export interface DesktopApi {
   onKnxTelegram(cb: (t: unknown) => void): () => void;
   onKnxState(cb: (s: { connected: boolean; ip: string; pa: string; error: string }) => void): () => void;
   dxfToDwg?(dxf: string, version?: string): Promise<Uint8Array>;
+  recover?(op: string, args?: unknown): Promise<any>;
+  onRecoverProgress?(cb: (p: { job: string; phase: string; done: number; total: number; file?: string; bad?: number }) => void): () => void;
   onLlmProgress(cb: (p: { stage: string; pct: number; partial?: string }) => void): () => void;
   speechModels(): Promise<{ ok: boolean; models: { file: string; label: string; mb: number; have: boolean }[] }>;
   speechDownload(file: string): Promise<boolean>;

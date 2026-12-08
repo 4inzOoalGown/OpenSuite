@@ -58,6 +58,9 @@ contextBridge.exposeInMainWorld('opensuite', {
   knxState: () => ipcRenderer.invoke('knx-state'),
   onKnxTelegram: (cb) => { const f = (_e, t) => cb(t); ipcRenderer.on('knx-telegram', f); return () => ipcRenderer.removeListener('knx-telegram', f); },
   onKnxState: (cb) => { const f = (_e, t) => cb(t); ipcRenderer.on('knx-state', f); return () => ipcRenderer.removeListener('knx-state', f); },
+  // Datenrettung: nur lesender Zugriff, Prüfungen im Hauptprozess
+  recover: (op, args) => ipcRenderer.invoke('recover', op, args),
+  onRecoverProgress: (cb) => { const f = (_e, p) => cb(p); ipcRenderer.on('recover-progress', f); return () => ipcRenderer.removeListener('recover-progress', f); },
   dxfToDwg: (dxf, version) => ipcRenderer.invoke('dxf-to-dwg', dxf, version),
   llmDownload: () => ipcRenderer.invoke('llm-download'),
   llmSummarize: (text, opts) => ipcRenderer.invoke('llm-summarize', text, opts),
