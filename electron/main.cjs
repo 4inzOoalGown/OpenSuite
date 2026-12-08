@@ -42,6 +42,7 @@ protocol.registerSchemesAsPrivileged([
 const readInfo = (id) => { try { return JSON.parse(fs.readFileSync(path.join(PROGRAMS_DIR, id, 'info.json'), 'utf8')); } catch { return null; } };
 // Eingebaute Programme (React-Module der Suite), je ein Fenster mit #/app/<id>
 const BUILTIN = {
+  recover: ['Datenrettung', 1280, 860],
   convert: ['Dateikonverter', 1320, 880], folders: ['Ordner-Vorlagen', 1280, 840], qr: ['QR-Codes', 1240, 880],
   print: ['3D-Druck', 1440, 900], scan: ['3D-Scanning', 1440, 900], bim: ['IFC-Modelle', 1480, 920], system: ['PC-Analyse', 1180, 820], calc: ['Berechnungen', 1280, 860], pdf: ['Dokumente', 1400, 920], storage: ['NAS & Daten', 1300, 860], cad: ['Zeichnen', 1500, 940], circuit: ['Schaltungen', 1500, 940],
   board: ['Platinenhalter', 1500, 940], route: ['Trassenplaner', 1560, 960], site: ['Baustelle', 1400, 900], knx: ['KNX-Studio', 1400, 900], trainer: ['Prüfungstrainer', 1200, 900],
@@ -157,6 +158,11 @@ require('./net.cjs')(ipcMain);
 require('./backup.cjs')(ipcMain, { app });
 require('./update.cjs')(ipcMain, { app });
 require('./storage.cjs')(ipcMain, { BrowserWindow, dialog, shell });
+require('./recover/ipc.cjs')(ipcMain, { BrowserWindow, dialog, allowed: (event) => {
+  const window = running.get('recover');
+  return !!window && event.sender === window.webContents &&
+    event.senderFrame === event.sender.mainFrame && event.senderFrame?.url === PROGRAMS.recover.url();
+} });
 
 // ---------- Launcher ----------
 ipcMain.handle('programs', () => programList());

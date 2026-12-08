@@ -29,6 +29,12 @@ export const GROUPS: Group[] = ['Dateien', 'Planen & Bauen', 'Technik', 'Alltag'
 
 export const MODULES: SuiteModule[] = [
   {
+    id: 'recover', name: 'OpenRecover', title: 'Datenrettung', icon: 'storage', group: 'Dateien', hue: 196,
+    blurb: 'Rohabbilder untersuchen und Dateien anhand ihrer Signatur finden. Unter Linux auf einen getrennten Datenträger retten.',
+    features: ['Offline-Abbildanalyse', 'Partitionen und Dateisignaturen', 'Dateisystemscan und Wiederherstellung unter Linux'],
+    component: lazy(() => import('../modules/recover/RecoverModule')),
+  },
+  {
     id: 'convert', name: 'OpenConvert', title: 'Dateikonverter', icon: 'convert', group: 'Dateien',
     blurb: 'Bilder, Audio, Video, Dokumente, Daten, CAD und 3D-Modelle umwandeln.', hue: 24,
     features: ['Bilder (auch iPhone-HEIC), Audio, Video, Dokumente, Daten', 'PDF, Scans und Fotos von Plänen → DXF; DWG → PDF/DXF', '3D-Modelle für den 3D-Druck', 'Alles offline, nichts wird hochgeladen'],

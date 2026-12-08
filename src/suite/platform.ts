@@ -1,3 +1,4 @@
+import type { RecoverApi } from '../modules/recover/types';
 // Unterschied Browser / Desktop-App an einer Stelle. Die Desktop-App (Electron) stellt window.opensuite bereit.
 export interface FfmpegJob { inputPath?: string; inputData?: Uint8Array; inputExt: string; args: string[]; outExt: string; jobId: string }
 export interface GpuInfo { name: string; temp: number | null; load: number | null; power: number | null; powerLimit: number | null; memUsed: number | null; memTotal: number | null; clock: number | null; fan: number | null }
@@ -5,6 +6,7 @@ export interface DavConn { url: string; user: string; pass: string; insecure: bo
 export interface UpdateInfo { current: string; newer: boolean; reason?: string; version?: string; notes?: string; page?: string; asset?: { name: string; size: number; url: string } | null; canInstall?: boolean }
 export interface ProgramState { id: string; title: string; version: string | null; running: boolean }
 export interface DesktopApi {
+  recover: RecoverApi;
   version: string;
   programs(): Promise<ProgramState[]>;
   launch(id: string): Promise<{ id: string; already: boolean }>;

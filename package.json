@@ -16,7 +16,8 @@
     "test": "vite build && electron . --selftest",
     "fixtures": "node tests/make-fixtures.mjs && python tests/make-images.py",
     "sync:lux": "node scripts/sync-lux.mjs",
-    "sync:tools": "node scripts/sync-tools.mjs"
+    "sync:tools": "node scripts/sync-tools.mjs",
+    "test:recover": "node --test tests/recover.test.mjs"
   },
   "devDependencies": {
     "@ffmpeg/core": "^0.12.10",

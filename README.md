@@ -32,6 +32,7 @@ OpenSuite ist aufgebaut wie ein Spiele-Launcher: Bibliothek öffnen, Programm w�
 | Dateien | **Ordner-Vorlagen** | Projektordner aus eigener Vorlage direkt auf dem Stick |
 | Dateien | **Dokumente** | PDF: Seiten sortieren, drehen, löschen, zusammenfügen, teilen, leere Seite, Text (Helvetica/Times/Courier, fett), Notiz, Stift, Markieren, Linie, Pfeil, Rechteck, Ellipse, Stempel, Unterschrift zeichnen oder als Bild, Seitenzahlen, Wasserzeichen, Formulare, Zoom, Rückgängig |
 | Dateien | **NAS & Daten** | WebDAV (von überall) durchsuchen, hoch- und herunterladen; Netzlaufwerk verbinden; Zugänge verschlüsselt |
+| Dateien | **OpenRecover** | Rohabbilder offline analysieren, gelöschte Dateien finden und unter Linux auf einen getrennten Datenträger retten. [Dokumentation](docs/openrecover.md) |
 | Planen & Bauen | **Lichtplaner** ([OPENLUX](https://github.com/4inzOoalGown/OPENLUX), eigenes Projekt) | Lichtberechnung mit DWG/DXF, LDT/IES, Radiosity, UGR |
 | Planen & Bauen | **Lichtberechnung**, **Beleuchtungsplaner** | einzelne Rechenseiten |
 | Planen & Bauen | **Zeichnen** | 2D-CAD: Linie, Polylinie, Rechteck, Kreis, Bogen, Text, Bemassung, Layer, Fang, Parallel-Fang (gleich lang, bündig), Ortho, Masse tippen, DXF/PDF/SVG |

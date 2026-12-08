@@ -2,6 +2,16 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('opensuite', {
   version: process.versions.electron ? `Electron ${process.versions.electron}` : 'Desktop',
+  recover: {
+    info: () => ipcRenderer.invoke('recover:info'),
+    open: (diskId) => ipcRenderer.invoke('recover:open', diskId),
+    scan: (mode, index, resume) => ipcRenderer.invoke('recover:scan', mode, index, resume),
+    status: (cursor) => ipcRenderer.invoke('recover:status', cursor),
+    cancel: () => ipcRenderer.invoke('recover:cancel'),
+    preview: (id) => ipcRenderer.invoke('recover:preview', id),
+    smart: () => ipcRenderer.invoke('recover:smart'),
+    export: (operation, ids) => ipcRenderer.invoke('recover:export', operation, ids),
+  },
   // Launcher
   programs: () => ipcRenderer.invoke('programs'),
   launch: (id) => ipcRenderer.invoke('launch', id),
