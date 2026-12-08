@@ -1,0 +1,30 @@
+{
+  "appId": "org.opensuite.openfile",
+  "productName": "OpenSuite",
+  "directories": {
+    "output": "release/openfile",
+    "buildResources": "build"
+  },
+  "files": [
+    "dist/**",
+    "electron/**",
+    "package.json",
+    "!node_modules/ffmpeg-static/**"
+  ],
+  "asar": true,
+  "electronLanguages": [
+    "de",
+    "en-US"
+  ],
+  "win": {
+    "target": [
+      "dir"
+    ],
+    "icon": "build/icon.png"
+  },
+  "linux": {
+    "target": [
+      "dir"
+    ]
+  }
+}
