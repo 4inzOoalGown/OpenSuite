@@ -1,5 +1,6 @@
 import { BJTS, DIODES, LEDS, MOSFETS, OPAMPS, REGULATORS, ZENERS, parseModelCard } from './engine/models.ts';
 import type { El, Src } from './engine/types.ts';
+import { fmtSI } from './units.ts';
 
 export type Cat = 'Quellen' | 'Passiv' | 'Halbleiter' | 'Schalten' | 'Verstärker & Regler' | 'Sensoren & Aktoren' | 'Messen' | 'Verbinden';
 export const CATS: Cat[] = ['Verbinden', 'Quellen', 'Passiv', 'Halbleiter', 'Schalten', 'Verstärker & Regler', 'Sensoren & Aktoren', 'Messen'];
@@ -16,17 +17,7 @@ export interface BuildCtx { live: Record<string, PVal> }
 
 const num = (v: PVal) => Number(v);
 const P0 = 'p0', P1 = 'p1', P2 = 'p2', P3 = 'p3', P4 = 'p4';
-const si = (v: number, u: string) => fmtSI(v, u);
-
-export function fmtSI(v: number, unit: string, digits = 3): string {
-  if (!Number.isFinite(v)) return '–';
-  if (v === 0) return `0 ${unit}`;
-  const pre: [number, string][] = [[1e12, 'T'], [1e9, 'G'], [1e6, 'M'], [1e3, 'k'], [1, ''], [1e-3, 'm'], [1e-6, 'µ'], [1e-9, 'n'], [1e-12, 'p'], [1e-15, 'f']];
-  const a = Math.abs(v);
-  const [m, s] = pre.find(([m]) => a >= m * 0.9995) || pre[pre.length - 1];
-  const x = v / m;
-  return `${(+x.toPrecision(digits)).toLocaleString('de-CH', { maximumSignificantDigits: digits })} ${s}${unit}`;
-}
+const si = (v: number, u: string) => fmtSI(v, u, 3);
 
 const modelOpts = (o: Record<string, { label: string }>): [string, string][] => [...Object.entries(o).map(([k, v]) => [k, v.label] as [string, string]), ['custom', 'Eigenes SPICE-Modell (.model)']];
 function custom<T>(p: Record<string, PVal>, types: string[]): T {
