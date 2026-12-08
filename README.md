@@ -152,7 +152,7 @@ Die App liest jeden Code selbst wieder ein (jsQR, in zwei handyähnlichen Auflö
 
 **Quelle:** In der Desktop-App alle Festplatten, SSDs, USB-Sticks und Speicherkarten mit Partitionen, Laufwerksbuchstaben, SSD/HDD, Anschluss und Systemlaufwerk; dazu rohe Abbilder (`.img`, `.dd`, `.raw`). Im Browser nur Abbilder, weil der Browser keine Datenträger lesen darf.
 
-**Nur lesen:** Jede Quelle wird mit `O_RDONLY` geöffnet, es gibt keinen Schreibbefehl für Quellen, nichts wird formatiert, repariert oder an Partitionen geändert. Ein zerstörter Bootsektor wird nur beim Lesen durch seine Sicherungskopie ersetzt. Unter Windows braucht das Lesen von Datenträgern Administratorrechte. Dafür startet OpenRecover auf Wunsch einen kleinen Helfer (`electron/recover-helper.cjs`) mit Adminrechten, der nur Datenträger öffnen und lesen kann; die übrige App bleibt ohne Adminrechte. Der Helfer verbindet sich über `127.0.0.1` mit einem einmaligen Schlüssel und beendet sich mit der App. Unter Linux läuft er über `pkexec`.
+**Nur lesen:** Jede Quelle wird mit `O_RDONLY` geöffnet, es gibt keinen Schreibbefehl für Quellen, nichts wird formatiert, repariert oder an Partitionen geändert. Ein zerstörter Bootsektor wird nur beim Lesen durch seine Sicherungskopie ersetzt. Unter Windows, Linux und macOS braucht das Lesen von Datenträgern Administratorrechte. Dafür startet OpenRecover auf Wunsch einen kleinen Helfer (`electron/recover-helper.cjs`) mit Adminrechten, der nur Datenträger öffnen und lesen kann; die übrige App bleibt ohne Adminrechte. Der Helfer verbindet sich über `127.0.0.1` mit einem einmaligen Schlüssel und beendet sich mit der App. Gestartet wird er unter Windows über die UAC-Abfrage, unter Linux über `pkexec` und unter macOS über die Kennwortabfrage des Systems (`osascript`). Liest macOS trotzdem nicht, braucht OpenSuite Festplattenvollzugriff.
 
 **Schnellsuche** liest das Dateisystem selbst: NTFS (MFT mit Fixups, Datenläufe, Erweiterungseinträge, verwaiste Dateien, $MFTMirr als Ersatz), FAT12/16/32 (lange Namen, gelöschte Ordner, verlorenes erstes Zeichen über die LFN-Prüfsumme), exFAT (Eintragsgruppen mit Prüfsumme, NoFatChain, Zeitzone), ext2/3/4 (Extents und Blocklisten, gelöschte Einträge im Verzeichnis-Schlupf, alte Inode- und Verzeichniskopien aus dem Journal). Gelöschte FAT/exFAT-Dateien ohne Clusterkette werden wie bei The Sleuth Kit zusammenhängend angenommen, belegte Cluster übersprungen; solche Funde sind mit ≈ als „Lage geschätzt“ markiert.
 
@@ -162,7 +162,7 @@ Die App liest jeden Code selbst wieder ein (jsQR, in zwei handyähnlichen Auflö
 
 **Retten** nur auf einen anderen physischen Datenträger: Ziel und Quelle werden über Datenträgernummer und Seriennummer verglichen, der freie Platz wird vorher geprüft, vorhandene Dateien werden nie überschrieben. Jede Datei wird beim Schreiben gehasht und danach am Ziel nochmals gelesen und verglichen. Bericht als HTML, CSV und JSON mit SHA-256, Herkunft und Hinweisen. Ist das Ziel voll, hält die Rettung an, die halbe Datei wird entfernt, alles bisher Gerettete bleibt. **Abbild erstellen** liest den Datenträger einmal komplett, füllt unlesbare Sektoren mit Nullen und legt daneben eine Fehlerkarte mit SHA-256 ab.
 
-Grenzen: keine RAID/LVM/Storage Spaces, keine APFS/HFS+/ReFS-Dateisysteme (Tiefensuche geht), verschlüsselte Laufwerke nur entsperrt, mechanisch defekte Laufwerke gehören ins Labor. Fragmentierte Dateien ohne Dateisystem-Einträge findet die Tiefensuche nur bis zur ersten Lücke.
+Grenzen: keine RAID/LVM/Storage Spaces, keine APFS/HFS+/ReFS-Dateisysteme (Tiefensuche geht), verschlüsselte Laufwerke nur entsperrt, mechanisch defekte Laufwerke gehören ins Labor. Die interne SSD von Macs mit Apple-Chip oder T2-Chip ist immer hardwareverschlüsselt, ein Rohscan findet dort praktisch nichts; externe Laufwerke sind nicht betroffen. Fragmentierte Dateien ohne Dateisystem-Einträge findet die Tiefensuche nur bis zur ersten Lücke.
 
 </details>
 
@@ -207,7 +207,7 @@ Die Browser-Version kann nach `npm run build` aus dem Ordner `dist/` auf jedem e
 
 - **Im Browser:** jede Testdatei in jedes angebotene Format, 168 Prüfungen, alle bestanden.
 - **Desktop-App** mit `npm test`: 49 Prüfungen, alle bestanden.
-- **Datenrettung** mit `npm run test:recover`: 153 Prüfungen an Abbildern, die unter Linux mit den echten Treibern erzeugt wurden (NTFS über ntfs-3g, exFAT, FAT32, ext4 über den Kernel, GPT, MBR, gelöschte Partitionstabelle). Jede gelöschte Testdatei wird gefunden und ist nach der Rettung bitgleich (SHA-256) mit dem Original, auch eine über drei Bereiche fragmentierte. Dazu: abgeschnittene, überschriebene und beschädigte Dateien richtig eingestuft, keine erfundenen Funde in Zufallsdaten, unterbrochene und fortgesetzte Tiefensuche gleich wie durchgehend, zerstörte MFT-Einträge und Bootsektor, Lesefehler, volles Ziel, Ziel auf demselben Datenträger abgelehnt, Quelle unverändert. Es wird nie auf echte Datenträger geschrieben.
+- **Datenrettung** mit `npm run test:recover`: 170 Prüfungen an Abbildern, die unter Linux mit den echten Treibern erzeugt wurden (NTFS über ntfs-3g, exFAT, FAT32, ext4 über den Kernel, GPT, MBR, gelöschte Partitionstabelle). Jede gelöschte Testdatei wird gefunden und ist nach der Rettung bitgleich (SHA-256) mit dem Original, auch eine über drei Bereiche fragmentierte. Dazu: abgeschnittene, überschriebene und beschädigte Dateien richtig eingestuft, keine erfundenen Funde in Zufallsdaten, unterbrochene und fortgesetzte Tiefensuche gleich wie durchgehend, zerstörte MFT-Einträge und Bootsektor, Lesefehler, volles Ziel, Ziel auf demselben Datenträger abgelehnt, Quelle unverändert, Datenträgerliste und Laufwerkszuordnung unter Linux, Windows und macOS (APFS) anhand nachgebildeter Systemausgaben. Es wird nie auf echte Datenträger geschrieben.
 - **Portable Version**, in einen anderen Ordner kopiert und von dort gestartet: alle Programme, COLMAP und ffmpeg laufen, Daten landen in `Daten`, alle 13 Launcher-Prüfungen bestanden.
 
 <details>
@@ -250,7 +250,7 @@ Testdateien neu erzeugen: `npm run fixtures` (braucht Python mit Pillow).
 - DWG schreiben (nur lesen); der DWG-Test braucht eine eigene Datei (`OS_DWG=…`), fremde Pläne liegen nicht im Projekt
 - Lichtplaner im Browser (braucht Ersatz für Öffnen/Speichern/Bibliothek ohne Desktop)
 - `.lpj`-Dateien per Doppelklick in der Suite öffnen (geht weiterhin mit dem eigenständigen Lichtplaner)
-- Datenrettung: Datenträger direkt nur unter Windows und Linux (macOS: Abbilder); keine RAID-, LVM- oder APFS/HFS+/ReFS-Leser; Testabbilder neu erzeugen braucht Linux mit Root (`tests/recover/make-images.sh`)
+- Datenrettung: Zugriff auf Datenträger unter Windows und macOS bisher nur mit nachgebildeten Systemausgaben getestet, nicht an echten Geräten; keine RAID-, LVM- oder APFS/HFS+/ReFS-Leser; Testabbilder neu erzeugen braucht Linux mit Root (`tests/recover/make-images.sh`)
 
 ## Selbst bauen
 

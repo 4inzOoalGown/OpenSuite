@@ -53,8 +53,16 @@ class Reader {
   close() { try { fs.closeSync(this.fd); } catch { /* schon zu */ } }
 }
 
+function openFd(p) {
+  const { O_RDONLY, O_NOATIME } = fs.constants;
+  if (O_NOATIME) {
+    try { return fs.openSync(p, O_RDONLY | O_NOATIME); } catch (e) { if (e.code !== 'EPERM') throw e; }
+  }
+  return fs.openSync(p, O_RDONLY);
+}
+
 function openReadOnly(p, opts = {}) {
-  const fd = fs.openSync(p, fs.constants.O_RDONLY);
+  const fd = openFd(p);
   try {
     const st = fs.fstatSync(fd);
     const size = st.isFile() ? st.size : opts.size;
@@ -65,7 +73,7 @@ function openReadOnly(p, opts = {}) {
 
 const errText = (e) => {
   const c = e && e.code;
-  if (c === 'EACCES' || c === 'EPERM') return 'Kein Zugriff: für Datenträger sind Administratorrechte nötig.';
+  if (c === 'EACCES' || c === 'EPERM') return 'Kein Zugriff: für Datenträger sind Administratorrechte nötig.' + (process.platform === 'darwin' ? ' Hilft das nicht: Systemeinstellungen > Datenschutz & Sicherheit > Festplattenvollzugriff für OpenSuite erlauben.' : '');
   if (c === 'ENOENT') return 'Datenträger oder Datei nicht gefunden (abgezogen?).';
   if (c === 'EBUSY') return 'Datenträger ist von einem anderen Programm gesperrt.';
   if (c === 'EIO') return 'Ein-/Ausgabefehler: der Datenträger antwortet nicht zuverlässig.';

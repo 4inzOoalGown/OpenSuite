@@ -1,0 +1,26 @@
+# Datenrettung: Engine- und Backend-Tests auf Linux, Windows und macOS (nur Abbilder und nachgebildete Systemausgaben).
+name: OpenRecover
+
+on:
+  pull_request:
+  push:
+    branches: [main, feature/openrecover]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node tests/recover/run.ts
+      - run: node tests/recover/backend.ts

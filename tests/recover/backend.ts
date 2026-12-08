@@ -76,6 +76,71 @@ section('Ziel prüfen');
   ok(w[0].path === '\\\\.\\PhysicalDrive1' && w[0].removable && w[0].parts[0].path === '\\\\.\\E:' && w[0].ssd === null, 'Laufwerksliste (Windows) ausgewertet');
 }
 
+section('macOS');
+{
+  const pl = (body: string) => `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n${body}\n</plist>\n`;
+  const v = (x: unknown): string => typeof x === 'boolean' ? `<${x}/>` : typeof x === 'number' ? `<integer>${x}</integer>` : Array.isArray(x) ? `<array>${x.map(v).join('')}</array>` : x && typeof x === 'object' ? `<dict>${Object.entries(x).map(([k, y]) => `<key>${k}</key>${v(y)}`).join('')}</dict>` : `<string>${String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;')}</string>`;
+  const parsed = rc.parsePlist(pl(v({ a: 'x &amp; <y>', n: 4096, t: true, f: false, e: [], d: { s: '' }, l: ['1', 2] })).replace('x &amp;amp; &lt;y>', 'x &amp; &lt;y&gt;'));
+  ok(parsed && parsed.a === 'x & <y>' && parsed.n === 4096 && parsed.t === true && parsed.f === false && Array.isArray(parsed.e) && parsed.d.s === '' && parsed.l[1] === 2, 'plist gelesen');
+  ok(rc.parsePlist('kein plist') === null && rc.parsePlist(null) === null, 'kaputtes plist ergibt null');
+  const list = { AllDisksAndPartitions: [
+    { DeviceIdentifier: 'disk0', Size: 500107862016, Content: 'GUID_partition_scheme', Partitions: [{ DeviceIdentifier: 'disk0s1', Size: 314572800, Content: 'EFI', VolumeName: 'EFI' }, { DeviceIdentifier: 'disk0s2', Size: 499763888128, Content: 'Apple_APFS' }] },
+    { DeviceIdentifier: 'disk4', Size: 32017047552, Content: 'FDisk_partition_scheme', Partitions: [{ DeviceIdentifier: 'disk4s1', Size: 32015974400, Content: 'Windows_FAT_32', VolumeName: 'STICK', MountPoint: '/Volumes/STICK' }] },
+    { DeviceIdentifier: 'disk5', Size: 1e9, Content: 'GUID_partition_scheme', Partitions: [] },
+  ] };
+  const info: Record<string, object> = {
+    disk0: { DeviceIdentifier: 'disk0', MediaName: 'APPLE SSD AP0512Q', TotalSize: 500107862016, DeviceBlockSize: 4096, SolidState: true, Internal: true, Removable: false, Ejectable: false, BusProtocol: 'Apple Fabric', SMARTStatus: 'Verified', WritableMedia: true, VirtualOrPhysical: 'Physical', Whole: true },
+    disk0s1: { DeviceIdentifier: 'disk0s1', ParentWholeDisk: 'disk0', PartitionMapPartitionOffset: 24576, FilesystemType: 'msdos', Size: 314572800 },
+    disk0s2: { DeviceIdentifier: 'disk0s2', ParentWholeDisk: 'disk0', PartitionMapPartitionOffset: 314597376, Size: 499763888128 },
+    disk3: { DeviceIdentifier: 'disk3', Whole: true, VirtualOrPhysical: 'Virtual', APFSPhysicalStores: [{ APFSPhysicalStore: 'disk0s2' }] },
+    disk3s1s1: { DeviceIdentifier: 'disk3s1s1', ParentWholeDisk: 'disk3', MountPoint: '/' },
+    disk3s5: { DeviceIdentifier: 'disk3s5', ParentWholeDisk: 'disk3', MountPoint: '/System/Volumes/Data', APFSPhysicalStores: [{ APFSPhysicalStore: 'disk0s2' }] },
+    disk4: { DeviceIdentifier: 'disk4', MediaName: 'SanDisk Ultra', TotalSize: 32017047552, DeviceBlockSize: 512, SolidState: false, Internal: false, Removable: true, Ejectable: true, BusProtocol: 'USB', SMARTStatus: 'Not Supported', VirtualOrPhysical: 'Physical' },
+    disk4s1: { DeviceIdentifier: 'disk4s1', ParentWholeDisk: 'disk4', PartitionMapPartitionOffset: 1048576, FilesystemType: 'msdos', VolumeName: 'STICK', MountPoint: '/Volumes/STICK' },
+    disk5: { DeviceIdentifier: 'disk5', MediaName: 'Disk Image', TotalSize: 1e9, VirtualOrPhysical: 'Virtual' },
+  };
+  const calls: string[][] = [];
+  const fake = async (cmd: string, args: string[]) => {
+    calls.push([cmd, ...args]);
+    if (cmd === 'diskutil' && args[0] === 'list') return pl(v(list));
+    if (cmd === 'diskutil' && args[0] === 'info') return info[args[2]] ? pl(v(info[args[2]])) : null;
+    if (cmd === 'df') {
+      const p = args[args.length - 1];
+      const dev = p === '/' ? '/dev/disk3s1s1' : p.startsWith('/Users') ? '/dev/disk3s5' : p.startsWith('/Volumes/STICK') ? '/dev/disk4s1' : p.startsWith('/Volumes/NAS') ? '//nutzer@nas._smb._tcp.local/Daten' : '';
+      return dev ? `Filesystem 512-blocks Used Available Capacity Mounted on\n${dev} 100 50 50 50% /x\n` : null;
+    }
+    return null;
+  };
+  const disks = await rc.listDisks('darwin', { run: fake });
+  const [d0, d4] = disks;
+  ok(disks.length === 2 && d0.path === '/dev/rdisk0' && d0.ssd === true && d0.trim && d0.system && !d0.removable && d0.sector === 4096 && d0.health === 'Verified', 'Laufwerksliste (macOS): interne SSD, Systemlaufwerk über APFS erkannt');
+  ok(d4.path === '/dev/rdisk4' && d4.removable && !d4.system && d4.ssd === false && d4.health === '' && d4.parts[0].path === '/dev/rdisk4s1' && d4.parts[0].start === 1048576 && d4.parts[0].label === 'STICK' && d4.parts[0].mount === '/Volumes/STICK', 'Laufwerksliste (macOS): USB-Stick mit Partition');
+  ok(d0.parts[1].path === '/dev/rdisk0s2' && d0.parts[1].start === 314597376, 'Partitionen (macOS) mit Startposition');
+  ok(disks.every((d: any) => io.isDevice(d.path, 'darwin') && d.parts.every((q: any) => io.isDevice(q.path, 'darwin'))), 'alle Pfade sind gültige Gerätepfade');
+  ok(calls.some((c) => c.join(' ') === 'diskutil list -plist physical') && calls.every((c) => ['diskutil', 'df'].includes(c[0]) && !c.some((x) => /erase|partition|mount|repair|format/i.test(x))), 'nur lesende diskutil-Aufrufe');
+  const of = (p: string) => rc.diskOf(p, 'darwin', { run: fake });
+  ok(JSON.stringify(await of('/Users/ich/Rettung')) === JSON.stringify({ disks: ['disk0'] }), 'Ziel im Benutzerordner liegt auf disk0 (APFS aufgelöst)');
+  ok(JSON.stringify(await of('/Volumes/STICK/Rettung')) === JSON.stringify({ disks: ['disk4'] }), 'Ziel auf dem Stick liegt auf disk4');
+  ok(JSON.stringify(await of('/dev/rdisk4s1')) === JSON.stringify({ disks: ['disk4'] }), 'Gerätepfad wird dem Datenträger zugeordnet');
+  ok((await of('/Volumes/NAS/x'))?.network === true, 'Netzlaufwerk erkannt');
+  ok(rc.sameDisk(await of('/dev/rdisk0'), await of('/Users/ich')) && !rc.sameDisk(await of('/dev/rdisk4'), await of('/Users/ich')), 'gleiches und anderes Laufwerk unterschieden');
+  const r = await rc.checkDestination({ source: { kind: 'device', path: '/dev/rdisk0s2' }, dest: tmp, need: 1 }, { diskOf: (p: string) => rc.diskOf(p === tmp ? '/Users/ich' : p, 'darwin', { run: fake }), statfs: () => ({ bavail: 1e6, bsize: 4096 }) });
+  ok(!r.ok && r.errors.length > 0, 'Ziel auf dem Quell-Datenträger wird abgelehnt (macOS)');
+  ok((await rc.listDisks('darwin', { run: async () => null })).length === 0, 'ohne diskutil leere Liste');
+}
+if (process.platform !== 'win32') {
+  const odd = fs.mkdtempSync(path.join(tmp, `O'Neil "x" $HOME \\ `));
+  const exe = path.join(odd, 'Open Suite');
+  fs.writeFileSync(exe, '#!/bin/sh\nprintf "%s|" "$ELECTRON_RUN_AS_NODE" "$@" > "$0.out"\n', { mode: 0o755 });
+  const tok = 'ab'.repeat(32);
+  const m = rc.macScript(exe, path.join(odd, "helfer's.cjs"), 4711, tok);
+  const lit = /^do shell script "((?:[^"\\]|\\.)*)" with administrator privileges/.exec(m.as);
+  ok(lit && lit[1].replace(/\\(.)/g, '$1') === m.cmd, 'AppleScript-Text ergibt genau den Befehl');
+  await new Promise((res) => spawn('/bin/sh', ['-c', m.cmd.replace(/ >\/dev\/null 2>&1 &$/, '')], { stdio: 'ignore' }).on('exit', res));
+  ok(fs.readFileSync(exe + '.out', 'utf8') === `1|${path.join(odd, "helfer's.cjs")}|4711|${tok}|`, 'Pfade mit Leer- und Sonderzeichen kommen unverändert an');
+  ok(!rc.macScript(exe, 'x', '1; rm -rf /', 'zz; reboot').cmd.includes('rm -rf') && !rc.macScript(exe, 'x', 1, 'zz; reboot').cmd.includes('reboot'), 'Port und Token können keine Befehle einschleusen');
+}
+
 section('Dateien retten');
 {
   const data = randomBytes(4 << 20);

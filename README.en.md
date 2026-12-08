@@ -154,7 +154,7 @@ The app reads every code back itself (jsQR, at two phone-like resolutions) and s
 
 **Source:** in the desktop app every hard drive, SSD, USB stick and memory card with its partitions, drive letters, SSD/HDD, bus and system disk; also raw disk images (`.img`, `.dd`, `.raw`). In the browser only disk images, because browsers may not read drives.
 
-**Read-only:** every source is opened with `O_RDONLY`, there is no write command for sources, nothing is formatted, repaired or changed in the partition table. A destroyed boot sector is only replaced by its backup copy while reading. On Windows, reading drives needs administrator rights: on request OpenRecover starts a small helper (`electron/recover-helper.cjs`) with admin rights that can only open and read drives; the rest of the app keeps running without admin rights. The helper connects over `127.0.0.1` with a one-time key and exits with the app. On Linux it runs through `pkexec`.
+**Read-only:** every source is opened with `O_RDONLY`, there is no write command for sources, nothing is formatted, repaired or changed in the partition table. A destroyed boot sector is only replaced by its backup copy while reading. On Windows, Linux and macOS, reading drives needs administrator rights: on request OpenRecover starts a small helper (`electron/recover-helper.cjs`) with admin rights that can only open and read drives; the rest of the app keeps running without admin rights. The helper connects over `127.0.0.1` with a one-time key and exits with the app. It is started through the UAC prompt on Windows, through `pkexec` on Linux and through the system password prompt (`osascript`) on macOS. If macOS still refuses to read, OpenSuite needs Full Disk Access.
 
 **Quick scan** reads the file system itself: NTFS (MFT with fixups, data runs, extension records, orphaned files, $MFTMirr as fallback), FAT12/16/32 (long names, deleted folders, lost first character via the LFN checksum), exFAT (entry sets with checksum, NoFatChain, time zone), ext2/3/4 (extents and block maps, deleted entries in directory slack, old inode and directory copies from the journal). Deleted FAT/exFAT files without a cluster chain are assumed contiguous, skipping allocated clusters, as The Sleuth Kit does; such results are marked ≈ "location estimated".
 
@@ -164,7 +164,7 @@ The app reads every code back itself (jsQR, at two phone-like resolutions) and s
 
 **Recovery** only to a different physical drive: destination and source are compared by disk number and serial number, free space is checked first, existing files are never overwritten. Each file is hashed while writing, then read back at the destination and compared. Report as HTML, CSV and JSON with SHA-256, origin and notes. If the destination fills up, recovery stops, the half-written file is removed and everything recovered so far stays. **Create disk image** reads the drive once, fills unreadable sectors with zeros and saves a bad-sector map with SHA-256 next to it.
 
-Limits: no RAID/LVM/Storage Spaces, no APFS/HFS+/ReFS file systems (deep scan works), encrypted drives only when unlocked, mechanically failing drives belong in a lab. Fragmented files without file system entries are found by the deep scan only up to the first gap.
+Limits: no RAID/LVM/Storage Spaces, no APFS/HFS+/ReFS file systems (deep scan works), encrypted drives only when unlocked, mechanically failing drives belong in a lab. The internal SSD of Macs with Apple silicon or a T2 chip is always hardware-encrypted, so a raw scan finds practically nothing there; external drives are not affected. Fragmented files without file system entries are found by the deep scan only up to the first gap.
 
 </details>
 
@@ -209,7 +209,7 @@ After `npm run build`, the browser version in `dist/` can be served from any sim
 
 - **In the browser:** every test file into every format on offer, 168 checks, all passed.
 - **Desktop app** with `npm test`: 49 checks, all passed.
-- **Data recovery** with `npm run test:recover`: 153 checks on images created on Linux with the real drivers (NTFS via ntfs-3g, exFAT, FAT32, ext4 via the kernel, GPT, MBR, wiped partition table). Every deleted test file is found and is bit-identical (SHA-256) to the original after recovery, including one fragmented into three pieces. Also: truncated, overwritten and corrupt files classified correctly, no invented results in random data, an interrupted and resumed deep scan equals an uninterrupted one, destroyed MFT records and boot sector, read errors, full destination, destination on the same drive rejected, source unchanged. Nothing is ever written to real drives.
+- **Data recovery** with `npm run test:recover`: 170 checks on images created on Linux with the real drivers (NTFS via ntfs-3g, exFAT, FAT32, ext4 via the kernel, GPT, MBR, wiped partition table). Every deleted test file is found and is bit-identical (SHA-256) to the original after recovery, including one fragmented into three pieces. Also: truncated, overwritten and corrupt files classified correctly, no invented results in random data, an interrupted and resumed deep scan equals an uninterrupted one, destroyed MFT records and boot sector, read errors, full destination, destination on the same drive rejected, source unchanged, drive list and drive mapping on Linux, Windows and macOS (APFS) from simulated system output. Nothing is ever written to real drives.
 - **Portable version**, copied to another folder and started from there: every program, COLMAP and ffmpeg run, data lands in `Daten`, all 13 launcher checks pass.
 
 <details>
@@ -252,7 +252,7 @@ Regenerate the test files with `npm run fixtures` (needs Python with Pillow).
 - Writing DWG (reading only); the DWG test needs a file of your own (`OS_DWG=…`), third-party plans aren't part of the project
 - Lichtplaner in the browser (needs a replacement for open/save/library without the desktop)
 - Opening `.lpj` files in the suite with a double-click (still works with the standalone Lichtplaner)
-- Data recovery: drives directly only on Windows and Linux (macOS: disk images); no RAID, LVM or APFS/HFS+/ReFS readers; recreating the test images needs Linux with root (`tests/recover/make-images.sh`)
+- Data recovery: drive access on Windows and macOS so far tested only with simulated system output, not on real devices; no RAID, LVM or APFS/HFS+/ReFS readers; recreating the test images needs Linux with root (`tests/recover/make-images.sh`)
 
 ## Build it yourself
 

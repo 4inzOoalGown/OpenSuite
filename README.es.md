@@ -154,7 +154,7 @@ La aplicación vuelve a leer cada código ella misma (jsQR, en dos resoluciones 
 
 **Origen:** en la aplicación de escritorio, todos los discos duros, SSD, memorias USB y tarjetas con sus particiones, letras de unidad, SSD/HDD, conexión y disco del sistema; además imágenes de disco sin formato (`.img`, `.dd`, `.raw`). En el navegador solo imágenes, porque el navegador no puede leer unidades.
 
-**Solo lectura:** cada origen se abre con `O_RDONLY`, no existe ninguna orden de escritura para orígenes, nada se formatea, repara ni se cambia en las particiones. Un sector de arranque destruido solo se sustituye por su copia de seguridad durante la lectura. En Windows, leer unidades requiere derechos de administrador: a petición, OpenRecover inicia un pequeño asistente (`electron/recover-helper.cjs`) con esos derechos que solo puede abrir y leer unidades; el resto de la aplicación sigue sin derechos de administrador. El asistente se conecta por `127.0.0.1` con una clave de un solo uso y se cierra con la aplicación. En Linux funciona con `pkexec`.
+**Solo lectura:** cada origen se abre con `O_RDONLY`, no existe ninguna orden de escritura para orígenes, nada se formatea, repara ni se cambia en las particiones. Un sector de arranque destruido solo se sustituye por su copia de seguridad durante la lectura. En Windows, Linux y macOS, leer unidades requiere derechos de administrador: a petición, OpenRecover inicia un pequeño asistente (`electron/recover-helper.cjs`) con esos derechos que solo puede abrir y leer unidades; el resto de la aplicación sigue sin derechos de administrador. El asistente se conecta por `127.0.0.1` con una clave de un solo uso y se cierra con la aplicación. Se inicia con el aviso de UAC en Windows, con `pkexec` en Linux y con la petición de contraseña del sistema (`osascript`) en macOS. Si macOS sigue sin permitir la lectura, OpenSuite necesita acceso total al disco.
 
 **Búsqueda rápida:** lee el propio sistema de archivos: NTFS (MFT con fixups, data runs, registros de extensión, archivos huérfanos, $MFTMirr como reserva), FAT12/16/32 (nombres largos, carpetas borradas, primer carácter perdido mediante la suma de control LFN), exFAT (grupos de entradas con suma de control, NoFatChain, zona horaria), ext2/3/4 (extents y listas de bloques, entradas borradas en el espacio sobrante del directorio, copias antiguas de inodos y directorios del journal). Los archivos FAT/exFAT borrados sin cadena de clústeres se suponen contiguos, saltando los clústeres ocupados, como hace The Sleuth Kit; se marcan con ≈ «ubicación estimada».
 
@@ -164,7 +164,7 @@ La aplicación vuelve a leer cada código ella misma (jsQR, en dos resoluciones 
 
 **Recuperar** solo a otra unidad física: destino y origen se comparan por número de disco y número de serie, se comprueba antes el espacio libre y nunca se sobrescriben archivos existentes. Cada archivo se calcula al escribirlo y se vuelve a leer y comparar en el destino. Informe en HTML, CSV y JSON con SHA-256, origen y notas. Si el destino se llena, la recuperación se detiene, se elimina el archivo a medias y lo ya recuperado se conserva. **Crear imagen** lee la unidad una vez, rellena con ceros los sectores ilegibles y guarda al lado un mapa de errores con SHA-256.
 
-Límites: sin RAID/LVM/Storage Spaces, sin sistemas de archivos APFS/HFS+/ReFS (la búsqueda profunda sí funciona), unidades cifradas solo desbloqueadas; las unidades con daños mecánicos son para un laboratorio. La búsqueda profunda solo encuentra archivos fragmentados sin entradas del sistema de archivos hasta el primer hueco.
+Límites: sin RAID/LVM/Storage Spaces, sin sistemas de archivos APFS/HFS+/ReFS (la búsqueda profunda sí funciona), unidades cifradas solo desbloqueadas; las unidades con daños mecánicos son para un laboratorio. El SSD interno de los Mac con chip de Apple o chip T2 está siempre cifrado por hardware, así que un escaneo en bruto no encuentra prácticamente nada; las unidades externas no se ven afectadas. La búsqueda profunda solo encuentra archivos fragmentados sin entradas del sistema de archivos hasta el primer hueco.
 
 </details>
 
@@ -209,7 +209,7 @@ Tras `npm run build`, la versión de navegador de la carpeta `dist/` puede servi
 
 - **En el navegador:** cada archivo de prueba en cada formato ofrecido, 168 comprobaciones, todas superadas.
 - **Aplicación de escritorio** con `npm test`: 49 comprobaciones, todas superadas.
-- **Recuperación de datos** con `npm run test:recover`: 153 comprobaciones con imágenes creadas en Linux con los controladores reales (NTFS con ntfs-3g, exFAT, FAT32, ext4 con el kernel, GPT, MBR, tabla de particiones borrada). Cada archivo de prueba borrado se encuentra y, tras recuperarlo, es idéntico bit a bit (SHA-256) al original, también uno fragmentado en tres partes. Además: archivos truncados, sobrescritos y dañados bien clasificados, ningún hallazgo inventado en datos aleatorios, búsqueda profunda interrumpida y reanudada igual a una continua, registros MFT y sector de arranque destruidos, errores de lectura, destino lleno, destino en la misma unidad rechazado, origen sin cambios. Nunca se escribe en unidades reales.
+- **Recuperación de datos** con `npm run test:recover`: 170 comprobaciones con imágenes creadas en Linux con los controladores reales (NTFS con ntfs-3g, exFAT, FAT32, ext4 con el kernel, GPT, MBR, tabla de particiones borrada). Cada archivo de prueba borrado se encuentra y, tras recuperarlo, es idéntico bit a bit (SHA-256) al original, también uno fragmentado en tres partes. Además: archivos truncados, sobrescritos y dañados bien clasificados, ningún hallazgo inventado en datos aleatorios, búsqueda profunda interrumpida y reanudada igual a una continua, registros MFT y sector de arranque destruidos, errores de lectura, destino lleno, destino en la misma unidad rechazado, origen sin cambios, lista de unidades y asignación de unidad en Linux, Windows y macOS (APFS) con salidas del sistema simuladas. Nunca se escribe en unidades reales.
 - **Versión portátil**, copiada a otra carpeta e iniciada desde allí: todos los programas, COLMAP y ffmpeg funcionan, los datos van a `Daten` y se superan las 13 comprobaciones del lanzador.
 
 <details>
@@ -252,7 +252,7 @@ Regenerar los archivos de prueba: `npm run fixtures` (requiere Python con Pillow
 - Escribir DWG (solo lectura); la prueba de DWG necesita un archivo propio (`OS_DWG=…`), los planos ajenos no forman parte del proyecto
 - Lichtplaner en el navegador (necesita sustituir abrir/guardar/biblioteca sin escritorio)
 - Abrir archivos `.lpj` con doble clic en la suite (sigue funcionando con el Lichtplaner independiente)
-- Recuperación de datos: unidades directamente solo en Windows y Linux (macOS: imágenes); sin lectores RAID, LVM ni APFS/HFS+/ReFS; regenerar las imágenes de prueba requiere Linux con root (`tests/recover/make-images.sh`)
+- Recuperación de datos: el acceso a unidades en Windows y macOS solo se ha probado con salidas del sistema simuladas, no con dispositivos reales; sin lectores RAID, LVM ni APFS/HFS+/ReFS; regenerar las imágenes de prueba requiere Linux con root (`tests/recover/make-images.sh`)
 
 ## Compilarlo uno mismo
 

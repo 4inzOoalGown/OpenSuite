@@ -61,20 +61,105 @@ function parseLsblk(json) {
   return out;
 }
 
-async function listDisks(platform = process.platform) {
+// macOS: diskutil -plist
+function parsePlist(xml) {
+  if (typeof xml !== 'string') return null;
+  const re = /<(\/?)([A-Za-z]+)[^>]*?(\/?)>|([^<]+)/g;
+  const toks = [];
+  let m;
+  while ((m = re.exec(xml))) {
+    if (m[4] != null) { if (toks.length && toks[toks.length - 1].open) toks[toks.length - 1].text += m[4]; continue; }
+    toks.push({ close: !!m[1], tag: m[2], empty: !!m[3], open: !m[1] && !m[3], text: '' });
+  }
+  let i = toks.findIndex((t) => t.tag === 'plist' && !t.close);
+  if (i < 0) return null;
+  i++;
+  const unesc = (t) => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+  const value = () => {
+    const t = toks[i++];
+    if (!t || t.close) return undefined;
+    if (t.empty) return t.tag === 'true' ? true : t.tag === 'false' ? false : t.tag === 'dict' ? {} : t.tag === 'array' ? [] : t.tag === 'string' ? '' : null;
+    if (t.tag === 'dict') {
+      const o = {};
+      while (toks[i] && !(toks[i].close && toks[i].tag === 'dict')) {
+        const k = toks[i++];
+        if (k.tag !== 'key') return o;
+        i++;
+        o[unesc(k.text)] = value();
+      }
+      i++;
+      return o;
+    }
+    if (t.tag === 'array') {
+      const a = [];
+      while (toks[i] && !(toks[i].close && toks[i].tag === 'array')) a.push(value());
+      i++;
+      return a;
+    }
+    i++;
+    const x = t.text.trim();
+    if (t.tag === 'integer' || t.tag === 'real') return Number(x);
+    return t.tag === 'string' ? unesc(t.text) : x;
+  };
+  try { return value(); } catch { return null; }
+}
+
+const MAC_BUS_REMOVABLE = /USB|Thunderbolt|Secure Digital|SD|FireWire/i;
+
+function normMac(list, infos, sysDisks = []) {
+  const out = [];
+  for (const d of arr(list && list.AllDisksAndPartitions)) {
+    const id = d.DeviceIdentifier;
+    const inf = infos[id] || {};
+    if (!/^disk\d+$/.test(id || '') || inf.VirtualOrPhysical === 'Virtual') continue;
+    const size = Number(inf.TotalSize || inf.Size || d.Size) || 0;
+    if (!(size > 0)) continue;
+    const bus = inf.BusProtocol || '';
+    const parts = arr(d.Partitions).filter((q) => /^disk\d+s\d+$/.test(q.DeviceIdentifier || '')).map((q) => {
+      const pi = infos[q.DeviceIdentifier] || {};
+      return { number: Number(q.DeviceIdentifier.replace(/^disk\d+s/, '')), path: `/dev/r${q.DeviceIdentifier}`, start: Number(pi.PartitionMapPartitionOffset) || 0, size: Number(q.Size || pi.Size) || 0, letter: '', fs: pi.FilesystemType || q.Content || '', label: q.VolumeName || pi.VolumeName || '', mount: q.MountPoint || pi.MountPoint || '', type: q.Content || '' };
+    });
+    out.push({
+      id, path: `/dev/r${id}`, name: (inf.MediaName || inf.IORegistryEntryName || id).trim(), serial: '', size, sector: Number(inf.DeviceBlockSize) || 512, bus,
+      ssd: inf.SolidState === true ? true : inf.SolidState === false ? false : null, trim: inf.SolidState === true ? true : null,
+      removable: !!(inf.Removable || inf.RemovableMedia || inf.Ejectable || inf.Internal === false || MAC_BUS_REMOVABLE.test(bus)),
+      system: sysDisks.includes(id), readOnly: inf.WritableMedia === false, health: inf.SMARTStatus && inf.SMARTStatus !== 'Not Supported' ? inf.SMARTStatus : '',
+      parts,
+    });
+  }
+  return out;
+}
+
+const macInfo = async (id, r = run) => parsePlist(await r('diskutil', ['info', '-plist', id]));
+
+async function listMac(r = run) {
+  let list = parsePlist(await r('diskutil', ['list', '-plist', 'physical']));
+  if (!list) list = parsePlist(await r('diskutil', ['list', '-plist']));
+  if (!list) return [];
+  const ids = arr(list.AllDisksAndPartitions).flatMap((d) => [d.DeviceIdentifier, ...arr(d.Partitions).map((q) => q.DeviceIdentifier)]).filter(Boolean);
+  const infos = {};
+  await Promise.all(ids.map(async (id) => { infos[id] = (await macInfo(id, r)) || {}; }));
+  const sys = await diskOf('/', 'darwin', { run: r });
+  return normMac(list, infos, (sys && sys.disks) || []);
+}
+
+async function listDisks(platform = process.platform, deps = {}) {
+  const r = deps.run || run;
   if (platform === 'win32') return normWin(await ps(WIN_LIST, 60000));
   if (platform === 'linux') {
     const cols = 'NAME,PATH,SIZE,TYPE,MODEL,SERIAL,TRAN,ROTA,RM,RO,FSTYPE,LABEL,LOG-SEC,DISC-GRAN,START';
-    let out = await run('lsblk', ['-J', '-b', '-o', cols + ',MOUNTPOINTS']);
-    if (!out) out = await run('lsblk', ['-J', '-b', '-o', cols + ',MOUNTPOINT']);
+    let out = await r('lsblk', ['-J', '-b', '-o', cols + ',MOUNTPOINTS']);
+    if (!out) out = await r('lsblk', ['-J', '-b', '-o', cols + ',MOUNTPOINT']);
     try { return parseLsblk(JSON.parse(out)); } catch { return []; }
   }
+  if (platform === 'darwin') return listMac(r);
   return [];
 }
 
 // Physischer Datenträger, auf dem ein Pfad oder Gerät liegt
-async function diskOf(p, platform = process.platform) {
+async function diskOf(p, platform = process.platform, deps = {}) {
   if (!p) return null;
+  const r = deps.run || run;
   if (platform === 'win32') {
     let m = /^\\\\\.\\PhysicalDrive(\d+)$/i.exec(p);
     if (m) return { disks: [`PhysicalDrive${m[1]}`] };
@@ -88,15 +173,48 @@ async function diskOf(p, platform = process.platform) {
   if (platform === 'linux') {
     let dev = p;
     if (!p.startsWith('/dev/')) {
-      const out = await run('df', ['-P', '--', p]);
+      const out = await r('df', ['-P', '--', p]);
       dev = out && out.trim().split('\n').pop().split(/\s+/)[0];
       if (!dev) return null;
       if (/^[^/]+:|^\/\//.test(dev)) return { network: true, disks: [] };
       if (!dev.startsWith('/dev/')) return null;
     }
-    const out = await run('lsblk', ['-s', '-n', '-l', '-o', 'NAME,TYPE,SERIAL', dev]);
+    const out = await r('lsblk', ['-s', '-n', '-l', '-o', 'NAME,TYPE,SERIAL', dev]);
     const rows = (out || '').trim().split('\n').map((l) => l.trim().split(/\s+/)).filter((r) => r[1] === 'disk');
-    return rows.length ? { disks: rows.map((r) => r[0]), serials: rows.map((r) => r[2]).filter(Boolean) } : null;
+    return rows.length ? { disks: rows.map((x) => x[0]), serials: rows.map((x) => x[2]).filter(Boolean) } : null;
+  }
+  if (platform === 'darwin') {
+    let id;
+    const m = /^\/dev\/r?(disk\d+(?:s\d+)*)$/.exec(p);
+    if (m) id = m[1];
+    else {
+      const out = await r('df', ['-P', p]);
+      const dev = out && out.trim().split('\n').pop().split(/\s+/)[0];
+      if (!dev) return null;
+      if (/^[^/]+:|^\/\/|@/.test(dev)) return { network: true, disks: [] };
+      const d = /^\/dev\/(disk\d+(?:s\d+)*)$/.exec(dev);
+      if (!d) return null;
+      id = d[1];
+    }
+    const found = new Set(), seen = new Set();
+    const walk = async (x, depth) => {
+      if (seen.has(x) || depth > 4) return;
+      seen.add(x);
+      const inf = await macInfo(x, r);
+      if (!inf) return;
+      const stores = arr(inf.APFSPhysicalStores).map((s) => (typeof s === 'string' ? s : s && s.APFSPhysicalStore)).filter(Boolean);
+      if (stores.length) { for (const s of stores) await walk(s, depth + 1); return; }
+      const whole = inf.ParentWholeDisk || (/^disk\d+$/.test(x) ? x : x.replace(/s\d+.*$/, ''));
+      if (whole !== x && !seen.has(whole)) {
+        const wi = await macInfo(whole, r);
+        seen.add(whole);
+        const ws = arr(wi && wi.APFSPhysicalStores).map((s) => (typeof s === 'string' ? s : s && s.APFSPhysicalStore)).filter(Boolean);
+        if (ws.length) { for (const s of ws) await walk(s, depth + 1); return; }
+      }
+      found.add(whole);
+    };
+    await walk(id, 0);
+    return found.size ? { disks: [...found] } : null;
   }
   return null;
 }
@@ -291,27 +409,32 @@ class Helper {
         };
         s.on('data', onData);
       });
-      this.launch(script, port, token).catch((e) => { clearTimeout(t); reject(e); });
+      const fail = (e) => { clearTimeout(t); reject(e); };
+      this.launch(script, port, token, fail).catch(fail);
     });
     try { await connected; } finally { server.close(); }
   }
-  launch(script, port, token) {
+  launch(script, port, token, fail = () => {}) {
     const exe = process.execPath;
+    const denied = () => new Error('Administratorrechte wurden nicht erteilt.');
     if (process.platform === 'win32') {
       const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
       const inner = `$env:ELECTRON_RUN_AS_NODE='1'; & ${q(exe)} ${q(script)} ${port} ${token}`;
       const enc = Buffer.from(inner, 'utf16le').toString('base64');
       const outer = `Start-Process -FilePath powershell.exe -Verb RunAs -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-EncodedCommand','${enc}'`;
-      return new Promise((res, rej) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', outer], { windowsHide: true, timeout: 120000 }, (err) => (err ? rej(new Error('Administratorrechte wurden nicht erteilt.')) : res())));
+      return new Promise((res, rej) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', outer], { windowsHide: true, timeout: 120000 }, (err) => (err ? rej(denied()) : res())));
     }
     if (process.platform === 'linux') {
       return new Promise((res, rej) => {
         const p = spawn('pkexec', ['env', 'ELECTRON_RUN_AS_NODE=1', exe, script, String(port), token], { stdio: 'ignore', detached: true });
         p.on('error', () => rej(new Error('pkexec ist nicht verfügbar. OpenSuite alternativ mit sudo starten.')));
-        p.on('exit', (c) => { if (c === 126 || c === 127) rej(new Error('Administratorrechte wurden nicht erteilt.')); });
+        p.on('spawn', res);
+        p.on('exit', (c) => { if (c) fail(c === 126 || c === 127 ? denied() : new Error(`Der Helfer wurde beendet (Code ${c}).`)); });
         p.unref();
-        res();
       });
+    }
+    if (process.platform === 'darwin') {
+      return new Promise((res, rej) => execFile('osascript', ['-e', macScript(exe, script, port, token).as], { timeout: 120000 }, (err) => (err ? rej(denied()) : res())));
     }
     return Promise.reject(new Error('Auf diesem System können nur Abbilder untersucht werden.'));
   }
@@ -342,6 +465,12 @@ class Helper {
   stop() { this.sock?.destroy(); this.sock = null; }
 }
 
+function macScript(exe, script, port, token) {
+  const sh = (x) => `'${String(x).replace(/'/g, `'\\''`)}'`;
+  const cmd = `ELECTRON_RUN_AS_NODE=1 ${sh(exe)} ${sh(script)} ${Number(port)} ${String(token).replace(/[^0-9a-f]/g, '')} >/dev/null 2>&1 &`;
+  return { cmd, as: `do shell script "${cmd.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}" with administrator privileges with prompt "OpenRecover möchte Datenträger nur lesend öffnen."` };
+}
+
 // ---------- IPC ----------
 function register(ipcMain, { app, BrowserWindow, dialog, shell }) {
   const handles = new Map(), jobs = new Map(), helper = new Helper();
@@ -358,7 +487,7 @@ function register(ipcMain, { app, BrowserWindow, dialog, shell }) {
   };
 
   const ops = {
-    platform: () => ({ platform: process.platform, raw: process.platform === 'win32' || process.platform === 'linux', helper: helper.running }),
+    platform: () => ({ platform: process.platform, raw: ['win32', 'linux', 'darwin'].includes(process.platform), helper: helper.running }),
     disks: async () => (disks = await listDisks()),
     chooseImage: async (e) => {
       const r = await dialog.showOpenDialog(win(e), { title: 'Abbild öffnen', properties: ['openFile'], filters: [{ name: 'Datenträgerabbilder', extensions: ['img', 'dd', 'raw', 'bin', 'iso', 'vhd', '001'] }, { name: 'Alle Dateien', extensions: ['*'] }] });
@@ -472,10 +601,18 @@ async function smart(id, disks) {
     const failing = /Unhealthy|Warning/i.test(r.health || '') || Number(r.readErr) > 0;
     return { available: true, rows, failing, note: rows.length <= 2 ? 'Detailwerte gibt Windows oft nur mit Administratorrechten heraus.' : '' };
   }
-  if (process.platform === 'linux') {
-    const out = await run('smartctl', ['-j', '-H', '-A', d.path], 30000);
-    let j = null; try { j = JSON.parse(out); } catch { /* */ }
-    if (!j) return { available: false, reason: 'smartctl (smartmontools) ist nicht installiert oder braucht Root-Rechte.' };
+  if (process.platform === 'linux' || process.platform === 'darwin') {
+    const mac = process.platform === 'darwin';
+    const dev = mac ? d.path.replace('/dev/rdisk', '/dev/disk') : d.path;
+    let j = null;
+    for (const bin of mac ? ['smartctl', '/opt/homebrew/bin/smartctl', '/usr/local/bin/smartctl'] : ['smartctl']) {
+      try { j = JSON.parse(await run(bin, ['-j', '-H', '-A', dev], 30000)); } catch { j = null; }
+      if (j) break;
+    }
+    if (!j && mac && d.health) {
+      return { available: true, rows: [['SMART-Status (macOS)', d.health]], failing: /Failing/i.test(d.health), note: 'Mehr Werte zeigt smartctl (z. B. über Homebrew: smartmontools).' };
+    }
+    if (!j) return { available: false, reason: mac ? 'macOS meldet für diesen Datenträger keinen SMART-Status. Für Details smartmontools installieren.' : 'smartctl (smartmontools) ist nicht installiert oder braucht Root-Rechte.' };
     const attr = Object.fromEntries(arr(j.ata_smart_attributes && j.ata_smart_attributes.table).map((a) => [a.id, a.raw && a.raw.value]));
     const nv = j.nvme_smart_health_information_log || {};
     const rows = [['Selbsttest', j.smart_status ? (j.smart_status.passed ? 'bestanden' : 'NICHT bestanden') : ''], ['Temperatur', j.temperature ? `${j.temperature.current} °C` : ''], ['Betriebsstunden', j.power_on_time ? j.power_on_time.hours : ''],
@@ -487,4 +624,4 @@ async function smart(id, disks) {
 }
 
 module.exports = register;
-Object.assign(module.exports, { listDisks, parseLsblk, normWin, diskOf, sameDisk, checkDestination, copyFiles, makeImage, safeName, safeRel, uniquePath, Helper });
+Object.assign(module.exports, { listDisks, parseLsblk, normWin, parsePlist, normMac, macScript, diskOf, sameDisk, checkDestination, copyFiles, makeImage, safeName, safeRel, uniquePath, Helper });

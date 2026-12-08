@@ -26,24 +26,25 @@ const fsName = (fs: string | null) => (fs ? FS_NAME[fs] || fs : 'unbekannt');
 const partLabel = (p: Part) => `${p.index + 1}${p.scheme === 'lost' ? ' (verloren)' : ''}`;
 const canQuick = (p: Part) => !!p.fs && ['ntfs', 'fat12', 'fat16', 'fat32', 'exfat', 'ext'].includes(p.fs);
 
-function warnings(src: Src | null, sum: Summary | null, smart: { failing?: boolean } | null, bad: number) {
+function warnings(src: Src | null, sum: Summary | null, smart: { failing?: boolean } | null, bad: number, platform = '') {
   const w: [string, string][] = [];
   const d = src?.disk;
   w.push(['warn', 'Nichts mehr auf diesen Datenträger speichern und nichts darauf installieren: jede Schreibaktion kann gelöschte Daten überschreiben. OpenRecover liest nur.']);
   if (d?.ssd) w.push(['warn', 'SSD: Nach dem Löschen gibt das Laufwerk die Blöcke meist per TRIM frei, sie lesen sich danach als Nullen. Dann ist die Datei nicht mehr zu retten. OpenRecover prüft das pro Datei und zeigt es an.']);
   if (d && d.ssd === null) w.push(['muted', 'Ob es eine SSD ist, liess sich nicht feststellen. Bei SSDs und vielen USB-Sticks sind gelöschte Daten oft schon gelöscht (TRIM).']);
+  if (platform === 'darwin' && d && !d.removable && (d.bus === 'Apple Fabric' || d.ssd)) w.push(['bad', 'Interne SSD eines Macs mit Apple-Chip oder T2-Chip: Die Daten liegen dort immer hardwareverschlüsselt. Beim Rohlesen kommen meist nur verschlüsselte Blöcke an, die Signatursuche findet dann nichts. Externe Laufwerke und USB-Sticks sind nicht betroffen.']);
   if (d?.system) w.push(['bad', 'Systemlaufwerk: Das Betriebssystem schreibt laufend darauf und überschreibt dabei gelöschte Bereiche. Am besten zuerst ein Abbild erstellen oder das Laufwerk an einem anderen PC als zweites Laufwerk untersuchen.']);
-  if (d?.removable) w.push(['warn', 'Bietet Windows an, den Datenträger zu formatieren oder zu reparieren: ablehnen. Formatieren und chkdsk verändern genau die Bereiche, die gerettet werden sollen.']);
+  if (d?.removable) w.push(['warn', 'Bietet das System an, den Datenträger zu formatieren, zu initialisieren oder zu reparieren: ablehnen. Formatieren, chkdsk, fsck und Erste Hilfe verändern genau die Bereiche, die gerettet werden sollen.']);
   if (smart?.failing || bad > 0) w.push(['bad', `Der Datenträger meldet Fehler${bad ? ` (${bad} unlesbare Sektoren)` : ''}. Zuerst ein Abbild erstellen und danach nur noch mit dem Abbild arbeiten: jeder weitere Lesevorgang kann ein sterbendes Laufwerk weiter schädigen.`]);
   for (const p of sum?.parts || []) {
-    if (encrypted(p.fs)) w.push(['warn', `Partition ${partLabel(p)} ist verschlüsselt (${fsName(p.fs)}). Ohne Entsperren findet die Suche dort nur Datensalat. In Windows entsperren und dann das Laufwerk mit dem Buchstaben wählen.`]);
+    if (encrypted(p.fs)) w.push(['warn', `Partition ${partLabel(p)} ist verschlüsselt (${fsName(p.fs)}). Ohne Entsperren findet die Suche dort nur Datensalat. Zuerst im Betriebssystem entsperren und dann die entsperrte Partition wählen (unter Windows das Laufwerk mit dem Buchstaben).`]);
     if (unsupported(p.fs)) w.push(['muted', `Partition ${partLabel(p)}: ${fsName(p.fs)} wird nicht direkt gelesen. Die Signatursuche funktioniert trotzdem.`]);
   }
   return w;
 }
 
 export default function RecoverModule() {
-  const [plat, setPlat] = useState<{ raw: boolean; helper: boolean } | null>(null);
+  const [plat, setPlat] = useState<{ platform?: string; raw: boolean; helper: boolean } | null>(null);
   const [disks, setDisks] = useState<Disk[] | null>(null);
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
   const [src, setSrc] = useState<Src | null>(null);
@@ -163,7 +164,7 @@ export default function RecoverModule() {
   }
   async function elevate() {
     const path = needAdmin!;
-    setBusy({ what: 'open' }); info('Bitte die Windows-Abfrage bestätigen …');
+    setBusy({ what: 'open' }); info(plat?.platform === 'darwin' ? 'Bitte das Administratorkennwort im macOS-Fenster eingeben …' : plat?.platform === 'linux' ? 'Bitte im Systemfenster das Kennwort eingeben …' : 'Bitte die Windows-Abfrage bestätigen …');
     try { await api!('elevate'); setPlat((p) => p && { ...p, helper: true }); } catch (e) { setBusy(null); return info(err(e), 'bad'); }
     setBusy(null);
     const d = disks?.find((x) => x.path === path || x.parts.some((p) => p.path === path));
@@ -328,7 +329,7 @@ export default function RecoverModule() {
   }
 
   const toggle = (id: number) => { const n = new Set(sel); n.has(id) ? n.delete(id) : n.add(id); setSel(n); };
-  const warn = warnings(src, sum, smart, bad);
+  const warn = warnings(src, sum, smart, bad, plat?.platform);
   const pct = prog && prog.total ? Math.min(100, (prog.done / prog.total) * 100) : 0;
   const deepState = sum?.deep;
   const running = !!busy && busy.what !== 'open';
