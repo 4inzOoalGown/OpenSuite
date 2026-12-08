@@ -64,10 +64,12 @@ function openFd(p) {
 function openReadOnly(p, opts = {}) {
   const fd = openFd(p);
   try {
-    const st = fs.fstatSync(fd);
-    const size = st.isFile() ? st.size : opts.size;
+    let st = null;
+    try { st = fs.fstatSync(fd); } catch (e) { if (!(opts.size > 0)) throw e; }
+    const file = !!st && st.isFile();
+    const size = file ? st.size : opts.size;
     if (!(size > 0)) throw new Error('Grösse des Datenträgers unbekannt.');
-    return new Reader(fd, size, st.isFile() ? 512 : opts.sector || 512);
+    return new Reader(fd, size, file ? 512 : opts.sector || 512);
   } catch (e) { fs.closeSync(fd); throw e; }
 }
 
