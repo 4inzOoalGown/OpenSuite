@@ -27,7 +27,7 @@ src/modules/lab/
 tests/lab/       numerische Prüfungen (node --test), Referenzdaten von ngspice
 ```
 
-Das Schaltungsmodell ist von der Darstellung getrennt: Bauteile haben Position, Drehung und Parameter, die Netze entstehen erst in `connect()` aus Anschlusspunkten, Leitungen (auch T-Abzweige mitten auf einer Leitung), Masse und Netzlabels. Ein späteres Steckbrett kann dasselbe Modell verwenden.
+Das Schaltungsmodell ist von der Darstellung getrennt: Bauteile haben Position, Drehung und Parameter, die Netze entstehen erst in `connect()` aus Anschlusspunkten, Leitungen (auch T-Abzweige mitten auf einer Leitung), Masse und Netzlabels. Das Steckbrett (`breadboard.ts`) ist eine zweite Ansicht desselben Modells: Es speichert nur, wo welches Bauteil steckt, und wird gegen die Netze des Schaltplans geprüft.
 
 ## Rechenverfahren
 
@@ -91,7 +91,7 @@ Ein Klick auf eine Meldung im Register „Diagnose“ markiert die betroffenen B
 
 ## Genauigkeit und Prüfungen
 
-`npm run test:lab` (Node 22 oder neuer, ohne Abhängigkeiten) rechnet 85 Prüfungen:
+`npm run test:lab` (Node 22 oder neuer, ohne Abhängigkeiten) rechnet 112 Prüfungen:
 
 | Gruppe | Vergleich | Toleranz |
 |---|---|---|
@@ -102,6 +102,7 @@ Ein Klick auf eine Meldung im Register „Diagnose“ markiert die betroffenen B
 | SPICE | Zahlen mit Vorsätzen, Hin- und Rückweg, nicht unterstützte Elemente | exakt |
 | Import | jede Referenzschaltung als Schaltplan nachgebaut rechnet gleich wie die Netzliste | 1e-6 |
 | Versuche | jeder Versuch baut, rechnet und liegt in seiner Toleranz | 0,5 % (Brummspannung 15 %, Näherungsformel) |
+| Steckbrett | jeder Versuch wird automatisch fehlerfrei gesteckt; verkehrt gesteckte Diode, fehlende Brücke, Kurzschluss, doppelt belegtes Loch, Beinchenfolge des Transistors, Warnung bei Netzspannung, Farbringe | exakt |
 
 Die ngspice-Werte liegen in `tests/lab/reference/ngspice.json` (erzeugt mit `node tests/lab/make-reference.ts`, braucht ngspice). Die CI braucht ngspice deshalb nicht.
 
@@ -120,7 +121,7 @@ Ein optionaler ngspice-WASM-Rechner für vollständige SPICE-Modelle (Level 2/3,
 
 - **Export** (`SPICE`): ngspice/LTspice-kompatibel. OPV und Regler als B-Quelle, Transformator als zwei Spulen mit K-Kopplung. Relaiskontakte, Netzgerät und Sicherung werden vereinfacht exportiert, der Motor nicht; Hinweise erscheinen in der Statuszeile.
 - **Import** (`Öffnen` mit `.cir`, `.net`, `.sp`): R, C, L, V und I (DC, AC, SIN, PULSE), E, K (zwei Spulen → Transformator), D, Q, M (Level 1, W/L), `.model`, `.op`, `.tran`, `.ac dec`, Folgezeilen mit `+`. Jedes Element wird als Bauteil platziert und über Netzlabels verbunden. Nicht unterstützte Elemente (z. B. Unterschaltungen `X`) werden gemeldet, nicht stillschweigend weggelassen.
-- **Projekt** (`Speichern`): `.openlab.json` mit Bauteilen, Leitungen, Tastköpfen und Analyse. Die aktuelle Schaltung wird zusätzlich automatisch in den Einstellungen gespeichert.
+- **Projekt** (`Speichern`): `.openlab.json` mit Bauteilen, Leitungen, Tastköpfen, Analyse und Steckbrett. Die aktuelle Schaltung wird zusätzlich automatisch in den Einstellungen gespeichert.
 
 ## Messgeräte
 
@@ -135,17 +136,30 @@ Ein optionaler ngspice-WASM-Rechner für vollständige SPICE-Modelle (Level 2/3,
 | Spektrum | FFT mit Hann-Fenster über einen wählbaren Teil der Simulation, Harmonische, THD |
 | Netzgerät, Funktionsgenerator | als Bauteile mit Strombegrenzung bzw. Ausgangswiderstand |
 
+## Steckbrett und 3D
+
+Über dem Arbeitsbereich wird zwischen **Schaltplan**, **Steckbrett** und **3D** umgeschaltet. Alle drei zeigen dieselbe Schaltung; gerechnet wird immer der Schaltplan.
+
+- **Brett**: 30 Spalten (wächst bei Bedarf), Reihen a–e und f–j mit je fünf verbundenen Löchern pro Spalte, getrennt durch den Mittelsteg, oben und unten je eine Plus- und Minusschiene über die ganze Länge. Rastermass 2,54 mm.
+- **Bauteile**: zweibeinige Bauteile (R, C, L, Dioden, LED, Schalter, Taster, Sicherung, NTC, LDR) mit frei setzbaren Beinchen; Transistoren im TO-92-Gehäuse mit der Beinchenfolge E-B-C bzw. S-G-D; Regler im TO-220 (IN, GND, OUT); Potentiometer (1, S, 2); OPV als DIP-8 über dem Mittelsteg (Pin 1 Ausgang, 2 −, 3 +). Quellen, Messgeräte, Transformator, Relais, Lampe und Motor stehen als Geräte neben dem Brett und werden mit Laborkabeln angeschlossen. Masse-Symbole und Netzlabels haben kein Gegenstück auf dem Brett.
+- **Prüfung**: Für jedes Netz des Schaltplans wird geprüft, ob alle zugehörigen Anschlüsse auf dem Brett verbunden sind (Verbindung fehlt), ob ein Streifen oder eine Brücke verschiedene Netze verbindet (falsche Verbindung), ob gepolte Bauteile verkehrt stecken, ob ein Loch doppelt belegt ist und ob alles gesteckt ist. Ungepolte Bauteile dürfen beliebig herum stecken. Elkos werden als gepolt gezeichnet (Streifen = Minus, Anschluss 2); liegt der Minuspol in der Rechnung über dem Pluspol, erscheint eine Warnung, die Rechnung selbst behandelt den Kondensator ideal.
+- **Messwerte**: Leuchten von LED und Lampe, Schalterstellung und die Spannungen beim Überfahren eines Lochs kommen aus der Simulation des Schaltplans und werden nur angezeigt, wenn das Steckbrett ohne Fehler dem Schaltplan entspricht.
+- **Spannung**: Quellen über 50 V Wechsel- oder 120 V Gleichspannung und Spannungen über 60 V auf dem Brett werden angemahnt. Das Steckbrett ist eine Veranschaulichung, kein Aufbauvorschlag; Netzspannung gehört nicht auf ein Steckbrett. Die Prüfung sagt nichts über Schutzmassnahmen oder die Zulässigkeit eines echten Aufbaus aus.
+- **Automatisch stecken** legt Masse auf die Minusschiene und ein Versorgungsnetz (Plus einer Gleichspannungsquelle oder Kathoden eines Gleichrichters) auf die Plusschiene, gibt jedem weiteren Netz eine Spalte und verbindet zusätzliche Spalten mit Drahtbrücken. Das Ergebnis wird für alle Versuche in den Tests geprüft. Versuche ohne gespeichertes Steckbrett werden beim ersten Öffnen der Ansicht automatisch gesteckt.
+- **Bedienen**: Bauteil ziehen (alle Beinchen wandern mit), ausgewähltes zweibeiniges Bauteil an den Beinchen ziehen, `R` dreht, `Entf` zieht ab (das Bauteil bleibt im Schaltplan), `W` Drahtbrücke von Loch zu Loch, Schalter per Klick, Taster per gedrückter Maustaste. Nicht gesteckte Bauteile stehen in der Ablage.
+- **3D**: three.js-Ansicht desselben Steckbretts zum Drehen und Zoomen, vereinfachte Bauteilformen, LED und Lampe leuchten nach der Simulation.
+
 ## Stand der Meilensteine
 
 | Nr. | Meilenstein | Stand |
 |---|---|---|
-| 1 | Schaltungsmodell und numerische Validierung | fertig (Modell, Netzbildung, 85 Prüfungen) |
+| 1 | Schaltungsmodell und numerische Validierung | fertig (Modell, Netzbildung, 112 Prüfungen) |
 | 2 | Gleichstromrechnung | fertig |
 | 3 | Schaltplan-Editor | fertig: Ziehen und Ablegen, Leitungen mit T-Abzweigen, Raster, Drehen/Spiegeln, Zoom/Verschieben, Rückgängig, Eigenschaften, Spannungsfarben, Stromfluss, Netz hervorheben, Kopieren/Einfügen |
 | 4 | AC und Transient | fertig (ohne Fehlerschätzung der Schrittweite, siehe oben) |
 | 5 | Messgeräte | fertig bis auf den Logikanalysator (braucht Meilenstein 8) |
 | 6 | SPICE-Bauteile | teilweise: `.model` für D, BJT, MOSFET Level 1; Netzlisten hin und zurück; keine Unterschaltungen, keine höheren MOSFET-Level |
-| 7 | Steckbrett | offen |
+| 7 | Steckbrett | fertig: 2D-Editor, automatisches Stecken, Prüfung gegen den Schaltplan, schlanke 3D-Ansicht (siehe oben) |
 | 8 | Digitale Logik | offen (Logikgatter und digitale ICs fehlen noch in der Bibliothek) |
 | 9 | Arduino | offen; kommt erst mit einem echten AVR-Emulator, ohne nachgeahmtes Verhalten |
 | 10 | Versuche | 14 Versuche mit Rechnung, Rechenweg und Vergleich, 3 Beispielschaltungen |

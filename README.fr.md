@@ -42,7 +42,7 @@ OpenSuite fonctionne comme un lanceur de jeux : on ouvre la bibliothèque, on c
 | Planifier et construire | **Modèles IFC** | IFC2x3/IFC4 en 3D, étages, types d'éléments et calques IFC activables, masquer ou isoler des éléments, écarter les étages, rayons X, propriétés, coupe, mesure, quantités en CSV |
 | Technique | **Calculs** | Ligne et protection selon NIBT 2020 (Ib ≤ In ≤ Iz, mode de pose, température, groupement, comparaison de toutes les sections), chute de tension (aussi en continu, avec réactance), court-circuit et coupure, puissance et compensation, RLC, remplissage de tubes/goulottes, courant moteur, chauffage, chauffe-eau, énergie, batterie, LED, chaque fois avec le détail du calcul |
 | Technique | **KNX Studio** | Lire les projets ETS (.knxproj) et CSV, modifier les adresses de groupe et les exporter pour ETS, commander l’installation via une interface KNX IP (lumières, variateurs, stores, scènes, température), moniteur de groupe ; simulation sans installation |
-| Technique | **Laboratoire d’électronique** (OpenLab) | Dessiner des circuits et les calculer avec une vraie simulation : point de fonctionnement continu, réponse en fréquence (AC), régime transitoire ; des résistances aux transistors, amplificateurs opérationnels, régulateurs, transformateur, relais, fusible, moteur ; oscilloscope, multimètre (aussi Ω), traceur de Bode, spectre, puissance ; expériences avec calcul détaillé et comparaison ; netlists SPICE en entrée et en sortie ([détails, en allemand](docs/openlab.md)) |
+| Technique | **Laboratoire d’électronique** (OpenLab) | Dessiner des circuits et les calculer avec une vraie simulation : point de fonctionnement continu, réponse en fréquence (AC), régime transitoire ; des résistances aux transistors, amplificateurs opérationnels, régulateurs, transformateur, relais, fusible, moteur ; oscilloscope, multimètre (aussi Ω), traceur de Bode, spectre, puissance ; expériences avec calcul détaillé et comparaison ; netlists SPICE en entrée et en sortie ; platine d’essai en 2D et en 3D, vérifiée par rapport au schéma ([détails, en allemand](docs/openlab.md)) |
 | Technique | **Circuits** | Simuler des commandes dans un schéma électrique : boutons-poussoirs, contacteurs, auto-maintien, verrouillage, relais temporisés, disjoncteur-moteur, fins de course |
 | Technique | **Analyse du PC** | Processeur, carte mère, RAM, carte graphique, SSD, charge par cœur, programmes par consommation, débit réseau/disques, NVIDIA en direct (température, charge, puissance, mémoire) ; en administrateur aussi la température des SSD, l'usure, les heures de fonctionnement et les erreurs |
 | Technique | **Générateur de schémas** | page de planification autonome |
@@ -190,7 +190,7 @@ Après `npm run build`, la version navigateur du dossier `dist/` peut être serv
 
 - **Dans le navigateur :** chaque fichier de test vers chaque format proposé, 168 vérifications, toutes réussies.
 - **Application de bureau** avec `npm test` : 49 vérifications, toutes réussies.
-- **Laboratoire d’électronique** avec `npm run test:lab` : 85 vérifications par rapport au calcul manuel et à ngspice 42, toutes réussies.
+- **Laboratoire d’électronique** avec `npm run test:lab` : 112 vérifications par rapport au calcul manuel et à ngspice 42, toutes réussies.
 - **Version portable**, copiée dans un autre dossier et lancée depuis là : tous les programmes, COLMAP et ffmpeg fonctionnent, les données vont dans `Daten`, les 13 vérifications du lanceur réussissent.
 
 <details>
@@ -221,7 +221,7 @@ Régénérer les fichiers de test : `npm run fixtures` (nécessite Python avec 
 
 ## Pas encore
 
-- Laboratoire d’électronique : la platine d’essai, les portes logiques, l’analyseur logique et Arduino manquent encore ; les sous-circuits SPICE et les modèles MOSFET au-delà du niveau 1 ne sont pas lus
+- Laboratoire d’électronique : les portes logiques, l’analyseur logique et Arduino manquent encore ; les sous-circuits SPICE et les modèles MOSFET au-delà du niveau 1 ne sont pas lus
 - DXF → DXF dans une autre version
 - Photos RAW, PowerPoint, ODT
 - PDF → Word

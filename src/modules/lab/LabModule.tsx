@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './lab.css';
 import { moduleSettings, setModuleSettings } from '../../suite/settings';
 import { saveBlob } from '../shared/save';
@@ -14,9 +14,13 @@ import Library from './Library.tsx';
 import Inspector, { rotOf } from './Inspector.tsx';
 import { Bode, DEFAULT_SCOPE, Diagnostics, Meter, Power, Results, Scope, Spectrum, type MeterCfg, type ScopeCfg } from './Instruments.tsx';
 import { fmtNum } from './units.ts';
+import BreadboardView, { rotated } from './Breadboard.tsx';
+import { autoLayout, syncBoard, validate } from './breadboard.ts';
+const Board3D = lazy(() => import('./Board3D.tsx'));
 
 type DockTab = 'scope' | 'bode' | 'fft' | 'dmm' | 'power' | 'results' | 'diag';
-interface Saved { pr: Project | null; exp: string | null; auto: boolean; showV: boolean; showI: boolean; dock: DockTab; dockOpen: boolean; dockH: number; lib: boolean }
+type Pane = 'sch' | 'bb' | '3d';
+interface Saved { pr: Project | null; exp: string | null; auto: boolean; showV: boolean; showI: boolean; dock: DockTab; dockOpen: boolean; dockH: number; lib: boolean; pane?: Pane }
 const DEF: Saved = { pr: null, exp: null, auto: true, showV: true, showI: true, dock: 'scope', dockOpen: true, dockH: 250, lib: true };
 const END = Number.MAX_SAFE_INTEGER;
 
@@ -46,6 +50,7 @@ export default function LabModule() {
   const [dockOpen, setDockOpen] = useState(saved.dockOpen);
   const [dockH, setDockH] = useState(saved.dockH);
   const [lib, setLib] = useState(saved.lib);
+  const [pane, setPane] = useState<Pane>(saved.pane ?? 'sch');
   const [fitSeq, setFitSeq] = useState(0);
   const [hl, setHl] = useState<Highlight | null>(null);
   const [msg, setMsg] = useState('');
@@ -63,9 +68,12 @@ export default function LabModule() {
   const stale = !sim || sim.pr !== pr;
 
   useEffect(() => {
-    const t = setTimeout(() => setModuleSettings<Saved>('lab', { pr, exp: expId, auto, showV, showI, dock, dockOpen, dockH, lib }), 400);
+    const t = setTimeout(() => setModuleSettings<Saved>('lab', { pr, exp: expId, auto, showV, showI, dock, dockOpen, dockH, lib, pane }), 400);
     return () => clearTimeout(t);
-  }, [pr, expId, auto, showV, showI, dock, dockOpen, dockH, lib]);
+  }, [pr, expId, auto, showV, showI, dock, dockOpen, dockH, lib, pane]);
+  const sch = pane === 'sch';
+  const check = useMemo(() => (sch ? null : validate(pr, conn)), [sch, pr, conn]);
+  useEffect(() => { if (!sch && !pr.bb) setPr({ ...pr, bb: autoLayout(pr, conn) }); }, [sch, pr]);
   useEffect(() => () => client.current?.dispose(), []);
 
   const commit = useCallback((next: Project, tag?: string) => {
@@ -116,15 +124,31 @@ export default function LabModule() {
 
   function deleteSel() {
     if (!sel.size) return;
+    if (!sch) {
+      if (!pr.bb) return;
+      commit({ ...pr, bb: { ...pr.bb, parts: Object.fromEntries(Object.entries(pr.bb.parts).filter(([id]) => !sel.has(id))), jumpers: pr.bb.jumpers.filter((j) => !sel.has(j.id)) } });
+      setSel(new Set());
+      return;
+    }
+    const left = pr.parts.filter((p) => !sel.has(p.id));
+    if (pr.bb && left.length !== pr.parts.length) { commit({ ...pr, parts: left, wires: pr.wires.filter((w) => !sel.has(w.id)), probes: pr.probes.filter((p) => !sel.has(p.id)), bb: syncBoard({ ...pr, parts: left }) }); setSel(new Set()); return; }
     commit({ ...pr, parts: pr.parts.filter((p) => !sel.has(p.id)), wires: pr.wires.filter((w) => !sel.has(w.id)), probes: pr.probes.filter((p) => !sel.has(p.id)) });
     setSel(new Set());
   }
   function rotateSel(dir = 1) {
+    if (!sch) {
+      if (!pr.bb) return;
+      const np = { ...pr.bb.parts };
+      for (const p of pr.parts) if (sel.has(p.id) && np[p.id]) for (let k = 0; k < (dir > 0 ? 1 : 3); k++) np[p.id] = rotated(p, np[p.id]);
+      commit({ ...pr, bb: { ...pr.bb, parts: np } });
+      return;
+    }
     if (tool.k === 'place') { setTool({ ...tool, rot: rotOf(tool.rot + dir) }); return; }
     if (!pr.parts.some((p) => sel.has(p.id))) return;
     commit({ ...pr, parts: pr.parts.map((p) => (sel.has(p.id) ? { ...p, rot: rotOf(p.rot + dir) } : p)) });
   }
   function flipSel() {
+    if (!sch) return;
     if (tool.k === 'place') { setTool({ ...tool, flip: !tool.flip }); return; }
     if (!pr.parts.some((p) => sel.has(p.id))) return;
     commit({ ...pr, parts: pr.parts.map((p) => (sel.has(p.id) ? { ...p, flip: !p.flip } : p)) });
@@ -151,15 +175,16 @@ export default function LabModule() {
       const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
       if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
       else if (mod && k === 'y') { e.preventDefault(); redo(); }
-      else if (mod && k === 'c') { copySel(); }
-      else if (mod && k === 'v') { e.preventDefault(); paste(); }
-      else if (mod && k === 'd') { e.preventDefault(); copySel(); paste(); }
+      else if (mod && k === 'c') { if (sch) copySel(); }
+      else if (mod && k === 'v') { e.preventDefault(); if (sch) paste(); }
+      else if (mod && k === 'd') { e.preventDefault(); if (sch) { copySel(); paste(); } }
       else if (mod && k === 'a') { e.preventDefault(); setSel(new Set([...pr.parts.map((p) => p.id), ...pr.wires.map((w) => w.id), ...pr.probes.map((p) => p.id)])); }
       else if (mod && k === 's') { e.preventDefault(); saveProject(); }
       else if (mod && k === 'enter' || e.key === 'F5') { e.preventDefault(); run(); }
       else if (mod) return;
       else if (k === 'delete' || k === 'backspace') { e.preventDefault(); deleteSel(); }
       else if (k === 'r') rotateSel(e.shiftKey ? -1 : 1);
+      else if (!sch) { if (k === 'escape') setSel(new Set()); else if (k === '0') setFitSeq((x) => x + 1); }
       else if (k === 'f') flipSel();
       else if (k === 'w') setTool({ k: 'wire' });
       else if (k === 'p') setTool({ k: 'probe' });
@@ -240,6 +265,7 @@ export default function LabModule() {
 
   const TABS: [DockTab, string][] = [['scope', 'Oszilloskop'], ['bode', 'Bode-Plotter'], ['fft', 'Spektrum'], ['dmm', 'Multimeter'], ['power', 'Leistung'], ['results', 'Ergebnisse'], ['diag', `Diagnose${nErr ? ` (${nErr})` : nWarn ? ` (${nWarn})` : ''}`]];
   const h = hist.current;
+  const views = <div className="seg">{([['sch', 'Schaltplan'], ['bb', 'Steckbrett'], ['3d', '3D']] as const).map(([k, l]) => <button key={k} className={pane === k ? 'on' : ''} onClick={() => { setPane(k); setTool({ k: 'select' }); }}>{l}</button>)}</div>;
 
   return (
     <div className="lab">
@@ -257,12 +283,12 @@ export default function LabModule() {
         <span className="sep" />
         <div className="seg">
           <button className={tool.k === 'select' ? 'on' : ''} onClick={() => setTool({ k: 'select' })} title="Auswählen und verschieben (V)">Auswahl</button>
-          <button className={tool.k === 'wire' ? 'on' : ''} onClick={() => setTool({ k: 'wire' })} title="Leitung zeichnen (W)">Leitung</button>
-          <button className={tool.k === 'probe' ? 'on' : ''} onClick={() => setTool({ k: 'probe' })} title="Tastkopf für Oszilloskop setzen (P)">Tastkopf</button>
+          <button className={tool.k === 'wire' ? 'on' : ''} disabled={!sch} onClick={() => setTool({ k: 'wire' })} title="Leitung zeichnen (W)">Leitung</button>
+          <button className={tool.k === 'probe' ? 'on' : ''} disabled={!sch} onClick={() => setTool({ k: 'probe' })} title="Tastkopf für Oszilloskop setzen (P)">Tastkopf</button>
         </div>
         <button className="btn sm ghost" onClick={() => rotateSel()} title="Drehen (R)">⟳</button>
-        <button className="btn sm ghost" onClick={flipSel} title="Spiegeln (F)">⇋</button>
-        <button className="btn sm ghost" onClick={deleteSel} disabled={!sel.size} title="Löschen (Entf)">✕</button>
+        <button className="btn sm ghost" onClick={flipSel} disabled={!sch} title="Spiegeln (F)">⇋</button>
+        <button className="btn sm ghost" onClick={deleteSel} disabled={!sel.size} title={sch ? 'Löschen (Entf)' : 'Vom Steckbrett abziehen (Entf)'}>✕</button>
         <span className="sep" />
         <div className="seg">
           {([['op', 'Arbeitspunkt'], ['tran', 'Transient'], ['ac', 'AC']] as const).map(([m, l]) => <button key={m} className={pr.an.mode === m ? 'on' : ''} onClick={() => setMode(m)}>{l}</button>)}
@@ -276,8 +302,11 @@ export default function LabModule() {
       <div className={'lab-main' + (lib ? '' : ' nolib')}>
         <Library tab={libTab} setTab={setLibTab} tool={tool} setTool={setTool} exp={expId} loadExp={loadExp} />
         <div className="lab-center">
-          <Canvas pr={pr} conn={conn} sim={sim} geomOk={geomOk} tIdx={tIdx} setTIdx={setTIdx} sel={sel} setSel={(s) => { setSel(s); setMsg(''); if (s.size) setInspTab('props'); }} tool={tool} setTool={setTool}
-            commit={commit} showV={showV} showI={showI} setShowV={setShowV} setShowI={setShowI} hl={hl} running={running} onPick={onPick} fitSeq={fitSeq} meter={dock === 'dmm' && dockOpen ? { plus: meter.plus && [meter.plus.x, meter.plus.y], minus: meter.minus && [meter.minus.x, meter.minus.y] } : {}} />
+          {sch ? <Canvas pr={pr} conn={conn} sim={sim} geomOk={geomOk} tIdx={tIdx} setTIdx={setTIdx} sel={sel} setSel={(s) => { setSel(s); setMsg(''); if (s.size) setInspTab('props'); }} tool={tool} setTool={setTool}
+            commit={commit} showV={showV} showI={showI} setShowV={setShowV} setShowI={setShowI} hl={hl} running={running} onPick={onPick} fitSeq={fitSeq} views={views} meter={dock === 'dmm' && dockOpen ? { plus: meter.plus && [meter.plus.x, meter.plus.y], minus: meter.minus && [meter.minus.x, meter.minus.y] } : {}} />
+          : pane === 'bb' ? <BreadboardView pr={pr} conn={conn} sim={sim} live={geomOk && !!sim?.res.ok} tIdx={tIdx} setTIdx={setTIdx} sel={sel} setSel={(s) => { setSel(s); setMsg(''); if (s.size) setInspTab('props'); }}
+            commit={commit} check={check!} fitSeq={fitSeq} views={views} onAuto={() => { commit({ ...pr, bb: autoLayout(pr, conn) }); setSel(new Set()); setMsg('Automatisch gesteckt. Rückgängig stellt die vorherige Anordnung wieder her.'); }} />
+          : <Suspense fallback={<div className="lab-canvas" />}><Board3D pr={pr} sim={sim} live={geomOk && !!sim?.res.ok && !!check?.ok} tIdx={tIdx} fitSeq={fitSeq} views={views} check={check!} /></Suspense>}
           <div className={'card lab-dock' + (dockOpen ? '' : ' closed')} style={{ ['--dock-h' as string]: `${dockH}px` }}>
             {dockOpen && <div className="lab-resize" onPointerDown={startDockResize} title="Höhe ändern" />}
             <div className="lab-tabs">

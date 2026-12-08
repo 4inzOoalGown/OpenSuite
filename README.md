@@ -40,7 +40,7 @@ OpenSuite ist aufgebaut wie ein Spiele-Launcher: Bibliothek öffnen, Programm w�
 | Planen & Bauen | **IFC-Modelle** | IFC2x3/IFC4 in 3D, Geschosse, Bauteiltypen und IFC-Layer ein/aus, einzelne Bauteile ausblenden oder isolieren, Stockwerke auseinanderziehen, Röntgen, Eigenschaften, Schnitt, Messen, Mengen als CSV |
 | Technik | **Berechnungen** | Leitung und Absicherung nach NIN 2020 (Ib ≤ In ≤ Iz, Verlegeart, Temperatur, Häufung, Vergleich aller Querschnitte), Spannungsfall (auch Gleichstrom, mit Reaktanz), Kurzschluss und Abschaltung, Leistung und Kompensation, RLC, Rohr-/Kanalbelegung, Motorstrom, Heizung, Boiler, Energie, Akku, LED, jeweils mit Rechenweg |
 | Technik | **KNX-Studio** | ETS-Projekt (.knxproj) und CSV lesen, Gruppenadressen bearbeiten und für die ETS exportieren, Anlage über KNX-IP-Schnittstelle bedienen (Licht, Dimmer, Storen, Szenen, Temperatur), Gruppenmonitor; Simulation ohne Anlage |
-| Technik | **Elektroniklabor** (OpenLab) | Schaltungen zeichnen und mit echter Schaltungssimulation rechnen: Gleichstrom-Arbeitspunkt, Frequenzgang (AC), Zeitverlauf (Transient); Widerstände bis Transistoren, OPV, Regler, Transformator, Relais, Sicherung, Motor; Oszilloskop, Multimeter (auch Ω), Bode-Plotter, Spektrum, Leistung; Versuche mit Rechenweg und Vergleich; SPICE-Netzlisten hin und zurück ([Details](docs/openlab.md)) |
+| Technik | **Elektroniklabor** (OpenLab) | Schaltungen zeichnen und mit echter Schaltungssimulation rechnen: Gleichstrom-Arbeitspunkt, Frequenzgang (AC), Zeitverlauf (Transient); Widerstände bis Transistoren, OPV, Regler, Transformator, Relais, Sicherung, Motor; Oszilloskop, Multimeter (auch Ω), Bode-Plotter, Spektrum, Leistung; Versuche mit Rechenweg und Vergleich; SPICE-Netzlisten hin und zurück; Steckbrett in 2D und 3D mit Prüfung gegen den Schaltplan ([Details](docs/openlab.md)) |
 | Technik | **Schaltungen** | Steuerungen im Stromlaufplan simulieren: Taster, Schütze, Selbsthaltung, Verriegelung, Zeitrelais, Motorschutz, Endschalter |
 | Technik | **PC-Analyse** | Prozessor, Mainboard, RAM, Grafik, SSDs, Auslastung je Kern, Programme nach Verbrauch, Datenrate Netzwerk/Laufwerke, NVIDIA live (Temperatur, Last, Leistung, Speicher); als Administrator auch SSD-Temperatur, Abnutzung, Betriebsstunden und Fehler |
 | Technik | **Schema-Generator** | einzelne Planungsseite |
@@ -188,7 +188,7 @@ Die Browser-Version kann nach `npm run build` aus dem Ordner `dist/` auf jedem e
 
 - **Im Browser:** jede Testdatei in jedes angebotene Format, 168 Prüfungen, alle bestanden.
 - **Desktop-App** mit `npm test`: 49 Prüfungen, alle bestanden.
-- **Elektroniklabor** mit `npm run test:lab`: 85 Prüfungen gegen Handrechnung und ngspice 42, alle bestanden ([Toleranzen und Modelle](docs/openlab.md#genauigkeit-und-prüfungen)).
+- **Elektroniklabor** mit `npm run test:lab`: 112 Prüfungen gegen Handrechnung und ngspice 42, alle bestanden ([Toleranzen und Modelle](docs/openlab.md#genauigkeit-und-prüfungen)).
 - **Portable Version**, in einen anderen Ordner kopiert und von dort gestartet: alle Programme, COLMAP und ffmpeg laufen, Daten landen in `Daten`, alle 13 Launcher-Prüfungen bestanden.
 
 <details>
@@ -219,7 +219,7 @@ Testdateien neu erzeugen: `npm run fixtures` (braucht Python mit Pillow).
 
 ## Noch nicht
 
-- Elektroniklabor: Steckbrett, Logikgatter, Logikanalysator und Arduino fehlen noch; SPICE-Unterschaltungen und MOSFET-Modelle über Level 1 werden nicht gelesen ([Stand](docs/openlab.md#stand-der-meilensteine))
+- Elektroniklabor: Logikgatter, Logikanalysator und Arduino fehlen noch; SPICE-Unterschaltungen und MOSFET-Modelle über Level 1 werden nicht gelesen ([Stand](docs/openlab.md#stand-der-meilensteine))
 - DXF → DXF in anderer Version
 - RAW-Fotos, PowerPoint, ODT
 - PDF → Word

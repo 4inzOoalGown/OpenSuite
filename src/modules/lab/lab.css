@@ -147,3 +147,58 @@
 .lab-dock{position:relative}
 .lab-resize{position:absolute;left:0;right:0;top:-6px;height:8px;cursor:ns-resize;z-index:2}
 .lab-dock .lab-tabs button:disabled,.lab-insp .lab-tabs button:disabled{opacity:.4;cursor:default}
+.lab-overlay{position:absolute;left:8px;top:8px;display:flex;flex-wrap:wrap;align-items:center;gap:5px;z-index:2;max-width:calc(100% - 60px)}
+.lab-overlay .seg button{padding:3px 10px;font-size:13px}
+.lab-canvas svg.bb{position:absolute;inset:0;width:100%;height:100%;display:block;user-select:none;touch-action:none;outline:none}
+.bb-view{background:#e6e9ec}
+:root[data-theme="dark"] .bb-view{background:#1d2124}
+.bb .bb-plate{fill:#f6f4ee;stroke:#cfcabd;stroke-width:1}
+.bb .bb-groove{fill:#e3ded1}
+.bb .bb-hole{fill:#3b3b3b}
+.bb .bb-lbl{font:600 8px var(--font-label);fill:#8a857a;text-anchor:middle;dominant-baseline:central}
+.bb .bb-strip{fill:rgba(47,111,214,.13);stroke:rgba(47,111,214,.55);stroke-width:1;pointer-events:none}
+.bb .bb-jumper{cursor:pointer}
+.bb .bb-jumper .hit{stroke:transparent;stroke-width:12;fill:none}
+.bb .bb-jumper .wire{fill:none;stroke-linecap:round}
+.bb .bb-jumper .shadow{fill:none;stroke:rgba(0,0,0,.22);stroke-linecap:round;transform:translate(1px,1.6px)}
+.bb .bb-jumper .end{fill:#cfd2d6;stroke:#7b8086;stroke-width:.6}
+.bb .bb-jumper.sel .wire{filter:drop-shadow(0 0 2.5px var(--accent))}
+.bb .bb-part{cursor:move}
+.bb .lead{stroke:#a9adb2;stroke-width:2.4;stroke-linecap:round}
+.bb .leg-dot{fill:#9aa0a6}
+.bb .pinleg{fill:#b9bec4}
+.bb .body{stroke:rgba(0,0,0,.35);stroke-width:.8}
+.bb .black{fill:#232323}.bb .metal{fill:#b9bec4}.bb .hole{fill:#f6f4ee}.bb .blue{fill:#2c5fb8}.bb .knob{fill:#e8e8e8}
+.bb .knob-mark{stroke:#333;stroke-width:2;stroke-linecap:round}
+.bb .notch{fill:#555}
+.bb .bb-txt{font:600 8px var(--font-label);text-anchor:middle;dominant-baseline:central;fill:#2a2a2a;pointer-events:none}
+.bb .bb-txt.light{fill:#e9e9e9}.bb .bb-txt.dark{fill:#1f4fa3;font-size:9px}
+.bb .bb-txt.tiny{font-size:6.5px}
+.bb .bb-txt.mod-name{text-anchor:start;font-size:10.5px}
+.bb .bb-txt.mod-val{text-anchor:start;font-weight:500;font-size:8.5px;fill:#555}
+.bb .bb-txt.end{text-anchor:end}
+.bb .bb-name{font:700 8.5px var(--font-label);fill:#33373b;text-anchor:middle;dominant-baseline:central;paint-order:stroke;stroke:#f6f4ee;stroke-width:2.5px;pointer-events:none}
+.bb .bb-name.start{text-anchor:start}
+.bb .mod{fill:#dadee3;stroke:#99a0a7;stroke-width:1}
+.bb .term{stroke:#000;stroke-width:.8}
+.bb .bb-part.sel .body,.bb .bb-part.sel .mod{stroke:var(--accent);stroke-width:2.2}
+.bb .bb-part.sel .lead{stroke:var(--accent)}
+.bb .bb-part.bad .body,.bb .bb-part.bad .mod{stroke:var(--bad);stroke-width:2.2}
+.bb .bb-handle{fill:var(--accent);fill-opacity:.3;stroke:var(--accent);stroke-width:1.5;cursor:grab}
+.bb .bb-issue{fill:none;stroke-width:2.2;pointer-events:none;animation:bb-pulse 1.2s ease-in-out infinite}
+.bb .bb-issue.error{stroke:var(--bad)}.bb .bb-issue.warning{stroke:var(--warn)}
+.bb .bb-ghost{opacity:.55;pointer-events:none}
+@keyframes bb-pulse{50%{stroke-opacity:.35}}
+.bb-view .lab-overlay{max-width:calc(100% - min(380px,42%) - 70px)}
+.bb-check{position:absolute;right:46px;top:8px;width:min(380px,42%);padding:0;overflow:hidden;z-index:2;font-size:12.5px}
+.bb-check-h{display:flex;width:100%;justify-content:space-between;gap:8px;border:0;background:none;padding:6px 10px;font:600 13px var(--font-label);cursor:pointer;color:inherit;text-align:left}
+.bb-check.is-ok .bb-check-h{color:var(--ok)}.bb-check.is-bad .bb-check-h{color:var(--bad)}.bb-check.is-warn .bb-check-h{color:var(--warn)}
+.bb-check-b{max-height:38vh;overflow:auto;padding:0 10px 8px;display:flex;flex-direction:column;gap:4px;line-height:1.35}
+.bb-check-b .small{font-size:11.5px}
+.bb-li{padding:4px 7px;border-radius:var(--r-sm);border-left:3px solid var(--line);cursor:pointer}
+.bb-li.error{border-color:var(--bad)}.bb-li.warning{border-color:var(--warn)}.bb-li.info{border-color:var(--blue)}
+.bb-li:hover,.bb-li.on{background:color-mix(in srgb,var(--accent) 9%,transparent)}
+.bb-tray{position:absolute;left:8px;bottom:50px;display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:4px 8px;max-width:50%;z-index:2;font-size:12.5px}
+.bb-3d .hint{top:auto;bottom:10px}
+.bb-3d .bb-check{right:8px}
+.bb-3d .bb-check-h{cursor:default}

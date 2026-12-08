@@ -42,7 +42,7 @@ OpenSuite works like a game launcher: open the library, pick a program, hit **St
 | Plan & build | **IFC models** | IFC2x3/IFC4 in 3D, storeys, element types and IFC layers on/off, hide or isolate single elements, pull storeys apart, X-ray, properties, section, measuring, quantities as CSV |
 | Engineering | **Calculations** | Cable and protection according to NIN 2020 (Ib ≤ In ≤ Iz, installation method, temperature, grouping, comparison of every cross-section), voltage drop (DC too, with reactance), short circuit and disconnection, power and compensation, RLC, conduit/trunking fill, motor current, heating, water heater, energy, battery, LED, each with the working shown |
 | Engineering | **KNX studio** | Read ETS projects (.knxproj) and CSV, edit group addresses and export them for ETS, operate the installation via a KNX IP interface (lights, dimmers, blinds, scenes, temperature), group monitor; simulation without an installation |
-| Engineering | **Electronics lab** (OpenLab) | Draw circuits and run a real circuit simulation: DC operating point, frequency response (AC), transient; resistors to transistors, op-amps, regulators, transformer, relay, fuse, motor; oscilloscope, multimeter (incl. Ω), Bode plotter, spectrum, power; experiments with worked calculation and comparison; SPICE netlists in and out ([details, German](docs/openlab.md)) |
+| Engineering | **Electronics lab** (OpenLab) | Draw circuits and run a real circuit simulation: DC operating point, frequency response (AC), transient; resistors to transistors, op-amps, regulators, transformer, relay, fuse, motor; oscilloscope, multimeter (incl. Ω), Bode plotter, spectrum, power; experiments with worked calculation and comparison; SPICE netlists in and out; breadboard in 2D and 3D, checked against the schematic ([details, German](docs/openlab.md)) |
 | Engineering | **Circuits** | Simulate control circuits in a circuit diagram: push buttons, contactors, self-holding, interlocking, timer relays, motor protection, limit switches |
 | Engineering | **PC analysis** | CPU, motherboard, RAM, graphics, SSDs, load per core, programs by usage, network/drive throughput, NVIDIA live (temperature, load, power, memory); as administrator also SSD temperature, wear, power-on hours and errors |
 | Engineering | **Schematic generator** | standalone planning page |
@@ -190,7 +190,7 @@ After `npm run build`, the browser version in `dist/` can be served from any sim
 
 - **In the browser:** every test file into every format on offer, 168 checks, all passed.
 - **Desktop app** with `npm test`: 49 checks, all passed.
-- **Electronics lab** with `npm run test:lab`: 85 checks against hand calculation and ngspice 42, all passed.
+- **Electronics lab** with `npm run test:lab`: 112 checks against hand calculation and ngspice 42, all passed.
 - **Portable version**, copied to another folder and started from there: every program, COLMAP and ffmpeg run, data lands in `Daten`, all 13 launcher checks pass.
 
 <details>
@@ -221,7 +221,7 @@ Regenerate the test files with `npm run fixtures` (needs Python with Pillow).
 
 ## Not yet
 
-- Electronics lab: breadboard, logic gates, logic analyzer and Arduino are still missing; SPICE subcircuits and MOSFET models above level 1 are not read
+- Electronics lab: logic gates, logic analyzer and Arduino are still missing; SPICE subcircuits and MOSFET models above level 1 are not read
 - DXF → DXF in a different version
 - RAW photos, PowerPoint, ODT
 - PDF → Word

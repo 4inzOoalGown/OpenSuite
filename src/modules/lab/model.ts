@@ -1,5 +1,6 @@
 import { PART, defaults, type PVal } from './parts.ts';
 import type { Analysis, Diagnostic, El, Netlist } from './engine/types.ts';
+import type { Breadboard } from './breadboard.ts';
 
 export const GRID = 10;
 export type Rot = 0 | 1 | 2 | 3;
@@ -7,7 +8,7 @@ export interface Part { id: string; type: string; name: string; x: number; y: nu
 export interface Wire { id: string; x1: number; y1: number; x2: number; y2: number }
 export interface AnalysisCfg { mode: 'op' | 'ac' | 'tran'; tran: { tstop: number; tstep: number; uic: boolean }; ac: { fstart: number; fstop: number; ppd: number } }
 export interface Probe { id: string; x: number; y: number; ref?: { x: number; y: number }; color: string; label: string }
-export interface Project { v: 1; name: string; parts: Part[]; wires: Wire[]; an: AnalysisCfg; probes: Probe[] }
+export interface Project { v: 1; name: string; parts: Part[]; wires: Wire[]; an: AnalysisCfg; probes: Probe[]; bb?: Breadboard }
 
 export const DEFAULT_AN: AnalysisCfg = { mode: 'op', tran: { tstop: 10e-3, tstep: 10e-6, uic: false }, ac: { fstart: 10, fstop: 100e3, ppd: 50 } };
 export const emptyProject = (name = 'Neue Schaltung'): Project => ({ v: 1, name, parts: [], wires: [], an: structuredClone(DEFAULT_AN), probes: [] });

@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as RPE } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent as RPE, type ReactNode } from 'react';
 import { GRID, key, newPart, pinPoints, snap, uid, xform, type Conn, type Part, type Project, type Rot } from './model.ts';
 import { PART } from './parts.ts';
 import { BOX, Sym } from './symbols.tsx';
 import { isTran, netAt, nodeV, partOp, partState, wireFlow, type Sim } from './readings.ts';
 import { fmtSI } from './units.ts';
+import type { TranResult } from './engine/types.ts';
 
 export type Tool =
   | { k: 'select' } | { k: 'wire' } | { k: 'probe' }
@@ -20,7 +21,7 @@ interface Props {
   commit: (next: Project, tag?: string) => void;
   showV: boolean; showI: boolean; setShowV: (v: boolean) => void; setShowI: (v: boolean) => void; hl: Highlight | null; running: boolean;
   onPick: (which: 'plus' | 'minus', net: string, x: number, y: number) => void;
-  fitSeq: number; meter: { plus?: [number, number]; minus?: [number, number] };
+  fitSeq: number; meter: { plus?: [number, number]; minus?: [number, number] }; views?: ReactNode;
 }
 
 const PROBE_COLORS = ['#f2c12e', '#3fb6ff', '#ff5fa2', '#62e07a', '#c38bff', '#ff8a3d'];
@@ -60,7 +61,6 @@ export default function Canvas(props: Props) {
   const [preview, setPreview] = useState<Project | null>(null);
   const [hover, setHover] = useState<{ kind: string; id: string } | null>(null);
   const [space, setSpace] = useState(false);
-  const [playing, setPlaying] = useState(false);
   const pressed = useRef<Part | null>(null);
 
   useEffect(() => {
@@ -92,19 +92,6 @@ export default function Canvas(props: Props) {
   useEffect(() => { if (tool.k !== 'wire') setDraft(null); }, [tool.k]);
 
   const tran = sim && isTran(sim.res) ? sim.res : null;
-  useEffect(() => {
-    if (!playing || !tran) return;
-    const n = tran.t.length, t0 = performance.now(), i0 = tIdx >= n - 1 ? 0 : tIdx, dur = 6000;
-    let raf = 0;
-    const step = () => {
-      const i = Math.min(n - 1, i0 + Math.round(((performance.now() - t0) / dur) * (n - 1)));
-      props.setTIdx(i);
-      if (i >= n - 1) { setPlaying(false); return; }
-      raf = requestAnimationFrame(step);
-    };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-  }, [playing]);
 
   const world = (e: { clientX: number; clientY: number }) => {
     const r = svgRef.current!.getBoundingClientRect();
@@ -316,7 +303,6 @@ export default function Canvas(props: Props) {
     return { title: net === '0' ? 'Masse (0)' : `Netz ${net}`, lines };
   }
 
-  const tIndex = tran ? Math.min(tIdx, tran.t.length - 1) : 0;
   const cursorStyle = space || drag?.k === 'pan' ? 'grabbing' : tool.k === 'select' ? 'default' : 'crosshair';
 
   return (
@@ -390,17 +376,14 @@ export default function Canvas(props: Props) {
           {drag?.k === 'box' && <rect className="box" x={Math.min(drag.x0, drag.x1)} y={Math.min(drag.y0, drag.y1)} width={Math.abs(drag.x1 - drag.x0)} height={Math.abs(drag.y1 - drag.y0)} />}
         </g>
       </svg>
+      {props.views && <div className="lab-overlay">{props.views}</div>}
       {!pr.parts.length && <div className="empty"><div><b>Leere Schaltung</b><br />Bauteil aus der Bibliothek hierher ziehen oder links einen Versuch laden.</div></div>}
       {tool.k !== 'select' && <div className="hint">{tool.k === 'wire' ? (draft ? 'Klicken: Knick setzen · auf Anschluss oder Leitung klicken: verbinden · Doppelklick/Esc: beenden' : 'Leitung: Startpunkt anklicken') : tool.k === 'probe' ? 'Tastkopf: auf eine Leitung oder einen Anschluss klicken' : tool.k === 'pick' ? `Messleitung ${tool.which === 'plus' ? 'rot (+)' : 'schwarz (COM)'}: Netz anklicken` : 'Klicken zum Platzieren · R drehen · F spiegeln · Esc abbrechen'}</div>}
       {tip && mouse && <div className="tip" style={{ left: Math.min(mouse.sx + 16, size.w - 200), top: mouse.sy + 16 }}><b>{tip.title}</b>{tip.lines.map(([k, v]) => <div key={k}>{k}: <span>{v}</span></div>)}</div>}
       <div className="hud">
         {mouse ? `x ${snap(mouse.x)} · y ${snap(mouse.y)}` : ''} · {Math.round(view.s * 100 / 1.4)} %{running ? ' · rechnet …' : ''}
       </div>
-      {tran && <div className="tbar">
-        <button className="btn sm" onClick={() => setPlaying(!playing)} title="Zeitverlauf abspielen">{playing ? '❚❚' : '▶'}</button>
-        <input type="range" min={0} max={tran.t.length - 1} value={tIndex} onChange={(e) => { setPlaying(false); props.setTIdx(+e.target.value); }} />
-        <span>t = {fmtSI(tran.t[tIndex], 's')}</span>
-      </div>}
+      {tran && <TimeBar tran={tran} tIdx={tIdx} setTIdx={props.setTIdx} />}
       <div className="zoom">
         <button className="btn sm" title="Vergrössern" onClick={() => setView({ s: Math.min(6, view.s * 1.25), tx: size.w / 2 - (size.w / 2 - view.tx) * 1.25, ty: size.h / 2 - (size.h / 2 - view.ty) * 1.25 })}>+</button>
         <button className="btn sm" title="Verkleinern" onClick={() => setView({ s: Math.max(0.2, view.s / 1.25), tx: size.w / 2 - (size.w / 2 - view.tx) / 1.25, ty: size.h / 2 - (size.h / 2 - view.ty) / 1.25 })}>−</button>
@@ -411,6 +394,29 @@ export default function Canvas(props: Props) {
       </div>
     </div>
   );
+}
+
+export function TimeBar({ tran, tIdx, setTIdx }: { tran: TranResult; tIdx: number; setTIdx: (i: number) => void }) {
+  const [playing, setPlaying] = useState(false);
+  const n = tran.t.length, i = Math.min(tIdx, n - 1);
+  useEffect(() => {
+    if (!playing) return;
+    const t0 = performance.now(), i0 = tIdx >= n - 1 ? 0 : tIdx, dur = 6000;
+    let raf = 0;
+    const step = () => {
+      const k = Math.min(n - 1, i0 + Math.round(((performance.now() - t0) / dur) * (n - 1)));
+      setTIdx(k);
+      if (k >= n - 1) { setPlaying(false); return; }
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [playing]);
+  return <div className="tbar">
+    <button className="btn sm" onClick={() => setPlaying(!playing)} title="Zeitverlauf abspielen">{playing ? '❚❚' : '▶'}</button>
+    <input type="range" min={0} max={n - 1} value={i} onChange={(e) => { setPlaying(false); setTIdx(+e.target.value); }} />
+    <span>t = {fmtSI(tran.t[i], 's')}</span>
+  </div>;
 }
 
 export function setP(pr: Project, id: string, k: string, v: number | string | boolean): Project {

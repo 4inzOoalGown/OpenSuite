@@ -42,7 +42,7 @@ OpenSuite funciona como un lanzador de juegos: abres la biblioteca, eliges un pr
 | Planificar y construir | **Modelos IFC** | IFC2x3/IFC4 en 3D, plantas, tipos de elemento y capas IFC activables, ocultar o aislar elementos sueltos, separar plantas, rayos X, propiedades, sección, medición, cantidades en CSV |
 | Técnica | **Cálculos** | Línea y protección según NIN 2020 (Ib ≤ In ≤ Iz, método de instalación, temperatura, agrupamiento, comparación de todas las secciones), caída de tensión (también en continua, con reactancia), cortocircuito y desconexión, potencia y compensación, RLC, ocupación de tubos/canales, corriente de motor, calefacción, termo, energía, batería, LED, siempre con el desarrollo del cálculo |
 | Técnica | **KNX Studio** | Leer proyectos ETS (.knxproj) y CSV, editar direcciones de grupo y exportarlas para ETS, manejar la instalación por una interfaz KNX IP (luces, reguladores, persianas, escenas, temperatura), monitor de grupo; simulación sin instalación |
-| Técnica | **Laboratorio de electrónica** (OpenLab) | Dibujar circuitos y calcularlos con una simulación real: punto de trabajo en continua, respuesta en frecuencia (AC), transitorio; de resistencias a transistores, amplificadores operacionales, reguladores, transformador, relé, fusible, motor; osciloscopio, multímetro (también Ω), diagrama de Bode, espectro, potencia; experimentos con cálculo paso a paso y comparación; listas de nodos SPICE de entrada y salida ([detalles, en alemán](docs/openlab.md)) |
+| Técnica | **Laboratorio de electrónica** (OpenLab) | Dibujar circuitos y calcularlos con una simulación real: punto de trabajo en continua, respuesta en frecuencia (AC), transitorio; de resistencias a transistores, amplificadores operacionales, reguladores, transformador, relé, fusible, motor; osciloscopio, multímetro (también Ω), diagrama de Bode, espectro, potencia; experimentos con cálculo paso a paso y comparación; listas de nodos SPICE de entrada y salida; placa de pruebas en 2D y 3D, comprobada frente al esquema ([detalles, en alemán](docs/openlab.md)) |
 | Técnica | **Circuitos** | Simular mandos en un esquema eléctrico: pulsadores, contactores, autorretención, enclavamiento, relés temporizados, guardamotor, finales de carrera |
 | Técnica | **Análisis del PC** | Procesador, placa base, RAM, gráfica, SSD, carga por núcleo, programas por consumo, velocidad de red/unidades, NVIDIA en directo (temperatura, carga, potencia, memoria); como administrador también temperatura de los SSD, desgaste, horas de uso y errores |
 | Técnica | **Generador de esquemas** | página de planificación independiente |
@@ -190,7 +190,7 @@ Tras `npm run build`, la versión de navegador de la carpeta `dist/` puede servi
 
 - **En el navegador:** cada archivo de prueba en cada formato ofrecido, 168 comprobaciones, todas superadas.
 - **Aplicación de escritorio** con `npm test`: 49 comprobaciones, todas superadas.
-- **Laboratorio de electrónica** con `npm run test:lab`: 85 comprobaciones frente a cálculo manual y ngspice 42, todas superadas.
+- **Laboratorio de electrónica** con `npm run test:lab`: 112 comprobaciones frente a cálculo manual y ngspice 42, todas superadas.
 - **Versión portátil**, copiada a otra carpeta e iniciada desde allí: todos los programas, COLMAP y ffmpeg funcionan, los datos van a `Daten` y se superan las 13 comprobaciones del lanzador.
 
 <details>
@@ -221,7 +221,7 @@ Regenerar los archivos de prueba: `npm run fixtures` (requiere Python con Pillow
 
 ## Todavía no
 
-- Laboratorio de electrónica: faltan la placa de pruebas, las puertas lógicas, el analizador lógico y Arduino; no se leen subcircuitos SPICE ni modelos MOSFET por encima del nivel 1
+- Laboratorio de electrónica: faltan las puertas lógicas, el analizador lógico y Arduino; no se leen subcircuitos SPICE ni modelos MOSFET por encima del nivel 1
 - DXF → DXF en otra versión
 - Fotos RAW, PowerPoint, ODT
 - PDF → Word
