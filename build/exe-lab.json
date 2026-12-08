@@ -1,0 +1,27 @@
+{
+  "appId": "org.opensuite.openlab",
+  "productName": "OpenLab",
+  "executableName": "OpenLab",
+  "directories": {
+    "output": "release/openlab",
+    "buildResources": "build"
+  },
+  "files": [
+    "dist/**",
+    "electron/**",
+    "package.json",
+    "!**/node_modules/ffmpeg-static/**"
+  ],
+  "asar": true,
+  "npmRebuild": false,
+  "win": {
+    "target": "dir",
+    "icon": "build/icon.png"
+  },
+  "electronLanguages": [
+    "de",
+    "en-US",
+    "fr",
+    "es"
+  ]
+}

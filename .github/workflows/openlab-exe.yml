@@ -1,0 +1,66 @@
+name: OpenLab-Exe
+
+on:
+  push:
+    branches: [feature/openlab]
+    paths:
+      - 'src/**'
+      - 'electron/**'
+      - 'build/exe-lab.json'
+      - 'scripts/pack-openlab.mjs'
+      - '.github/workflows/openlab-exe.yml'
+  workflow_dispatch:
+    inputs:
+      entwurf:
+        description: 'Zusätzlich als Entwurf-Release (draft, nicht veröffentlicht) anhängen'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openlab-exe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      # ohne Installationsskripte: electron-builder lädt Electron selbst, ffmpeg braucht OpenLab nicht
+      - run: npm ci --ignore-scripts
+      - run: npm run test:lab
+      - run: npx vite build
+      - run: npx electron-builder --config build/exe-lab.json --win dir --x64 --publish never
+      - run: node scripts/pack-openlab.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenLab-Portable
+          path: release/openlab/OpenLab-Portable-*.zip
+          retention-days: 30
+          compression-level: 0
+      - name: Startprobe
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $p = Start-Process release/openlab/OpenLab/OpenLab.exe -ArgumentList '--report' -RedirectStandardOutput report.txt -PassThru
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'OpenLab.exe antwortet nicht' }
+          $out = Get-Content report.txt -Raw
+          Write-Output $out
+          if ($out -notmatch '"id":"lab"') { throw 'OpenLab fehlt in der Programmliste' }
+      - name: Entwurf-Release
+        if: github.event_name == 'workflow_dispatch' && inputs.entwurf
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = (Get-Content package.json | ConvertFrom-Json).version
+          $zip = Get-ChildItem release/openlab/OpenLab-Portable-*.zip | Select-Object -First 1
+          gh release create "openlab-v$v-$env:GITHUB_RUN_NUMBER" $zip.FullName --draft --target $env:GITHUB_SHA --title "OpenLab $v (Entwurf)" --notes "Portables OpenLab für Windows, nicht signiert: SmartScreen meldet beim ersten Start eventuell 'Der Computer wurde durch Windows geschützt' > 'Weitere Informationen' > 'Trotzdem ausführen'. Entwurf, wird erst nach Freigabe sichtbar."
