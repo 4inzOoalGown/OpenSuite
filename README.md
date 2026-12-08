@@ -28,6 +28,7 @@ OpenSuite ist aufgebaut wie ein Spiele-Launcher: Bibliothek öffnen, Programm w�
 
 | Bereich | Programm | Was es kann |
 |---|---|---|
+| Dateien | **Dateimanager** (OpenFile) | Zwei Bereiche mit Tabs, Vorschau (Bilder, PDF, Text, Audio, Video, 3D, Archive), Suche mit Index, Speicheranalyse mit Treemap, doppelte Dateien, Ordner- und Dateivergleich, Mehrfach umbenennen, Prüfsummen, ZIP/7z, Papierkorb und Rückgängig, WebDAV/Netzlaufwerk/SFTP ([Details](docs/openfile.md)) |
 | Dateien | **Dateikonverter** | Bilder, Audio/Video, Dokumente, Daten, CAD (PDF/SVG → DXF), 3D ([Details](#dateikonverter-openconvert)) |
 | Dateien | **Ordner-Vorlagen** | Projektordner aus eigener Vorlage direkt auf dem Stick |
 | Dateien | **Dokumente** | PDF: Seiten sortieren, drehen, löschen, zusammenfügen, teilen, leere Seite, Text (Helvetica/Times/Courier, fett), Notiz, Stift, Markieren, Linie, Pfeil, Rechteck, Ellipse, Stempel, Unterschrift zeichnen oder als Bild, Seitenzahlen, Wasserzeichen, Formulare, Zoom, Rückgängig |

@@ -35,6 +35,13 @@ export const MODULES: SuiteModule[] = [
     component: lazy(() => import('../modules/convert/ConvertModule')),
   },
   {
+    id: 'filemanager', name: 'OpenFile', title: 'Dateimanager', icon: 'folder', group: 'Dateien',
+    blurb: 'Schneller Dateimanager mit zwei Bereichen, Tabs, Vorschau, Suche, Speicheranalyse, Duplikaten und NAS-Zugriff.', hue: 32,
+    features: ['Zwei Bereiche, Tabs, Favoriten, Tastatur', 'Vorschau für Bilder, PDF, Text, Audio, Video, 3D, ZIP', 'Speicherplatz, Duplikate, Vergleich, Prüfsummen', 'WebDAV, Netzlaufwerk und SFTP mit Fortschritt'],
+    note: 'Im Browser eingeschränkt: freigegebene Ordner, ohne Papierkorb und Netzwerk.',
+    component: lazy(() => import('../modules/filemanager/FileManagerModule')),
+  },
+  {
     id: 'folders', name: 'Ordner-Vorlagen', title: 'Ordner-Vorlagen', icon: 'folders', group: 'Dateien',
     blurb: 'Ordnerstruktur einmal als Vorlage schreiben, Projektnummer eingeben, fertiger Projektordner auf dem Stick.', hue: 38,
     features: ['Eigene Vorlagen mit Unterordnern', 'Platzhalter für Nummer, Name, Kunde, Jahr', 'Direkt auf dem USB-Stick oder dem PC', 'Im Browser als ZIP'],

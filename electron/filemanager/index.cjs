@@ -37,7 +37,7 @@ module.exports = function register(ipcMain, { app, BrowserWindow, shell, nativeI
     const w = new Worker(path.join(__dirname, 'worker.cjs'), { workerData: { job, args }, resourceLimits: { maxOldGenerationSizeMb: 2048 } });
     const t0 = Date.now();
     jobs.set(id, w);
-    const send = (m) => { if (!sender.isDestroyed()) sender.send('fm-event', { type: 'job', id, ...m }); };
+    const send = (m) => { if (!sender.isDestroyed()) sender.send('fm-event', { ...m, kind: m.type, type: 'job', id }); };
     w.on('message', (m) => { if (m.type === 'done') send({ ...m, ms: Date.now() - t0 }); else send(m); });
     w.on('error', (e) => send({ type: 'error', message: errText(e) }));
     w.on('exit', (code) => { if (jobs.get(id) === w) { jobs.delete(id); if (code && code !== 0) send({ type: 'cancelled' }); } });
