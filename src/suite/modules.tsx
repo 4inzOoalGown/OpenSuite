@@ -95,6 +95,12 @@ export const MODULES: SuiteModule[] = [
     component: lazy(() => import('../modules/storage/StorageModule')),
   },
   {
+    id: 'recover', name: 'OpenRecover', title: 'Datenrettung', icon: 'recover', group: 'Dateien',
+    blurb: 'Gelöschte Dateien und verlorene Partitionen finden und auf ein anderes Laufwerk retten. Liest Datenträger nur, schreibt nie darauf.', hue: 150,
+    features: ['NTFS, FAT32, exFAT und ext4 lesen, auch gelöschte Ordner', 'Tiefensuche nach über 30 Dateitypen mit Strukturprüfung', 'Verlorene Partitionen, Abbilder mit Fehlerkarte', 'Ziel auf anderem Datenträger, Bericht mit SHA-256'],
+    component: lazy(() => import('../modules/recover/RecoverModule')),
+  },
+  {
     id: 'lux', name: 'OpenLux', title: 'Lichtplaner', icon: 'lux', group: 'Planen & Bauen',
     blurb: 'Lichtberechnung mit DWG/DXF-Grundriss, LDT/IES-Leuchtendaten, Radiosity und UGR.', hue: 42, external: true,
     features: ['DWG/DXF-Grundriss, Wände und Räume', 'Leuchtenbibliothek mit LDT, IES, GLDF', 'Radiosity, UGR, Bericht als PDF', 'Möbel, Schatten, 3D-Ansicht'],

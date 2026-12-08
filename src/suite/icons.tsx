@@ -20,6 +20,7 @@ const P: Record<string, string> = {
   bim: 'M3 9l9-6 9 6v11H3zM3 9l9 6 9-6M12 15v6',
   pdf: 'M7 3h7l5 5v13H7zM14 3v5h5M9.5 13h5M9.5 16.5h5',
   storage: 'M4 5h16v5H4zM4 14h16v5H4zM7.5 7.5h.01M7.5 16.5h.01',
+  recover: 'M4 4h16v6H4zM7.5 7h.01M12 21a5 5 0 1 0-4.6-7M7 11v3h3M12 14v2l1.5 1.5',
   circuit: 'M4 12h4l2-4 4 8 2-4h4M2 12h2M20 12h2',
   calc: 'M6 3h12v18H6zM8.5 6.5h7v3h-7zM9 13h.01M12 13h.01M15 13h.01M9 16.5h.01M12 16.5h.01M15 16.5h.01',
   system: 'M3 4h18v12H3zM8 20h8M12 16v4M7 12l3-3 2 2 4-4',

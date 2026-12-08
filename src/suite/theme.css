@@ -403,6 +403,60 @@ details .kv b{max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:n
 .nas-help{font-size:12.5px;margin-top:auto}
 .nas-help p{margin:6px 0}
 
+/* ---------- Datenrettung ---------- */
+.rc-start{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:12px;align-content:start;height:calc(100vh - 120px);min-height:480px;overflow:auto}
+.page.solo .rc-start{height:calc(100vh - 110px)}
+.rc-start.over{outline:3px dashed var(--accent);outline-offset:-4px}
+.rc-col{padding:14px;display:flex;flex-direction:column;gap:8px}
+.rc-msg{grid-column:1/-1;margin:0}
+.rc-disk{border-bottom:1px solid var(--line2);padding-bottom:6px}
+.rc-disk .item2 b{font-weight:600}
+.rc-tags{display:flex;flex-wrap:wrap;gap:4px;margin:2px 0 4px 32px}
+.tag.rc-bad{background:color-mix(in srgb,var(--bad) 16%,transparent);color:var(--bad)}
+.rc-part{margin-left:26px;width:calc(100% - 26px)}
+.rc-part small,.rc .tree-el small{color:var(--mute);margin-left:auto;padding-left:8px}
+.rc-admin{border:1px solid var(--accent);background:var(--accent-soft);border-radius:var(--r-sm);padding:10px;display:grid;gap:8px;font-size:13.5px}
+.rc{display:flex;flex-direction:column;gap:10px;height:calc(100vh - 120px);min-height:520px}
+.page.solo .rc{height:calc(100vh - 110px)}
+.rc-head{display:flex;align-items:center;gap:10px;padding:8px 10px;flex-wrap:wrap}
+.rc-head .sp,.rc-foot .sp{flex:1}
+.rc-title{display:flex;flex-direction:column;line-height:1.25}
+.rc-progress{padding:10px 12px;font-size:13.5px}
+.rc-over{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:10px;overflow:auto;align-content:start;flex:1;min-height:0}
+.rc-over>.rc-pane:first-child{grid-column:1/-1}
+.rc-pane{padding:12px 14px;display:flex;flex-direction:column;gap:9px}
+.rc-pane h3{font-size:14px}
+.rc-types{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px 14px}
+.rc-sigs{display:flex;flex-wrap:wrap;gap:2px 10px;margin:3px 0 0 22px}
+.rc-sigs .chk{font-size:12.5px}
+.rc-files{display:grid;grid-template-columns:220px minmax(0,1fr) 300px;grid-template-rows:minmax(0,1fr) auto;gap:10px;flex:1;min-height:0;position:relative}
+.rc-tree{padding:8px;overflow:auto;grid-row:1/3}
+.rc-tree .tree-el.on{background:var(--accent-soft)}
+.rc-tree .tree-el span{overflow:hidden;text-overflow:ellipsis}
+.rc-list{padding:10px;display:flex;flex-direction:column;gap:8px;min-height:0}
+.rc-filter .sel{height:30px;width:auto}
+.rc-q{flex:1;min-width:160px;height:30px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface);padding:0 9px}
+.rc-table{flex:1;overflow:auto;border:1px solid var(--line2);border-radius:var(--r-sm)}
+.rc-table thead th{position:sticky;top:0;background:var(--surface);z-index:1}
+.rc-table td{white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis;cursor:default}
+.rc-table tr.on td{background:var(--accent-soft)}
+.rc-table tr.rc-live td{opacity:.62}
+.rc-legend{font-size:12px}
+.rc-side{padding:12px;display:flex;flex-direction:column;gap:6px;overflow:auto}
+.rc-side h3{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rc-side .kv b{max-width:62%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.rc-prev{display:flex;flex-direction:column;gap:6px}
+.rc-prev img,.rc-prev video,.rc-prev canvas{max-width:100%;max-height:260px;object-fit:contain;align-self:center;background:var(--surface2);border:1px solid var(--line2);border-radius:var(--r-sm)}
+.rc-prev audio{width:100%}
+.rc-text,.rc-hex{margin:0;max-height:220px;overflow:auto;font:11.5px/1.35 Consolas,monospace;background:var(--surface2);border:1px solid var(--line2);border-radius:var(--r-sm);padding:6px;white-space:pre-wrap;word-break:break-all}
+.rc-hex{white-space:pre;word-break:normal}
+.rc-foot{grid-column:2/4;display:flex;align-items:center;gap:8px;padding:8px 10px;flex-wrap:wrap;font-size:13.5px}
+.rc-foot .btn.sm{max-width:340px;overflow:hidden;text-overflow:ellipsis}
+.rc-dest{flex-basis:100%;margin:0}
+.rc-dest p{margin:2px 0}
+.rc-result{position:absolute;right:10px;bottom:64px;width:min(640px,90%);max-height:60%;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:8px;box-shadow:var(--lift);z-index:5}
+@media (max-width:1200px){.rc-files{grid-template-columns:180px minmax(0,1fr)}.rc-side{grid-column:1/-1;grid-row:auto;max-height:280px}.rc-foot{grid-column:1/-1}.rc-tree{grid-row:auto}.rc-over,.rc-start{grid-template-columns:1fr}}
+
 /* ---------- Zeichnen (2D-CAD) ---------- */
 .cad{display:flex;flex-direction:column;gap:10px;height:calc(100vh - 120px);min-height:560px}
 .page.solo .cad{height:calc(100vh - 110px)}
