@@ -32,6 +32,7 @@ OpenSuite ist aufgebaut wie ein Spiele-Launcher: Bibliothek öffnen, Programm w�
 | Dateien | **Ordner-Vorlagen** | Projektordner aus eigener Vorlage direkt auf dem Stick |
 | Dateien | **Dokumente** | PDF: Seiten sortieren, drehen, löschen, zusammenfügen, teilen, leere Seite, Text (Helvetica/Times/Courier, fett), Notiz, Stift, Markieren, Linie, Pfeil, Rechteck, Ellipse, Stempel, Unterschrift zeichnen oder als Bild, Seitenzahlen, Wasserzeichen, Formulare, Zoom, Rückgängig |
 | Dateien | **NAS & Daten** | WebDAV (von überall) durchsuchen, hoch- und herunterladen; Netzlaufwerk verbinden; Zugänge verschlüsselt |
+| Dateien | **Datenrettung** ([Details](#datenrettung-openrecover)) | Gelöschte Dateien auf Festplatten, SSDs, USB-Sticks und in Abbildern finden: NTFS, FAT12/16/32, exFAT, ext2/3/4 mit Namen und Ordnern, Tiefensuche nach über 30 Dateitypen, verlorene Partitionen, Abbild mit Fehlerkarte, Rettung nur auf einen anderen Datenträger, Bericht mit SHA-256. Liest nur, schreibt nie auf die Quelle |
 | Planen & Bauen | **Lichtplaner** ([OPENLUX](https://github.com/4inzOoalGown/OPENLUX), eigenes Projekt) | Lichtberechnung mit DWG/DXF, LDT/IES, Radiosity, UGR |
 | Planen & Bauen | **Lichtberechnung**, **Beleuchtungsplaner** | einzelne Rechenseiten |
 | Planen & Bauen | **Zeichnen** | 2D-CAD: Linie, Polylinie, Rechteck, Kreis, Bogen, Text, Bemassung, Layer, Fang, Parallel-Fang (gleich lang, bündig), Ortho, Masse tippen, DXF/PDF/SVG |
@@ -146,6 +147,25 @@ Die App liest jeden Code selbst wieder ein (jsQR, in zwei handyähnlichen Auflö
 
 </details>
 
+<details id="datenrettung-openrecover">
+<summary><b>Datenrettung (OpenRecover)</b></summary>
+
+**Quelle:** In der Desktop-App alle Festplatten, SSDs, USB-Sticks und Speicherkarten mit Partitionen, Laufwerksbuchstaben, SSD/HDD, Anschluss und Systemlaufwerk; dazu rohe Abbilder (`.img`, `.dd`, `.raw`). Im Browser nur Abbilder, weil der Browser keine Datenträger lesen darf.
+
+**Nur lesen:** Jede Quelle wird mit `O_RDONLY` geöffnet, es gibt keinen Schreibbefehl für Quellen, nichts wird formatiert, repariert oder an Partitionen geändert. Ein zerstörter Bootsektor wird nur beim Lesen durch seine Sicherungskopie ersetzt. Unter Windows braucht das Lesen von Datenträgern Administratorrechte. Dafür startet OpenRecover auf Wunsch einen kleinen Helfer (`electron/recover-helper.cjs`) mit Adminrechten, der nur Datenträger öffnen und lesen kann; die übrige App bleibt ohne Adminrechte. Der Helfer verbindet sich über `127.0.0.1` mit einem einmaligen Schlüssel und beendet sich mit der App. Unter Linux läuft er über `pkexec`.
+
+**Schnellsuche** liest das Dateisystem selbst: NTFS (MFT mit Fixups, Datenläufe, Erweiterungseinträge, verwaiste Dateien, $MFTMirr als Ersatz), FAT12/16/32 (lange Namen, gelöschte Ordner, verlorenes erstes Zeichen über die LFN-Prüfsumme), exFAT (Eintragsgruppen mit Prüfsumme, NoFatChain, Zeitzone), ext2/3/4 (Extents und Blocklisten, gelöschte Einträge im Verzeichnis-Schlupf, alte Inode- und Verzeichniskopien aus dem Journal). Gelöschte FAT/exFAT-Dateien ohne Clusterkette werden wie bei The Sleuth Kit zusammenhängend angenommen, belegte Cluster übersprungen; solche Funde sind mit ≈ als „Lage geschätzt“ markiert.
+
+**Tiefensuche** prüft jeden 512-Byte-Sektor auf Dateianfänge (JPEG, PNG, GIF, BMP, WebP, HEIC, MP4/MOV, MKV/WebM, AVI, WAV, MP3, Ogg, PDF, ZIP, DOCX/XLSX/PPTX, ODT/ODS/ODP, EPUB, DOC/XLS/PPT, RTF, 7z, TAR, SQLite) und prüft jeden Fund auf vollständige Struktur (JPEG-Marken, PNG-, ZIP- und Ogg-Prüfsummen, PDF-Querverweise, MP4-Boxen usw.). Auf Wunsch nur im freien Bereich einer Partition. Sie lässt sich anhalten und später fortsetzen; der Stand wird alle 20 s und am Ende gespeichert (`Daten/OpenRecover/Sitzungen`). Dabei werden auch Bootsektoren und Superblöcke verlorener Partitionen gesammelt.
+
+**Zustand jeder Datei:** *intakt* (Struktur vollständig geprüft), *teilweise* (abgeschnitten, Lücke, überschrieben), *beschädigt* (Inhalt passt nicht), *ungeprüft* (für diesen Typ keine Prüfung). Es gibt keine geschätzten Erfolgswahrscheinlichkeiten. Hinweise erscheinen bei SSDs (TRIM: gelöschte Blöcke lesen sich als Nullen), Systemlaufwerk, Wechseldatenträgern (Formatieren/Reparieren ablehnen), BitLocker/LUKS, unlesbaren Sektoren und SMART-Warnungen.
+
+**Retten** nur auf einen anderen physischen Datenträger: Ziel und Quelle werden über Datenträgernummer und Seriennummer verglichen, der freie Platz wird vorher geprüft, vorhandene Dateien werden nie überschrieben. Jede Datei wird beim Schreiben gehasht und danach am Ziel nochmals gelesen und verglichen. Bericht als HTML, CSV und JSON mit SHA-256, Herkunft und Hinweisen. Ist das Ziel voll, hält die Rettung an, die halbe Datei wird entfernt, alles bisher Gerettete bleibt. **Abbild erstellen** liest den Datenträger einmal komplett, füllt unlesbare Sektoren mit Nullen und legt daneben eine Fehlerkarte mit SHA-256 ab.
+
+Grenzen: keine RAID/LVM/Storage Spaces, keine APFS/HFS+/ReFS-Dateisysteme (Tiefensuche geht), verschlüsselte Laufwerke nur entsperrt, mechanisch defekte Laufwerke gehören ins Labor. Fragmentierte Dateien ohne Dateisystem-Einträge findet die Tiefensuche nur bis zur ersten Lücke.
+
+</details>
+
 <details>
 <summary><b>Die einzelnen Seiten</b></summary>
 
@@ -187,6 +207,7 @@ Die Browser-Version kann nach `npm run build` aus dem Ordner `dist/` auf jedem e
 
 - **Im Browser:** jede Testdatei in jedes angebotene Format, 168 Prüfungen, alle bestanden.
 - **Desktop-App** mit `npm test`: 49 Prüfungen, alle bestanden.
+- **Datenrettung** mit `npm run test:recover`: 153 Prüfungen an Abbildern, die unter Linux mit den echten Treibern erzeugt wurden (NTFS über ntfs-3g, exFAT, FAT32, ext4 über den Kernel, GPT, MBR, gelöschte Partitionstabelle). Jede gelöschte Testdatei wird gefunden und ist nach der Rettung bitgleich (SHA-256) mit dem Original, auch eine über drei Bereiche fragmentierte. Dazu: abgeschnittene, überschriebene und beschädigte Dateien richtig eingestuft, keine erfundenen Funde in Zufallsdaten, unterbrochene und fortgesetzte Tiefensuche gleich wie durchgehend, zerstörte MFT-Einträge und Bootsektor, Lesefehler, volles Ziel, Ziel auf demselben Datenträger abgelehnt, Quelle unverändert. Es wird nie auf echte Datenträger geschrieben.
 - **Portable Version**, in einen anderen Ordner kopiert und von dort gestartet: alle Programme, COLMAP und ffmpeg laufen, Daten landen in `Daten`, alle 13 Launcher-Prüfungen bestanden.
 
 <details>
@@ -229,6 +250,7 @@ Testdateien neu erzeugen: `npm run fixtures` (braucht Python mit Pillow).
 - DWG schreiben (nur lesen); der DWG-Test braucht eine eigene Datei (`OS_DWG=…`), fremde Pläne liegen nicht im Projekt
 - Lichtplaner im Browser (braucht Ersatz für Öffnen/Speichern/Bibliothek ohne Desktop)
 - `.lpj`-Dateien per Doppelklick in der Suite öffnen (geht weiterhin mit dem eigenständigen Lichtplaner)
+- Datenrettung: Datenträger direkt nur unter Windows und Linux (macOS: Abbilder); keine RAID-, LVM- oder APFS/HFS+/ReFS-Leser; Testabbilder neu erzeugen braucht Linux mit Root (`tests/recover/make-images.sh`)
 
 ## Selbst bauen
 
@@ -242,6 +264,7 @@ npm run dev        # Browser-Version: http://localhost:5173
 npm run app        # Desktop-App (Launcher)
 npm run dist       # portable Version: release/OpenSuite/ und release/OpenSuite-Portable-<Version>.zip
 npm test           # Selbsttest der Desktop-App (unsichtbare Fenster)
+npm run test:recover # Datenrettung an Testabbildern (Node, ohne Datenträger)
 ```
 
 Die Web-App wird bei jedem Push auf `main` automatisch neu gebaut (`.github/workflows/pages.yml`).
@@ -261,6 +284,7 @@ Nach Änderungen am Lichtplaner: `npm run sync:lux`, dann `npm run dist`.
 src/suite/        Launcher (Bibliothek), Design (hell/dunkel), Einstellungen, Programmliste, Browser/Desktop-Weiche
 src/modules/      ein Ordner pro eingebautem Programm
   convert/engine/ image, media, docs, data, cad, model3d
+  recover/engine/ Datenrettung: Partitionen, NTFS, FAT, exFAT, ext4, Signaturen (läuft im Web Worker)
 programs/lux/     mitgelieferter Lichtplaner (von npm run sync:lux, nicht im Git)
 electron/         Launcher und Programmfenster, portabler Datenordner, ffmpeg, Speichern, HTML → PDF
 scripts/          sync-lux (Lichtplaner holen), make-portable (USB-Ordner und ZIP)

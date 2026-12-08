@@ -34,6 +34,7 @@ OpenSuite works like a game launcher: open the library, pick a program, hit **St
 | Files | **Folder templates** | Project folders from your own template, straight onto the stick |
 | Files | **Documents** | PDF: sort, rotate, delete, merge and split pages, blank page, text (Helvetica/Times/Courier, bold), note, pen, highlighter, line, arrow, rectangle, ellipse, stamp, signature drawn or as an image, page numbers, watermark, forms, zoom, undo |
 | Files | **NAS & data** | Browse, upload and download over WebDAV (from anywhere); map a network drive; credentials encrypted |
+| Files | **Data recovery** ([details](#data-recovery-openrecover)) | Find deleted files on hard drives, SSDs, USB sticks and in disk images: NTFS, FAT12/16/32, exFAT, ext2/3/4 with names and folders, deep scan for more than 30 file types, lost partitions, disk image with a bad-sector map, recovery only to a different drive, report with SHA-256. Read-only, never writes to the source |
 | Plan & build | **Lichtplaner** ([OPENLUX](https://github.com/4inzOoalGown/OPENLUX), a project of its own) | Lighting calculation with DWG/DXF, LDT/IES, radiosity, UGR |
 | Plan & build | **Lighting calculation**, **lighting planner** | standalone calculation pages |
 | Plan & build | **Drawing** | 2D CAD: line, polyline, rectangle, circle, arc, text, dimensions, layers, snapping, parallel snap (same length, aligned), ortho, typed dimensions, DXF/PDF/SVG |
@@ -148,6 +149,25 @@ The app reads every code back itself (jsQR, at two phone-like resolutions) and s
 
 </details>
 
+<details id="data-recovery-openrecover">
+<summary><b>Data recovery (OpenRecover)</b></summary>
+
+**Source:** in the desktop app every hard drive, SSD, USB stick and memory card with its partitions, drive letters, SSD/HDD, bus and system disk; also raw disk images (`.img`, `.dd`, `.raw`). In the browser only disk images, because browsers may not read drives.
+
+**Read-only:** every source is opened with `O_RDONLY`, there is no write command for sources, nothing is formatted, repaired or changed in the partition table. A destroyed boot sector is only replaced by its backup copy while reading. On Windows, reading drives needs administrator rights: on request OpenRecover starts a small helper (`electron/recover-helper.cjs`) with admin rights that can only open and read drives; the rest of the app keeps running without admin rights. The helper connects over `127.0.0.1` with a one-time key and exits with the app. On Linux it runs through `pkexec`.
+
+**Quick scan** reads the file system itself: NTFS (MFT with fixups, data runs, extension records, orphaned files, $MFTMirr as fallback), FAT12/16/32 (long names, deleted folders, lost first character via the LFN checksum), exFAT (entry sets with checksum, NoFatChain, time zone), ext2/3/4 (extents and block maps, deleted entries in directory slack, old inode and directory copies from the journal). Deleted FAT/exFAT files without a cluster chain are assumed contiguous, skipping allocated clusters, as The Sleuth Kit does; such results are marked ≈ "location estimated".
+
+**Deep scan** checks every 512-byte sector for file headers (JPEG, PNG, GIF, BMP, WebP, HEIC, MP4/MOV, MKV/WebM, AVI, WAV, MP3, Ogg, PDF, ZIP, DOCX/XLSX/PPTX, ODT/ODS/ODP, EPUB, DOC/XLS/PPT, RTF, 7z, TAR, SQLite) and validates the structure of every hit (JPEG markers, PNG, ZIP and Ogg checksums, PDF cross references, MP4 boxes and so on). Optionally only the free space of a partition. It can be paused and resumed later; progress is saved every 20 s and at the end (`Daten/OpenRecover/Sitzungen`). It also collects boot sectors and superblocks of lost partitions.
+
+**Each file's state:** *intact* (structure fully checked), *partial* (truncated, gap, overwritten), *corrupt* (content does not match), *unchecked* (no check for this type). There are no estimated recovery probabilities. Warnings cover SSDs (TRIM: deleted blocks read as zeros), the system disk, removable drives (decline formatting or repair), BitLocker/LUKS, unreadable sectors and SMART warnings.
+
+**Recovery** only to a different physical drive: destination and source are compared by disk number and serial number, free space is checked first, existing files are never overwritten. Each file is hashed while writing, then read back at the destination and compared. Report as HTML, CSV and JSON with SHA-256, origin and notes. If the destination fills up, recovery stops, the half-written file is removed and everything recovered so far stays. **Create disk image** reads the drive once, fills unreadable sectors with zeros and saves a bad-sector map with SHA-256 next to it.
+
+Limits: no RAID/LVM/Storage Spaces, no APFS/HFS+/ReFS file systems (deep scan works), encrypted drives only when unlocked, mechanically failing drives belong in a lab. Fragmented files without file system entries are found by the deep scan only up to the first gap.
+
+</details>
+
 <details>
 <summary><b>The standalone pages</b></summary>
 
@@ -189,6 +209,7 @@ After `npm run build`, the browser version in `dist/` can be served from any sim
 
 - **In the browser:** every test file into every format on offer, 168 checks, all passed.
 - **Desktop app** with `npm test`: 49 checks, all passed.
+- **Data recovery** with `npm run test:recover`: 153 checks on images created on Linux with the real drivers (NTFS via ntfs-3g, exFAT, FAT32, ext4 via the kernel, GPT, MBR, wiped partition table). Every deleted test file is found and is bit-identical (SHA-256) to the original after recovery, including one fragmented into three pieces. Also: truncated, overwritten and corrupt files classified correctly, no invented results in random data, an interrupted and resumed deep scan equals an uninterrupted one, destroyed MFT records and boot sector, read errors, full destination, destination on the same drive rejected, source unchanged. Nothing is ever written to real drives.
 - **Portable version**, copied to another folder and started from there: every program, COLMAP and ffmpeg run, data lands in `Daten`, all 13 launcher checks pass.
 
 <details>
@@ -231,6 +252,7 @@ Regenerate the test files with `npm run fixtures` (needs Python with Pillow).
 - Writing DWG (reading only); the DWG test needs a file of your own (`OS_DWG=…`), third-party plans aren't part of the project
 - Lichtplaner in the browser (needs a replacement for open/save/library without the desktop)
 - Opening `.lpj` files in the suite with a double-click (still works with the standalone Lichtplaner)
+- Data recovery: drives directly only on Windows and Linux (macOS: disk images); no RAID, LVM or APFS/HFS+/ReFS readers; recreating the test images needs Linux with root (`tests/recover/make-images.sh`)
 
 ## Build it yourself
 
@@ -244,6 +266,7 @@ npm run dev        # browser version: http://localhost:5173
 npm run app        # desktop app (launcher)
 npm run dist       # portable version: release/OpenSuite/ and release/OpenSuite-Portable-<version>.zip
 npm test           # self-test of the desktop app (invisible windows)
+npm run test:recover # data recovery on test images (Node, no drives)
 ```
 
 The web app is rebuilt automatically on every push to `main` (`.github/workflows/pages.yml`).
@@ -263,6 +286,7 @@ After changing the Lichtplaner: `npm run sync:lux`, then `npm run dist`.
 src/suite/        launcher (library), design (light/dark), settings, program list, browser/desktop switch
 src/modules/      one folder per built-in program
   convert/engine/ image, media, docs, data, cad, model3d
+  recover/engine/ data recovery: partitions, NTFS, FAT, exFAT, ext4, signatures (runs in a web worker)
 programs/lux/     bundled Lichtplaner (from npm run sync:lux, not in git)
 electron/         launcher and program windows, portable data folder, ffmpeg, saving, HTML → PDF
 scripts/          sync-lux (fetch the Lichtplaner), make-portable (USB folder and ZIP)

@@ -34,6 +34,7 @@ OpenSuite fonctionne comme un lanceur de jeux : on ouvre la bibliothèque, on c
 | Fichiers | **Modèles de dossiers** | Dossiers de projet à partir de son propre modèle, directement sur la clé |
 | Fichiers | **Documents** | PDF : trier, faire pivoter, supprimer, fusionner et scinder des pages, page blanche, texte (Helvetica/Times/Courier, gras), note, stylo, surligneur, ligne, flèche, rectangle, ellipse, tampon, signature dessinée ou en image, numéros de page, filigrane, formulaires, zoom, annuler |
 | Fichiers | **NAS et données** | Parcourir, envoyer et télécharger via WebDAV (de partout) ; connecter un lecteur réseau ; accès chiffrés |
+| Fichiers | **Récupération de données** ([détails](#récupération-de-données-openrecover)) | Retrouver des fichiers supprimés sur disques durs, SSD, clés USB et images disque : NTFS, FAT12/16/32, exFAT, ext2/3/4 avec noms et dossiers, recherche approfondie de plus de 30 types de fichiers, partitions perdues, image disque avec carte des secteurs défectueux, récupération uniquement vers un autre disque, rapport avec SHA-256. Lecture seule, n'écrit jamais sur la source |
 | Planifier et construire | **Lichtplaner** ([OPENLUX](https://github.com/4inzOoalGown/OPENLUX), projet à part) | Calcul d'éclairage avec DWG/DXF, LDT/IES, radiosité, UGR |
 | Planifier et construire | **Calcul d'éclairage**, **planificateur d'éclairage** | pages de calcul autonomes |
 | Planifier et construire | **Dessin** | CAO 2D : ligne, polyligne, rectangle, cercle, arc, texte, cotation, calques, accrochage, accrochage parallèle (même longueur, aligné), ortho, saisie des cotes, DXF/PDF/SVG |
@@ -148,6 +149,25 @@ L'application relit elle-même chaque code (jsQR, dans deux résolutions proches
 
 </details>
 
+<details id="récupération-de-données-openrecover">
+<summary><b>Récupération de données (OpenRecover)</b></summary>
+
+**Source :** dans l'application de bureau, tous les disques durs, SSD, clés USB et cartes mémoire avec leurs partitions, lettres de lecteur, SSD/HDD, bus et disque système ; en plus les images disque brutes (`.img`, `.dd`, `.raw`). Dans le navigateur uniquement des images, car le navigateur ne peut pas lire les disques.
+
+**Lecture seule :** chaque source est ouverte avec `O_RDONLY`, il n'existe aucune commande d'écriture pour les sources, rien n'est formaté, réparé ni modifié dans les partitions. Un secteur d'amorçage détruit n'est remplacé par sa copie de secours qu'à la lecture. Sous Windows, lire des disques exige des droits d'administrateur : sur demande, OpenRecover lance un petit assistant (`electron/recover-helper.cjs`) avec ces droits, qui peut seulement ouvrir et lire des disques ; le reste de l'application tourne sans droits d'administrateur. L'assistant se connecte via `127.0.0.1` avec une clé à usage unique et se ferme avec l'application. Sous Linux, il passe par `pkexec`.
+
+**Recherche rapide :** lit le système de fichiers lui-même : NTFS (MFT avec fixups, data runs, enregistrements d'extension, fichiers orphelins, $MFTMirr en secours), FAT12/16/32 (noms longs, dossiers supprimés, premier caractère perdu retrouvé grâce à la somme de contrôle LFN), exFAT (groupes d'entrées avec somme de contrôle, NoFatChain, fuseau horaire), ext2/3/4 (extents et listes de blocs, entrées supprimées dans l'espace libre des répertoires, anciennes copies d'inodes et de répertoires dans le journal). Les fichiers FAT/exFAT supprimés sans chaîne de clusters sont supposés contigus en sautant les clusters occupés, comme le fait The Sleuth Kit ; ils sont marqués ≈ « emplacement estimé ».
+
+**Recherche approfondie :** examine chaque secteur de 512 octets à la recherche d'en-têtes de fichiers (JPEG, PNG, GIF, BMP, WebP, HEIC, MP4/MOV, MKV/WebM, AVI, WAV, MP3, Ogg, PDF, ZIP, DOCX/XLSX/PPTX, ODT/ODS/ODP, EPUB, DOC/XLS/PPT, RTF, 7z, TAR, SQLite) et vérifie la structure complète de chaque trouvaille. En option, uniquement dans l'espace libre d'une partition. Elle peut être mise en pause et reprise ; l'avancement est enregistré toutes les 20 s et à la fin (`Daten/OpenRecover/Sitzungen`). Elle collecte aussi les secteurs d'amorçage et superblocs des partitions perdues.
+
+**État de chaque fichier :** *intact* (structure entièrement vérifiée), *partiel* (tronqué, trou, écrasé), *endommagé* (le contenu ne correspond pas), *non vérifié* (pas de contrôle pour ce type). Aucune probabilité de récupération n'est estimée. Des avertissements couvrent les SSD (TRIM : les blocs supprimés se lisent comme des zéros), le disque système, les supports amovibles (refuser le formatage ou la réparation), BitLocker/LUKS, les secteurs illisibles et les alertes SMART.
+
+**Récupérer** uniquement vers un autre disque physique : destination et source sont comparées par numéro de disque et numéro de série, l'espace libre est vérifié avant, les fichiers existants ne sont jamais écrasés. Chaque fichier est haché à l'écriture, puis relu et comparé sur la destination. Rapport en HTML, CSV et JSON avec SHA-256, origine et remarques. Si la destination est pleine, la récupération s'arrête, le fichier à moitié écrit est supprimé et tout ce qui a déjà été récupéré reste. **Créer une image** lit le disque une fois, remplit de zéros les secteurs illisibles et enregistre à côté une carte des erreurs avec SHA-256.
+
+Limites : pas de RAID/LVM/Storage Spaces, pas de systèmes de fichiers APFS/HFS+/ReFS (la recherche approfondie fonctionne), disques chiffrés seulement déverrouillés ; les disques en panne mécanique relèvent d'un laboratoire. La recherche approfondie ne trouve les fichiers fragmentés sans entrées du système de fichiers que jusqu'au premier trou.
+
+</details>
+
 <details>
 <summary><b>Les pages autonomes</b></summary>
 
@@ -189,6 +209,7 @@ Après `npm run build`, la version navigateur du dossier `dist/` peut être serv
 
 - **Dans le navigateur :** chaque fichier de test vers chaque format proposé, 168 vérifications, toutes réussies.
 - **Application de bureau** avec `npm test` : 49 vérifications, toutes réussies.
+- **Récupération de données** avec `npm run test:recover` : 153 vérifications sur des images créées sous Linux avec les vrais pilotes (NTFS via ntfs-3g, exFAT, FAT32, ext4 via le noyau, GPT, MBR, table de partitions effacée). Chaque fichier de test supprimé est retrouvé et, une fois récupéré, identique bit à bit (SHA-256) à l'original, y compris un fichier fragmenté en trois morceaux. En plus : fichiers tronqués, écrasés et endommagés bien classés, aucune trouvaille inventée dans des données aléatoires, recherche approfondie interrompue puis reprise identique à une recherche continue, enregistrements MFT et secteur d'amorçage détruits, erreurs de lecture, destination pleine, destination sur le même disque refusée, source inchangée. Rien n'est jamais écrit sur de vrais disques.
 - **Version portable**, copiée dans un autre dossier et lancée depuis là : tous les programmes, COLMAP et ffmpeg fonctionnent, les données vont dans `Daten`, les 13 vérifications du lanceur réussissent.
 
 <details>
@@ -231,6 +252,7 @@ Régénérer les fichiers de test : `npm run fixtures` (nécessite Python avec 
 - Écrire du DWG (lecture seulement) ; le test DWG demande un fichier à soi (`OS_DWG=…`), les plans de tiers ne font pas partie du projet
 - Le Lichtplaner dans le navigateur (il faut remplacer ouvrir/enregistrer/bibliothèque sans bureau)
 - Ouvrir des fichiers `.lpj` dans la suite par double-clic (fonctionne toujours avec le Lichtplaner autonome)
+- Récupération de données : disques directement seulement sous Windows et Linux (macOS : images) ; pas de lecteurs RAID, LVM ni APFS/HFS+/ReFS ; recréer les images de test demande Linux avec root (`tests/recover/make-images.sh`)
 
 ## Compiler soi-même
 
@@ -244,6 +266,7 @@ npm run dev        # version navigateur : http://localhost:5173
 npm run app        # application de bureau (lanceur)
 npm run dist       # version portable : release/OpenSuite/ et release/OpenSuite-Portable-<version>.zip
 npm test           # autotest de l'application de bureau (fenêtres invisibles)
+npm run test:recover # récupération de données sur images de test (Node, sans disques)
 ```
 
 L'application web est recompilée automatiquement à chaque push sur `main` (`.github/workflows/pages.yml`).
@@ -263,6 +286,7 @@ Après une modification du Lichtplaner : `npm run sync:lux`, puis `npm run dist
 src/suite/        lanceur (bibliothèque), design (clair/foncé), réglages, liste des programmes, aiguillage navigateur/bureau
 src/modules/      un dossier par programme intégré
   convert/engine/ image, media, docs, data, cad, model3d
+  recover/engine/ récupération de données : partitions, NTFS, FAT, exFAT, ext4, signatures (dans un web worker)
 programs/lux/     Lichtplaner fourni (issu de npm run sync:lux, pas dans git)
 electron/         lanceur et fenêtres de programme, dossier de données portable, ffmpeg, enregistrement, HTML → PDF
 scripts/          sync-lux (récupérer le Lichtplaner), make-portable (dossier USB et ZIP)

@@ -143,7 +143,7 @@ module.exports = (win, suite) => {
         calc: ['.calc', "document.querySelector('.calc-res')?.innerText.includes('A')"], pdf: ['.pdfe', 'true'], storage: ['.nas-lock', 'true'], cad: ['.cad-canvas', 'true'], circuit: ['.circ-svg', "!!document.querySelector('.circ-svg rect')"],
         board: ['.ph-svg', "document.querySelectorAll('.ph-hole').length === 4 && document.body.innerText.includes('Alle Prüfungen bestanden')"],
         route: ['.tp-svg', "document.querySelectorAll('.tp-bom tbody tr').length > 3"], site: ['.bs', "document.querySelectorAll('.bs-item').length > 0"],
-        knx: ['.kx', "document.querySelectorAll('.kx-w').length > 0"], trainer: ['.tn-empty', "document.body.innerText.includes('in Überarbeitung')"] };
+        knx: ['.kx', "document.querySelectorAll('.kx-w').length > 0"], recover: ['.rc-start', "document.body.innerText.includes('Abbild untersuchen')"], trainer: ['.tn-empty', "document.body.innerText.includes('in Überarbeitung')"] };
       for (const [id, [selector, extra]] of Object.entries(NEW)) {
         try {
           const w2 = suite.launch(id); await wait(w2.window); await new Promise((r) => setTimeout(r, id === 'system' ? 9000 : 2500));
@@ -369,6 +369,26 @@ module.exports = (win, suite) => {
             info: r.err || `${r.seconds} s auf ${r.device}, ${(t.match(/- \[ \]/g) || []).length} Pendenzen` });
         }
       } catch (e) { res.push({ fall: 'KI', ok: false, info: String(e.message || e) }); }
+      // Datenrettung: Abbild nur lesend öffnen, Bootsektor lesen, Bereich auf anderes Ziel retten, Bericht
+      try {
+        const rd = fs.mkdtempSync(path.join(os.tmpdir(), 'opensuite-rc-'));
+        const img = path.join(rd, 'disk.img'), dest = path.join(rd, 'ziel');
+        fs.writeFileSync(img, require('zlib').gunzipSync(fs.readFileSync(path.join(__dirname, '..', 'tests', 'recover', 'images', 'disk-gpt.img.gz'))));
+        fs.mkdirSync(dest);
+        const before = require('crypto').createHash('sha256').update(fs.readFileSync(img)).digest('hex');
+        const r = await win.webContents.executeJavaScript(`(async () => {
+          const R = window.opensuite.recover, h = await R('openImage', { path: ${JSON.stringify(img)} });
+          const boot = await R('read', { handle: h.handle, off: 1048576, len: 512 });
+          const sig = boot[510] === 0x55 && boot[511] === 0xaa && new TextDecoder().decode(boot.slice(82, 87));
+          const out = await R('recover', { handle: h.handle, dest: ${JSON.stringify(dest)}, job: 'st', files: [{ name: 'boot.bin', dir: 'Test', size: 512, runs: [[1048576, 512]], status: 'unchecked', notes: [] }] });
+          await R('close', { handle: h.handle });
+          return { size: h.size, sig, ok: out.ok === true, n: out.results && out.results[0].verified, root: out.root, err: out.errors };
+        })()`);
+        const after = require('crypto').createHash('sha256').update(fs.readFileSync(img)).digest('hex');
+        const rep = r.root && fs.existsSync(path.join(r.root, 'Bericht.html')) && fs.statSync(path.join(r.root, 'Test', 'boot.bin')).size === 512;
+        res.push({ fall: 'Datenrettung: Abbild lesen, auf anderes Ziel retten, Bericht', ok: r.sig === 'FAT32' && r.ok && r.n && rep && before === after, info: `${r.size} B, Bootsektor ${r.sig}, Quelle unverändert: ${before === after}${r.err ? ', ' + r.err.join(' ') : ''}` });
+        fs.rmSync(rd, { recursive: true, force: true });
+      } catch (e) { res.push({ fall: 'Datenrettung', ok: false, info: String(e.message || e) }); }
       // Daten sichern und wiederherstellen
       try {
         const bd = fs.mkdtempSync(path.join(os.tmpdir(), 'opensuite-bk-'));

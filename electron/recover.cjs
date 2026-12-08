@@ -197,7 +197,7 @@ async function copyFiles(job, src, opts = {}) {
     results.push(r);
   }
   const report = writeReport(root, job, results, stopped, fsx);
-  return { root, results, stopped, report, ok: results.filter((r) => r.path && !r.error).length, failed: results.filter((r) => r.error).length };
+  return { root, results, stopped, report, saved: results.filter((r) => r.path && !r.error).length, failed: results.filter((r) => r.error).length };
 }
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

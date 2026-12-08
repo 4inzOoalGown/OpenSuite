@@ -91,7 +91,7 @@ section('Dateien retten');
   const r = await rc.copyFiles({ dest, files }, src);
   const at = (p: string) => fs.readFileSync(path.join(r.root, p));
   const want = Buffer.concat([data.subarray(1000, 201000), data.subarray(3000000, 3100000)]);
-  ok(r.ok === 5 && !r.stopped, 'alle Dateien geschrieben', JSON.stringify(r.results.map((x: any) => x.error)));
+  ok(r.saved === 5 && !r.stopped, 'alle Dateien geschrieben', JSON.stringify(r.results.map((x: any) => x.error)));
   ok(sha(at(r.results[0].path)) === sha(want) && r.results[0].sha256 === sha(want) && r.results[0].verified, 'Inhalt und SHA-256 stimmen, Kontrolllesen bestanden');
   ok(sha(at(r.results[1].path)) === sha(Buffer.concat([data.subarray(0, 4096), Buffer.alloc(4096), data.subarray(8192, 9000)])), 'Lücken werden mit Nullen gefüllt');
   ok(at(r.results[2].path).toString() === 'hallo', 'kleine Datei aus dem Verzeichniseintrag');
@@ -105,13 +105,13 @@ section('Dateien retten');
   let written = 0;
   const full = { ...fs, writeSync: (fd: number, b: Buffer, o: number, l: number) => { if (written + l > 250000) throw Object.assign(new Error('voll'), { code: 'ENOSPC' }); written += l; return fs.writeSync(fd, b, o, l); } };
   const r4 = await rc.copyFiles({ dest, files: [files[2], files[0], files[1]] }, src, { fs: full });
-  ok(r4.stopped && /voll/.test(r4.stopped) && r4.ok === 1, 'volles Ziel: Rettung hält an', r4.stopped);
+  ok(r4.stopped && /voll/.test(r4.stopped) && r4.saved === 1, 'volles Ziel: Rettung hält an', r4.stopped);
   ok(!fs.readdirSync(r4.root).includes('Ordner') || fs.readdirSync(path.join(r4.root, 'Ordner/Unter')).length === 0, 'halbe Datei wird entfernt');
   ok(fs.existsSync(path.join(r4.root, 'klein.txt')), 'bereits gerettete Dateien bleiben');
 
   const signal = { aborted: false };
   const r5 = await rc.copyFiles({ dest, files: [files[0], files[1]] }, src, { signal, progress: () => { signal.aborted = true; } });
-  ok(r5.stopped === 'Abgebrochen.' && r5.ok === 0, 'Rettung lässt sich abbrechen');
+  ok(r5.stopped === 'Abgebrochen.' && r5.saved === 0, 'Rettung lässt sich abbrechen');
 
   const bad = await rc.copyFiles({ dest, files: [{ name: 'x', dir: '', size: 10, runs: [[data.length - 2, 10]], status: 'unchecked', notes: [] }] }, src);
   ok(bad.failed === 1 && /Ungültige Lage/.test(bad.results[0].error), 'Lage ausserhalb der Quelle wird abgelehnt');
