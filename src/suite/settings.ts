@@ -50,6 +50,9 @@ export function useSettings(): SuiteSettings {
 export function moduleSettings<T extends object>(id: string, defaults: T): T {
   return { ...defaults, ...((state.modules[id] as Partial<T>) || {}) };
 }
+export function storedModuleSettings<T>(id: string): Partial<T> | undefined {
+  try { return JSON.parse(localStorage.getItem(KEY) || '{}').modules?.[id]; } catch { return undefined; }
+}
 export function setModuleSettings<T extends object>(id: string, value: T) {
   setSettings({ modules: { ...state.modules, [id]: value } });
 }

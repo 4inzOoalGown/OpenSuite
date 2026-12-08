@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Icon } from '../../suite/icons';
 import { desktop } from '../../suite/platform';
-import { moduleSettings, setModuleSettings } from '../../suite/settings';
-import { lock, unlock, type Conn, type Locked } from './vault';
+import { moduleSettings, setModuleSettings, storedModuleSettings } from '../../suite/settings';
+import { create as createVault, open as openVault, relock, type Conn, type Locked } from './vault';
 import { dumpLocalStorage, restoreLocalStorage } from '../../suite/backup';
 
 interface Entry { name: string; path: string; dir: boolean; size: number; date: string }
@@ -28,7 +28,7 @@ export function parseDav(xml: string, baseUrl: string): Entry[] {
 export default function StorageModule() {
   const saved = moduleSettings<{ vault: Locked | null }>('storage', { vault: null });
   const [vault, setVault] = useState<Locked | null>(saved.vault);
-  const [pw, setPw] = useState<string | null>(null);
+  const [key, setKey] = useState<{ key: CryptoKey; salt: string } | null>(null);
   const [pwIn, setPwIn] = useState('');
   const [pw2, setPw2] = useState('');
   const [conns, setConns] = useState<Conn[]>([]);
@@ -47,18 +47,23 @@ export default function StorageModule() {
 
   if (!desktop) return <div className="card" style={{ padding: 20 }}><p className="muted" style={{ margin: 0 }}>NAS & Daten braucht die Desktop-App (Netzwerkzugriff und Netzlaufwerke).</p></div>;
 
-  async function persist(list: Conn[], password = pw!) {
-    const l = await lock(list, password);
+  const stored = () => storedModuleSettings<{ vault: Locked | null }>('storage')?.vault ?? vault;
+  async function persist(list: Conn[]) {
+    const cur = stored();
+    if (!key || (cur && cur.salt !== key.salt)) { setKey(null); setConns([]); setAct(null); setEntries(null); setVault(cur); setMsg('Der Tresor wurde inzwischen in einem anderen Fenster geändert. Bitte neu entsperren und die Änderung wiederholen.'); return; }
+    const l = await relock(list, key.key, key.salt);
     setVault(l); setModuleSettings('storage', { vault: l }); setConns(list);
   }
   async function open() {
     setMsg('');
-    try { setConns(await unlock(vault!, pwIn)); setPw(pwIn); setPwIn(''); } catch (e: any) { setMsg(err(e)); }
+    const cur = stored();
+    try { const o = await openVault(cur!, pwIn); setPwIn(''); setVault(cur); setConns(o.conns); setKey({ key: o.key, salt: o.salt }); } catch (e: any) { setPwIn(''); setMsg(err(e)); }
   }
   async function create() {
     if (pwIn.length < 6) return setMsg('Mindestens 6 Zeichen.');
     if (pwIn !== pw2) return setMsg('Die beiden Passwörter sind nicht gleich.');
-    setPw(pwIn); await persist([], pwIn); setPwIn(''); setPw2(''); setMsg('Tresor angelegt.');
+    const o = await createVault(pwIn); setPwIn(''); setPw2('');
+    setKey({ key: o.key, salt: o.salt }); setVault(o.locked); setModuleSettings('storage', { vault: o.locked }); setConns([]); setMsg('Tresor angelegt.');
   }
 
   async function list(c: Conn, rel: string) {
@@ -139,7 +144,7 @@ export default function StorageModule() {
   }
 
   // ---------- gesperrt / neu ----------
-  if (!pw) return (
+  if (!key) return (
     <div className="nas-lock card">
       <h2>{vault ? 'Tresor entsperren' : 'Tresor anlegen'}</h2>
       <p className="muted" style={{ margin: 0 }}>{vault ? 'Die NAS-Zugänge sind mit deinem Master-Passwort verschlüsselt.' : 'Lege ein Master-Passwort fest. Damit werden die NAS-Zugänge verschlüsselt auf dem Stick gespeichert. Geht der Stick verloren, sind sie ohne dieses Passwort nicht lesbar.'}</p>
@@ -154,7 +159,7 @@ export default function StorageModule() {
   return (
     <div className="nas">
       <aside className="card nas-side">
-        <div className="row" style={{ justifyContent: 'space-between' }}><h3>Verbindungen</h3><button className="btn sm ghost" onClick={() => { setPw(null); setConns([]); setAct(null); setEntries(null); }}>Sperren</button></div>
+        <div className="row" style={{ justifyContent: 'space-between' }}><h3>Verbindungen</h3><button className="btn sm ghost" onClick={() => { setKey(null); setConns([]); setAct(null); setEntries(null); }}>Sperren</button></div>
         {conns.map((c) => <button key={c.id} className={'item2' + (act?.id === c.id ? ' on' : '')} onClick={() => connect(c)}><Icon name={c.kind === 'webdav' ? 'storage' : 'folder'} /><span>{c.name}</span><small className="muted" style={{ marginLeft: 'auto' }}>{c.kind === 'webdav' ? 'WebDAV' : 'SMB'}</small></button>)}
         {!conns.length && <p className="muted" style={{ fontSize: 13, margin: 0 }}>Noch keine Verbindung.</p>}
         <div className="row"><button className="btn sm" onClick={() => setEdit({ ...NEW, id: Math.random().toString(36).slice(2) })}><Icon name="plus" />Neue Verbindung</button>
