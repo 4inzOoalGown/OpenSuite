@@ -26,6 +26,7 @@ jobs:
           cache: npm
       # ohne Installationsskripte: Electron und ffmpeg braucht die Web-Version nicht
       - run: npm ci --ignore-scripts
+      - run: npm run test:lab
       - run: npx vite build
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5

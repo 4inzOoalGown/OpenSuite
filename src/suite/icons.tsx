@@ -21,6 +21,7 @@ const P: Record<string, string> = {
   pdf: 'M7 3h7l5 5v13H7zM14 3v5h5M9.5 13h5M9.5 16.5h5',
   storage: 'M4 5h16v5H4zM4 14h16v5H4zM7.5 7.5h.01M7.5 16.5h.01',
   circuit: 'M4 12h4l2-4 4 8 2-4h4M2 12h2M20 12h2',
+  lab: 'M3 5h18v11H3zM6 13l2.5-5 3 6 2.5-4 2 3h2M9 20h6M12 16v4',
   calc: 'M6 3h12v18H6zM8.5 6.5h7v3h-7zM9 13h.01M12 13h.01M15 13h.01M9 16.5h.01M12 16.5h.01M15 16.5h.01',
   system: 'M3 4h18v12H3zM8 20h8M12 16v4M7 12l3-3 2 2 4-4',
   scan: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M12 7l5 3v5l-5 3-5-3v-5z',

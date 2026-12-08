@@ -145,6 +145,12 @@ export const MODULES: SuiteModule[] = [
     component: lazy(() => import('../modules/circuit/CircuitModule')),
   },
   {
+    id: 'lab', name: 'OpenLab', title: 'Elektroniklabor', icon: 'lab', group: 'Technik',
+    blurb: 'Virtuelles Elektroniklabor: Schaltungen zeichnen und mit echter Schaltungssimulation (DC, AC, Transient) messen. Oszilloskop, Multimeter, Bode-Plotter, Versuche mit Rechenweg.', hue: 190,
+    features: ['Schaltplan-Editor mit Bauteilbibliothek', 'DC-Arbeitspunkt, Frequenzgang, Zeitverlauf', 'Oszilloskop, Multimeter, Bode, Spektrum, Leistung', 'Versuche mit Rechnung und Vergleich, SPICE-Netzlisten'],
+    component: lazy(() => import('../modules/lab/LabModule')),
+  },
+  {
     id: 'knx', name: 'KNX-Studio', title: 'KNX-Studio', icon: 'knx', group: 'Technik',
     blurb: 'ETS-Projekt einlesen, Gruppenadressen planen, die Anlage über eine KNX-IP-Schnittstelle bedienen und mitlesen. Mit Simulation ohne Anlage.', hue: 140,
     features: ['ETS-Projekt (.knxproj) und CSV lesen', 'Gruppenadressen bearbeiten, Export für die ETS', 'Bedienen: Licht, Dimmer, Storen, Szenen', 'Gruppenmonitor, Simulation'],

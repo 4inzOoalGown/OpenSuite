@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
+    "test:lab": "node --test \"tests/lab/*.test.ts\"",
     "build": "vite build",
     "preview": "vite preview",
     "app": "vite build && electron .",
