@@ -6,7 +6,7 @@ export interface SymState { glow?: number; on?: boolean; blown?: boolean; rpm?: 
 
 export const BOX: Record<string, [number, number, number, number]> = {
   gnd: [-12, -2, 12, 18], label: [-4, -10, 60, 10],
-  vdc: [-16, -30, 16, 30], battery: [-16, -30, 16, 30], vac: [-16, -30, 16, 30], fgen: [-18, -30, 18, 30], psu: [-18, -30, 18, 30], idc: [-16, -30, 16, 30],
+  vdc: [-16, -30, 16, 30], vpulse: [-16, -30, 16, 30], vcvs: [-30, -30, 30, 30], battery: [-16, -30, 16, 30], vac: [-16, -30, 16, 30], fgen: [-18, -30, 18, 30], psu: [-18, -30, 18, 30], idc: [-16, -30, 16, 30],
   R: [-30, -8, 30, 8], pot: [-30, -20, 30, 10], C: [-30, -12, 30, 12], L: [-30, -10, 30, 8], xfmr: [-30, -24, 30, 24],
   D: [-30, -10, 30, 10], Z: [-30, -10, 30, 10], LED: [-30, -16, 30, 10],
   npn: [-30, -30, 16, 30], pnp: [-30, -30, 16, 30], nmos: [-30, -30, 16, 30], pmos: [-30, -30, 16, 30],
@@ -30,6 +30,8 @@ export function Sym({ type, p, st = {} }: { type: string; p: Record<string, PVal
     case 'battery': return <>{L(0, -30, 0, -4)}{L(0, 4, 0, 30)}{L(-14, -4, 14, -4)}<line x1="-7" y1="4" x2="7" y2="4" strokeWidth="5" />{L(10, -14, 16, -14)}{L(13, -17, 13, -11)}</>;
     case 'vac': return <>{vlead(14)}<circle r="14" /><path d="M-8 0 C-5 -9 -2 -9 0 0 S5 9 8 0" /></>;
     case 'fgen': return <>{vlead(14)}<rect x="-16" y="-14" width="32" height="28" rx="3" />{p.form === 'rechteck' || p.form === 'puls' ? <path d="M-10 5 V-5 H0 V5 H10 V-5" /> : p.form === 'dreieck' ? <path d="M-10 5 L-5 -5 L0 5 L5 -5 L10 5" /> : <path d="M-10 0 C-7 -10 -3 -10 0 0 S7 10 10 0" />}</>;
+    case 'vpulse': return <>{vlead(14)}<circle r="14" /><path d="M-8 5 H-3 V-5 H3 V5 H8" /></>;
+    case 'vcvs': return <>{L(-30, -10, -18, -10)}{L(-30, 10, -18, 10)}{L(30, -30, 30, -14)}{L(30, 14, 30, 30)}<path d="M30 -14 L44 0 L30 14 L16 0 Z" />{L(27, -6, 33, -6)}{L(30, -9, 30, -3)}{L(27, 6, 33, 6)}<text x="-16" y="-7" className="tiny">+</text><text x="-16" y="13" className="tiny">−</text><path d="M-18 -10 V10" className="thin" /></>;
     case 'idc': return <>{vlead(14)}<circle r="14" />{L(0, 9, 0, -9)}<path d="M-4 -4 L0 -10 L4 -4" /></>;
     case 'R': return <>{leads(15)}<rect x="-15" y="-6" width="30" height="12" /></>;
     case 'pot': return <>{leads(15)}<rect x="-15" y="-6" width="30" height="12" />{L(0, -20, 0, -7)}<path d="M-4 -12 L0 -7 L4 -12" /></>;

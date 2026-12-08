@@ -41,3 +41,10 @@ export function fmtInput(v: number): string {
 
 export const SEQ125 = (() => { const out: number[] = []; for (let e = -9; e <= 3; e++) for (const m of [1, 2, 5]) out.push(m * 10 ** e); return out; })();
 export const nearest125 = (x: number) => SEQ125.find((v) => v >= x * 0.999) ?? SEQ125[SEQ125.length - 1];
+
+export function fmtPct(frac: number): string {
+  if (!Number.isFinite(frac)) return '–';
+  const v = frac * 100;
+  if (Math.abs(v) < 1e-4) return '< 0,0001 %';
+  return `${(+v.toPrecision(3)).toLocaleString(LOCALE, { maximumFractionDigits: 4 })} %`;
+}

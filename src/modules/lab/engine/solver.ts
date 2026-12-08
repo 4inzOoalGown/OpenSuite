@@ -1,7 +1,7 @@
 import { Singular, solveComplex, solveReal } from './linalg.ts';
 import { checkTopology } from './topology.ts';
 import { breakpoints, srcAc, srcAt } from './waves.ts';
-import { DEFAULT_OPTIONS, SimError, type AcResult, type Analysis, type Diagnostic, type El, type ElOp, type Netlist, type OpResult, type Options, type Result, type TranResult } from './types.ts';
+import { DEFAULT_OPTIONS, SimError, type AcResult, type Analysis, type Diagnostic, type El, type ElOp, type Netlist, type OpResult, type Options, type Result, type TranEvent, type TranResult } from './types.ts';
 
 const Q = 1.602176634e-19, KB = 1.380649e-23;
 const ROPEN = 1e9;
@@ -390,18 +390,18 @@ function opSolve(cmp: Compiled, t: number | null, diags: Diagnostic[]): { x: Flo
   return r;
 }
 
-function discrete(cmp: Compiled, x: Float64Array, c: Ctx, events: { t: number; text: string }[] | null): boolean {
+function discrete(cmp: Compiled, x: Float64Array, c: Ctx, events: TranEvent[] | null): boolean {
   let changed = false;
   for (const d of cmp.devs) {
     const e = d.el, st = d.st;
     if (e.t === 'RELAY') {
       const i = Math.abs(x[d.br]);
-      if (!st.on && i >= e.ipull) { st.on = true; changed = true; events?.push({ t: c.t ?? 0, text: `${e.name} zieht an (${fmtA(i)})` }); }
-      else if (st.on && i < e.idrop) { st.on = false; changed = true; events?.push({ t: c.t ?? 0, text: `${e.name} fällt ab (${fmtA(i)})` }); }
+      if (!st.on && i >= e.ipull) { st.on = true; changed = true; events?.push({ t: c.t ?? 0, text: `${e.name} zieht an (${fmtA(i)})`, el: e.name, set: { on: true } }); }
+      else if (st.on && i < e.idrop) { st.on = false; changed = true; events?.push({ t: c.t ?? 0, text: `${e.name} fällt ab (${fmtA(i)})`, el: e.name, set: { on: false } }); }
     } else if (e.t === 'PSU') {
       const i = -x[d.br], v = V(x, d.nd[0]) - V(x, d.nd[1]);
-      if (!st.cc && i > e.ilim * (1 + 1e-6)) { st.cc = true; changed = true; events?.push({ t: c.t ?? 0, text: `${e.name}: Strombegrenzung aktiv` }); }
-      else if (st.cc && v > e.v * (1 + 1e-6)) { st.cc = false; changed = true; events?.push({ t: c.t ?? 0, text: `${e.name}: Konstantspannung` }); }
+      if (!st.cc && i > e.ilim * (1 + 1e-6)) { st.cc = true; changed = true; events?.push({ t: c.t ?? 0, text: `${e.name}: Strombegrenzung aktiv`, el: e.name, set: { cc: true } }); }
+      else if (st.cc && v > e.v * (1 + 1e-6)) { st.cc = false; changed = true; events?.push({ t: c.t ?? 0, text: `${e.name}: Konstantspannung`, el: e.name, set: { cc: false } }); }
     }
   }
   return changed;
@@ -451,7 +451,7 @@ export function tranAnalysis(nl: Netlist, an: Extract<Analysis, { kind: 'tran' }
   if (tstop / tstep > 2e5) throw new SimError('toomany', `Zu viele Zeitschritte (${Math.round(tstop / tstep)}). Höchstens 200 000: Schrittweite vergrössern.`);
   const diags = preflight(nl, uic);
   const cmp = compile(nl, opt);
-  const events: { t: number; text: string }[] = [];
+  const events: TranEvent[] = [];
   let x: Float64Array;
   const c = makeCtx(cmp, new Float64Array(cmp.size));
   if (!uic) {
@@ -465,8 +465,8 @@ export function tranAnalysis(nl: Netlist, an: Extract<Analysis, { kind: 'tran' }
   }
   const T: number[] = [];
   const NV: number[][] = cmp.nodes.map(() => []);
-  const EI: Record<string, number[][]> = {}, EP: Record<string, number[]> = {};
-  for (const d of cmp.devs) { EI[d.el.name] = d.el.n.map(() => []); EP[d.el.name] = []; }
+  const EI: Record<string, number[][]> = {}, EP: Record<string, number[]> = {}, RPM: Record<string, number[]> = {};
+  for (const d of cmp.devs) { EI[d.el.name] = d.el.n.map(() => []); EP[d.el.name] = []; if (d.el.t === 'DCM') RPM[d.el.name] = []; }
   const record = (t: number, xx: Float64Array, cc: Ctx) => {
     T.push(t);
     for (let i = 0; i < cmp.nn; i++) NV[i].push(xx[i]);
@@ -476,6 +476,7 @@ export function tranAnalysis(nl: Netlist, an: Extract<Analysis, { kind: 'tran' }
       let p = 0;
       for (let k = 0; k < ii.length; k++) { arr[k].push(ii[k]); p += ii[k] * V(xx, d.nd[k]); }
       EP[d.el.name].push(p);
+      if (d.el.t === 'DCM') RPM[d.el.name].push(xx[d.br + 1] * 60 / (2 * Math.PI));
     }
   };
   c.dc = true; c.t = 0; c.x = x;
@@ -517,7 +518,7 @@ export function tranAnalysis(nl: Netlist, an: Extract<Analysis, { kind: 'tran' }
   const nodes: Record<string, Float64Array> = { '0': new Float64Array(T.length) };
   cmp.nodes.forEach((nm, i) => { nodes[nm] = Float64Array.from(NV[i]); });
   const els: TranResult['els'] = {};
-  for (const d of cmp.devs) els[d.el.name] = { i: EI[d.el.name].map((a) => Float64Array.from(a)), p: Float64Array.from(EP[d.el.name]) };
+  for (const d of cmp.devs) els[d.el.name] = { i: EI[d.el.name].map((a) => Float64Array.from(a)), p: Float64Array.from(EP[d.el.name]), ...(RPM[d.el.name] ? { rpm: Float64Array.from(RPM[d.el.name]) } : {}) };
   for (const ev of events) diags.push({ level: 'info', code: 'event', text: `t = ${ev.t.toExponential(3)} s: ${ev.text}` });
   return { ok: true, kind: 'tran', t: Float64Array.from(T), nodes, els, events, diags, steps, rejected };
 }
@@ -535,7 +536,7 @@ function initHist(d: Dev, x: Float64Array | null, uic: boolean) {
   }
 }
 
-function accept(d: Dev, x: Float64Array, c: Ctx, events: { t: number; text: string }[]) {
+function accept(d: Dev, x: Float64Array, c: Ctx, events: TranEvent[]) {
   const e = d.el, st = d.st, k = d.br;
   switch (e.t) {
     case 'C': { const v = V(x, d.nd[0]) - V(x, d.nd[1]); const [al, be] = coef(c, st.v, st.d); st.d = al * v + be; st.v = v; break; }
@@ -552,7 +553,7 @@ function accept(d: Dev, x: Float64Array, c: Ctx, events: { t: number; text: stri
       if (st.blown) break;
       const i = (V(x, d.nd[0]) - V(x, d.nd[1])) / e.r;
       st.e = (st.e ?? 0) + i * i * c.h;
-      if (st.e >= e.i2t) { st.blown = true; st.justBlown = true; events.push({ t: c.t ?? 0, text: `${e.name} schmilzt (I²t = ${st.e.toPrecision(3)} A²s erreicht)` }); }
+      if (st.e >= e.i2t) { st.blown = true; st.justBlown = true; events.push({ t: c.t ?? 0, text: `${e.name} schmilzt (I²t = ${st.e.toPrecision(3)} A²s erreicht)`, el: e.name, set: { blown: true } }); }
       break;
     }
   }

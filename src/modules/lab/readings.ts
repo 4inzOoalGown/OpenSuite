@@ -122,3 +122,29 @@ export function ohmmeter(pr: Project, plus: string, minus: string) {
   els.push({ t: 'I', name: '__Ohm', n: [ren(minus), ren(plus)], src: { dc: 1e-3 } });
   return { nl: { title: 'Ohmmeter', els }, plus: ren(plus), minus: ren(minus) };
 }
+
+export function partState(sim: Sim | null, part: Part, idx: number): { on?: boolean; blown?: boolean; cc?: boolean; rpm?: number; glow?: number } {
+  const out: { on?: boolean; blown?: boolean; cc?: boolean; rpm?: number; glow?: number } = {};
+  if (part.type === 'switch') out.on = !!part.p.on;
+  if (!sim || !sim.res.ok) return out;
+  const r = sim.res;
+  const els = [...sim.conn.elOwner].filter(([, o]) => o.part === part.id).map(([n]) => n);
+  if (isTran(r)) {
+    const k = Math.min(idx, r.t.length - 1), t = r.t[k];
+    for (const ev of r.events) if (ev.t <= t && ev.el && els.includes(ev.el) && ev.set) Object.assign(out, ev.set);
+    for (const n of els) { const rpm = r.els[n]?.rpm; if (rpm) out.rpm = rpm[k]; }
+  } else {
+    const op = isOp(r) ? r : isAc(r) ? r.op : null;
+    for (const n of els) Object.assign(out, op?.els[n]?.state || {});
+  }
+  if (part.type === 'switch') out.on = !!part.p.on;
+  if (part.type === 'LED' || part.type === 'lamp') {
+    const o = partOp(sim, part, idx);
+    if (o) out.glow = part.type === 'LED' ? Math.max(0, o.i[0]) / Number(part.p.imax || 0.02) : Math.abs(o.p) / Number(part.p.pn || 1);
+  }
+  return out;
+}
+
+export function geomKey(pr: Project): string {
+  return pr.parts.map((p) => `${p.id}:${p.type}:${p.x},${p.y},${p.rot},${p.flip ? 1 : 0}:${p.type === 'label' ? p.p.net : ''}`).join('|') + '#' + pr.wires.map((w) => `${w.x1},${w.y1},${w.x2},${w.y2}`).join('|');
+}

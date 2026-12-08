@@ -46,9 +46,10 @@ export interface Diagnostic { level: 'error' | 'warning' | 'info'; code: string;
 export interface ElOp { i: number[]; v: number[]; p: number; state?: Record<string, number | string | boolean> }
 
 export interface OpResult { ok: true; kind: 'op'; nodes: Record<Node, number>; els: Record<string, ElOp>; iterations: number; diags: Diagnostic[] }
+export interface TranEvent { t: number; text: string; el?: string; set?: Record<string, boolean> }
 export interface TranResult {
   ok: true; kind: 'tran'; t: Float64Array; nodes: Record<Node, Float64Array>;
-  els: Record<string, { i: Float64Array[]; p: Float64Array }>; events: { t: number; text: string }[]; diags: Diagnostic[]; steps: number; rejected: number;
+  els: Record<string, { i: Float64Array[]; p: Float64Array; rpm?: Float64Array }>; events: TranEvent[]; diags: Diagnostic[]; steps: number; rejected: number;
 }
 export interface AcResult { ok: true; kind: 'ac'; f: Float64Array; nodes: Record<Node, { re: Float64Array; im: Float64Array }>; els: Record<string, { re: Float64Array[]; im: Float64Array[] }>; op: OpResult; diags: Diagnostic[] }
 export interface Failure { ok: false; kind: Analysis['kind']; error: string; code: string; diags: Diagnostic[] }
