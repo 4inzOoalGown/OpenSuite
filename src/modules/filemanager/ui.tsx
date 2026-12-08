@@ -99,6 +99,21 @@ export function VirtualList<T>({ items, rowHeight, render, keyOf, onKeyDown, cla
   );
 }
 
+export function useWindow(count: number, rowH: number, over = 12) {
+  const [el, setEl] = useState<HTMLDivElement | null>(null);
+  const [top, setTop] = useState(0);
+  const [h, setH] = useState(600);
+  useLayoutEffect(() => {
+    if (!el) return;
+    const ro = new ResizeObserver(() => setH(el.clientHeight));
+    ro.observe(el); setH(el.clientHeight);
+    return () => ro.disconnect();
+  }, [el]);
+  const first = Math.max(0, Math.floor(top / rowH) - over), last = Math.min(count, Math.ceil((top + h) / rowH) + over);
+  return { ref: setEl, onScroll: (e: React.UIEvent<HTMLElement>) => setTop(e.currentTarget.scrollTop), first, last, before: first * rowH, after: Math.max(0, count - last) * rowH };
+}
+export const PadRow = ({ h, cols }: { h: number; cols: number }) => (h > 0 ? <tr className="of-pad" aria-hidden="true"><td colSpan={cols} style={{ height: h, padding: 0, border: 0 }} /></tr> : null);
+
 export interface MenuItem { label?: string; icon?: string; key?: string; run?: () => void; disabled?: boolean; danger?: boolean; sep?: boolean; sub?: MenuItem[] }
 export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; items: MenuItem[]; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);

@@ -225,8 +225,13 @@ td .of-pbar div{height:100%;background:var(--accent)}
 .of-tm .lbl small{font-weight:400;margin-left:5px}
 .of-tip{position:fixed;z-index:300;background:var(--ink);color:var(--bg);padding:6px 9px;border-radius:4px;font-size:12px;pointer-events:none;max-width:300px}
 
-.of-dupes{padding:6px}
-.of-dgroup{padding:6px 4px;border-bottom:1px solid var(--line2)}
+.of-dupes{padding:0 6px}
+.of-dhead{height:28px;display:flex;align-items:flex-end;padding:0 4px 3px;border-top:1px solid var(--line2);box-sizing:border-box}
+.of-dupes .of-drow{height:28px;box-sizing:border-box}
+.of-vt{table-layout:fixed}
+.of-vt tbody tr:not(.of-pad){height:28px}
+.of-vt td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
+.of-diff .d{height:18px}
 .of-drow{display:grid;grid-template-columns:auto minmax(0,1fr) 130px auto;align-items:center;gap:8px;padding:1px 4px;border-radius:3px;font-size:12.5px}
 .of-drow.on{background:color-mix(in srgb,var(--bad) 14%,transparent)}
 .of-drow .of-pathcell{max-width:none;width:auto}

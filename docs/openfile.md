@@ -77,7 +77,8 @@ Ziehen mit der Maus: auf dem gleichen Laufwerk wird verschoben, sonst kopiert (w
 - Verknüpfungen und Junctions werden nie rekursiv verfolgt: Kopieren legt die Verknüpfung neu an, Löschen löscht nur die Verknüpfung, Analyse und Suche zählen sie nicht doppelt und laufen nicht im Kreis.
 - Laufwerkswurzeln lassen sich nicht löschen. Endgültiges Löschen braucht immer eine Bestätigung.
 - Markdown wird in einem abgeschotteten Rahmen ohne Skripte angezeigt.
-- Zugangsdaten werden nie im Klartext gespeichert (WebDAV/SMB im Tresor, SFTP ohne Passwort).
+- Zugangsdaten werden nie im Klartext gespeichert (WebDAV/SMB im Tresor, SFTP ohne Passwort). Nach dem Entsperren behält OpenFile nur den abgeleiteten, nicht auslesbaren Schlüssel, nicht das Master-Passwort.
+- Audio und Video werden für die Vorschau gestreamt statt ganz eingelesen: über einen Server nur auf 127.0.0.1, mit einem zufälligen Einmal-Schlüssel pro Datei, der beim Wechsel der Auswahl verfällt.
 
 ## Browser-Version
 
@@ -87,13 +88,14 @@ Nur in der Desktop-App: Laufwerke und Benutzerordner, Papierkorb und Rückgängi
 
 ## Geprüft
 
-`node --test tests/filemanager/*.test.cjs` (16 Tests) und `node --experimental-strip-types --test tests/filemanager/logic.test.mts` (6 Tests), dazu `xvfb-run -a node tests/filemanager/e2e.electron.cjs` in der echten Desktop-App (20 Schritte). Gemessen unter Linux in einer VM ohne Grafikkarte:
+`node --test tests/filemanager/*.test.cjs` (17 Tests) und `node --experimental-strip-types --test tests/filemanager/logic.test.mts` (6 Tests), dazu `xvfb-run -a node tests/filemanager/e2e.electron.cjs` in der echten Desktop-App (22 Schritte). Gemessen unter Linux in einer VM ohne Grafikkarte:
 
 | Was | Ergebnis |
 |---|---|
 | Ordner mit 100 000 Dateien lesen (Worker) | 304–338 ms, 20 Teile, Speicherzuwachs 2 MB |
 | … bis alle 100 000 in der Liste stehen (Oberfläche) | 875–950 ms |
 | Zeilen im DOM bei 100 000 Einträgen | 34 |
+| Ordnervergleich mit 100 000 Zeilen | 2,2 s, 31 Zeilen im DOM |
 | Ans Ende springen / alles wählen / filtern / umsortieren | 28 ms / 35 ms / 129 ms / 99 ms |
 | JS-Speicher des Fensters mit 100 000 Einträgen | 52 MB |
 | 1 GB kopieren, mittendrin abbrechen | keine Reste im Ziel |
@@ -137,6 +139,7 @@ electron/filemanager/      Hauptprozess
   worker.cjs               Auflisten, Analyse, Suche, Duplikate, Vergleiche, Prüfsummen, Index (Worker-Thread)
   zip.cjs, archive.cjs     ZIP lesen/schreiben, 7z/TAR über 7-Zip oder tar
   remote.cjs               WebDAV- und SFTP-Übertragungen, Verbindungsprüfung
+  media.cjs                Audio/Video-Stream für die Vorschau (nur 127.0.0.1, mit Schlüssel)
 tests/filemanager/         Tests
 ```
 

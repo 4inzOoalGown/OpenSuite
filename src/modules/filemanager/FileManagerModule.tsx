@@ -24,6 +24,7 @@ interface Saved {
 }
 const START: Loc = hasFm ? HOME : { kind: 'browser', path: '/' };
 const DEFAULTS: Saved = { panes: [{ tabs: [{ loc: START, sort: 'name', desc: false, view: 'details' }], active: 0 }, { tabs: [{ loc: START, sort: 'name', desc: false, view: 'details' }], active: 0 }], activePane: 0, dual: true, showHidden: false, preview: true, previewW: 340, sideW: 210, favorites: [], recent: [], sftp: [], verify: false, searchQ: SEARCH_DEFAULTS };
+const MEDIA_EXT = /\.(mp3|wav|ogg|oga|opus|flac|m4a|aac|weba|mp4|m4v|webm|mkv|mov|ogv)$/i;
 const ARCHIVE_EXT = /\.(zip|7z|tar|tgz|tbz2|txz|gz|bz2|xz|rar|jar|cab|iso)$/i;
 const okLoc = (l: Loc) => (hasFm ? l.kind !== 'browser' : l.kind === 'browser') && l.kind !== 'search';
 
@@ -805,6 +806,10 @@ export default function FileManagerModule() {
       const local = isLocalish(fLoc);
       setPv({ entry: { ...e, where: e.where || (fLoc.kind === 'archive' ? `${fLoc.path} › ${e.path}` : fLoc.kind === 'dav' || fLoc.kind === 'sftp' ? `${connName(fLoc.conn || '')}:${e.path}` : e.path) }, where: locKey(fLoc),
         read: (max) => readEntry(fLoc)(e, max) as Promise<{ data: Uint8Array; size: number; truncated: boolean }>,
+        media: e.dir || !MEDIA_EXT.test(e.name) ? undefined
+          : local && hasFm ? () => fm.mediaUrl(e.path).then((url) => ({ url, drop: () => { fm.mediaDrop(url).catch(() => {}); } }))
+          : fLoc.kind === 'browser' ? () => browserFile(e.path).then((f) => { const url = URL.createObjectURL(f); return { url, drop: () => URL.revokeObjectURL(url) }; })
+          : undefined,
         listArchive: local && hasFm && ARCHIVE_EXT.test(e.name) ? () => fm.archiveList(e.path).then((r) => r.entries) : undefined });
     }, 140);
     return () => clearTimeout(t);

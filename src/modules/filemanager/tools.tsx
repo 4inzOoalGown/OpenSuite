@@ -2,8 +2,8 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { I } from './icons';
 import { cleanErr, fm, hasFm, runJob, type HistItem } from './api';
-import { baseName, decodeText, diffLines, extOf, formatDate, formatSize, joinPath, looksBinary, parentPath, parseChecksumFile, planRename, RENAME_DEFAULTS, squarify, type Entry, type RenameOpts } from './logic';
-import { confirmDlg, Modal, Progress, promptDlg } from './ui';
+import { baseName, decodeText, diffLines, type DiffOp, extOf, formatDate, formatSize, joinPath, looksBinary, parentPath, parseChecksumFile, planRename, RENAME_DEFAULTS, squarify, type Entry, type RenameOpts } from './logic';
+import { confirmDlg, Modal, PadRow, Progress, promptDlg, useWindow } from './ui';
 
 export interface ToolEnv { open: (path: string) => void; reveal: (path: string) => void; refresh: () => void; note: (msg: string, bad?: boolean) => void }
 
@@ -122,11 +122,25 @@ const InnerMap = memo(function InnerMap({ node, w, h }: { node: TNode; w: number
   return <>{rects.map((r) => <i key={r.item.path + r.item.name} style={{ left: r.x, top: r.y, width: Math.max(0, r.w - 1), height: Math.max(0, r.h - 1), background: r.item.file ? `hsl(${hueOf(r.item)} 40% 66%)` : undefined }} />)}</>;
 });
 
-function SelTable({ rows, head, sel, toggle, setSel, onOpen }: { rows: { key: string; cells: string[] }[]; head: string[]; sel: Set<string>; toggle: (k: string) => void; setSel: (s: Set<string>) => void; onOpen: (k: string) => void }) {
+const ROW = 28;
+
+function DiffView({ ops }: { ops: DiffOp[] }) {
+  const w = useWindow(ops.length, 18, 30);
   return (
-    <div className="of-scroll">
-      <table className="tbl2 of-sel"><thead><tr><th><input type="checkbox" aria-label="Alle wählen" checked={!!rows.length && sel.size === rows.length} onChange={(e) => setSel(new Set(e.target.checked ? rows.map((r) => r.key) : []))} /></th>{head.map((h) => <th key={h}>{h}</th>)}</tr></thead>
-        <tbody>{rows.map((r) => <tr key={r.key} className={sel.has(r.key) ? 'on' : ''} onDoubleClick={() => onOpen(r.key)}><td><input type="checkbox" aria-label="Wählen" checked={sel.has(r.key)} onChange={() => toggle(r.key)} /></td>{r.cells.map((c, i) => <td key={i} className={i === 0 ? 'of-pathcell' : ''} title={i === 0 ? c : undefined}>{c}</td>)}</tr>)}</tbody>
+    <div className="of-diff" ref={w.ref} onScroll={w.onScroll}>
+      <div style={{ height: w.before }} />
+      {ops.slice(w.first, w.last).map((o, k) => <div key={w.first + k} className={'d' + (o.t === '+' ? ' add' : o.t === '-' ? ' del' : '')}><span className="ln">{o.a ?? ''}</span><span className="ln">{o.b ?? ''}</span><span className="m">{o.t === '=' ? ' ' : o.t}</span><span>{o.text || ' '}</span></div>)}
+      <div style={{ height: w.after }} />
+    </div>
+  );
+}
+
+function SelTable({ rows, head, sel, toggle, setSel, onOpen }: { rows: { key: string; cells: string[] }[]; head: string[]; sel: Set<string>; toggle: (k: string) => void; setSel: (s: Set<string>) => void; onOpen: (k: string) => void }) {
+  const w = useWindow(rows.length, ROW);
+  return (
+    <div className="of-scroll" ref={w.ref} onScroll={w.onScroll}>
+      <table className="tbl2 of-sel of-vt"><colgroup><col style={{ width: 30 }} /><col />{head.slice(1).map((h) => <col key={h} style={{ width: 150 }} />)}</colgroup><thead><tr><th><input type="checkbox" aria-label="Alle wählen" checked={!!rows.length && sel.size === rows.length} onChange={(e) => setSel(new Set(e.target.checked ? rows.map((r) => r.key) : []))} /></th>{head.map((h) => <th key={h}>{h}</th>)}</tr></thead>
+        <tbody><PadRow h={w.before} cols={head.length + 1} />{rows.slice(w.first, w.last).map((r) => <tr key={r.key} className={sel.has(r.key) ? 'on' : ''} onDoubleClick={() => onOpen(r.key)}><td><input type="checkbox" aria-label="Wählen" checked={sel.has(r.key)} onChange={() => toggle(r.key)} /></td>{r.cells.map((c, i) => <td key={i} className={i === 0 ? 'of-pathcell' : ''} title={i === 0 ? c : undefined}>{c}</td>)}</tr>)}<PadRow h={w.after} cols={head.length + 1} /></tbody>
       </table>
       {!rows.length && <p className="empty">Nichts gefunden.</p>}
     </div>
@@ -140,6 +154,9 @@ export function DupesTool({ roots, env, onClose }: { roots: string[]; env: ToolE
   const job = useJob<{ groups: { size: number; hash: string; files: { path: string; mtime: number }[] }[]; wasted: number; count: number; files: number; errors: any[]; errorCount: number }>('dupes', { roots, minSize: Math.max(1, minKb * 1024) }, [started], started > 0);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const groups = job.res?.groups || [];
+  type G = (typeof groups)[number];
+  const flat = useMemo(() => { const out: { g?: G; f?: G['files'][number] }[] = []; for (const g of groups) { out.push({ g }); for (const f of g.files) out.push({ f }); } return out; }, [job.res]);
+  const dw = useWindow(flat.length, ROW);
   const auto = (keep: 'neu' | 'alt') => {
     const s = new Set<string>();
     for (const g of groups) {
@@ -160,14 +177,12 @@ export function DupesTool({ roots, env, onClose }: { roots: string[]; env: ToolE
       {job.res && <>
         <div className="row of-sum"><b>{groups.length} Gruppen</b><span className="muted">{formatSize(job.res.wasted)} doppelt belegt · {job.res.files.toLocaleString('de-CH')} Dateien geprüft · {(job.res.ms / 1000).toFixed(1)} s</span>
           <span style={{ marginLeft: 'auto' }} /><button className="btn sm" onClick={() => auto('neu')}>Alle ausser neueste wählen</button><button className="btn sm" onClick={() => auto('alt')}>Alle ausser älteste wählen</button><button className="btn sm" onClick={() => setSel(new Set())}>Auswahl leeren</button></div>
-        <div className="of-scroll of-dupes">
-          {groups.slice(0, 2000).map((g) => (
-            <div key={g.hash} className="of-dgroup">
-              <div className="muted of-small">{g.files.length} × {formatSize(g.size)} · <code title="SHA-256">{g.hash.slice(0, 16)}…</code></div>
-              {g.files.map((f) => <label key={f.path} className={'of-drow' + (sel.has(f.path) ? ' on' : '')}><input type="checkbox" checked={sel.has(f.path)} onChange={() => setSel((s) => { const n = new Set(s); n.has(f.path) ? n.delete(f.path) : n.add(f.path); return n; })} /><span className="of-pathcell" title={f.path}>{f.path}</span><span className="muted">{formatDate(f.mtime)}</span><button className="btn ghost sm" title="Im Dateimanager zeigen" onClick={(e) => { e.preventDefault(); env.reveal(f.path); onClose(); }}><I name="open" /></button></label>)}
-            </div>
-          ))}
-          {groups.length > 2000 && <p className="muted">… {groups.length - 2000} weitere Gruppen</p>}
+        <div className="of-scroll of-dupes" ref={dw.ref} onScroll={dw.onScroll}>
+          <div style={{ height: dw.before }} />
+          {flat.slice(dw.first, dw.last).map((x) => x.g ? (
+            <div key={'g' + x.g.hash} className="of-dhead muted of-small">{x.g.files.length} × {formatSize(x.g.size)} · <code title="SHA-256">{x.g.hash.slice(0, 16)}…</code></div>
+          ) : ((f) => <label key={f.path} className={'of-drow' + (sel.has(f.path) ? ' on' : '')}><input type="checkbox" checked={sel.has(f.path)} onChange={() => setSel((s) => { const n = new Set(s); n.has(f.path) ? n.delete(f.path) : n.add(f.path); return n; })} /><span className="of-pathcell" title={f.path}>{f.path}</span><span className="muted">{formatDate(f.mtime)}</span><button className="btn ghost sm" title="Im Dateimanager zeigen" onClick={(e) => { e.preventDefault(); env.reveal(f.path); onClose(); }}><I name="open" /></button></label>)(x.f!))}
+          <div style={{ height: dw.after }} />
           {!groups.length && <p className="empty">Keine doppelten Dateien gefunden.</p>}
         </div>
         <div className="row">
@@ -187,7 +202,8 @@ export function CompareTool({ left, right, sep, env, onClose }: { left: string; 
   const job = useJob<{ rows: { rel: string; status: string; left: any; right: any }[]; errors: any[]; errorCount: number }>('compareDirs', { left, right, mode }, [mode]);
   const [show, setShow] = useState<Set<string>>(new Set(['nur-links', 'nur-rechts', 'neuer-links', 'neuer-rechts', 'typ', 'fehler']));
   const [sel, setSel] = useState<Set<string>>(new Set());
-  const rows = (job.res?.rows || []).filter((r) => show.has(r.status));
+  const rows = useMemo(() => (job.res?.rows || []).filter((r) => show.has(r.status)), [job.res, show]);
+  const cw = useWindow(rows.length, ROW);
   const counts = (job.res?.rows || []).reduce((m, r) => (m[r.status] = (m[r.status] || 0) + 1, m), {} as Record<string, number>);
   const native = (rel: string) => rel.split('/').join(sep);
   const top = (list: string[]) => { const set = new Set(list); return list.filter((r) => { for (let i = r.lastIndexOf('/'); i > 0; i = r.lastIndexOf('/', i - 1)) if (set.has(r.slice(0, i))) return false; return true; }); };
@@ -212,16 +228,15 @@ export function CompareTool({ left, right, sep, env, onClose }: { left: string; 
       {job.busy && <Busy text="Ordner werden verglichen" prog={job.prog} onCancel={job.cancel} />}
       {job.err && <p className="bad">{job.err}</p>}
       {job.res && <>
-        <div className="of-scroll">
-          <table className="tbl2 of-sel of-cmp"><thead><tr><th><input type="checkbox" aria-label="Alle wählen" checked={!!rows.length && rows.every((r) => sel.has(r.rel))} onChange={(e) => setSel(new Set(e.target.checked ? rows.map((r) => r.rel) : []))} /></th><th>Pfad</th><th>Links</th><th>Status</th><th>Rechts</th></tr></thead>
-            <tbody>{rows.slice(0, 5000).map((r) => <tr key={r.rel} className={'st-' + r.status + (sel.has(r.rel) ? ' on' : '')}>
+        <div className="of-scroll" ref={cw.ref} onScroll={cw.onScroll}>
+          <table className="tbl2 of-sel of-cmp of-vt"><colgroup><col style={{ width: 30 }} /><col /><col style={{ width: 170 }} /><col style={{ width: 110 }} /><col style={{ width: 170 }} /></colgroup><thead><tr><th><input type="checkbox" aria-label="Alle wählen" checked={!!rows.length && rows.every((r) => sel.has(r.rel))} onChange={(e) => setSel(new Set(e.target.checked ? rows.map((r) => r.rel) : []))} /></th><th>Pfad</th><th>Links</th><th>Status</th><th>Rechts</th></tr></thead>
+            <tbody><PadRow h={cw.before} cols={5} />{rows.slice(cw.first, cw.last).map((r) => <tr key={r.rel} className={'st-' + r.status + (sel.has(r.rel) ? ' on' : '')}>
               <td><input type="checkbox" aria-label="Wählen" checked={sel.has(r.rel)} onChange={() => setSel((s) => { const n = new Set(s); n.has(r.rel) ? n.delete(r.rel) : n.add(r.rel); return n; })} /></td>
               <td className="of-pathcell" title={r.rel}>{r.rel}</td>
               <td>{r.left ? (r.left.dir ? 'Ordner' : `${formatSize(r.left.size)} · ${formatDate(r.left.mtime)}`) : '–'}</td>
               <td><span className="tag">{ST_LABEL[r.status]}</span></td>
-              <td>{r.right ? (r.right.dir ? 'Ordner' : `${formatSize(r.right.size)} · ${formatDate(r.right.mtime)}`) : '–'}</td></tr>)}</tbody>
+              <td>{r.right ? (r.right.dir ? 'Ordner' : `${formatSize(r.right.size)} · ${formatDate(r.right.mtime)}`) : '–'}</td></tr>)}<PadRow h={cw.after} cols={5} /></tbody>
           </table>
-          {rows.length > 5000 && <p className="muted">… {rows.length - 5000} weitere</p>}
           {!rows.length && <p className="empty">{job.res.rows.length ? 'Keine Unterschiede in den gewählten Kategorien.' : 'Beide Ordner sind leer.'}</p>}
         </div>
         <div className="row"><button className="btn" disabled={!sel.size} onClick={() => copyDir('lr')}>Gewählte nach rechts kopieren →</button><button className="btn" disabled={!sel.size} onClick={() => copyDir('rl')}>← Gewählte nach links kopieren</button><span className="muted of-small">{mode === 'datum' ? 'Gleich = gleiche Grösse und Änderungszeit (±2 s).' : 'Gleich = gleicher Inhalt (SHA-256).'}</span></div>
@@ -269,7 +284,7 @@ export function FileCompareTool({ a, b, local, read, onClose }: { a: Entry; b: E
       {out?.err && <p className="bad">{out.err}</p>}
       {t && (t.ops === null ? <p className="warn">Die Dateien sind zu verschieden für einen zeilenweisen Vergleich.</p> : <>
         <p className={changes ? 'warn' : 'ok'}>{changes ? `${changes} geänderte Zeilen` : 'Der Text ist gleich.'}{t.trunc ? ' (nur der Anfang verglichen)' : ''}</p>
-        <div className="of-diff">{t.ops.slice(0, 20000).map((o, i) => <div key={i} className={'d' + (o.t === '+' ? ' add' : o.t === '-' ? ' del' : '')}><span className="ln">{o.a ?? ''}</span><span className="ln">{o.b ?? ''}</span><span className="m">{o.t === '=' ? ' ' : o.t}</span><span>{o.text || ' '}</span></div>)}</div>
+        <DiffView ops={t.ops} />
       </>)}
       {out?.bin && <div>
         <p className={out.bin.equal ? 'ok' : 'warn'}><b>{out.bin.equal ? 'Die Dateien sind Byte für Byte gleich.' : 'Die Dateien sind verschieden.'}</b></p>
@@ -287,6 +302,7 @@ export function RenameTool({ items, siblings, apply, onClose }: { items: Entry[]
   const set = (p: Partial<RenameOpts>) => setO((x) => ({ ...x, ...p }));
   const others = useMemo(() => { const mine = new Set(items.map((i) => i.name)); return siblings.filter((s) => !mine.has(s)); }, [items, siblings]);
   const plan = useMemo(() => { try { return planRename(items, o, others); } catch (e) { return null; } }, [items, o, others]);
+  const rw = useWindow(plan?.length || 0, ROW);
   const bad = plan ? plan.filter((r) => r.error).length : 0;
   const changed = plan ? plan.filter((r) => r.changed && !r.error).length : 0;
   const tokens: [string, string][] = [['[N]', 'Name'], ['[E]', 'Endung'], ['[C]', 'Zähler'], ['[D]', 'Datum'], ['[T]', 'Zeit'], ['[P]', 'Ordner']];
@@ -319,9 +335,9 @@ export function RenameTool({ items, siblings, apply, onClose }: { items: Entry[]
           </div>
           <button className="btn sm ghost" onClick={() => setO({ ...RENAME_DEFAULTS })}>Zurücksetzen</button>
         </div>
-        <div className="of-scroll of-ren-prev">
+        <div className="of-scroll of-ren-prev" ref={rw.ref} onScroll={rw.onScroll}>
           {!plan && <p className="bad">Der Suchausdruck ist ungültig.</p>}
-          {plan && <table className="tbl2"><thead><tr><th>Bisher</th><th>Neu</th><th></th></tr></thead><tbody>{plan.map((r) => <tr key={r.path} className={r.error ? 'bad' : r.changed ? '' : 'muted'}><td>{r.from}</td><td><b>{r.to}</b></td><td className="of-small">{r.error}</td></tr>)}</tbody></table>}
+          {plan && <table className="tbl2 of-vt"><colgroup><col /><col /><col style={{ width: 150 }} /></colgroup><thead><tr><th>Bisher</th><th>Neu</th><th></th></tr></thead><tbody><PadRow h={rw.before} cols={3} />{plan.slice(rw.first, rw.last).map((r) => <tr key={r.path} className={r.error ? 'bad' : r.changed ? '' : 'muted'}><td title={r.from}>{r.from}</td><td title={r.to}><b>{r.to}</b></td><td className="of-small">{r.error}</td></tr>)}<PadRow h={rw.after} cols={3} /></tbody></table>}
         </div>
       </div>
       {bad > 0 && <p className="bad">{bad} Namen gehen nicht (doppelt, gibt es schon oder unzulässig). Muster anpassen.</p>}

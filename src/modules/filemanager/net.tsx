@@ -5,7 +5,7 @@ import { cleanErr, fm, type SftpConn } from './api';
 import { confirmDlg, Modal } from './ui';
 import { desktop } from '../../suite/platform';
 import { getSettings, setSettings } from '../../suite/settings';
-import { lock, unlock, type Conn, type Locked } from '../storage/vault';
+import { create, open, relock, type Conn, type Locked } from '../storage/vault';
 
 const KEY = 'opensuite.settings.v1';
 function fresh(): any { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { return {}; } }
@@ -20,7 +20,7 @@ function saveVault(l: Locked) {
   saveModule('storage', st);
 }
 
-export interface Vault { conns: Conn[]; pw: string }
+export interface Vault { conns: Conn[]; key: CryptoKey; salt: string }
 type Diag = { step: string; ok: boolean; ms: number; info: string }[];
 
 export function NetTool({ vault, setVault, sftp, setSftp, openDav, openSftp, openPath, onClose }: {
@@ -38,15 +38,16 @@ export function NetTool({ vault, setVault, sftp, setSftp, openDav, openSftp, ope
 
   async function unlockV() {
     setMsg('');
-    try { setVault({ conns: await unlock(locked!, pwIn), pw: pwIn }); setPwIn(''); } catch (e) { setMsg(cleanErr(e)); }
+    try { const o = await open(locked!, pwIn); setPwIn(''); setVault({ conns: o.conns, key: o.key, salt: o.salt }); } catch (e) { setPwIn(''); setMsg(cleanErr(e)); }
   }
   async function createV() {
     if (pwIn.length < 6) return setMsg('Mindestens 6 Zeichen.');
     if (pwIn !== pw2) return setMsg('Die beiden Passwörter sind nicht gleich.');
-    const l = await lock([], pwIn); saveVault(l); setVault({ conns: [], pw: pwIn }); setPwIn(''); setPw2('');
+    const o = await create(pwIn); setPwIn(''); setPw2(''); saveVault(o.locked); setVault({ conns: [], key: o.key, salt: o.salt });
   }
   async function persist(list: Conn[]) {
-    const l = await lock(list, vault!.pw); saveVault(l); setVault({ ...vault!, conns: list });
+    if (readVault()?.salt !== vault!.salt) { setVault(null); setMsg('Der Tresor wurde inzwischen in „NAS & Daten“ geändert. Bitte neu entsperren und die Änderung wiederholen.'); return; }
+    saveVault(await relock(list, vault!.key, vault!.salt)); setVault({ ...vault!, conns: list });
   }
   async function smb(c: Conn) {
     setBusy(c.id); setMsg('');

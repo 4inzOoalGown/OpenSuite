@@ -6,6 +6,7 @@ import { decodeText, extOf, formatDate, formatSize, KIND_LABEL, kindOf, looksBin
 export interface PreviewSource {
   entry: Entry;
   read: (max: number) => Promise<{ data: Uint8Array; size: number; truncated: boolean }>;
+  media?: () => Promise<{ url: string; drop: () => void }>;
   listArchive?: () => Promise<{ name: string; dir: boolean; size: number; mtime: number; encrypted?: boolean }[]>;
   where: string;
 }
@@ -37,6 +38,12 @@ export function Preview({ src, onOpenTool, actions }: { src: PreviewSource | nul
         const files = list.filter((x) => !x.dir);
         return done(<div className="of-pv-arch"><table className="tbl2"><thead><tr><th>Eintrag</th><th>Grösse</th></tr></thead><tbody>{list.slice(0, 400).map((x) => <tr key={x.name}><td>{x.dir ? '📁 ' : ''}{x.name}{x.encrypted ? ' 🔒' : ''}</td><td>{x.dir ? '' : formatSize(x.size)}</td></tr>)}</tbody></table>{list.length > 400 && <p className="muted of-small">… und {list.length - 400} weitere</p>}</div>,
           [['Einträge', `${files.length} Dateien, ${list.length - files.length} Ordner`], ['Entpackt', formatSize(files.reduce((a, x) => a + x.size, 0))]]);
+      }
+      if ((kind === 'audio' || kind === 'video') && src.media) {
+        const m = await src.media();
+        own(m.drop);
+        if (!alive) return;
+        return done(kind === 'audio' ? <audio controls src={m.url} className="of-pv-audio" /> : <video controls src={m.url} className="of-pv-video" />);
       }
       const lim = kind === 'office' && extOf(e.name) !== 'docx' ? 0 : LIMITS[kind];
       if (!lim) {

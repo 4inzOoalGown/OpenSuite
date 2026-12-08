@@ -379,6 +379,23 @@ test('WebDAV: abgebrochene Verbindung wird erkannt, keine Teildatei bleibt liege
   assert.equal(d2[1].ok, false);
 });
 
+test('Medien-Vorschau: Stream mit Bereichen, nur mit Token und richtigem Host', async () => {
+  const media = require(path.join(FM, 'media.cjs'));
+  const f = T('film.mp4'); fs.writeFileSync(f, Buffer.from(Array.from({ length: 1000 }, (_, i) => i % 256)));
+  const u = await media.url(f);
+  const get = (url, headers = {}) => new Promise((resolve, reject) => http.get(url, { headers }, (res) => { const c = []; res.on('data', (x) => c.push(x)); res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(c) })); }).on('error', reject));
+  const all = await get(u);
+  assert.equal(all.status, 200); assert.equal(all.body.length, 1000); assert.equal(all.headers['content-type'], 'video/mp4');
+  const part = await get(u, { Range: 'bytes=100-199' });
+  assert.equal(part.status, 206); assert.equal(part.headers['content-range'], 'bytes 100-199/1000'); assert.equal(part.body[0], 100); assert.equal(part.body.length, 100);
+  assert.equal((await get(u.replace(/\/[^/]+$/, '/falsch'))).status, 404);
+  assert.equal((await get(u, { Host: 'evil.example' })).status, 403);
+  await assert.rejects(media.url(T('notiz.txt')), /nicht gefunden|Keine Audio/);
+  media.drop(u);
+  assert.equal((await get(u)).status, 404);
+  media.close();
+});
+
 test('SFTP: Ausgabe von ls -la wird gelesen', () => {
   const items = remote.parseLs(`sftp> ls -la "/home"
 drwxr-xr-x    5 anna     users        4096 Mar  3 10:12 .

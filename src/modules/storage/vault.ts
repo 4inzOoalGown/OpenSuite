@@ -20,3 +20,22 @@ export async function unlock(l: Locked, pw: string): Promise<Conn[]> {
     return JSON.parse(new TextDecoder().decode(plain));
   } catch { throw new Error('Master-Passwort falsch'); }
 }
+
+export interface Opened { conns: Conn[]; key: CryptoKey; salt: string }
+export async function open(l: Locked, pw: string): Promise<Opened> {
+  const k = await key(pw, unb64(l.salt));
+  try {
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(l.iv) as BufferSource }, k, unb64(l.data) as BufferSource);
+    return { conns: JSON.parse(new TextDecoder().decode(plain)), key: k, salt: l.salt };
+  } catch { throw new Error('Master-Passwort falsch'); }
+}
+export async function create(pw: string): Promise<Opened & { locked: Locked }> {
+  const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
+  const k = await key(pw, unb64(salt));
+  return { conns: [], key: k, salt, locked: await relock([], k, salt) };
+}
+export async function relock(conns: Conn[], k: CryptoKey, salt: string): Promise<Locked> {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, new TextEncoder().encode(JSON.stringify(conns)));
+  return { salt, iv: b64(iv), data: b64(new Uint8Array(data)) };
+}

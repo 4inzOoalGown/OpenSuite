@@ -15,6 +15,13 @@ const SHOTS = process.env.SHOTS || path.join(T, 'bilder');
 const results = [];
 const ok = (name, extra = '') => { results.push(['ok', name, extra]); console.log(`  ✓ ${name}${extra ? ' – ' + extra : ''}`); };
 
+function wav(sec) {
+  const rate = 8000, n = rate * sec, b = Buffer.alloc(44 + n * 2);
+  b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(Math.sin(i / 8) * 8000), 44 + i * 2);
+  return b;
+}
 function png(w, h) {
   const crcT = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
   const crc = (b) => { let c = 0xffffffff; for (const x of b) c = crcT[(c ^ x) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
@@ -30,6 +37,7 @@ function setup() {
   fs.writeFileSync(path.join(A, 'text.txt'), 'Erste Zeile\nZweite Zeile mit Umlauten: äöü ß\n');
   fs.writeFileSync(path.join(A, 'notiz.md'), '# Überschrift\n\n- Punkt eins\n- **fett**\n\n<script>document.title="XSS"</script>\n');
   fs.writeFileSync(path.join(A, 'bild.png'), png(320, 200));
+  fs.writeFileSync(path.join(A, 'ton.wav'), wav(2));
   fs.writeFileSync(path.join(A, 'Ünïcødé 文件 😀.txt'), 'unicode');
   fs.writeFileSync(path.join(A, 'kopie-von-text.txt'), fs.readFileSync(path.join(A, 'text.txt')));
   fs.mkdirSync(path.join(A, 'Unterordner')); fs.writeFileSync(path.join(A, 'Unterordner', 'tief.txt'), 'x'.repeat(5000));
@@ -80,6 +88,12 @@ async function main() {
   await win.locator('.of-pv-meta', { hasText: '320 × 200' }).waitFor();
   await shot('02-vorschau-bild');
   ok('Bildvorschau mit Abmessungen');
+  await row(0, 'ton.wav').click();
+  const au = win.locator('.of-pv audio');
+  await au.waitFor();
+  const media = await au.evaluate((el) => new Promise((res) => { const done = () => res({ src: el.currentSrc, d: el.duration }); if (el.readyState >= 1) done(); else { el.addEventListener('loadedmetadata', done, { once: true }); el.addEventListener('error', () => res({ src: el.currentSrc, err: el.error?.code }), { once: true }); } }));
+  if (!/^http:\/\/127\.0\.0\.1:\d+\//.test(media.src) || !(Math.abs(media.d - 2) < 0.1)) throw new Error('Audio nicht gestreamt: ' + JSON.stringify(media));
+  ok('Audio wird gestreamt', `${media.d.toFixed(2)} s`);
   await row(0, 'daten.zip').click();
   await win.locator('.of-pv-arch', { hasText: 'innen.txt' }).waitFor();
   ok('ZIP-Inhalt in der Vorschau');
@@ -170,7 +184,9 @@ async function main() {
   await win.locator('.of-menu button', { hasText: 'Doppelte Dateien' }).click();
   await win.locator('.of-modal input[type=number]').fill('0');
   await win.locator('.of-modal button.pri', { hasText: 'Suchen' }).click();
-  await win.locator('.of-dgroup', { hasText: 'kopie-von-text.txt' }).waitFor({ timeout: 15000 });
+  await win.locator('.of-drow', { hasText: 'kopie-von-text.txt' }).waitFor({ timeout: 15000 });
+  await win.locator('.of-drow', { hasText: /Projekt A[\\/]text\.txt/ }).waitFor();
+  await win.locator('.of-dhead', { hasText: '×' }).waitFor();
   await shot('07-duplikate');
   await win.locator('.of-modal button', { hasText: 'Schliessen' }).last().click();
   ok('Duplikate gefunden (text.txt = kopie-von-text.txt)');
@@ -210,6 +226,18 @@ async function main() {
   const heap = await win.evaluate(() => performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : -1).catch(() => -1);
   await shot('08-100000');
   ok('100 000 Einträge', `bis Anzeige komplett ${tList} ms, ${shown} DOM-Zeilen, Ende ${tEnd} ms, alles wählen ${tAll} ms, Filter ${tFilter} ms, umsortieren ${tSort} ms, JS-Heap ${heap} MB`);
+
+  const t5 = Date.now();
+  await win.locator('.of-bar button', { hasText: 'Werkzeuge' }).click();
+  await win.locator('.of-menu button', { hasText: 'Ordner vergleichen' }).click();
+  await win.locator('.of-cmp tbody tr:not(.of-pad)').first().waitFor({ timeout: 60000 });
+  const tCmp = Date.now() - t5;
+  const cmpRows = await win.locator('.of-cmp tbody tr:not(.of-pad)').count();
+  await win.locator('.of-cmp').evaluate((t) => { const el = t.closest('.of-scroll'); el.scrollTop = el.scrollHeight; });
+  await win.locator('.of-cmp tbody tr', { hasText: /datei-09999\d/ }).first().waitFor({ timeout: 5000 });
+  await win.locator('.of-modal button', { hasText: 'Schliessen' }).last().click();
+  if (cmpRows > 200) throw new Error(`Ordnervergleich zeichnet ${cmpRows} Zeilen`);
+  ok('Ordnervergleich mit 100 000 Zeilen', `${tCmp} ms, ${cmpRows} DOM-Zeilen, Ende erreichbar`);
 
   if (errors.length) { console.log('Fehler in der Seite:\n' + errors.join('\n')); results.push(['fehler', 'Konsole', errors.join(' | ')]); }
   await app.close();

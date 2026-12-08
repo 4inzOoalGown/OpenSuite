@@ -11,6 +11,7 @@ const zip = require('./zip.cjs');
 const remote = require('./remote.cjs');
 const { Queue, makeOps, POLICIES } = require('./queue.cjs');
 const { History } = require('./history.cjs');
+const media = require('./media.cjs');
 const { WIN, FmError, absPath, str, errText, nameError } = require('./safe.cjs');
 
 const DEV = process.argv.includes('--dev');
@@ -161,6 +162,8 @@ module.exports = function register(ipcMain, { app, BrowserWindow, shell, nativeI
     sftpDownload: (_e, c, items, dir, o) => rops.sftpDownload(c, (items || []).map((x) => ({ path: str(x.path), name: str(x.name, 'Name', 255), size: +x.size || 0 })), absPath(dir), o),
     sftpUpload: (_e, c, dirRel, paths, o) => rops.sftpUpload(c, String(dirRel || '/'), paths, o),
     diagnose: (_e, c) => remote.diagnose(c || {}),
+    mediaUrl: (_e, p) => media.url(p),
+    mediaDrop: (_e, u) => media.drop(u),
   };
 
   ipcMain.handle('fm', async (e, method, ...args) => {
