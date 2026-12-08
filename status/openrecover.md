@@ -32,6 +32,6 @@ Datenrettung in OpenSuite: gelöschte Dateien und verlorene Partitionen auf Fest
 
 - Zweig: `feature/openrecover`. Die frühere andere OpenRecover-Version ist per Merge ersetzt; ihre Commits stehen noch in der Geschichte, ihre Dateien nicht.
 - Letzter Commit vor diesem Eintrag: `c0def37` (Recover-Tests: Pfade auch unter Windows).
-- CI (`.github/workflows/recover.yml`, Linux, Windows, macOS): beim vorigen Lauf Linux und macOS grün, Windows rot wegen eines falschen Testpfads (`D:\D:\...`); behoben in `c0def37`, der neue Lauf war beim Schreiben noch nicht fertig.
+- CI (`.github/workflows/recover.yml`, Linux, Windows, macOS): für `c0def37` Linux grün (108 + 62), Windows grün (108 + 59, drei Shell-Tests werden dort übersprungen); macOS lief nicht, weil GitHub keinen Mac-Runner bereitgestellt hat (ein Lauf davor war auf macOS grün).
 - Bereit für main: aus Code-Sicht ja; vorher wäre ein kurzer Test auf echter Windows- und Mac-Hardware gut.
 - `feature/openrecover-engine` wird nicht mehr gebraucht: alle Commits stecken auch in `feature/openrecover`. Löschen ging von hier aus nicht (Verbindung abgebrochen), bitte auf GitHub löschen.
