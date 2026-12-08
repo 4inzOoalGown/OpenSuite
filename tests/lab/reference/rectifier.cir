@@ -1,0 +1,14 @@
+* OpenLab
+V1 a 0 DC 0 SIN(0 10 50 0 0 0)
+D1 a o MD1
+RL o 0 1000
+.model MD1 D(IS=7.02767e-9 N=1.80803 BV=1000 IBV=0.00001)
+.options reltol=1e-6 abstol=1e-15 vntol=1e-9 gmin=1e-12 temp=27 tnom=27
+.control
+tran 0.00002 0.04 0 0.00002
+set wr_singlescale
+set wr_vecnames
+wrdata rectifier.txt v(o)
+quit
+.endc
+.end

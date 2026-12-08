@@ -1,0 +1,17 @@
+* OpenLab
+VCC v 0 DC 12
+R1 v b 47000
+R2 b 0 10000
+RC v c 2200
+RE e 0 470
+Q1 c b e MNPN1
+.model MNPN1 NPN(IS=6.734e-15 BF=416.4 BR=0.7371 NF=1 NR=1 VAF=74.03)
+.options reltol=1e-6 abstol=1e-15 vntol=1e-9 gmin=1e-12 temp=27 tnom=27
+.control
+op
+set wr_singlescale
+set wr_vecnames
+wrdata bjt-ce.txt v(b) v(c) v(e)
+quit
+.endc
+.end

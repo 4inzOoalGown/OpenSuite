@@ -1,0 +1,15 @@
+* OpenLab
+V1 a 0 DC 0.5
+R1 a m 1000
+R2 m o 22000
+BU1 o 0 V=0+15*tanh(6666.666667*(V(0)-V(m)))
+RL o 0 10000
+.options reltol=1e-6 abstol=1e-15 vntol=1e-9 gmin=1e-12 temp=27 tnom=27
+.control
+op
+set wr_singlescale
+set wr_vecnames
+wrdata opamp-inv.txt v(o) v(m)
+quit
+.endc
+.end

@@ -1,0 +1,14 @@
+* OpenLab
+V1 a 0 DC 5
+R1 a b 220
+D1 b 0 MD1
+.model MD1 D(IS=3.778670011e-20 N=1.8 BV=5 IBV=0.00001)
+.options reltol=1e-6 abstol=1e-15 vntol=1e-9 gmin=1e-12 temp=27 tnom=27
+.control
+op
+set wr_singlescale
+set wr_vecnames
+wrdata led.txt v(b)
+quit
+.endc
+.end

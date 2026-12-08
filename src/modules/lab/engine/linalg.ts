@@ -5,13 +5,12 @@ export class Singular extends Error {
 
 export function solveReal(n: number, A: Float64Array, b: Float64Array): Float64Array {
   const a = A.slice(), x = b.slice();
-  let scale = 0;
-  for (let i = 0; i < n * n; i++) scale = Math.max(scale, Math.abs(a[i]));
-  const tiny = Math.max(scale, 1) * 1e-15;
+  const col = new Float64Array(n);
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) col[j] = Math.max(col[j], Math.abs(a[i * n + j]));
   for (let k = 0; k < n; k++) {
     let p = k, m = Math.abs(a[k * n + k]);
     for (let i = k + 1; i < n; i++) { const v = Math.abs(a[i * n + k]); if (v > m) { m = v; p = i; } }
-    if (m <= tiny) throw new Singular(k);
+    if (!(m > col[k] * 1e-13)) throw new Singular(k);
     if (p !== k) {
       for (let j = 0; j < n; j++) { const t = a[k * n + j]; a[k * n + j] = a[p * n + j]; a[p * n + j] = t; }
       const t = x[k]; x[k] = x[p]; x[p] = t;
@@ -35,13 +34,12 @@ export function solveReal(n: number, A: Float64Array, b: Float64Array): Float64A
 
 export function solveComplex(n: number, Ar: Float64Array, Ai: Float64Array, br: Float64Array, bi: Float64Array): [Float64Array, Float64Array] {
   const ar = Ar.slice(), ai = Ai.slice(), xr = br.slice(), xi = bi.slice();
-  let scale = 0;
-  for (let i = 0; i < n * n; i++) scale = Math.max(scale, Math.hypot(ar[i], ai[i]));
-  const tiny = Math.max(scale, 1) * 1e-15;
+  const col = new Float64Array(n);
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) col[j] = Math.max(col[j], Math.hypot(ar[i * n + j], ai[i * n + j]));
   for (let k = 0; k < n; k++) {
     let p = k, m = Math.hypot(ar[k * n + k], ai[k * n + k]);
     for (let i = k + 1; i < n; i++) { const v = Math.hypot(ar[i * n + k], ai[i * n + k]); if (v > m) { m = v; p = i; } }
-    if (m <= tiny) throw new Singular(k);
+    if (!(m > col[k] * 1e-13)) throw new Singular(k);
     if (p !== k) {
       for (let j = 0; j < n; j++) {
         let t = ar[k * n + j]; ar[k * n + j] = ar[p * n + j]; ar[p * n + j] = t;

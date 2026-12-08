@@ -460,7 +460,7 @@ export function tranAnalysis(nl: Netlist, an: Extract<Analysis, { kind: 'tran' }
   } else {
     for (const d of cmp.devs) initHist(d, null, true);
     resetIter(cmp);
-    c.dc = false; c.t = 0; c.h = tstep * 1e-9; c.trap = false;
+    c.dc = false; c.t = 0; c.h = tstep * 1e-6; c.trap = false;
     x = newton(cmp, c, new Float64Array(cmp.size)).x;
   }
   const T: number[] = [];
