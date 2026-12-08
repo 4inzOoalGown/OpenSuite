@@ -1,0 +1,11 @@
+{
+  "appId": "org.opensuite.recover",
+  "productName": "OpenRecover",
+  "executableName": "OpenRecover",
+  "directories": { "output": "release/recover", "buildResources": "build" },
+  "files": ["dist/**", "electron/**", "package.json", "!node_modules/**"],
+  "asar": true,
+  "asarUnpack": ["electron/recover-helper.cjs", "electron/recover-io.cjs"],
+  "electronLanguages": ["de", "en-US"],
+  "win": { "target": ["dir"], "icon": "build/icon.png" }
+}

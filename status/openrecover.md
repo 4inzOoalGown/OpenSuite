@@ -12,6 +12,15 @@ Datenrettung in OpenSuite: gelöschte Dateien und verlorene Partitionen auf Fest
 - Tests: `npm run test:recover`, 170 Prüfungen (108 Engine, 62 Backend) an Abbildern, die mit den echten Linux-Treibern erzeugt wurden; jede gerettete Testdatei ist bitgleich mit dem Original. Dazu ein Fall im Selbsttest und ein Electron-Durchlauf unter Linux.
 - Doku in allen vier READMEs.
 
+## Eigenes Programm: OpenRecover.exe
+
+- Name: `OpenRecover.exe` im Ordner `OpenRecover` (portabel, Sitzungen in `OpenRecover/Daten`), als ZIP `OpenRecover-<version>-win-x64.zip`. Unsigniert: Windows SmartScreen warnt beim ersten Start („Weitere Informationen“ > „Trotzdem ausführen“), steht auch in `LIESMICH.txt`.
+- Bauen: `npm run dist:recover` (vite build, dann `scripts/make-recover.mjs` mit eigener electron-builder-Konfiguration `build/exe-recover.json`). Ausser einer Zeile in package.json keine Änderung an gemeinsamen Dateien; `electron/main.cjs` ist unverändert.
+- Direktstart: Die exe heisst OpenRecover, also öffnet sie über die Namensregel von `--solo` (kommt aus main) direkt die Datenrettung. Solange dieser Zweig main mit `--solo` noch nicht enthält, öffnet die exe die Suite-Übersicht.
+- Admin-Helfer: liegt ausserhalb des asar (`resources/app.asar.unpacked/electron/recover-helper.cjs`) und wird mit `OpenRecover.exe` selbst gestartet (ELECTRON_RUN_AS_NODE), funktioniert also ohne OpenSuite.
+- CI: `.github/workflows/recover-exe.yml` baut auf `windows-latest`, startet die fertige exe und prüft sie (siehe unten), lädt den Ordner als Artefakt `OpenRecover-win-x64` hoch. Download: GitHub > Actions > „OpenRecover.exe“ > letzter Lauf > Artifacts. Release nur als Entwurf beim manuellen Start mit „entwurf“; veröffentlichen tut der Nutzer selbst.
+- Auf Windows wirklich getestet (im CI-Runner, mit der fertigen exe): ERGEBNIS_EXE
+
 ## 3. Angefangen, aber nicht fertig
 
 - Windows und macOS: Laufwerksliste, Admin-Helfer und SMART sind geschrieben, aber nur mit nachgebildeten Systemausgaben getestet, nicht an echten Geräten.

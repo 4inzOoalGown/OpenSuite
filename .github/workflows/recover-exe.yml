@@ -1,0 +1,62 @@
+# OpenRecover.exe: baut die Datenrettung als eigenes Windows-Programm, prüft die fertige exe und hängt sie als Artefakt an.
+# Ein Release entsteht nur als Entwurf (draft) und nur beim manuellen Start mit "entwurf"; veröffentlicht wird von Hand.
+name: OpenRecover.exe
+
+on:
+  push:
+    branches: [feature/openrecover]
+    paths:
+      - 'src/modules/recover/**'
+      - 'electron/recover*.cjs'
+      - 'electron/main.cjs'
+      - 'electron/preload.cjs'
+      - 'build/exe-recover.json'
+      - 'scripts/make-recover.mjs'
+      - 'tests/recover/exe-smoke.cjs'
+      - '.github/workflows/recover-exe.yml'
+  workflow_dispatch:
+    inputs:
+      entwurf:
+        description: 'ZIP zusätzlich an einen Release-Entwurf hängen (wird nicht veröffentlicht)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  exe:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run dist:recover
+      - run: npm i --no-save --ignore-scripts playwright-core
+      - name: Fertige exe unter Windows prüfen
+        run: node tests/recover/exe-smoke.cjs release/recover/win-unpacked/OpenRecover.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenRecover-win-x64
+          path: release/recover/OpenRecover
+          if-no-files-found: error
+      - name: Release-Entwurf
+        if: github.event_name == 'workflow_dispatch' && inputs.entwurf
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(node -p "require('./package.json').version")
+          tag="openrecover-v$v"
+          zip="release/recover/OpenRecover-$v-win-x64.zip"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            [ "$(gh release view "$tag" --json isDraft -q .isDraft)" = "true" ] || { echo "Release $tag ist schon veröffentlicht, nichts geändert."; exit 1; }
+            gh release upload "$tag" "$zip" --clobber
+          else
+            gh release create "$tag" "$zip" --draft --target "$GITHUB_SHA" --title "OpenRecover $v (Windows)" --notes "Datenrettung aus OpenSuite als eigenes Programm. ZIP entpacken, OpenRecover.exe starten. Unsigniert: Windows SmartScreen zeigt beim ersten Start eine Warnung (Weitere Informationen > Trotzdem ausführen)."
+          fi
