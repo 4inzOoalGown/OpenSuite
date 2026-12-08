@@ -6,8 +6,9 @@ const https = require('https');
 const { execFile } = require('child_process');
 
 /** Eine WebDAV-Anfrage. Body: Buffer oder Dateipfad (Upload als Stream). */
-function dav(conn, method, rel, { headers = {}, body = null, bodyFile = null, toFile = null, onProgress = null } = {}) {
+function dav(conn, method, rel, { headers = {}, body = null, bodyFile = null, toFile = null, onProgress = null, signal = null } = {}) {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new Error('Abgebrochen'));
     let base;
     try { base = new URL(conn.url.endsWith('/') ? conn.url : conn.url + '/'); } catch { return reject(new Error('Ungültige Adresse')); }
     if (!/^https?:$/.test(base.protocol)) return reject(new Error('Adresse muss mit https:// (oder http://) beginnen'));
@@ -24,7 +25,9 @@ function dav(conn, method, rel, { headers = {}, body = null, bodyFile = null, to
         const out = fs.createWriteStream(toFile);
         res.on('data', (c) => { got += c.length; onProgress?.(total ? got / total : -1); });
         res.pipe(out);
-        out.on('finish', () => resolve({ status: res.statusCode, file: toFile }));
+        res.on('error', reject);
+        res.on('close', () => { if (!res.complete) { out.destroy(); reject(new Error(signal?.aborted ? 'Abgebrochen' : 'Verbindung unterbrochen')); } });
+        out.on('finish', () => resolve({ status: res.statusCode, file: toFile, length: total }));
         out.on('error', reject);
         return;
       }
@@ -33,10 +36,12 @@ function dav(conn, method, rel, { headers = {}, body = null, bodyFile = null, to
       res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, text: Buffer.concat(chunks).toString('utf8') }));
     });
     req.on('timeout', () => req.destroy(new Error('Zeitüberschreitung: NAS nicht erreichbar')));
+    signal?.addEventListener('abort', () => req.destroy(new Error('Abgebrochen')), { once: true });
     req.on('error', (e) => reject(new Error(/CERT|SELF_SIGNED|UNABLE_TO_VERIFY/i.test(e.code || e.message) ? 'Zertifikat nicht vertrauenswürdig (selbst signiert?). Bei deinem eigenen NAS: „Zertifikat nicht prüfen“ einschalten.' : /ENOTFOUND|EAI_AGAIN/.test(e.code) ? 'Adresse nicht gefunden' : /ECONNREFUSED/.test(e.code) ? 'Verbindung abgelehnt (Port oder WebDAV nicht aktiv?)' : e.message)));
     if (bodyFile) {
       let sent = 0; const rs = fs.createReadStream(bodyFile);
       rs.on('data', (c) => { sent += c.length; onProgress?.(size ? sent / size : -1); });
+      rs.on('error', (e) => req.destroy(e));
       rs.pipe(req);
     } else { if (body) req.write(body); req.end(); }
   });
@@ -102,3 +107,6 @@ module.exports = function register(ipcMain, { BrowserWindow, dialog, shell }) {
   ipcMain.handle('smb-disconnect', async (_e, drive) => { await netUse([drive, '/delete', '/y']); return true; });
   ipcMain.handle('open-folder', (_e, p) => shell.openPath(p));
 };
+module.exports.dav = dav;
+module.exports.davOk = ok;
+module.exports.PROPFIND = PROPFIND;

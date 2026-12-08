@@ -98,4 +98,6 @@ contextBridge.exposeInMainWorld('opensuite', {
   openInSlicer: (slicer, name, data) => ipcRenderer.invoke('open-in-slicer', slicer, name, data),
   makeFolders: (base, root, paths) => ipcRenderer.invoke('make-folders', base, root, paths),
   htmlToPdf: (html) => ipcRenderer.invoke('html-to-pdf', html),
+  fm: (method, ...args) => ipcRenderer.invoke('fm', method, ...args),
+  onFm: (cb) => { const f = (_e, m) => cb(m); ipcRenderer.on('fm-event', f); return () => ipcRenderer.removeListener('fm-event', f); },
 });
