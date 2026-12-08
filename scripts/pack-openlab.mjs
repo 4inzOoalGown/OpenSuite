@@ -2,8 +2,9 @@
 import fs from 'fs';
 import path from 'path';
 import { execFileSync } from 'child_process';
+import crypto from 'crypto';
 
-const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+const version = process.env.OPENLAB_VERSION || '0.1.0';
 const NL = String.fromCharCode(13, 10);
 const base = path.resolve('release', 'openlab');
 const src = path.join(base, 'win-unpacked');
@@ -12,13 +13,13 @@ const solo = /--solo/.test(fs.readFileSync(path.join('electron', 'main.cjs'), 'u
 const out = path.join(base, 'OpenLab');
 fs.rmSync(out, { recursive: true, force: true });
 fs.cpSync(src, out, { recursive: true });
-fs.mkdirSync(path.join(out, 'Daten'), { recursive: true });
 fs.writeFileSync(path.join(out, 'LIESMICH.txt'), [
-  `OpenLab ${pkg.version} – virtuelles Elektroniklabor aus OpenSuite, portable Version`,
+  `OpenLab ${version} – virtuelles Elektroniklabor aus OpenSuite, portable Version`,
   '',
   solo ? 'Starten: OpenLab.exe doppelklicken. Es öffnet sich direkt das Elektroniklabor.'
     : 'Starten: OpenLab.exe doppelklicken. Diese Version öffnet noch den OpenSuite-Starter; dort "OpenLab" wählen.',
-  'Keine Installation nötig. Einstellungen und Projekte liegen im Ordner "Daten" gleich daneben.',
+  'Keine Installation nötig. Einstellungen und Projekte legt OpenLab im Ordner "Daten" gleich daneben an.',
+  'Ein Update ersetzt nur die Programmdateien, der Ordner "Daten" bleibt.',
   '',
   'Windows zeigt beim ersten Start eventuell "Der Computer wurde durch Windows geschützt",',
   'weil das Programm nicht mit einem gekauften Zertifikat signiert ist:',
@@ -44,8 +45,12 @@ fs.writeFileSync(path.join(out, 'DRITTANBIETER.txt'), [
   'Schriften Barlow und Barlow Semi Condensed (SIL Open Font License 1.1)',
   '',
 ].join(NL));
-const zip = path.join(base, `OpenLab-Portable-${pkg.version}.zip`);
+const name = `OpenLab-${version}-windows-x64-portable.zip`;
+const zip = path.join(base, name);
 fs.rmSync(zip, { force: true });
 if (process.platform === 'win32') execFileSync(path.join(process.env.SystemRoot || 'C:/Windows', 'System32', 'tar.exe'), ['-a', '-cf', zip, '-C', base, 'OpenLab'], { stdio: 'ignore' });
 else execFileSync('zip', ['-qr', zip, 'OpenLab'], { cwd: base, stdio: 'ignore' });
-console.log(`Portabler Ordner: ${out}\nZIP: ${zip} (${(fs.statSync(zip).size / 1048576).toFixed(0)} MB)\nDirektstart: ${solo ? 'ja' : 'nein, main.cjs kennt --solo noch nicht'}`);
+const sum = crypto.createHash('sha256').update(fs.readFileSync(zip)).digest('hex');
+fs.writeFileSync(path.join(base, 'SHA256SUMS.txt'), `${sum}  ${name}\n`);
+if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `solo=${solo}\nzip=${zip}\n`);
+console.log(`Portabler Ordner: ${out}\nZIP: ${zip} (${(fs.statSync(zip).size / 1048576).toFixed(0)} MB)\nSHA256: ${sum}\nDirektstart: ${solo ? 'ja' : 'nein, main.cjs kennt --solo noch nicht'}`);

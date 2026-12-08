@@ -45,15 +45,19 @@ Virtuelles Elektroniklabor in OpenSuite: Schaltungen zeichnen, mit echter Simula
 
 ## 7. Eigene Exe „OpenLab“
 
-- Name: `OpenLab.exe` im Ordner `OpenLab`, als ZIP `OpenLab-Portable-<Version>.zip`. Portabel wie OpenSuite: Einstellungen im Ordner `Daten` daneben, keine Installation, nicht signiert (SmartScreen-Hinweis steht in `LIESMICH.txt`).
-- Programm-id: `lab`. Bisher fehlte `lab` im Programmverzeichnis der Hauptprozess-Seite (`BUILTIN` in `electron/main.cjs`), OpenLab liess sich in der Desktop-App gar nicht öffnen. Dort ist jetzt nur diese eine Zeile dazugekommen, keine Solo-Logik.
-- Direktstart: kommt über die Regel aus `main` (Exe heisst `OpenLab` → sucht `openlab`, dann `lab`). Solange `--solo` noch nicht in `main` und in diesem Zweig ist, öffnet `OpenLab.exe` den OpenSuite-Starter. `scripts/pack-openlab.mjs` erkennt das und schreibt den passenden Starttext in `LIESMICH.txt`. Nach dem Zusammenführen mit `main` neu bauen.
-- Bauen: eigene Konfiguration `build/exe-lab.json` (electron-builder; ohne `programs/`, ohne ffmpeg, nur Sprachen de/en/fr/es), dann `node scripts/pack-openlab.mjs`. `package.json` ist unverändert.
-  - Lokal unter Windows: `npx vite build`, dann `npx electron-builder --config build/exe-lab.json --win dir --x64`, dann `node scripts/pack-openlab.mjs`
-- GitHub Actions: Workflow „OpenLab-Exe“ (`.github/workflows/openlab-exe.yml`) auf `windows-latest`, läuft bei Push auf `feature/openlab` und von Hand. Er prüft `npm run test:lab`, baut, packt und startet `OpenLab.exe --report` als Probe.
-- Download: im Workflow-Lauf unter „Artifacts“ → `OpenLab-Portable` (30 Tage). Von Hand gestartet mit „entwurf“ angehakt kommt zusätzlich ein Entwurf-Release dazu, das nicht veröffentlicht wird; freigeben macht der Nutzer selbst.
+Umgesetzt nach der festen Namensregel für den Updater auf dem PC des Nutzers:
+
+- Paket: `OpenLab-<version>-windows-x64-portable.zip` mit dem Ordner `OpenLab` und darin `OpenLab.exe`, dazu `SHA256SUMS.txt` (`<sha256>  <dateiname>`). Nicht signiert, SmartScreen-Hinweis in `LIESMICH.txt` und in den Release-Notizen.
+- Version: `0.1.<Laufnummer des Workflows>`, steigt also mit jedem Build. Tag `openlab-v0.1.<n>`, kollidiert nicht mit den OpenSuite-Tags. Die interne App-Version bleibt die von OpenSuite (0.9.0), damit die eingebaute Update-Prüfung von OpenSuite das Paket nicht für veraltet hält.
+- Release: Jeder Lauf des Workflows legt ein neues Entwurfs-Release mit ZIP und `SHA256SUMS.txt` an (bei einem wiederholten Lauf werden die Dateien im selben Entwurf ersetzt). Nichts wird veröffentlicht; ältere OpenLab-Entwürfe bleiben liegen und können von Hand gelöscht werden. Zusätzlich liegen beide Dateien 30 Tage als Actions-Artefakt `OpenLab-Portable` im Lauf.
+- Daten: Das Paket enthält keinen Ordner `Daten`. OpenLab legt ihn beim ersten Start neben der Exe an (Einstellungen, gespeicherte Schaltungen); ist der Ordner nicht beschreibbar, nimmt es das Benutzerprofil. Ein Update ersetzt nur die Programmdateien.
+- Programm-id: `lab`. Bisher fehlte `lab` im Programmverzeichnis der Hauptprozess-Seite (`BUILTIN` in `electron/main.cjs`), OpenLab liess sich in der Desktop-App gar nicht öffnen. Dort ist nur diese eine Zeile dazugekommen, keine Solo-Logik.
+- Direktstart: kommt über die Regel aus `main` (Exe heisst `OpenLab` → sucht `openlab`, dann `lab`). Solange `--solo` noch nicht in diesem Zweig ist, öffnet `OpenLab.exe` den OpenSuite-Starter; `scripts/pack-openlab.mjs` erkennt das und sagt es in `LIESMICH.txt` und in den Release-Notizen. Nach dem Zusammenführen mit `main` baut der nächste Push ein Paket mit Direktstart.
+- Bauen: eigene Konfiguration `build/exe-lab.json` (electron-builder; ohne `programs/`, ohne ffmpeg, nur Sprachen de/en/fr/es), dann `scripts/pack-openlab.mjs`. `package.json` ist unverändert.
+  - Lokal unter Windows: `npx vite build`, dann `npx electron-builder --config build/exe-lab.json --win dir --x64`, dann `node scripts/pack-openlab.mjs` (Version über `OPENLAB_VERSION`, sonst 0.1.0)
+- GitHub Actions: Workflow „OpenLab-Exe“ (`.github/workflows/openlab-exe.yml`) auf `windows-latest`, läuft bei Push auf `feature/openlab` und von Hand. Er prüft `npm run test:lab`, baut, packt, startet `OpenLab.exe --report` als Probe und legt erst danach den Entwurf an.
 - Wirklich getestet:
-  - Hier unter Linux: Build mit `build/exe-lab.json` für Windows erzeugt `OpenLab.exe` (Electron 45.6.1, ZIP rund 160 MB), Packskript läuft.
+  - Hier unter Linux: Build mit `build/exe-lab.json` für Windows erzeugt `OpenLab.exe` (Electron 45.6.1, ZIP rund 160 MB), Packskript erzeugt Namen und Prüfsumme richtig (`sha256sum -c` bestanden), kein `Daten` im ZIP.
   - Desktop-App unter Linux (Electron mit `--open=lab`): Fenster „Elektroniklabor – OpenSuite“ öffnet, Schaltung rechnet, keine Konsolenfehler.
-  - Auf Windows: nichts. Den Workflow-Lauf konnte ich von hier nicht ansehen (kein Zugang zur GitHub-API). Ob die Startprobe auf Windows grün ist, steht im Lauf selbst.
-- Offene Frage: Der Update-Hinweis von OpenSuite sucht `OpenSuite-Portable-*.zip`. Ob der Solo-Modus die Update-Prüfung abschaltet, entscheidet die Solo-Logik in `main`; sonst würde ein Update in `OpenLab` die ganze Suite einspielen.
+  - Auf Windows: nichts. Die Workflow-Läufe konnte ich von hier nicht ansehen (kein Zugang zur GitHub-API). Ob Startprobe und Entwurf geklappt haben, steht im Lauf und unter Releases.
+- Offene Frage: Die eingebaute Update-Prüfung von OpenSuite sucht `OpenSuite-Portable-*.zip`. Ob der Solo-Modus sie abschaltet, entscheidet die Solo-Logik in `main`; sonst könnte ein OpenSuite-Update im Ordner `OpenLab` die ganze Suite einspielen.
