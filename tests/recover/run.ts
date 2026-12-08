@@ -1,4 +1,5 @@
 // Prüft die OpenRecover-Engine an echten Dateisystem-Abbildern: node tests/recover/run.ts
+import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -8,7 +9,7 @@ import { SIGS } from '../../src/modules/recover/engine/carve.ts';
 import { readPartitions } from '../../src/modules/recover/engine/partitions.ts';
 import type { Found, Source } from '../../src/modules/recover/engine/types.ts';
 
-const here = new URL('.', import.meta.url).pathname;
+const here = fileURLToPath(new URL('.', import.meta.url));
 const fx = (n: string) => new Uint8Array(readFileSync(here + '../fixtures/' + n));
 const image = (n: string) => new Uint8Array(gunzipSync(readFileSync(here + 'images/' + n + '.img.gz')));
 const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');

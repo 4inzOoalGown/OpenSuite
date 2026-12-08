@@ -1,4 +1,5 @@
 // Prüft den Desktop-Teil von OpenRecover ohne echte Datenträger: node tests/recover/backend.ts
+import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { gunzipSync } from 'node:zlib';
 import { createHash, randomBytes } from 'node:crypto';
@@ -11,7 +12,7 @@ import { BufSource } from '../../src/modules/recover/engine/source.ts';
 import { Session } from '../../src/modules/recover/engine/scan.ts';
 
 const require = createRequire(import.meta.url);
-const here = new URL('.', import.meta.url).pathname;
+const here = fileURLToPath(new URL('.', import.meta.url));
 const io = require('../../electron/recover-io.cjs');
 const rc = require('../../electron/recover.cjs');
 const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
