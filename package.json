@@ -14,6 +14,7 @@
     "app:dev": "electron . --dev",
     "dist": "vite build && electron-builder --win dir && node scripts/make-portable.mjs",
     "test": "vite build && electron . --selftest",
+    "test:recover": "node tests/recover/run.ts",
     "fixtures": "node tests/make-fixtures.mjs && python tests/make-images.py",
     "sync:lux": "node scripts/sync-lux.mjs",
     "sync:tools": "node scripts/sync-tools.mjs"
