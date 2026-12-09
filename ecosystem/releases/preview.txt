@@ -1,0 +1,15 @@
+# Unsigned preview builds: <app> <successful CI run id>. The Preview releases workflow publishes each one once.
+openbackup 48395660217
+openparts 48395660363
+openbench 48395454279
+opencalc 48395454180
+openclean 48395453495
+opendisk 48395453461
+opendriver 48395453144
+opengarage 48395454270
+openhub 48395454141
+openlauncher 48395453464
+openlearn 48395453253
+openprivacy 48395453508
+openrecover 48395454144
+opensearch 48395453100
