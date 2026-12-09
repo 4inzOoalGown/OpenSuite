@@ -17,6 +17,27 @@ permissions:
 jobs:
   registry:
     uses: ./.github/workflows/registry.yml
+  openbackup:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: openbackup
+      native: true
+      cli_smoke: cargo run --locked -q -p openbackup-cli -- --help
+      extended: ${{ github.event_name == 'push' || inputs.extended }}
+  openbench:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: openbench
+      native: true
+      cli_smoke: cargo run --locked -q -p openbench-cli -- --help
+      extended: ${{ github.event_name == 'push' || inputs.extended }}
+  opencalc:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: opencalc
+      native: true
+      cli_smoke: cargo run --locked -q -p opencalc-cli -- --help
+      extended: ${{ github.event_name == 'push' || inputs.extended }}
   openclean:
     uses: ./.github/workflows/incubator-app.yml
     with:
@@ -31,6 +52,20 @@ jobs:
       native: true
       cli_smoke: cargo run --locked -q -p opendisk-cli
       extended: ${{ github.event_name == 'push' || inputs.extended }}
+  opendriver:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: opendriver
+      native: true
+      cli_smoke: cargo run --locked -q -p opendriver-cli -- --help
+      extended: ${{ github.event_name == 'push' || inputs.extended }}
+  opengarage:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: opengarage
+      native: true
+      cli_smoke: cargo run --locked -q -p opengarage-cli -- --help
+      extended: ${{ github.event_name == 'push' || inputs.extended }}
   openhub:
     uses: ./.github/workflows/incubator-app.yml
     with:
@@ -38,11 +73,39 @@ jobs:
       native: true
       fault_crate: openhub-cli
       extended: ${{ github.event_name == 'push' || inputs.extended }}
+  openlauncher:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: openlauncher
+      native: true
+      cli_smoke: cargo run --locked -q -p openlauncher-cli -- --help
+      extended: ${{ github.event_name == 'push' || inputs.extended }}
+  openlearn:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: openlearn
+      native: true
+      cli_smoke: cargo run --locked -q -p openlearn-cli -- --help
+      extended: ${{ github.event_name == 'push' || inputs.extended }}
   openmonitor:
     uses: ./.github/workflows/incubator-app.yml
     with:
       app: openmonitor
       native: true
+      extended: ${{ github.event_name == 'push' || inputs.extended }}
+  openparts:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: openparts
+      native: true
+      cli_smoke: cargo run --locked -q -p openparts-cli -- --help
+      extended: ${{ github.event_name == 'push' || inputs.extended }}
+  openprivacy:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: openprivacy
+      native: true
+      cli_smoke: cargo run --locked -q -p openprivacy-cli -- --help
       extended: ${{ github.event_name == 'push' || inputs.extended }}
   openrecover:
     uses: ./.github/workflows/incubator-app.yml
