@@ -20,9 +20,13 @@ export async function startDriver({ port = 4444, env = {} } = {}) {
   let log = '';
   proc.stdout.on('data', (d) => (log += d));
   proc.stderr.on('data', (d) => (log += d));
-  const base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 100; i++) {
-    try { await fetch(base + '/status'); return { base, direct, stop: () => proc.kill(), log: () => log }; } catch { await sleep(100); }
+  const end = Date.now() + 30000;
+  while (Date.now() < end && proc.exitCode === null) {
+    for (const host of ['127.0.0.1', '[::1]']) {
+      const base = `http://${host}:${port}`;
+      try { await fetch(base + '/status'); return { base, direct, stop: () => proc.kill(), log: () => log }; } catch {}
+    }
+    await sleep(100);
   }
   proc.kill();
   throw new Error(`tauri-driver did not start: ${log}`);
