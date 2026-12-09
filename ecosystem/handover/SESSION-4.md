@@ -1,6 +1,6 @@
 OPEN ECOSYSTEM — SESSION 4 HANDOVER FOR CHATGPT
 
-Date: 2026-12-09. Repository: https://github.com/4inzOoalGown/OpenSuite (public), branch `claude/ecosystem-foundation`, state `ae9a6ac` (this report is committed on top of it). Not merged; no pull request. Earlier reports: `ecosystem/handover/SESSION-1.md` to `SESSION-3.md`.
+Date: 2026-12-09. Repository: https://github.com/4inzOoalGown/OpenSuite (public), branch `claude/ecosystem-foundation`, state `0e97e36` (this report is committed on top of it). Not merged; no pull request. Earlier reports: `ecosystem/handover/SESSION-1.md` to `SESSION-3.md`.
 
 How to read this report:
 - "Verified" means one of two things. Either a command ran in this session and its output was read, or a GitHub Actions result was fetched from the GitHub API and its log was read.
@@ -51,7 +51,7 @@ Windows checks beyond the smoke test, and what is still open (details in H and I
 
 ## B. Status of all 59 projects
 
-Stages: Not started / Implementation in progress / Functional prototype / Alpha / Beta. "Not started" means that no code exists. Generated from `ecosystem/registry.json` at `ae9a6ac` (`node ecosystem/tools/registry.mjs` reports "ok: 65 projects valid, dashboard current").
+Stages: Not started / Implementation in progress / Functional prototype / Alpha / Beta. "Not started" means that no code exists. Generated from `ecosystem/registry.json` at `0e97e36` (`node ecosystem/tools/registry.mjs` reports "ok: 65 projects valid, dashboard current").
 
 | ID | Project | Stage | Version | Code location | Separate repository | Latest CI (OpenSuite) |
 |---|---|---|---|---|---|---|
@@ -127,6 +127,7 @@ X01 OpenSuite (Beta 0.9.0, hosts the incubator), X02 OpenMesh, X03 OpenShield, X
 - `main` unchanged. All work is on `claude/ecosystem-foundation`; no pull request; no force-push.
 - Session 4 commits (newest first):
 
+  - `0e97e36` Session 4 handover
   - `ae9a6ac` Standard-user install, start and uninstall pass on the Windows runner for all apps
   - `1981ba2` Preview builds for all 15 apps from their latest green CI runs
   - `6514a60` Registry, dashboard and journal for session 4
@@ -543,6 +544,7 @@ All reviews were done by AI agents (one wrote, another reviewed). There was no h
 - **Display scaling on Windows**: not tested (runner display 1024×768; `--force-device-scale-factor` emulation only possible up to the display size). Linux: 1280×720, 1920×1080, 2560×1440, 3440×1440, 3840×2160 at 1× and 1280×720, 1920×1080 at 2× pass for all 15 apps (no horizontal scroll, nothing cut off).
 - **WebView2 typing on the runner**: msedgedriver dropped one typed character in the OpenBackup restore target and the OpenParts import path in every run (always the same position). The tests retype and then set the value through an input event and log it. Unknown whether real keyboard input is affected; listed in the manual checklist.
 - **OpenDriver native test race** (fixed in `ed5adf4`): the test read the status bar before the WMI inventory had arrived.
+- OpenHub version numbers disagree: Cargo, package.json and the installers say 0.1.0, the registry says 0.2.0, CHANGELOG.md says "0.3.0 (unreleased)". Not changed in this session; decide the version before any release.
 - OpenBench: comparison noise rule too permissive (spread up to 31–38 % on the shared VM).
 - OpenCalc: a calculation continued on a new PDF page has no heading; no cable sizing or protective device coordination.
 - OpenLearn: answers of an open exam are lost when the app is closed (the exam can be resumed).
