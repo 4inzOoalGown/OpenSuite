@@ -337,13 +337,7 @@ impl Ctx<'_, '_, '_> {
             }
             f.sync_all().map_err(|x| werr(x, &part))?;
             drop(f);
-            let _ = filetime::set_file_mtime(
-                &part,
-                filetime::FileTime::from_unix_time(
-                    e.mtime_ns.div_euclid(1_000_000_000),
-                    e.mtime_ns.rem_euclid(1_000_000_000) as u32,
-                ),
-            );
+            set_mtime(&part, e.mtime_ns);
             set_mode(&part, e.mode);
             if overwrite {
                 fs::rename(&part, dest).map_err(|x| werr(x, dest))
@@ -610,13 +604,7 @@ pub fn restore(repo: &Repo, o: Options, env: &mut Env, hooks: Hooks) -> Result<R
         for e in made_dirs.iter().rev() {
             let d = dest_of(&target, &e.path);
             set_mode(&d, e.mode);
-            let _ = filetime::set_file_mtime(
-                &d,
-                filetime::FileTime::from_unix_time(
-                    e.mtime_ns.div_euclid(1_000_000_000),
-                    e.mtime_ns.rem_euclid(1_000_000_000) as u32,
-                ),
-            );
+            set_mtime(&d, e.mtime_ns);
         }
         Ok(())
     })();
@@ -690,6 +678,17 @@ fn make_link(target: &str, dest: &Path) -> io::Result<()> {
             "symbolic links are not supported",
         ))
     }
+}
+
+#[allow(deprecated)]
+fn set_mtime(p: &Path, ns: i64) {
+    let _ = filetime::set_file_mtime(
+        p,
+        filetime::FileTime::from_unix_time(
+            ns.div_euclid(1_000_000_000),
+            ns.rem_euclid(1_000_000_000) as u32,
+        ),
+    );
 }
 
 #[cfg(test)]
