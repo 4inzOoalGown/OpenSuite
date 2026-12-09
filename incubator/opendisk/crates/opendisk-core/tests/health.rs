@@ -257,7 +257,10 @@ fn hwmon_class_nvme_and_raw_log_are_read_with_origins() {
             "NVMe temperature sensor 2"
         ]
     );
-    assert!(h.sensors[0].location.ends_with("hwmon3/temp1_input"));
+    assert!(h.sensors[0]
+        .location
+        .replace('\\', "/")
+        .ends_with("hwmon3/temp1_input"));
     let ids: Vec<&str> = n.sources.iter().map(|s| s.id.as_str()).collect();
     assert_eq!(
         ids,
