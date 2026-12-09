@@ -30,6 +30,17 @@ const waitFor = async (script, timeout = 60000) => {
   }
 };
 const text = (css) => s.exec(`return document.querySelector(${JSON.stringify(css)})?.innerText ?? ''`);
+const typeChecked = async (css, value) => {
+  for (let i = 1; ; i++) {
+    const e = await s.find(css);
+    await e.clear();
+    await e.type(`${value}${TAB}`);
+    const got = await s.exec(`return document.querySelector(${JSON.stringify(css)}).value`);
+    if (got === value) return;
+    console.log(`     typing into ${css} gave ${JSON.stringify(got)} (attempt ${i})`);
+    if (i === 3) throw new Error(`could not type ${JSON.stringify(value)} into ${css}`);
+  }
+};
 const nav = async (name) => (await s.findText('nav button', name)).click();
 const lastReport = () => {
   const last = JSON.parse(readFileSync(join(data, 'history.jsonl'), 'utf8').trim().split('\n').pop());
@@ -59,8 +70,8 @@ await check('native window starts with Tauri IPC and no profiles', async () => {
 
 await check('profile and encrypted repository are created through the native commands', async () => {
   await (await s.find('#pf-name')).type('Native');
-  await (await s.find('input[aria-label="Source folder"]')).type(`${src}${TAB}`);
-  await (await s.find('input[aria-label="Repository folder"]')).type(`${repo}${TAB}`);
+  await typeChecked('input[aria-label="Source folder"]', src);
+  await typeChecked('input[aria-label="Repository folder"]', repo);
   await s.find('.ob-repo-missing', 20000);
   await (await s.findText('button', 'Create repository')).click();
   await (await s.find('dialog[open] input[aria-label="Password"]')).type(PW);
@@ -100,9 +111,7 @@ await check('verification re-reads every chunk and marks the snapshots', async (
 await check('restore of the whole snapshot matches every SHA-256 and leaves no .part files', async () => {
   await nav('Restore');
   await s.find('.ob-tree [role="treeitem"]', 30000);
-  await (await s.find('input[aria-label="Restore into"]')).type(`${out}${TAB}`);
-  const typed = await s.exec('return document.querySelector(\'input[aria-label="Restore into"]\').value');
-  if (typed !== out) console.log(`     typed ${JSON.stringify(out)} but the field holds ${JSON.stringify(typed)}`);
+  await typeChecked('input[aria-label="Restore into"]', out);
   await (await s.find('button.ob-restore-go')).click();
   await untilRuns(5);
   const r = lastReport();

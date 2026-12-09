@@ -30,12 +30,17 @@ const waitFor = async (script, timeout = 30000) => {
 const text = (css) => s.exec(`return document.querySelector(${JSON.stringify(css)})?.innerText ?? ''`);
 const button = (scope, label) => s.findText(`${scope} button`, label);
 const fill = async (css, value) => {
-  const e = await s.find(css);
-  await e.clear();
-  await e.type(value);
   const want = value.replace(/[\uE000-\uF8FF]/g, '');
-  const got = await s.exec(`return document.querySelector(${JSON.stringify(css)})?.value ?? null`);
-  if (want === value && got !== null && got !== want) console.log(`     typed ${JSON.stringify(want)} but the field holds ${JSON.stringify(got)}`);
+  for (let i = 1; ; i++) {
+    const e = await s.find(css);
+    await e.clear();
+    await e.type(value);
+    if (want !== value) return;
+    const got = await s.exec(`return document.querySelector(${JSON.stringify(css)})?.value ?? null`);
+    if (got === null || got === want) return;
+    console.log(`     typing into ${css} gave ${JSON.stringify(got)} (attempt ${i})`);
+    if (i === 3) throw new Error(`could not type ${JSON.stringify(want)} into ${css}`);
+  }
 };
 
 await check('native window starts with Tauri IPC and an empty database in OPENPARTS_DATA', async () => {
