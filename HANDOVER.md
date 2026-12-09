@@ -56,7 +56,7 @@ Done and verified:
    - a plan made from an older catalogue is refused.
 3. **Native GUI tests (P0).** Every desktop app (six) has a WebDriver test that drives its real window. They pass locally on Linux (WebKitGTK, Xvfb) and in CI on Linux and Windows.
 
-   The same tests now also pass on Windows in CI, driving the WebView2 window through msedgedriver:
+   On Windows they drive the WebView2 window through msedgedriver:
    - The first attempts failed with "DevToolsActivePort file doesn't exist".
    - The fix was to drive msedgedriver directly, and to let the app use the WebView2 user data folder and browser arguments that the driver passes (only when they are set).
    - Running on Windows found one real bug in OpenClean and one in OpenMonitor; both are fixed with tests (D1, D4).
@@ -285,7 +285,7 @@ Verification:
 - **never run on physical Windows hardware**;
 - Linux: real run only in this VM (virtio disks).
 
-Counts: Rust 31, mock runtime 2, vitest 13, browser e2e 18, native GUI 3 (Linux fixture and real system).
+Counts: Rust 31, mock runtime 2, vitest 13, browser e2e 18, native GUI 3 on Linux (fixture and real system), 1 on Windows (real system).
 
 ### D4. OpenMonitor (A04)
 
@@ -375,7 +375,7 @@ Desktop app:
 - details with hex and image preview;
 - settings (EN/DE, light/dark, size caps).
 
-Tests (all Linux): Rust 30 (incl. mock runtime 4), vitest 14, browser e2e 16, native GUI 5.
+Tests (local, Linux): Rust 30 (incl. mock runtime 4), vitest 14, browser e2e 16, native GUI 5. In CI they pass on Linux, and the native GUI tests also pass on Windows (F).
 
 Benchmark: release CLI, generated 2 GiB image, same virtio disk, every output file fsynced.
 
@@ -504,7 +504,7 @@ The weekly `Dependency audit` workflow runs `cargo audit` and `npm audit` for ev
 
 ## G. Safety and security review
 
-Findings 1–9 come from a review by a separate AI agent that had no part in writing the code. Findings 10–11 were found by the Windows CI runs. It read OpenClean and OpenHub and built reproductions in a scratch folder. It was not a human or external audit.
+Findings 1–9 come from a review by a separate AI agent that had no part in writing the code. It read OpenClean and OpenHub and built reproductions in a scratch folder. It was not a human or external audit. Findings 10–11 were found by the Windows CI runs.
 
 | # | Severity | App | Finding | State |
 |---|---|---|---|---|
