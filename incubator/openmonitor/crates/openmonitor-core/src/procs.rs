@@ -80,7 +80,7 @@ fn full_name(p: &sysinfo::Process) -> String {
     p.exe()
         .and_then(|e| base(e.as_os_str()))
         .into_iter()
-        .chain(p.cmd().first().and_then(|c| base(c)))
+        .chain(p.cmd().iter().take(2).filter_map(|c| base(c)))
         .find(|n| n.len() > short.len() && n.starts_with(&short))
         .unwrap_or(short)
 }

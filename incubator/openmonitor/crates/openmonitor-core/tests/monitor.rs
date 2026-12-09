@@ -384,13 +384,17 @@ fn long_process_names_are_not_cut_at_fifteen_characters() {
     let dir = std::env::temp_dir().join(format!("om-names-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let exe = dir.join("openmonitor-long-name-check");
-    std::fs::copy("/bin/sleep", &exe).unwrap();
-    let mut child = std::process::Command::new(&exe).arg("5").spawn().unwrap();
+    std::fs::write(&exe, "#!/bin/sh\nsleep 5\n").unwrap();
+    std::fs::set_permissions(&exe, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let mut child = std::process::Command::new(&exe).spawn().unwrap();
     std::thread::sleep(std::time::Duration::from_millis(200));
     let rows = openmonitor_core::procs::ProcMonitor::new().refresh();
     child.kill().ok();
     child.wait().ok();
     std::fs::remove_dir_all(&dir).ok();
-    let row = rows.iter().find(|r| r.pid == child.id()).expect("child listed");
+    let row = rows
+        .iter()
+        .find(|r| r.pid == child.id())
+        .expect("child listed");
     assert_eq!(row.name, "openmonitor-long-name-check");
 }

@@ -80,7 +80,11 @@ jobs:
         with:
           tool: tauri-driver@2.2.0
       - if: inputs.native && runner.os == 'Linux'
-        run: sudo apt-get install -y webkit2gtk-driver xvfb imagemagick
+        run: |
+          driver=webkitgtk-webdriver
+          apt-cache show $driver >/dev/null 2>&1 || driver=webkit2gtk-driver
+          sudo apt-get install -y $driver xvfb imagemagick
+          command -v WebKitWebDriver
         working-directory: .
       - if: inputs.native && runner.os == 'Linux'
         run: npx tauri build --debug --no-bundle && xvfb-run -a -s "-screen 0 1280x800x24" node e2e/native.e2e.mjs

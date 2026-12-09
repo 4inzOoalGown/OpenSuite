@@ -291,6 +291,7 @@ mod tests {
         assert_eq!(energy_delta(900, 100, 0), 100);
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn rapl_from_fixture_directory() {
         let d = tempfile::tempdir().unwrap();

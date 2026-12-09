@@ -15,8 +15,8 @@ fn shortcut_round_trip() {
     assert!(lnk.is_file());
     let back = shortcut::target_of(&lnk).unwrap();
     assert_eq!(
-        back.to_string_lossy().to_lowercase(),
-        target.to_string_lossy().to_lowercase()
+        shortcut::shell_path(&back.canonicalize().unwrap()),
+        shortcut::shell_path(&target.canonicalize().unwrap())
     );
 }
 
