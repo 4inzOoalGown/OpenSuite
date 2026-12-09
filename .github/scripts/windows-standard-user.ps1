@@ -20,13 +20,24 @@ try {
   $local = Join-Path $pub $setup.Name
   $p = Start-Process $local -ArgumentList '/S' -Credential $cred -LoadUserProfile -WorkingDirectory $pub -Wait -PassThru
   if ($p.ExitCode -ne 0) { throw "per-user install as $user failed: exit $($p.ExitCode)" }
-  $profileDir = (Get-CimInstance Win32_UserProfile | Where-Object { $_.LocalPath -like "*\$user*" } | Select-Object -First 1).LocalPath
-  $exe = Get-ChildItem (Join-Path $profileDir 'AppData\Local') -Recurse -Filter '*.exe' -ErrorAction SilentlyContinue |
-    Where-Object { $_.Name -notmatch 'uninstall' -and $_.Directory.GetFiles('uninstall.exe').Count } | Select-Object -First 1
+  Write-Output "setup run as $user returned exit $($p.ExitCode)"
+  $exe = $null
+  $profileDir = $null
+  for ($i = 0; $i -lt 45 -and -not $exe; $i++) {
+    $profileDir = (Get-CimInstance Win32_UserProfile | Where-Object { $_.LocalPath -like "*\$user*" } | Select-Object -First 1).LocalPath
+    if ($profileDir) {
+      $exe = Get-ChildItem (Join-Path $profileDir 'AppData\Local') -Recurse -Filter '*.exe' -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -notmatch 'uninstall' -and $_.Directory.GetFiles('uninstall.exe').Count } | Select-Object -First 1
+    }
+    if (-not $exe) { Start-Sleep 2 }
+  }
   if (-not $exe) {
-    $exe = @(Get-ChildItem $profileDir, $env:ProgramFiles, ${env:ProgramFiles(x86)} -Recurse -Filter "$App-app.exe" -ErrorAction SilentlyContinue) | Select-Object -First 1
-    Get-ChildItem (Join-Path $profileDir 'AppData\Local') -ErrorAction SilentlyContinue | ForEach-Object { Write-Output "  AppData\Local\$($_.Name)" }
-    if (-not $exe) { throw "installed program not found under $profileDir or Program Files" }
+    Write-Output "profile folder: $profileDir"
+    if ($profileDir) { Get-ChildItem (Join-Path $profileDir 'AppData\Local') -ErrorAction SilentlyContinue | ForEach-Object { Write-Output "  $user AppData\Local\$($_.Name)" } }
+    $elsewhere = @(Get-ChildItem $env:LOCALAPPDATA, $env:ProgramFiles, ${env:ProgramFiles(x86)}, 'C:\Users' -Recurse -Depth 6 -Filter "$App-app.exe" -ErrorAction SilentlyContinue)
+    $elsewhere | ForEach-Object { Write-Output "  found $($_.FullName)" }
+    Get-Process | Where-Object { $_.Path -like "*$App*" -or $_.Name -like '*setup*' } | ForEach-Object { Write-Output "  process $($_.Name) $($_.Path)" }
+    throw "installed program not found under $profileDir after 90 s"
   }
   Write-Output "installed by the standard user's setup run: $($exe.FullName)"
   if ($exe.FullName -notlike "$profileDir*") { Write-Output 'note: installed outside the user profile (per-machine)' }
