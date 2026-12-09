@@ -7,7 +7,7 @@ default-members = ["crates/opensearch-core", "crates/opensearch-cli"]
 version = "0.1.0"
 edition = "2021"
 license = "Apache-2.0"
-rust-version = "1.89"
+rust-version = "1.91"
 
 [workspace.dependencies]
 opensearch-core = { path = "crates/opensearch-core" }
@@ -19,6 +19,8 @@ thiserror = "2"
 clap = { version = "4", features = ["derive", "env"] }
 anyhow = "1"
 tempfile = "3"
+notify-debouncer-full = "0.8"
+ctrlc = "3"
 
 [profile.release]
 lto = "thin"

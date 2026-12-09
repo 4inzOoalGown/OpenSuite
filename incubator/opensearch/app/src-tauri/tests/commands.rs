@@ -182,3 +182,76 @@ fn cancel_is_reset_and_progress_is_emitted() {
         assert!(ev[0]["seen"].as_u64().unwrap() > 0);
     }
 }
+
+#[test]
+fn content_search_watching_settings_and_request_ids() {
+    let fx = fixture(30);
+    let w = &fx.win;
+    std::fs::write(
+        fx.tree.join("minutes.txt"),
+        "Budget approved by the steering committee",
+    )
+    .unwrap();
+    let st = call(w, "add_root", json!({"path": fx.tree})).unwrap();
+    let id = st["roots"][0]["id"].clone();
+    assert_eq!(st["roots"][0]["content"], false);
+    assert_eq!(st["settings"]["watch"], true);
+    let st = call(
+        w,
+        "set_root_options",
+        json!({"id": id, "content": true, "content_max": 4096}),
+    )
+    .unwrap();
+    assert_eq!(st["roots"][0]["content"], true);
+    assert_eq!(st["roots"][0]["content_max"], 4096);
+    let reps = call(w, "index", json!({"root": null})).unwrap();
+    assert_eq!(reps[0]["content"]["indexed"], 31, "{reps}");
+
+    let r = call(
+        w,
+        "search",
+        json!({"query": {"text": "steering", "content": true}, "remember": false, "exclusive": true, "request": 5}),
+    )
+    .unwrap();
+    assert_eq!(r["total"], 1);
+    assert_eq!(r["plan"], "content");
+    assert!(r["hits"][0]["snippet"]
+        .as_str()
+        .unwrap()
+        .contains("\u{2}steering\u{3}"));
+    let stale = call(
+        w,
+        "search",
+        json!({"query": {"text": "file", "offset": 200}, "remember": false, "request": 4}),
+    )
+    .unwrap_err();
+    assert_eq!(stale, json!("cancelled"));
+    let page = call(
+        w,
+        "search",
+        json!({"query": {"text": "minutes"}, "remember": false, "request": 5}),
+    )
+    .unwrap();
+    assert_eq!(page["total"], 1);
+
+    let ws = call(w, "watch_status", json!({})).unwrap();
+    assert_eq!(ws["running"], false);
+    let ws = call(w, "watch_start", json!({})).unwrap();
+    assert_eq!(ws["running"], true);
+    let t = std::time::Instant::now();
+    loop {
+        let ws = call(w, "watch_status", json!({})).unwrap();
+        if ws["busy"] == false && ws["roots"][0]["state"] == "watching" {
+            break;
+        }
+        assert!(t.elapsed().as_secs() < 20, "{ws}");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let ws = call(w, "watch_stop", json!({})).unwrap();
+    assert_eq!(ws["running"], false);
+
+    let st = call(w, "set_settings", json!({"settings": {"watch": false}})).unwrap();
+    assert_eq!(st["settings"]["watch"], false);
+    let st = call(w, "set_root_options", json!({"id": id, "content": false})).unwrap();
+    assert_eq!(st["roots"][0]["content_files"], 0);
+}

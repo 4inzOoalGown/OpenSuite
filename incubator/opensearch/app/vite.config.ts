@@ -1,8 +1,12 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
+import { existsSync } from 'node:fs';
 
-const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
+const vendor = fileURLToPath(new URL('../vendor/', import.meta.url));
+const standalone = existsSync(`${vendor}openui`);
+const repoRoot = fileURLToPath(new URL(standalone ? '..' : '../../..', import.meta.url));
+const openui = standalone ? `${vendor}openui` : `${repoRoot}incubator/openui`;
 
 function bridge(): Plugin {
   return {
@@ -30,7 +34,7 @@ function bridge(): Plugin {
 export default defineConfig({
   plugins: [react(), bridge()],
   clearScreen: false,
-  resolve: { alias: { '@openui': `${repoRoot}incubator/openui` }, dedupe: ['react', 'react-dom'] },
+  resolve: { alias: { '@openui': openui }, dedupe: ['react', 'react-dom'] },
   server: { port: 5175, strictPort: true, fs: { allow: [repoRoot] } },
   build: { target: 'es2022', chunkSizeWarningLimit: 800 },
 });

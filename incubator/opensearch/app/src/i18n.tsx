@@ -14,11 +14,18 @@ const en = {
   open: 'Open', reveal: 'Open containing folder', copyPath: 'Copy path', copyName: 'Copy name', copied: 'Copied to clipboard',
   indexing: 'Indexing {root}: {n} entries', indexDone: 'Index updated: {n} entries, +{a} ~{u} −{r}', indexStopped: 'Indexing stopped; entries found so far are kept',
   indexErrors: '{n} items could not be read', neverIndexed: 'not indexed yet', partial: 'incomplete', lastIndexed: 'indexed {d}',
-  noFolders: 'No folder is indexed yet', noFoldersHint: 'Add a folder to index its file and folder names. Contents of files are not read.',
+  noFolders: 'No folder is indexed yet', noFoldersHint: 'Add a folder to index its file and folder names. File contents are only read for folders where you turn on content indexing.',
   noResults: 'Nothing matches', noResultsHint: 'Change the search text or the filters.', failed: 'Action failed',
   'confirm.remove.title': 'Stop indexing {path}?', 'confirm.remove.body': 'The folder and its {n} entries are removed from the index. No files are deleted.',
   settings: 'Settings', language: 'Language', theme: 'Theme', 'theme.system': 'Follow system', 'theme.light': 'Light', 'theme.dark': 'Dark', scale: 'Interface size',
   dataFolder: 'Index location', desktopOnly: 'Only available in the desktop app', saveDone: 'Search saved', filters: 'Filters', resetFilters: 'Reset filters', folderType: 'Folder', linkType: 'Link',
+  contents: 'Contents', searchContents: 'Search file contents', searchContentHint: 'Search words in file contents', match: 'Match',
+  'watch.off': 'Watching off', 'watch.on': 'Watching {n} folders', 'watch.one': 'Watching 1 folder', 'watch.updated': 'updated {t}', 'watch.busy': 'Checking folders for changes',
+  'watch.pending': '{n} changes pending', 'watch.problems': '{n} watcher problems', 'watch.unavailable': 'not watched', 'watch.waiting': 'waiting for indexing',
+  watchSetting: 'Watch folders for changes', watchSettingHint: 'Keeps the index up to date while OpenSearch is open',
+  contentSection: 'File contents', contentSetting: 'Index contents', contentLimit: 'Largest file', contentFiles: '{n} contents',
+  contentHint: 'Off by default. Only text and source files are read (txt, md, json, xml, csv, code). PDF and Office files are not read. Nothing leaves this computer.',
+  noContent: 'Content indexing is off for all folders', noContentHint: 'Turn it on for a folder in Settings, then search again.', contentIndexed: '{n} file contents indexed',
 } as const;
 
 export type Key = keyof typeof en;
@@ -37,11 +44,18 @@ const de: Record<Key, string> = {
   open: 'Öffnen', reveal: 'Ordner öffnen', copyPath: 'Pfad kopieren', copyName: 'Namen kopieren', copied: 'In die Zwischenablage kopiert',
   indexing: '{root} wird indexiert: {n} Einträge', indexDone: 'Index aktualisiert: {n} Einträge, +{a} ~{u} −{r}', indexStopped: 'Indexierung gestoppt; bisher gefundene Einträge bleiben erhalten',
   indexErrors: '{n} Elemente konnten nicht gelesen werden', neverIndexed: 'noch nicht indexiert', partial: 'unvollständig', lastIndexed: 'indexiert {d}',
-  noFolders: 'Noch kein Ordner im Index', noFoldersHint: 'Fügen Sie einen Ordner hinzu, um seine Datei- und Ordnernamen zu indexieren. Dateiinhalte werden nicht gelesen.',
+  noFolders: 'Noch kein Ordner im Index', noFoldersHint: 'Fügen Sie einen Ordner hinzu, um seine Datei- und Ordnernamen zu indexieren. Dateiinhalte werden nur für Ordner gelesen, bei denen Sie die Inhaltsindexierung einschalten.',
   noResults: 'Keine Treffer', noResultsHint: 'Suchtext oder Filter ändern.', failed: 'Aktion fehlgeschlagen',
   'confirm.remove.title': '{path} nicht mehr indexieren?', 'confirm.remove.body': 'Der Ordner und seine {n} Einträge werden aus dem Index entfernt. Es werden keine Dateien gelöscht.',
   settings: 'Einstellungen', language: 'Sprache', theme: 'Darstellung', 'theme.system': 'Wie System', 'theme.light': 'Hell', 'theme.dark': 'Dunkel', scale: 'Grösse der Oberfläche',
   dataFolder: 'Speicherort des Index', desktopOnly: 'Nur in der Desktop-App verfügbar', saveDone: 'Suche gespeichert', filters: 'Filter', resetFilters: 'Filter zurücksetzen', folderType: 'Ordner', linkType: 'Verknüpfung',
+  contents: 'Inhalt', searchContents: 'Dateiinhalte durchsuchen', searchContentHint: 'Wörter in Dateiinhalten suchen', match: 'Fundstelle',
+  'watch.off': 'Überwachung aus', 'watch.on': '{n} Ordner überwacht', 'watch.one': '1 Ordner überwacht', 'watch.updated': 'aktualisiert {t}', 'watch.busy': 'Ordner werden auf Änderungen geprüft',
+  'watch.pending': '{n} Änderungen ausstehend', 'watch.problems': '{n} Probleme bei der Überwachung', 'watch.unavailable': 'nicht überwacht', 'watch.waiting': 'wartet auf Indexierung',
+  watchSetting: 'Ordner auf Änderungen überwachen', watchSettingHint: 'Hält den Index aktuell, solange OpenSearch geöffnet ist',
+  contentSection: 'Dateiinhalte', contentSetting: 'Inhalte indexieren', contentLimit: 'Grösste Datei', contentFiles: '{n} Inhalte',
+  contentHint: 'Standardmässig aus. Nur Text- und Quellcodedateien werden gelesen (txt, md, json, xml, csv, Code). PDF- und Office-Dateien werden nicht gelesen. Es verlässt nichts diesen Computer.',
+  noContent: 'Inhaltsindexierung ist für alle Ordner aus', noContentHint: 'Schalten Sie sie in den Einstellungen für einen Ordner ein und suchen Sie erneut.', contentIndexed: '{n} Dateiinhalte indexiert',
 };
 
 export const dicts = { en, de };

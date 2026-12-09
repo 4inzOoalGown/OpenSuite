@@ -14,6 +14,7 @@ opensearch-core.workspace = true
 clap.workspace = true
 anyhow.workspace = true
 serde_json.workspace = true
+ctrlc.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

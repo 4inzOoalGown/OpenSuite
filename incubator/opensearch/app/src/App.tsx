@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, isDesktop, onIndexProgress, type Hit, type Query, type ScanProgress, type SortKey, type Status } from './api';
+import { api, isDesktop, onIndexProgress, type Hit, type Query, type ScanProgress, type SortKey, type Status, type WatchStatus } from './api';
 import { LangCtx, initialLang, translate, type Key, type Lang } from './i18n';
-import { PAGE, dateRange, emptyQuery, formatCount, formatSize, formatTime, pagesFor, parseExts, sizePresetOf, sizePresets, type DatePreset, type SizePreset } from './model';
-import { Results } from './Results';
+import { PAGE, contentLimits, dateRange, emptyQuery, formatClock, formatCount, formatSize, formatTime, hasContentTerm, pagesFor, parseExts, sizePresetOf, sizePresets, type DatePreset, type SizePreset } from './model';
+import { Results, Snippet } from './Results';
 import { Confirm, Icon, Toasts, useSplitter, type ConfirmSpec, type Toast } from './ui';
 
 type Menu = { hit: Hit; x: number; y: number } | null;
@@ -38,6 +38,10 @@ export function App() {
   const [newExclude, setNewExclude] = useState('');
   const [saving, setSaving] = useState<string | null>(null);
   const [settings, setSettings] = useState(false);
+  const [watch, setWatch] = useState<WatchStatus | null>(null);
+  const [resetKey, setResetKey] = useState(0);
+  const generation = useRef(-1);
+  const lastStatus = useRef(0);
   const [sideW, sideHandle] = useSplitter(280, 200, 480, 'before', 'opensearch.sideWidth');
   const token = useRef(0);
   const inflight = useRef(new Set<number>());
@@ -66,21 +70,45 @@ export function App() {
     return () => off();
   }, []);
 
+  const wantWatch = status?.settings.watch;
+  useEffect(() => {
+    if (wantWatch === undefined) return;
+    (wantWatch ? api.watchStart() : api.watchStop()).then(setWatch, () => {});
+  }, [wantWatch]);
+  useEffect(() => {
+    if (!wantWatch) return;
+    const id = setInterval(() => {
+      api.watchStatus().then((w) => {
+        setWatch(w);
+        if (generation.current >= 0 && w.generation !== generation.current) {
+          setLive((x) => x + 1);
+          if (Date.now() - lastStatus.current > 3000) { lastStatus.current = Date.now(); void load(); }
+        }
+        generation.current = w.generation;
+      }, () => {});
+    }, 1000);
+    return () => clearInterval(id);
+  }, [wantWatch, load]);
+
   useEffect(() => {
     const id = setTimeout(() => setQ((x) => (x.text === text ? x : { ...x, text })), 120);
     return () => clearTimeout(id);
   }, [text]);
 
   const [stamp, setStamp] = useState(0);
+  const [live, setLive] = useState(0);
+  const lastQuery = useRef<{ q: Query; stamp: number } | null>(null);
   useEffect(() => {
+    const fresh = lastQuery.current?.q !== q || lastQuery.current?.stamp !== stamp;
+    lastQuery.current = { q, stamp };
     const my = ++token.current;
     inflight.current.clear();
-    api.search({ ...q, offset: 0, limit: PAGE }, false, true).then((r) => {
+    api.search({ ...q, offset: 0, limit: PAGE }, false, true, my).then((r) => {
       if (my !== token.current) return;
       setTotal(r.total);
       setMs(r.ms);
       setPages(new Map([[0, r.hits]]));
-      setSel(0);
+      if (fresh) { setSel(0); setResetKey((k) => k + 1); } else setSel((x) => Math.min(x, Math.max(0, r.total - 1)));
       setSearchErr(null);
     }, (e) => {
       if (my !== token.current) return;
@@ -90,14 +118,14 @@ export function App() {
       setTotal(0);
       setPages(new Map());
     });
-  }, [q, stamp]);
+  }, [q, stamp, live]);
 
   const need = useCallback((first: number, last: number) => {
     const my = token.current;
     for (const p of pagesFor(first, last)) {
       if (pages.has(p) || inflight.current.has(p)) continue;
       inflight.current.add(p);
-      api.search({ ...q, offset: p * PAGE, limit: PAGE }, false).then((r) => {
+      api.search({ ...q, offset: p * PAGE, limit: PAGE }, false, false, my).then((r) => {
         if (my !== token.current) return;
         setPages((m) => new Map(m).set(p, r.hits));
       }, () => inflight.current.delete(p));
@@ -120,7 +148,11 @@ export function App() {
       const reps = await api.index(root);
       const sum = (k: 'seen' | 'added' | 'updated' | 'removed' | 'errors') => reps.reduce((a, r) => a + r[k], 0);
       if (reps.some((r) => r.cancelled)) toast({ kind: 'warn', title: t('indexStopped') });
-      else toast({ kind: 'ok', title: t('indexDone', { n: formatCount(sum('seen'), locale), a: sum('added'), u: sum('updated'), r: sum('removed') }), text: sum('errors') ? t('indexErrors', { n: sum('errors') }) : undefined });
+      else {
+        const read = reps.reduce((a, r) => a + (r.content?.indexed ?? 0), 0);
+        const notes = [sum('errors') ? t('indexErrors', { n: sum('errors') }) : '', read ? t('contentIndexed', { n: formatCount(read, locale) }) : ''].filter(Boolean).join(' · ');
+        toast({ kind: 'ok', title: t('indexDone', { n: formatCount(sum('seen'), locale), a: sum('added'), u: sum('updated'), r: sum('removed') }), text: notes || undefined });
+      }
     } catch (e) { fail(e); }
     finally { setBusyIndex(false); setIndexing(null); await load(); setStamp((s) => s + 1); }
   }, [fail, load, locale, t, toast]);
@@ -159,13 +191,32 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [busyIndex, runIndex]);
 
+  const setRootOptions = (id: number, content: boolean, max: number) => {
+    setStatus((st) => st && { ...st, roots: st.roots.map((r) => (r.id === id ? { ...r, content, content_max: max } : r)) });
+    api.setRootOptions(id, content, max).then((s) => { setStatus(s); if (content) void runIndex(id); else setStamp((x) => x + 1); }, (e) => { fail(e); void load(); });
+  };
+  const setWatching = (on: boolean) => {
+    setStatus((st) => st && { ...st, settings: { ...st.settings, watch: on } });
+    api.setSettings({ watch: on }).then(setStatus, (e) => { fail(e); void load(); });
+  };
+
   const selectedHit = row(sel);
+  const contentMode = q.content || (!q.regex && hasContentTerm(q.text));
+  const contentRoots = (status?.roots ?? []).filter((r) => r.content).length;
   const roots = status?.roots ?? [];
   const hasFilters = q.exts.length > 0 || q.kind !== null || q.min_size !== null || q.max_size !== null || q.after !== null || q.before !== null || q.root !== null;
   const statusLine = useMemo(() => {
     if (!status) return '';
     return `${t('indexed', { files: formatCount(status.stats.files, locale), dirs: formatCount(status.stats.dirs, locale) })} · ${t('indexSize', { size: formatSize(status.stats.index_bytes, locale) })}`;
   }, [status, t, locale]);
+  const watchProblems = (watch?.errors ?? 0) + (watch?.roots.filter((r) => r.state === 'unavailable').length ?? 0);
+  const watchLine = useMemo(() => {
+    if (!status) return '';
+    if (!status.settings.watch || !watch?.running) return t('watch.off');
+    const n = watch.roots.filter((r) => r.state !== 'unavailable').length;
+    const base = n === 1 ? t('watch.one') : t('watch.on', { n: formatCount(n, locale) });
+    return watch.last_update ? `${base} · ${t('watch.updated', { t: formatClock(watch.last_update, locale) })}` : base;
+  }, [status, watch, t, locale]);
 
   if (loadErr && !status)
     return <div className="ou-empty" style={{ height: '100vh' }}><Icon name="alert" /><b>OpenSearch</b><span>{loadErr}</span><button className="ou-btn" onClick={load}>OK</button></div>;
@@ -179,7 +230,7 @@ export function App() {
           <span className="ou-sep" />
           <div className="ou-search os-query">
             <Icon name="search" />
-            <input ref={searchRef} className="ou-input" autoFocus placeholder={t('search')} aria-label={t('search')} value={text}
+            <input ref={searchRef} className="ou-input" autoFocus placeholder={q.content ? t('searchContentHint') : t('search')} aria-label={t('search')} value={text}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Escape') setText('');
@@ -190,6 +241,7 @@ export function App() {
           </div>
           <button className="ou-btn os-toggle" aria-pressed={q.regex} title={t('regex')} aria-label={t('regex')} onClick={() => setFilter({ regex: !q.regex })}>.*</button>
           <button className="ou-btn os-toggle" aria-pressed={q.match_path} title={t('matchPath')} aria-label={t('matchPath')} onClick={() => setFilter({ match_path: !q.match_path })}>/</button>
+          <button className="ou-btn os-toggle os-toggle-text" aria-pressed={q.content} title={t('searchContentHint')} aria-label={t('searchContents')} onClick={() => setFilter({ content: !q.content })}><Icon name="file" />{t('contents')}</button>
           <button className="ou-btn" onClick={() => setSaving('')} disabled={!q.text && !hasFilters}><Icon name="star" />{t('saveSearch')}</button>
           <span className="ou-grow" />
           {busyIndex
@@ -201,7 +253,7 @@ export function App() {
           <select className="ou-select" aria-label={t('type')} value={q.kind ?? 'any'} onChange={(e) => setFilter({ kind: e.target.value === 'any' ? null : (e.target.value as Query['kind']) })}>
             {(['any', 'file', 'dir', 'link'] as const).map((k) => <option key={k} value={k}>{t(`kind.${k}` as Key)}</option>)}
           </select>
-          <input className="ou-input os-ext" aria-label={t('extensions')} placeholder={`${t('extensions')}: ${t('extHint')}`} value={extText}
+          <input className="ou-input os-extfilter" aria-label={t('extensions')} placeholder={`${t('extensions')}: ${t('extHint')}`} value={extText}
             onChange={(e) => setExtText(e.target.value)} onBlur={() => setFilter({ exts: parseExts(extText) })}
             onKeyDown={(e) => { if (e.key === 'Enter') setFilter({ exts: parseExts(extText) }); }} />
           <select className="ou-select" aria-label={t('size')} value={sizePresetOf(q)} onChange={(e) => { const [min_size, max_size] = sizePresets[e.target.value as SizePreset]; setFilter({ min_size, max_size }); }}>
@@ -229,6 +281,8 @@ export function App() {
                       {r.scanned ? `${formatCount(r.files, locale)} · ${formatSize(r.bytes, locale)} · ${t('lastIndexed', { d: formatTime(r.scanned, locale) })}` : t('neverIndexed')}
                       {r.scanned && !r.complete && <span className="ou-badge ou-warn">{t('partial')}</span>}
                       {r.errors > 0 && <span className="ou-badge ou-warn" title={t('indexErrors', { n: r.errors })}>{r.errors}</span>}
+                      {r.content && <span className="ou-badge" title={t('contentSetting')}>{t('contentFiles', { n: formatCount(r.content_files, locale) })}</span>}
+                      {watch?.running && watch.roots.find((x) => x.id === r.id)?.state === 'unavailable' && <span className="ou-badge ou-warn" title={watch.roots.find((x) => x.id === r.id)?.error ?? ''}>{t('watch.unavailable')}</span>}
                     </div>
                     <div className="os-root-actions">
                       <button className="ou-btn ou-ghost os-mini" disabled={busyIndex} onClick={() => runIndex(r.id)}>{t('indexNow')}</button>
@@ -282,11 +336,19 @@ export function App() {
             {searchErr && <div className="ou-inline-msg ou-error os-banner"><Icon name="alert" /><div>{searchErr}</div></div>}
             {!roots.length ? (
               <div className="ou-empty"><Icon name="folder" /><b>{t('noFolders')}</b><span>{t('noFoldersHint')}</span></div>
+            ) : total === 0 && !searchErr && contentMode && contentRoots === 0 ? (
+              <div className="ou-empty"><Icon name="file" /><b>{t('noContent')}</b><span>{t('noContentHint')}</span></div>
             ) : total === 0 && !searchErr ? (
               <div className="ou-empty"><Icon name="search" /><b>{t('noResults')}</b><span>{t('noResultsHint')}</span></div>
             ) : (
-              <Results total={total} row={row} need={need} selected={sel} onSelect={setSel} onOpen={open}
+              <Results total={total} row={row} need={need} selected={sel} onSelect={setSel} onOpen={open} content={contentMode} resetKey={resetKey}
                 onMenu={(hit, x, y) => setMenu({ hit, x, y })} onCopy={(h) => copy(h.path)} sort={q.sort} desc={q.desc} onSort={onSort} />
+            )}
+            {contentMode && total > 0 && selectedHit && (
+              <section className="os-detail" aria-label={t('match')}>
+                <div className="os-detail-head"><Icon name="file" /><b>{selectedHit.name}</b><span className="ou-mono" title={selectedHit.dir}>{selectedHit.dir}</span></div>
+                <p className="os-detail-text">{selectedHit.snippet ? <Snippet text={selectedHit.snippet} /> : <span className="ou-muted">–</span>}</p>
+              </section>
             )}
             <Toasts items={toasts} dismiss={(id) => setToasts((l) => l.filter((x) => x.id !== id))} />
           </main>
@@ -296,6 +358,12 @@ export function App() {
           {selectedHit && <span className="ou-mono os-sel" title={selectedHit.path}>{selectedHit.path}</span>}
           <span className="ou-grow" />
           {busyIndex && <span><span className="ou-spinner" style={{ display: 'inline-block', verticalAlign: -3, marginRight: 6 }} />{indexing ? t('indexing', { root: indexing.root, n: formatCount(indexing.seen, locale) }) : t('indexNow')}</span>}
+          <span className="os-watch" data-state={!status.settings.watch || !watch?.running ? 'off' : watch.busy ? 'busy' : 'on'}>
+            <span className="ou-dot" aria-hidden="true" />{watchLine}
+            {watch?.running && watch.busy && !busyIndex && <> · {watch.roots.some((r) => r.state === 'waiting') ? t('watch.waiting') : t('watch.busy')}</>}
+            {watch?.running && watch.pending > 0 && <> · {t('watch.pending', { n: formatCount(watch.pending, locale) })}</>}
+          </span>
+          {watch?.running && watchProblems > 0 && <span className="ou-badge ou-warn" title={[...watch.roots.filter((r) => r.error).map((r) => `${r.path}: ${r.error}`), ...watch.error_samples].join('\n')}>{t('watch.problems', { n: watchProblems })}</span>}
           <span>{statusLine}</span>
         </footer>
         {menu && (
@@ -333,7 +401,21 @@ export function App() {
               <div className="ou-setting"><div>{t('language')}</div><select className="ou-select" aria-label={t('language')} value={lang} onChange={(e) => setLang(e.target.value as Lang)}><option value="de">Deutsch (Schweiz)</option><option value="en">English</option></select></div>
               <div className="ou-setting"><div>{t('theme')}</div><select className="ou-select" aria-label={t('theme')} value={theme} onChange={(e) => setTheme(e.target.value)}><option value="system">{t('theme.system')}</option><option value="light">{t('theme.light')}</option><option value="dark">{t('theme.dark')}</option></select></div>
               <div className="ou-setting"><div>{t('scale')}</div><select className="ou-select" aria-label={t('scale')} value={scale} onChange={(e) => setScale(Number(e.target.value))}>{[90, 100, 110, 125, 150, 175, 200].map((n) => <option key={n} value={n}>{n} %</option>)}</select></div>
+              <div className="ou-setting"><div>{t('watchSetting')}<div className="ou-hint">{t('watchSettingHint')}</div></div><input type="checkbox" className="ou-switch" aria-label={t('watchSetting')} checked={status.settings.watch} onChange={(e) => setWatching(e.target.checked)} /></div>
               <div className="ou-setting"><div>{t('dataFolder')}</div><div className="ou-mono os-datadir" title={status.data_dir}>{status.data_dir}</div></div>
+              <h4 className="os-set-head">{t('contentSection')}</h4>
+              <p className="ou-hint os-set-hint">{t('contentHint')}</p>
+              {roots.map((r) => (
+                <div key={r.id} className="ou-setting os-content-row">
+                  <div className="ou-mono os-datadir" title={r.path}>{r.path}</div>
+                  <div className="os-content-ctl">
+                    <label className="ou-check"><input type="checkbox" className="ou-switch" aria-label={`${t('contentSetting')}: ${r.path}`} checked={r.content} onChange={(e) => setRootOptions(r.id, e.target.checked, r.content_max)} />{t('contentSetting')}</label>
+                    <select className="ou-select" aria-label={`${t('contentLimit')}: ${r.path}`} title={t('contentLimit')} value={r.content_max} disabled={!r.content} onChange={(e) => setRootOptions(r.id, true, Number(e.target.value))}>
+                      {[...new Set([...contentLimits, r.content_max])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{`${t('contentLimit')} ${formatSize(n, locale)}`}</option>)}
+                    </select>
+                  </div>
+                </div>
+              ))}
             </div>
             <footer><button className="ou-btn ou-primary" autoFocus onClick={() => setSettings(false)}>OK</button></footer>
           </dialog>

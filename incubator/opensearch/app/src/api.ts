@@ -12,6 +12,9 @@ export interface Root {
   files: number;
   dirs: number;
   bytes: number;
+  content: boolean;
+  content_max: number;
+  content_files: number;
 }
 
 export interface Query {
@@ -29,6 +32,13 @@ export interface Query {
   desc: boolean;
   offset: number;
   limit: number;
+  content: boolean;
+  cursor?: Cursor | null;
+}
+
+export interface Cursor {
+  key: string | number;
+  path: string;
 }
 
 export interface Hit {
@@ -39,13 +49,64 @@ export interface Hit {
   kind: Kind;
   size: number;
   mtime: number;
+  snippet?: string;
 }
+
+export type Plan = 'scan' | 'trigram' | 'content';
 
 export interface Results {
   total: number;
   offset: number;
   hits: Hit[];
   ms: number;
+  next: Cursor | null;
+  plan: Plan;
+}
+
+export interface Settings {
+  watch: boolean;
+}
+
+export interface BatchReport {
+  at: number;
+  events: number;
+  added: number;
+  updated: number;
+  removed: number;
+  renamed: number;
+  content: number;
+  skipped: number;
+  errors: number;
+  rescans: number;
+  ms: number;
+}
+
+export type RootWatchState = 'watching' | 'reconciling' | 'waiting' | 'unavailable';
+
+export interface WatchStatus {
+  running: boolean;
+  backend: 'native' | 'poll' | 'manual' | null;
+  debounce_ms: number;
+  roots: { id: number; path: string; state: RootWatchState; error: string | null }[];
+  pending: number;
+  busy: boolean;
+  last_update: number | null;
+  last_batch: BatchReport | null;
+  totals: BatchReport;
+  batches: number;
+  errors: number;
+  error_samples: string[];
+  generation: number;
+}
+
+export interface ContentReport {
+  indexed: number;
+  binary: number;
+  removed: number;
+  errors: number;
+  bytes: number;
+  error_samples: string[];
+  cancelled: boolean;
 }
 
 export interface Status {
@@ -55,6 +116,7 @@ export interface Status {
   stats: { files: number; dirs: number; bytes: number; index_bytes: number };
   saved: { name: string; query: Query }[];
   recent: string[];
+  settings: Settings;
 }
 
 export interface ScanReport {
@@ -67,6 +129,7 @@ export interface ScanReport {
   error_samples: string[];
   cancelled: boolean;
   duration_ms: number;
+  content?: ContentReport;
 }
 
 export interface ScanProgress {
@@ -99,7 +162,12 @@ export const api = {
   removeExclude: (pattern: string) => call<Status>('remove_exclude', { pattern }),
   index: (root: number | null) => call<ScanReport[]>('index', { root }),
   cancelIndex: () => call<void>('cancel_index'),
-  search: (query: Query, remember: boolean, exclusive = false) => call<Results>('search', { query, remember, exclusive }),
+  search: (query: Query, remember: boolean, exclusive = false, request: number | null = null) => call<Results>('search', { query, remember, exclusive, request }),
+  setRootOptions: (id: number, content: boolean, content_max: number) => call<Status>('set_root_options', { id, content, content_max }),
+  setSettings: (settings: Settings) => call<Status>('set_settings', { settings }),
+  watchStart: () => call<WatchStatus>('watch_start'),
+  watchStop: () => call<WatchStatus>('watch_stop'),
+  watchStatus: () => call<WatchStatus>('watch_status'),
   open: (path: string) => call<void>('open_path', { path }),
   reveal: (path: string) => call<void>('reveal_path', { path }),
   saveSearch: (name: string, query: Query) => call<Status>('save_search', { name, query }),

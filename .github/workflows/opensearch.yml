@@ -3,9 +3,9 @@ name: OpenSearch
 on:
   push:
     branches: [main, 'claude/**']
-    paths: ['incubator/opensearch/**', 'incubator/openui/**', '.github/workflows/opensearch.yml', '.github/workflows/incubator-app.yml']
+    paths: ['incubator/opensearch/**', 'incubator/openui/**', '.github/workflows/opensearch.yml', '.github/workflows/incubator-app.yml', '.github/scripts/**']
   pull_request:
-    paths: ['incubator/opensearch/**', 'incubator/openui/**', '.github/workflows/opensearch.yml', '.github/workflows/incubator-app.yml']
+    paths: ['incubator/opensearch/**', 'incubator/openui/**', '.github/workflows/opensearch.yml', '.github/workflows/incubator-app.yml', '.github/scripts/**']
   workflow_dispatch:
 
 permissions:
@@ -20,3 +20,4 @@ jobs:
     uses: ./.github/workflows/incubator-app.yml
     with:
       app: opensearch
+      native: true

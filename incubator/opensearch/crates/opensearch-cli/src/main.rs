@@ -1,9 +1,13 @@
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
-use opensearch_core::{service, Index, Kind, Query, Sort};
+use opensearch_core::{service, Backend, Index, Kind, Query, Service, Sort, WatchOptions, Watcher};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+mod bench;
 
 #[derive(Parser)]
 #[command(
@@ -44,6 +48,14 @@ enum Cmd {
         #[arg(long)]
         root: Option<i64>,
     },
+    /// Watch the indexed folders and keep the index up to date until Ctrl+C
+    Watch {
+        #[arg(long, default_value_t = 400)]
+        debounce_ms: u64,
+        /// Poll every N seconds instead of using native change notifications
+        #[arg(long)]
+        poll: Option<u64>,
+    },
     /// Search the index
     Search {
         text: Vec<String>,
@@ -68,8 +80,14 @@ enum Cmd {
         sort: SortArg,
         #[arg(long)]
         desc: bool,
+        /// Match the words against indexed file contents
+        #[arg(long)]
+        content: bool,
         #[arg(long, default_value_t = 50)]
         limit: u32,
+        /// Print every result, fetched page by page
+        #[arg(long)]
+        all: bool,
         #[arg(long)]
         json: bool,
     },
@@ -83,6 +101,10 @@ enum Cmd {
         dir: PathBuf,
         #[arg(long, default_value_t = 20)]
         repeat: usize,
+        #[arg(long, default_value_t = 1000)]
+        changes: usize,
+        #[arg(long)]
+        clean: bool,
     },
     #[command(hide = true)]
     Ipc {
@@ -90,12 +112,27 @@ enum Cmd {
         #[arg(default_value = "{}")]
         args: String,
     },
+    #[command(hide = true)]
+    Serve,
 }
 
 #[derive(Subcommand)]
 enum RootCmd {
-    Add { path: PathBuf },
-    Remove { id: i64 },
+    Add {
+        path: PathBuf,
+    },
+    Remove {
+        id: i64,
+    },
+    /// Turn content indexing on or off for a folder
+    Set {
+        id: i64,
+        #[arg(long, value_parser = ["on", "off"])]
+        content: String,
+        /// Largest file whose contents are indexed, in bytes
+        #[arg(long)]
+        max_size: Option<i64>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -158,6 +195,19 @@ fn run(cli: Cli) -> Result<()> {
                     ix.remove_root(id)?;
                     println!("removed folder {id} and its entries");
                 }
+                Some(RootCmd::Set {
+                    id,
+                    content,
+                    max_size,
+                }) => {
+                    let r = ix.set_root_options(id, content == "on", max_size)?;
+                    println!(
+                        "{}: content indexing {}, up to {}; run `opensearch index` next",
+                        r.path,
+                        if r.content { "on" } else { "off" },
+                        human(r.content_max)
+                    );
+                }
                 None => {
                     for r in ix.roots()? {
                         println!(
@@ -216,8 +266,15 @@ fn run(cli: Cli) -> Result<()> {
                 for e in r.error_samples.iter().take(5) {
                     println!("  skipped {e}");
                 }
+                if let Some(c) = &r.content {
+                    println!(
+                        "  contents: {} files read, {} binary skipped, {} removed, {} errors",
+                        c.indexed, c.binary, c.removed, c.errors
+                    );
+                }
             }
         }
+        Cmd::Watch { debounce_ms, poll } => watch(data, debounce_ms, poll)?,
         Cmd::Search {
             text,
             regex,
@@ -230,7 +287,9 @@ fn run(cli: Cli) -> Result<()> {
             before,
             sort,
             desc,
+            content,
             limit,
+            all,
             json,
         } => {
             let q = Query {
@@ -258,13 +317,41 @@ fn run(cli: Cli) -> Result<()> {
                 desc,
                 offset: 0,
                 limit,
+                content,
+                cursor: None,
             };
-            let r = Index::open(data)?.search(&q)?;
+            let ix = Index::open(data)?;
+            if all {
+                let mut q = Query { limit: 1000, ..q };
+                let mut out = std::io::stdout().lock();
+                let mut n = 0u64;
+                loop {
+                    let r = ix.search(&q)?;
+                    for h in &r.hits {
+                        n += 1;
+                        if json {
+                            writeln!(out, "{}", serde_json::to_string(h)?)?;
+                        } else {
+                            writeln!(out, "{}", h.path)?;
+                        }
+                    }
+                    match r.next {
+                        Some(c) => q.cursor = Some(c),
+                        None => break,
+                    }
+                }
+                eprintln!("{n} results");
+                return Ok(());
+            }
+            let r = ix.search(&q)?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&r)?);
             } else {
                 for h in &r.hits {
                     println!("{}", h.path);
+                    if let Some(s) = &h.snippet {
+                        println!("    {}", s.replace(['\u{2}', '\u{3}'], "*"));
+                    }
                 }
                 eprintln!("{} of {} results, {} ms", r.hits.len(), r.total, r.ms);
             }
@@ -280,7 +367,14 @@ fn run(cli: Cli) -> Result<()> {
                 data.display()
             );
         }
-        Cmd::Bench { files, dir, repeat } => bench(files, &dir, repeat)?,
+        Cmd::Bench {
+            files,
+            dir,
+            repeat,
+            changes,
+            clean,
+        } => bench::run(files, &dir, repeat, changes, clean)?,
+        Cmd::Serve => serve(data)?,
         Cmd::Ipc { cmd, args } => {
             let args: serde_json::Value =
                 serde_json::from_str(&args).context("ipc arguments must be JSON")?;
@@ -305,177 +399,119 @@ fn run(cli: Cli) -> Result<()> {
     Ok(())
 }
 
-#[cfg(unix)]
-fn usage() -> Option<(f64, u64)> {
-    let mut u: libc::rusage = unsafe { std::mem::zeroed() };
-    if unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut u) } != 0 {
-        return None;
-    }
-    let cpu = |t: libc::timeval| t.tv_sec as f64 + t.tv_usec as f64 / 1e6;
-    let rss = if cfg!(target_os = "macos") {
-        u.ru_maxrss as u64
-    } else {
-        u.ru_maxrss as u64 * 1024
+fn clock(at: i64) -> String {
+    let s = at.rem_euclid(86400);
+    format!("{:02}:{:02}:{:02} UTC", s / 3600, s / 60 % 60, s % 60)
+}
+
+fn watch(data: &Path, debounce_ms: u64, poll: Option<u64>) -> Result<()> {
+    let opts = WatchOptions {
+        debounce: Duration::from_millis(debounce_ms),
+        backend: if poll.is_some() {
+            Backend::Poll
+        } else {
+            Backend::Native
+        },
+        poll_interval: Duration::from_secs(poll.unwrap_or(30).max(1)),
+        ..Default::default()
     };
-    Some((cpu(u.ru_utime) + cpu(u.ru_stime), rss))
-}
-
-#[cfg(not(unix))]
-fn usage() -> Option<(f64, u64)> {
-    None
-}
-
-fn make_tree(dir: &Path, files: usize) -> Result<()> {
-    let marker = dir.join(format!(".bench-{files}"));
-    if marker.exists() {
-        return Ok(());
+    let roots = Index::open(data)?.roots()?;
+    if roots.is_empty() {
+        anyhow::bail!("no folder to watch; add one with `opensearch roots add <path>`");
     }
-    let exts = [
-        "txt", "pdf", "rs", "jpg", "docx", "xlsx", "md", "png", "zip", "json",
-    ];
-    let words = [
-        "report", "invoice", "photo", "draft", "backup", "notes", "plan", "scan", "export", "final",
-    ];
-    let per_dir = 100;
-    for i in 0..files {
-        let d = dir.join(format!(
-            "d{:03}/s{:03}",
-            i / (per_dir * 50),
-            (i / per_dir) % 50
-        ));
-        if i % per_dir == 0 {
-            std::fs::create_dir_all(&d)?;
+    let w = Watcher::start(
+        data,
+        opts,
+        Some(Box::new(|b| {
+            println!(
+                "{}  {}{} events: +{} ~{} -{} renamed {}{}{}, {} ms",
+                clock(b.at),
+                if b.rescans > 0 { "rescan, " } else { "" },
+                b.events,
+                b.added,
+                b.updated,
+                b.removed,
+                b.renamed,
+                if b.content > 0 {
+                    format!(", {} contents", b.content)
+                } else {
+                    String::new()
+                },
+                if b.skipped + b.errors > 0 {
+                    format!(", {} skipped, {} errors", b.skipped, b.errors)
+                } else {
+                    String::new()
+                },
+                b.ms
+            );
+        })),
+    )?;
+    let stop = Arc::new(AtomicBool::new(false));
+    let s = stop.clone();
+    ctrlc::set_handler(move || s.store(true, Ordering::Relaxed))?;
+    eprintln!("watching {} folder(s); Ctrl+C stops", roots.len());
+    let mut errors = 0;
+    while !stop.load(Ordering::Relaxed) {
+        std::thread::sleep(Duration::from_millis(200));
+        let st = w.status();
+        for e in st.error_samples.iter().skip(errors) {
+            eprintln!("warning: {e}");
         }
-        let name = format!(
-            "{}-{:06}.{}",
-            words[(i * 7) % words.len()],
-            i,
-            exts[(i * 3) % exts.len()]
-        );
-        std::fs::write(d.join(name), &[b'x'; 16][..(i % 16)])?;
+        errors = st.error_samples.len();
     }
-    std::fs::write(marker, b"")?;
+    let st = w.stop();
+    println!(
+        "stopped: {} batches, +{} ~{} -{} renamed {}, {} rescans, {} errors",
+        st.batches,
+        st.totals.added,
+        st.totals.updated,
+        st.totals.removed,
+        st.totals.renamed,
+        st.totals.rescans,
+        st.errors
+    );
     Ok(())
 }
 
-fn bench(files: usize, dir: &Path, repeat: usize) -> Result<()> {
-    let tree = dir.join("tree");
-    let data = dir.join("data");
-    let t = Instant::now();
-    make_tree(&tree, files)?;
-    println!(
-        "tree: {files} files under {} (prepared in {:.1} s)",
-        tree.display(),
-        t.elapsed().as_secs_f64()
-    );
-    if data.exists() {
-        std::fs::remove_dir_all(&data)?;
+fn serve(data: &Path) -> Result<()> {
+    let svc = Arc::new(Service::new(data.to_path_buf()));
+    let out = Arc::new(Mutex::new(std::io::stdout()));
+    let send = |out: &Mutex<std::io::Stdout>, v: serde_json::Value| {
+        let mut o = out.lock().unwrap();
+        let _ = writeln!(o, "{v}");
+        let _ = o.flush();
+    };
+    for line in std::io::stdin().lines() {
+        let line = line?;
+        let req: serde_json::Value = match serde_json::from_str(&line) {
+            Ok(v) => v,
+            Err(e) => {
+                send(
+                    &out,
+                    serde_json::json!({ "err": format!("bad request: {e}") }),
+                );
+                continue;
+            }
+        };
+        let id = req["id"].clone();
+        let cmd = req["cmd"].as_str().unwrap_or_default().to_string();
+        let args = req.get("args").cloned().unwrap_or(serde_json::json!({}));
+        let (svc, out) = (svc.clone(), out.clone());
+        std::thread::spawn(move || {
+            let o2 = out.clone();
+            let mut progress = |p: &opensearch_core::ScanProgress| {
+                send(
+                    &o2,
+                    serde_json::json!({ "event": "index-progress", "data": p }),
+                );
+            };
+            let res = match svc.dispatch(&cmd, &args, &mut progress) {
+                Ok(v) => serde_json::json!({ "id": id, "ok": v }),
+                Err(e) => serde_json::json!({ "id": id, "err": e.to_string() }),
+            };
+            send(&out, res);
+        });
     }
-    let before = usage();
-    let mut ix = Index::open(&data)?;
-    let root = ix.add_root(&tree)?;
-    let t = Instant::now();
-    let rep = ix.scan(&root, &AtomicBool::new(false), &mut |_| {})?;
-    let full = t.elapsed();
-    let after = usage();
-    let t = Instant::now();
-    let again = ix.scan(&root, &AtomicBool::new(false), &mut |_| {})?;
-    let incr = t.elapsed();
-    println!(
-        "full index: {} entries in {:.2} s ({} errors)",
-        rep.seen,
-        full.as_secs_f64(),
-        rep.errors
-    );
-    println!(
-        "unchanged rescan: {} entries in {:.2} s, {} rows written",
-        again.seen,
-        incr.as_secs_f64(),
-        again.added + again.updated + again.removed
-    );
-    if let (Some(b), Some(a)) = (before, after) {
-        println!("cpu time for full index: {:.2} s", a.0 - b.0);
-    }
-    ix.conn_checkpoint()?;
-    println!(
-        "index size: {:.1} MB",
-        ix.stats()?.index_bytes as f64 / 1048576.0
-    );
-    let queries: Vec<(&str, Query)> = vec![
-        (
-            "substring 'report'",
-            Query {
-                text: "report".into(),
-                ..Default::default()
-            },
-        ),
-        (
-            "two terms 'invoice 0042'",
-            Query {
-                text: "invoice 0042".into(),
-                ..Default::default()
-            },
-        ),
-        (
-            "rare 'final-099'",
-            Query {
-                text: "final-099".into(),
-                ..Default::default()
-            },
-        ),
-        (
-            "glob '*.pdf'",
-            Query {
-                text: "*.pdf".into(),
-                ..Default::default()
-            },
-        ),
-        (
-            "extension filter pdf, sorted by size",
-            Query {
-                exts: vec!["pdf".into()],
-                sort: Sort::Size,
-                desc: true,
-                ..Default::default()
-            },
-        ),
-        (
-            "regex '^scan-0\\d+1\\.jpg$'",
-            Query {
-                text: r"^scan-0\d+1\.jpg$".into(),
-                regex: true,
-                ..Default::default()
-            },
-        ),
-        ("all entries, first page", Query::default()),
-    ];
-    println!("search latency over {repeat} runs (first page of 200, includes total count):");
-    for (label, q) in queries {
-        let mut ms: Vec<f64> = (0..repeat)
-            .map(|_| {
-                let t = Instant::now();
-                let r = ix.search(&q).map(|r| r.total);
-                (t.elapsed().as_secs_f64() * 1000.0, r)
-            })
-            .map(|(m, r)| {
-                r.expect("search");
-                m
-            })
-            .collect();
-        ms.sort_by(|a, b| a.total_cmp(b));
-        let total = ix.search(&q)?.total;
-        println!(
-            "  {label:<40} {total:>7} hits  median {:>7.2} ms  max {:>7.2} ms",
-            ms[ms.len() / 2],
-            ms[ms.len() - 1]
-        );
-    }
-    match usage() {
-        Some((_, rss)) => println!(
-            "peak resident memory of this process: {:.1} MB",
-            rss as f64 / 1048576.0
-        ),
-        None => println!("peak memory: not measured on this platform"),
-    }
+    svc.watch_stop();
     Ok(())
 }

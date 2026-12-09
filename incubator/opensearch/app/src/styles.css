@@ -8,7 +8,8 @@ body { background: var(--ou-bg); }
 .os-toggle { min-width: 30px; justify-content: center; font-family: var(--ou-font-mono); padding: 0 8px; }
 .os-toggle[aria-pressed="true"] { background: var(--ou-selection); color: var(--ou-selection-text); border-color: var(--ou-accent); }
 .os-filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--ou-line); background: var(--ou-surface); }
-.os-ext { width: 170px; }
+.os-extfilter { width: 170px; }
+.os-row .ou-num { text-align: right; }
 .os-rootsel { max-width: 260px; }
 .os-side { padding: 4px 10px 16px; display: grid; gap: 14px; align-content: start; }
 .os-side h4 { display: flex; align-items: center; justify-content: space-between; margin: 8px 0 6px; font-size: var(--ou-fs-xs); text-transform: uppercase; letter-spacing: .04em; color: var(--ou-text-3); }
@@ -33,7 +34,7 @@ body { background: var(--ou-bg); }
 .os-main .ou-toasts { position: absolute; right: 12px; bottom: 12px; width: min(340px, calc(100% - 24px)); }
 .os-banner { margin: 8px 12px; }
 .os-grid { display: flex; flex-direction: column; flex: 1; min-height: 0; --os-cols: minmax(180px, 2fr) minmax(160px, 3fr) 90px 140px 70px; }
-.os-row { display: grid; grid-template-columns: var(--os-cols); align-items: center; height: 24px; position: absolute; left: 0; right: 0; padding: 0 8px; gap: 10px; cursor: default; }
+.os-row { display: grid; grid-template-columns: var(--os-cols); align-items: center; height: 28px; position: absolute; left: 0; right: 0; padding: 0 8px; gap: 10px; cursor: default; }
 .os-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .os-row:hover { background: var(--ou-hover, rgba(127,127,127,.08)); }
 .os-row[aria-selected="true"] { background: var(--ou-selection); color: var(--ou-selection-text); }
@@ -55,5 +56,25 @@ body { background: var(--ou-bg); }
 .os-sel { max-width: 50vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .os-menu { position: fixed; z-index: 70; min-width: 220px; }
 .os-datadir { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@container (max-width: 760px) { .os-grid { --os-cols: minmax(160px, 1fr) 0 80px 130px 0; } }
+@container (max-width: 760px) { .os-grid { --os-cols: minmax(160px, 1fr) 0 80px 130px 0; } .os-grid.os-content { --os-cols: minmax(140px, 1fr) minmax(160px, 1.4fr) 0 70px 0 0; } }
 .os-main { container-type: inline-size; }
+.os-toggle-text { gap: 6px; font-family: var(--ou-font-ui); }
+.os-grid.os-content { --os-cols: minmax(160px, 1.4fr) minmax(220px, 3fr) minmax(140px, 2fr) 80px 140px 60px; }
+.os-head .os-headcell { font-weight: 600; color: var(--ou-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.os-snippet { color: var(--ou-text-2); }
+.os-snippet mark, .os-detail mark { background: var(--ou-warn-soft); color: var(--ou-text); border-radius: 2px; padding: 0 1px; }
+.os-row[aria-selected="true"] .os-snippet { color: inherit; }
+.os-row[aria-selected="true"] .os-snippet mark { background: transparent; color: inherit; font-weight: 700; text-decoration: underline; }
+.os-detail { flex: none; border-top: 1px solid var(--ou-line); background: var(--ou-surface); padding: 6px 12px 8px; display: grid; gap: 4px; max-height: 96px; overflow: auto; }
+.os-detail-head { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.os-detail-head .ou-icon { flex: none; color: var(--ou-text-3); }
+.os-detail-head .ou-mono { color: var(--ou-text-3); font-size: var(--ou-fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; min-width: 0; }
+.os-detail-text { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
+.os-watch { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.os-watch[data-state="on"] .ou-dot { background: var(--ou-ok); }
+.os-watch[data-state="busy"] .ou-dot { background: var(--ou-warn); }
+.os-set-head { margin: 14px 0 2px; font-size: var(--ou-fs-xs); text-transform: uppercase; letter-spacing: .04em; color: var(--ou-text-3); }
+.os-set-hint { margin: 0 0 4px; max-width: 520px; }
+.os-content-row { grid-template-columns: minmax(0, 1fr) auto; }
+.os-content-ctl { display: flex; gap: 10px; align-items: center; }
+.ou-setting .ou-hint { margin-top: 2px; }

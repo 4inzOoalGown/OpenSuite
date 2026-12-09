@@ -1,5 +1,5 @@
 import { createServer } from 'vite';
-import { mkdtempSync, existsSync, mkdirSync, writeFileSync, rmSync, utimesSync } from 'node:fs';
+import { mkdtempSync, existsSync, mkdirSync, writeFileSync, rmSync, utimesSync, renameSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,16 +16,16 @@ if (shots) mkdirSync(shots, { recursive: true });
 
 const dir = mkdtempSync(join(tmpdir(), 'opensearch-e2e-'));
 const tree = join(dir, 'Documents');
-const put = (rel, size = 10, age = 0) => {
+const put = (rel, size = 10, age = 0, body = null) => {
   const p = join(tree, rel);
   mkdirSync(join(p, '..'), { recursive: true });
-  writeFileSync(p, Buffer.alloc(size, 120));
+  writeFileSync(p, body ?? Buffer.alloc(size, 120));
   if (age) { const t = Date.now() / 1000 - age * 86400; utimesSync(p, t, t); }
 };
 put('Finance/Budget 2027.xlsx', 48_000, 3);
 put('Finance/Invoice 0042.pdf', 220_000, 40);
 put('Finance/Invoice 0043.pdf', 180_000, 2);
-put('Projects/OpenSearch/notes.md', 900);
+put('Projects/OpenSearch/notes.md', 0, 0, 'Meeting notes\n\nThe steering committee approved the quarterly budget for the archive migration.\nNext review in March.\n');
 put('Projects/OpenSearch/design.pdf', 3_500_000, 400);
 put('Photos/2026/IMG_0001.jpg', 2_400_000, 10);
 put('Photos/2026/IMG_0002.jpg', 2_600_000, 10);
@@ -46,7 +46,7 @@ await server.listen();
 let passed = 0;
 const failures = [];
 async function check(name, fn) {
-  try { await fn(); passed++; console.log(`ok   ${name}`); } catch (e) { failures.push(name); console.log(`FAIL ${name}\n     ${e.message.split('\n')[0]}`); }
+  try { await fn(); passed++; console.log(`ok   ${name}`); } catch (e) { failures.push(name); console.log(`FAIL ${name}\n     ${e.message.split("\n")[0]}`); if (process.env.FAILSHOTS) await page.screenshot({ path: join(process.env.FAILSHOTS, `fail-${passed + failures.length}.png`) }); }
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
@@ -59,8 +59,8 @@ page.on('pageerror', (e) => errors.push(String(e)));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 const status = () => page.locator('.ou-statusbar').innerText();
 const count = async () => Number(((await status()).match(/([\d,'’]+) (results|Treffer)/)?.[1] ?? '-1').replace(/\D/g, ''));
-const waitCount = async (n) => {
-  for (let i = 0; i < 100; i++) { if ((await count()) === n) return; await page.waitForTimeout(50); }
+const waitCount = async (n, ms = 5000) => {
+  for (const end = Date.now() + ms; Date.now() < end;) { if ((await count()) === n) return; await page.waitForTimeout(50); }
   throw new Error(`expected ${n} results, status: ${await status()}`);
 };
 const names = () => page.locator('.os-body .os-row .os-name span').allInnerTexts();
@@ -77,6 +77,13 @@ const reset = async () => {
   const nameHead = page.locator('[role=columnheader]').first();
   for (let i = 0; i < 3 && (await nameHead.count()) && (await nameHead.getAttribute('aria-sort')) !== 'ascending'; i++) await nameHead.click();
 };
+async function shot(name) {
+  if (!shots) return;
+  for (const b of await page.locator('.ou-toast button[aria-label="Close"]').all()) await b.click().catch(() => {});
+  await page.locator('.ou-toast').first().waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+  await page.screenshot({ path: join(shots, name) });
+}
+
 const TOTAL = 5008 + 28;
 
 await page.goto('http://localhost:5198/');
@@ -84,7 +91,8 @@ await page.waitForLoadState('networkidle');
 
 await check('empty state asks for a folder', async () => {
   await page.locator('.ou-empty:has-text("No folder is indexed yet")').waitFor();
-  if (shots) await page.screenshot({ path: join(shots, 'opensearch-empty-1280.png') });
+  await page.locator('.os-watch[data-state=on]').waitFor({ timeout: 10000 });
+  await shot('opensearch-empty-1280.png');
 });
 
 await check('adding a folder indexes it', async () => {
@@ -94,6 +102,10 @@ await check('adding a folder indexes it', async () => {
   const meta = await page.locator('.os-root-meta').first().innerText();
   assert(meta.includes('5,008'), meta);
   await waitCount(TOTAL);
+});
+
+await check('watcher status is shown in the status bar', async () => {
+  await page.locator('.os-watch[data-state="on"]:has-text("Watching 1 folder")').waitFor({ timeout: 15000 });
 });
 
 await check('typing searches names instantly', async () => {
@@ -197,7 +209,7 @@ await check('regular expression toggle and error', async () => {
   await waitCount(TOTAL);
 });
 
-if (shots) await page.screenshot({ path: join(shots, 'opensearch-results-1280.png') });
+await shot('opensearch-results-1280.png');
 
 await check('exclusions remove matches immediately', async () => {
   await reset();
@@ -228,6 +240,42 @@ await check('saved searches and recent searches', async () => {
   await page.locator('section:has(h4:has-text("Recent searches")) button:has-text("invoice")').waitFor();
 });
 
+await check('watcher picks up created, renamed and deleted files', async () => {
+  await reset();
+  await search('watched');
+  await waitCount(0);
+  put('Finance/Watched 0001.pdf', 2000);
+  await waitCount(1, 15000);
+  await waitNames(['Watched 0001.pdf']);
+  await page.locator('.os-watch:has-text("updated")').waitFor({ timeout: 15000 });
+  renameSync(join(tree, 'Finance/Watched 0001.pdf'), join(tree, 'Finance/Renamed 0001.pdf'));
+  await waitCount(0, 15000);
+  await search('renamed 0001');
+  await waitCount(1, 15000);
+  rmSync(join(tree, 'Finance/Renamed 0001.pdf'));
+  await waitCount(0, 15000);
+  mkdirSync(join(tree, 'Finance/Moved'), { recursive: true });
+  put('Finance/Moved/inner-1.txt');
+  put('Finance/Moved/inner-2.txt');
+  await search('inner-');
+  await waitCount(2, 15000);
+  renameSync(join(tree, 'Finance/Moved'), join(tree, 'Finance/Moved Again'));
+  await search('moved again/inner');
+  await waitCount(2, 15000);
+  rmSync(join(tree, 'Finance/Moved Again'), { recursive: true });
+  await search('inner-');
+  await waitCount(0, 15000);
+});
+
+await check('watching can be turned off in settings', async () => {
+  await page.click('button[aria-label="Settings"]');
+  const sw = page.locator('dialog[open] input[aria-label="Watch folders for changes"]');
+  assert(await sw.isChecked(), 'watching is on by default');
+  await sw.uncheck();
+  await page.keyboard.press('Escape');
+  await page.locator('.os-watch[data-state="off"]:has-text("Watching off")').waitFor();
+});
+
 await check('re-indexing picks up new, renamed and deleted files', async () => {
   await reset();
   await search('invoice');
@@ -255,6 +303,35 @@ await check('removing a folder asks first', async () => {
   assert(existsSync(join(big, 'd0', 'f0.dat')), 'files untouched');
 });
 
+await check('content search shows a snippet and works with content:', async () => {
+  await reset();
+  await page.click('button[aria-label="Settings"]');
+  await page.locator(`dialog[open] input[aria-label="Index contents: ${tree}"]`).check();
+  await page.locator('.ou-toast:has-text("file contents indexed")').waitFor({ timeout: 20000 });
+  await page.keyboard.press('Escape');
+  await page.locator('.os-root:has-text("Documents") .ou-badge:has-text("contents")').waitFor();
+  await page.click('button[aria-label="Search file contents"]');
+  await search('steering');
+  await waitCount(1);
+  await page.locator('.os-head [role=columnheader]:has-text("Match")').waitFor();
+  const snip = await page.locator('.os-body .os-row .os-snippet').first().innerText();
+  assert(/steering committee/i.test(snip), snip);
+  assert(await page.locator('.os-body .os-row .os-snippet mark').first().innerText() === 'steering', 'match is marked');
+  await page.locator('.os-body .os-row').first().click();
+  await page.locator('.os-detail:has-text("notes.md") mark:has-text("steering")').waitFor();
+  await shot('opensearch-content-1280.png');
+  await search('budget migration');
+  await waitCount(1);
+  await search('photosynthesis');
+  await waitCount(0);
+  await page.click('button[aria-label="Search file contents"]');
+  await search('notes content:quarterly');
+  await waitCount(1);
+  await search('budget content:quarterly');
+  await waitCount(0);
+  await search('');
+});
+
 await check('settings: German, dark theme', async () => {
   await page.click('button[aria-label="Settings"]');
   await page.selectOption('dialog[open] select[aria-label="Language"]', 'de');
@@ -279,7 +356,7 @@ for (const [w, h] of [[1280, 720], [1920, 1080], [2560, 1440], [3440, 1440], [38
     assert(filters, 'filter bar fits');
     const side = await page.locator('.os-side').evaluate((e) => ({ s: e.scrollWidth, c: e.clientWidth }));
     assert(side.s <= side.c, `sidebar overflows: ${JSON.stringify(side)}`);
-    if (shots) await page.screenshot({ path: join(shots, `opensearch-dark-${w}.png`) });
+    await shot(`opensearch-dark-${w}.png`);
   });
 }
 
@@ -287,5 +364,6 @@ await check('no console or page errors', async () => assert(errors.length === 0,
 
 await browser.close();
 await server.close();
+(await import('./bridge.mjs')).close();
 console.log(`\n${passed} passed, ${failures.length} failed`);
 process.exit(failures.length ? 1 : 0);

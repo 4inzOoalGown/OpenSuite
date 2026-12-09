@@ -1,12 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Hit, SortKey } from './api';
 import { useT, type Key } from './i18n';
-import { formatSize, formatTime } from './model';
+import { formatSize, formatTime, snippetParts } from './model';
 import { Icon } from './ui';
 
-export const ROW = 24;
+export const ROW = 28;
 
-export function Results({ total, row, need, selected, onSelect, onOpen, onMenu, onCopy, sort, desc, onSort }: {
+export function Snippet({ text }: { text?: string }) {
+  return <>{snippetParts(text).map((m, i) => (m.hit ? <mark key={i}>{m.text}</mark> : <span key={i}>{m.text}</span>))}</>;
+}
+
+export function Results({ total, row, need, selected, onSelect, onOpen, onMenu, onCopy, sort, desc, onSort, content, resetKey }: {
   total: number;
   row: (i: number) => Hit | undefined;
   need: (first: number, last: number) => void;
@@ -18,6 +22,8 @@ export function Results({ total, row, need, selected, onSelect, onOpen, onMenu, 
   sort: SortKey;
   desc: boolean;
   onSort: (k: SortKey) => void;
+  content: boolean;
+  resetKey: number;
 }) {
   const t = useT();
   const box = useRef<HTMLDivElement>(null);
@@ -34,7 +40,7 @@ export function Results({ total, row, need, selected, onSelect, onOpen, onMenu, 
   const first = Math.max(0, Math.floor(top / ROW) - 10);
   const last = Math.min(total - 1, Math.ceil((top + height) / ROW) + 10);
   useEffect(() => { if (total > 0) need(first, last); }, [first, last, total, need]);
-  useEffect(() => { box.current?.scrollTo({ top: 0 }); setTop(0); }, [total, sort, desc]);
+  useEffect(() => { box.current?.scrollTo({ top: 0 }); setTop(0); }, [resetKey, sort, desc]);
 
   const reveal = (i: number) => {
     const el = box.current;
@@ -66,7 +72,7 @@ export function Results({ total, row, need, selected, onSelect, onOpen, onMenu, 
     e.preventDefault();
   };
 
-  const cols: [SortKey, Key, string][] = [['name', 'name', ''], ['path', 'folder', ''], ['size', 'size', 'ou-num'], ['modified', 'modified', ''], ['ext', 'type', '']];
+  const cols: [SortKey | null, Key, string][] = [['name', 'name', ''], ...(content ? [[null, 'match', ''] as [null, Key, string]] : []), ['path', 'folder', ''], ['size', 'size', 'ou-num'], ['modified', 'modified', ''], ['ext', 'type', '']];
   const rows = [];
   for (let i = first; i <= last; i++) {
     const h = row(i);
@@ -77,6 +83,7 @@ export function Results({ total, row, need, selected, onSelect, onOpen, onMenu, 
         {h ? (
           <>
             <span role="gridcell" className="os-name" title={h.name}><Icon name={h.kind === 'dir' ? 'folder' : h.kind === 'link' ? 'link' : 'file'} /><span>{h.name}</span></span>
+            {content && <span role="gridcell" className="os-snippet" title={snippetParts(h.snippet).map((m) => m.text).join('')}><Snippet text={h.snippet} /></span>}
             <span role="gridcell" className="os-dir" title={h.dir}><bdi>{h.dir}</bdi></span>
             <span role="gridcell" className="ou-num">{h.kind === 'file' ? formatSize(h.size, t.locale) : ''}</span>
             <span role="gridcell">{formatTime(h.mtime, t.locale)}</span>
@@ -87,13 +94,15 @@ export function Results({ total, row, need, selected, onSelect, onOpen, onMenu, 
     );
   }
   return (
-    <div className="os-grid" role="grid" aria-rowcount={total + 1} aria-label={t('results', { n: total })}>
+    <div className={`os-grid${content ? ' os-content' : ''}`} role="grid" aria-rowcount={total + 1} aria-label={t('results', { n: total })}>
       <div role="row" className="os-row os-head" aria-rowindex={1}>
-        {cols.map(([k, label, cls]) => (
-          <button key={k} role="columnheader" className={cls} aria-sort={sort === k ? (desc ? 'descending' : 'ascending') : 'none'} onClick={() => onSort(k)}>
-            {t(label)}{sort === k && <span className="os-sort" aria-hidden="true">{desc ? '▼' : '▲'}</span>}
-          </button>
-        ))}
+        {cols.map(([k, label, cls]) => k === null
+          ? <span key={label} role="columnheader" className="os-headcell">{t(label)}</span>
+          : (
+            <button key={k} role="columnheader" className={cls} aria-sort={sort === k ? (desc ? 'descending' : 'ascending') : 'none'} onClick={() => onSort(k)}>
+              {t(label)}{sort === k && <span className="os-sort" aria-hidden="true">{desc ? '▼' : '▲'}</span>}
+            </button>
+          ))}
       </div>
       <div className="os-body" ref={box} tabIndex={0} onKeyDown={onKey} onScroll={(e) => setTop(e.currentTarget.scrollTop)}>
         <div className="os-spacer" style={{ height: total * ROW }}>{rows}</div>

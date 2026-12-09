@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dateRange, emptyQuery, formatSize, formatTime, pagesFor, parseExts, sizePresetOf, sizePresets } from './model';
+import { dateRange, emptyQuery, formatClock, formatSize, formatTime, hasContentTerm, pagesFor, parseExts, sizePresetOf, sizePresets, snippetParts } from './model';
 
 describe('model', () => {
   it('parses extension lists', () => {
@@ -31,4 +31,23 @@ describe('model', () => {
     expect(pagesFor(190, 230)).toEqual([0, 1]);
     expect(pagesFor(1000, 1001)).toEqual([5]);
   });
+  it('splits content snippets into marked parts', () => {
+    expect(snippetParts('…the \u0002budget\u0003 for \u0002budget\u0003\nreview')).toEqual([
+      { text: '…the ', hit: false }, { text: 'budget', hit: true }, { text: ' for ', hit: false }, { text: 'budget', hit: true }, { text: ' review', hit: false },
+    ]);
+    expect(snippetParts(undefined)).toEqual([]);
+    expect(snippetParts('plain')).toEqual([{ text: 'plain', hit: false }]);
+  });
+  it('detects the content: prefix', () => {
+    expect(hasContentTerm('report content:budget')).toBe(true);
+    expect(hasContentTerm('CONTENT:x')).toBe(true);
+    expect(hasContentTerm('mycontent:x')).toBe(false);
+    expect(emptyQuery.content).toBe(false);
+  });
+  it('formats clock times', () => {
+    const at = new Date(2026, 11, 9, 14, 5, 9).getTime() / 1000;
+    expect(formatClock(at, 'de-CH')).toBe('14:05:09');
+    expect(formatClock(null, 'en-GB')).toBe('–');
+  });
 });
+
