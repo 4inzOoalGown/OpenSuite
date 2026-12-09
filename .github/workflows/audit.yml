@@ -12,11 +12,20 @@ permissions:
   contents: read
 
 jobs:
+  apps:
+    runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.ls.outputs.list }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: ls
+        run: echo "list=$(ls incubator/*/Cargo.lock | cut -d/ -f2 | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
   audit:
+    needs: apps
     strategy:
       fail-fast: false
       matrix:
-        app: [openhub, opensearch, openclean, openmonitor, opendisk, openrecover]
+        app: ${{ fromJSON(needs.apps.outputs.list) }}
     runs-on: ubuntu-latest
     defaults:
       run:

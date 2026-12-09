@@ -1,48 +1,62 @@
-// usage: xvfb-run -a -s "-screen 0 2600x1500x24" node ecosystem/tools/native-sizes.mjs <out dir> [app ...]
-import { mkdtempSync, mkdirSync, existsSync, writeFileSync } from 'node:fs';
+// usage: xvfb-run -a -s "-screen 0 3900x2200x24" node ecosystem/tools/native-sizes.mjs <out dir> [--scale 1.5] [app ...]
+// Windows: set NATIVE_DRIVER to msedgedriver.exe; --scale passes --force-device-scale-factor to WebView2 (emulated scale, not the OS DPI setting)
+import { mkdtempSync, mkdirSync, existsSync, writeFileSync} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startDriver, openSession } from '../../incubator/openui/tools/webdriver.mjs';
 
 const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '../..');
-const out = resolve(process.argv[2] ?? 'native-sizes');
-const apps = process.argv.slice(3).length ? process.argv.slice(3) : ['openhub', 'openclean', 'opendisk', 'openmonitor', 'opensearch', 'openrecover'];
-const sizes = [[1024, 768], [1280, 800], [1366, 768], [1920, 1080], [2560, 1440]];
-const dataVar = { openhub: 'OPENHUB_HOME', openclean: 'OPENCLEAN_DATA', opendisk: 'OPENDISK_DATA', openmonitor: 'OPENMONITOR_DATA', opensearch: 'OPENSEARCH_DATA', openrecover: 'OPENRECOVER_DATA' };
+const argv = process.argv.slice(2);
+const si = argv.indexOf('--scale');
+const scale = si >= 0 ? Number(argv.splice(si, 2)[1]) : 1;
+const out = resolve(argv.shift() ?? 'native-sizes');
+const apps = argv.length ? argv : ['openhub', 'openclean', 'opendisk', 'openmonitor', 'opensearch', 'openrecover'];
+const sizes = (process.env.NATIVE_SIZES ?? '1280x720,1920x1080,2560x1440,3440x1440,3840x2160').split(',').map((s) => s.split('x').map(Number));
+const win = process.platform === 'win32';
 mkdirSync(out, { recursive: true });
+
+function binary(app) {
+  const name = `${app}-app${win ? '.exe' : ''}`;
+  const dirs = [process.env.CARGO_TARGET_DIR, join(root, 'incubator', app, 'target')].filter(Boolean);
+  for (const d of dirs) for (const p of ['debug', 'release']) if (existsSync(join(d, p, name))) return join(d, p, name);
+  return null;
+}
+
+const dataVar = (app) => (app === 'openhub' ? 'OPENHUB_HOME' : `${app.toUpperCase()}_DATA`);
 
 const measure = `
   const vw = innerWidth, vh = innerHeight, d = document.documentElement;
   const cut = [...document.querySelectorAll('button, input, select, [role=tab], h1, h2, .ou-statusbar')]
-    .filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > vw + 1 || r.bottom > vh + 1) && !e.closest('[style*=overflow], .ou-table-wrap, .ou-scroll'); })
+    .filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > vw + 1 || r.bottom > vh + 1); })
     .filter(e => { let p = e.parentElement; while (p) { const s = getComputedStyle(p); if (/auto|scroll|hidden/.test(s.overflowX + s.overflowY) && p !== d && p !== document.body) return false; p = p.parentElement; } return true; })
     .map(e => (e.innerText || e.getAttribute('aria-label') || e.tagName).trim().slice(0, 30));
-  return { ui: !!document.querySelector('.ou-app, #root > *'), vw, vh, hscroll: d.scrollWidth > vw + 1, vscroll: d.scrollHeight > vh + 1, cut };`;
+  return { ui: !!document.querySelector('.ou-app, #root > *'), vw, vh, dpr: devicePixelRatio, hscroll: d.scrollWidth > vw + 1, cut };`;
 
-const report = [];
+const report = [`platform ${process.platform}, scale ${scale}${scale !== 1 ? ' (WebView2 --force-device-scale-factor, emulated)' : ''}`];
 let failed = 0;
 for (const [n, app] of apps.entries()) {
-  const bin = join(root, 'incubator', app, 'target/debug', `${app}-app`);
-  if (!existsSync(bin)) { console.log(`skip ${app}: no ${bin}`); continue; }
+  const bin = binary(app);
+  if (!bin) { report.push(`skip ${app}: no built binary`); console.log(report.at(-1)); continue; }
   const dir = mkdtempSync(join(tmpdir(), `${app}-sizes-`));
-  const driver = await startDriver({ port: 4460 + n, env: { [dataVar[app]]: dir } });
-  const s = await openSession(driver, bin);
+  const driver = await startDriver({ port: 4460 + 2 * n, env: { [dataVar(app)]: dir } });
+  const s = await openSession(driver, bin, scale !== 1 ? [`--force-device-scale-factor=${scale}`] : []);
   await s.find('body', 20000);
   await new Promise((r) => setTimeout(r, 1500));
   for (const [w, h] of sizes) {
     await s.setWindow(w, h);
-    await new Promise((r) => setTimeout(r, 700));
+    await new Promise((r) => setTimeout(r, 800));
     const m = await s.exec(measure);
-    const bad = !m.ui || m.hscroll || m.cut.length > 0;
+    const small = m.vw * m.dpr < (w - 40) * 0.95;
+    const bad = !m.ui || small || m.hscroll || m.cut.length > 0;
     failed += bad;
-    const line = `${bad ? 'FAIL' : 'ok  '} ${app} ${w}x${h} viewport ${m.vw}x${m.vh}${m.ui ? '' : ' app did not render'}${m.hscroll ? ' horizontal scroll' : ''}${m.cut.length ? ' cut off: ' + m.cut.join(', ') : ''}`;
+    const line = `${bad ? 'FAIL' : 'ok  '} ${app} ${w}x${h} viewport ${m.vw}x${m.vh} dpr ${m.dpr}${m.ui ? '' : ' app did not render'}${small ? ' window was not resized to the requested size' : ''}${m.hscroll ? ' horizontal scroll' : ''}${m.cut.length ? ' cut off: ' + m.cut.join(', ') : ''}`;
     console.log(line);
     report.push(line);
-    await s.screenshot(join(out, `${app}-${w}x${h}.png`));
+    await s.screenshot(join(out, `${app}-${w}x${h}${scale !== 1 ? `-scale${scale}` : ''}-${win ? 'windows' : 'linux'}-native.png`));
   }
   await s.close();
   driver.stop();
 }
-writeFileSync(join(out, 'report.txt'), report.join('\n') + '\n');
+writeFileSync(join(out, `report${scale !== 1 ? `-scale${scale}` : ''}.txt`), report.join('\n') + '\n');
 process.exit(failed ? 1 : 0);

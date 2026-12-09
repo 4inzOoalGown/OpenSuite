@@ -1,25 +1,32 @@
-ok   openhub 1024x768 viewport 1024x768
-ok   openhub 1280x800 viewport 1280x800
-ok   openhub 1366x768 viewport 1366x768
-ok   openhub 1920x1080 viewport 1920x1080
-ok   openhub 2560x1440 viewport 2560x1440
-ok   openclean 1024x768 viewport 1024x768
-ok   openclean 1280x800 viewport 1280x800
-ok   openclean 1366x768 viewport 1366x768
-ok   openclean 1920x1080 viewport 1920x1080
-ok   openclean 2560x1440 viewport 2560x1440
-ok   opendisk 1024x768 viewport 1024x768
-ok   opendisk 1280x800 viewport 1280x800
-ok   opendisk 1366x768 viewport 1366x768
-ok   opendisk 1920x1080 viewport 1920x1080
-ok   opendisk 2560x1440 viewport 2560x1440
-ok   openmonitor 1024x768 viewport 1024x768
-ok   openmonitor 1280x800 viewport 1280x800
-ok   openmonitor 1366x768 viewport 1366x768
-ok   openmonitor 1920x1080 viewport 1920x1080
-ok   openmonitor 2560x1440 viewport 2560x1440
-ok   opensearch 1024x768 viewport 1024x768
-ok   opensearch 1280x800 viewport 1280x800
-ok   opensearch 1366x768 viewport 1366x768
-ok   opensearch 1920x1080 viewport 1920x1080
-ok   opensearch 2560x1440 viewport 2560x1440
+source 21400d2, native debug builds (tauri build --debug --no-bundle), Linux WebKitGTK under Xvfb 3900x2200, 2026-12-09
+platform linux, scale 1
+ok   opendisk 1280x720 viewport 1280x720 dpr 1
+ok   opendisk 1920x1080 viewport 1920x1080 dpr 1
+ok   opendisk 2560x1440 viewport 2560x1440 dpr 1
+ok   opendisk 3440x1440 viewport 3440x1440 dpr 1
+ok   opendisk 3840x2160 viewport 3840x2160 dpr 1
+ok   openmonitor 1280x720 viewport 1280x720 dpr 1
+ok   openmonitor 1920x1080 viewport 1920x1080 dpr 1
+ok   openmonitor 2560x1440 viewport 2560x1440 dpr 1
+ok   openmonitor 3440x1440 viewport 3440x1440 dpr 1
+ok   openmonitor 3840x2160 viewport 3840x2160 dpr 1
+ok   opensearch 1280x720 viewport 1280x720 dpr 1
+ok   opensearch 1920x1080 viewport 1920x1080 dpr 1
+ok   opensearch 2560x1440 viewport 2560x1440 dpr 1
+ok   opensearch 3440x1440 viewport 3440x1440 dpr 1
+ok   opensearch 3840x2160 viewport 3840x2160 dpr 1
+ok   openrecover 1280x720 viewport 1280x720 dpr 1
+ok   openrecover 1920x1080 viewport 1920x1080 dpr 1
+ok   openrecover 2560x1440 viewport 2560x1440 dpr 1
+ok   openrecover 3440x1440 viewport 3440x1440 dpr 1
+ok   openrecover 3840x2160 viewport 3840x2160 dpr 1
+ok   openhub 1280x720 viewport 1280x720 dpr 1
+ok   openhub 1920x1080 viewport 1920x1080 dpr 1
+ok   openhub 2560x1440 viewport 2560x1440 dpr 1
+ok   openhub 3440x1440 viewport 3440x1440 dpr 1
+ok   openhub 3840x2160 viewport 3840x2160 dpr 1
+ok   openclean 1280x720 viewport 1280x720 dpr 1
+ok   openclean 1920x1080 viewport 1920x1080 dpr 1
+ok   openclean 2560x1440 viewport 2560x1440 dpr 1
+ok   openclean 3440x1440 viewport 3440x1440 dpr 1
+ok   openclean 3840x2160 viewport 3840x2160 dpr 1

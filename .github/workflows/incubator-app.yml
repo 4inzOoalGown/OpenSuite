@@ -15,6 +15,9 @@ on:
       native:
         type: boolean
         default: false
+      extended:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -96,29 +99,19 @@ jobs:
         working-directory: incubator/${{ inputs.app }}/app
       - if: inputs.native && runner.os == 'Windows'
         shell: pwsh
-        run: ./.github/scripts/windows-installer-smoke.ps1 -App ${{ inputs.app }}
+        run: ./.github/scripts/windows-installer-smoke.ps1 -App ${{ inputs.app }} -Kind nsis
+        working-directory: .
+      - if: ${{ !cancelled() && inputs.native && runner.os == 'Windows' }}
+        shell: pwsh
+        run: ./.github/scripts/windows-installer-smoke.ps1 -App ${{ inputs.app }} -Kind msi
+        working-directory: .
+      - if: ${{ !cancelled() && inputs.native && runner.os == 'Windows' }}
+        shell: pwsh
+        run: ./.github/scripts/windows-edgedriver.ps1
         working-directory: .
       - if: ${{ !cancelled() && inputs.native && runner.os == 'Windows' }}
         shell: pwsh
         run: |
-          $driver = Join-Path $env:EdgeWebDriver 'msedgedriver.exe'
-          $have = ((& $driver --version) -split ' ')[3]
-          $key = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
-          $wv = (Get-ItemProperty $key -ErrorAction SilentlyContinue).pv
-          Write-Output "WebView2 runtime $wv, msedgedriver $have"
-          if ($wv -and $wv -ne $have) {
-            $zip = Join-Path $env:RUNNER_TEMP 'edgedriver.zip'
-            Invoke-WebRequest "https://msedgedriver.microsoft.com/$wv/edgedriver_win64.zip" -OutFile $zip
-            Expand-Archive $zip (Join-Path $env:RUNNER_TEMP 'edgedriver') -Force
-            $driver = Join-Path $env:RUNNER_TEMP 'edgedriver\msedgedriver.exe'
-            $sig = Get-AuthenticodeSignature $driver
-            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
-              throw "msedgedriver signature not valid: $($sig.Status) $($sig.SignerCertificate.Subject)"
-            }
-            & $driver --version
-          }
-          $env:NATIVE_DRIVER = $driver
-          $env:NATIVE_LOG = Join-Path $env:RUNNER_TEMP 'msedgedriver.log'
           $env:NATIVE_APP = (Get-ChildItem ../target/release -Filter '*-app.exe' | Select-Object -First 1).FullName
           node e2e/native.e2e.mjs
           $code = $LASTEXITCODE
@@ -127,6 +120,17 @@ jobs:
         working-directory: incubator/${{ inputs.app }}/app
         env:
           SHOTS: ${{ runner.temp }}/native-shots
+      - if: ${{ !cancelled() && inputs.native && inputs.extended && runner.os == 'Linux' }}
+        run: xvfb-run -a -s "-screen 0 3900x2200x24" node ecosystem/tools/native-sizes.mjs ${{ runner.temp }}/native-shots/sizes ${{ inputs.app }}
+        working-directory: .
+      - if: ${{ !cancelled() && inputs.native && inputs.extended && runner.os == 'Windows' }}
+        shell: pwsh
+        run: ./.github/scripts/windows-scale.ps1 ${{ runner.temp }}/native-shots/scale ${{ inputs.app }}
+        working-directory: .
+      - if: ${{ !cancelled() && inputs.native && inputs.extended && runner.os == 'Windows' }}
+        shell: pwsh
+        run: ./.github/scripts/windows-standard-user.ps1 -App ${{ inputs.app }}
+        working-directory: .
       - if: inputs.native && always()
         uses: actions/upload-artifact@v5
         with:

@@ -32,12 +32,12 @@ s = s.replace('${{ inputs.app }}', app)
 s = s.replace("inputs.fault_crate != ''", 'true' if fault else 'false').replace("inputs.fault_crate == ''", 'false' if fault else 'true')
 s = s.replace('${{ inputs.fault_crate }}', fault)
 s = s.replace("inputs.cli_smoke != ''", 'true' if smoke else 'false').replace('${{ inputs.cli_smoke }}', smoke or 'true')
-s = s.replace('inputs.native', native)
+s = s.replace('inputs.native', native).replace('inputs.extended', 'false')
 s = s.replace(' -App ' + app, '')
 steps = s.split('\n      - ')
 keep = []
 for st in steps:
-    if st.startswith('if: false\n'):
+    if st.startswith('if: false\n') or '&& false &&' in st.split('\n', 1)[0]:
         continue
     if st.startswith('if: true\n'):
         st = st[len('if: true\n'):].lstrip()
@@ -62,7 +62,9 @@ concurrency:
 jobs:"""
 open(f'{dest}/.github/workflows/ci.yml', 'w').write(head + s)
 ps = open('.github/scripts/windows-installer-smoke.ps1').read()
-ps = ps.replace('param([Parameter(Mandatory)][string]$App)', "param([string]$App = 'app')").replace('"incubator/$App/target/', '"target/')
+ps = ps.replace('param([Parameter(Mandatory)][string]$App,', "param([string]$App = 'app',").replace('"incubator/$App/target/', '"target/')
 open(f'{dest}/.github/scripts/windows-installer-smoke.ps1', 'w').write(ps)
+for extra in ['windows-edgedriver.ps1']:
+    open(f'{dest}/.github/scripts/{extra}', 'w').write(open(f'.github/scripts/{extra}').read())
 PY
 echo "$dest: $(git -C "$dest" log --oneline | wc -l) commits from incubator/$app at $src"
