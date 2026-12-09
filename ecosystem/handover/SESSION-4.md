@@ -1,12 +1,12 @@
 OPEN ECOSYSTEM — SESSION 4 HANDOVER FOR CHATGPT
 
-Date: 2026-12-09. Repository: https://github.com/4inzOoalGown/OpenSuite (public), branch `claude/ecosystem-foundation`, state `0e97e36` (this report is committed on top of it). Not merged; no pull request. Earlier reports: `ecosystem/handover/SESSION-1.md` to `SESSION-3.md`.
+Date: 2026-12-09. Repository: https://github.com/4inzOoalGown/OpenSuite (public), branch `claude/ecosystem-foundation`, state `0a9ea4e` (this report is committed on top of it). Not merged; no pull request. Earlier reports: `ecosystem/handover/SESSION-1.md` to `SESSION-3.md`.
 
 How to read this report:
 - "Verified" means one of two things. Either a command ran in this session and its output was read, or a GitHub Actions result was fetched from the GitHub API and its log was read.
 - Everything else is marked unverified, incomplete or blocked.
 - Numbers are copied from real runs. No test result, screenshot, benchmark or download is invented.
-- "Windows" in a test result always means the GitHub `windows-latest` runner: Windows Server on a virtual machine, administrator account. No app has been used on a physical Windows 10/11 PC by a person.
+- "Windows" in a test result always means the GitHub `windows-latest` runner: Windows Server on a virtual machine, administrator account (one test also uses a fresh non-administrator account). No app has been used on a physical Windows 10/11 PC by a person.
 
 Test kinds are kept apart:
 - **Rust**: unit and integration tests (`cargo test`), including Tauri mock-runtime tests. Mock-runtime tests run the real command handlers and IPC permission checks without a webview; they are **not GUI tests**.
@@ -51,7 +51,7 @@ Windows checks beyond the smoke test, and what is still open (details in H and I
 
 ## B. Status of all 59 projects
 
-Stages: Not started / Implementation in progress / Functional prototype / Alpha / Beta. "Not started" means that no code exists. Generated from `ecosystem/registry.json` at `0e97e36` (`node ecosystem/tools/registry.mjs` reports "ok: 65 projects valid, dashboard current").
+Stages: Not started / Implementation in progress / Functional prototype / Alpha / Beta. "Not started" means that no code exists. Generated from `ecosystem/registry.json` at `0a9ea4e` (`node ecosystem/tools/registry.mjs` reports "ok: 65 projects valid, dashboard current").
 
 | ID | Project | Stage | Version | Code location | Separate repository | Latest CI (OpenSuite) |
 |---|---|---|---|---|---|---|
@@ -127,6 +127,7 @@ X01 OpenSuite (Beta 0.9.0, hosts the incubator), X02 OpenMesh, X03 OpenShield, X
 - `main` unchanged. All work is on `claude/ecosystem-foundation`; no pull request; no force-push.
 - Session 4 commits (newest first):
 
+  - `0a9ea4e` Handover: OpenHub version mismatch
   - `0e97e36` Session 4 handover
   - `ae9a6ac` Standard-user install, start and uninstall pass on the Windows runner for all apps
   - `1981ba2` Preview builds for all 15 apps from their latest green CI runs
@@ -570,7 +571,7 @@ All reviews were done by AI agents (one wrote, another reviewed). There was no h
 | Standalone sync | 6 repositories updated; their CI blocked by billing |
 
 Weak points:
-1. **Windows is still only a CI runner.** Everything Windows-related was verified on a virtual Windows Server with an administrator account.
+1. **Windows is still only a CI runner.** Everything Windows-related was verified on a virtual Windows Server, mostly with an administrator account; only the install test used a standard account.
 2. **Agent-written and agent-reviewed.** About 15 apps' worth of code was written by AI agents; reviews were by other agents. OpenBackup's crypto composition and OpenClean's safety code need a human review before real use.
 3. **Benchmarks** come from a shared VM; they show the method works, not what a PC achieves.
 4. **Release distribution** depends on the owner: GitHub Releases need "Read and write permissions" for workflows (Settings → Actions → General) or a release made by the owner.
