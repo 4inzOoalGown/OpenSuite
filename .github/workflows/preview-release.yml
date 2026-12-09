@@ -26,7 +26,7 @@ jobs:
           grep -vE '^\s*(#|$)' ecosystem/releases/preview.txt | while read -r app run; do
             bash ecosystem/tools/prerelease.sh "$app" "$run"
           done
-          (cd "$OUT" && find . -type f ! -name '*.png' ! -name notes.md ! -name SHA256SUMS.txt | sort | xargs sha256sum > SHA256SUMS-all.txt)
+          (cd "$OUT" && find . -mindepth 2 -type f ! -name '*.png' ! -name notes.md ! -name SHA256SUMS.txt | sort | xargs sha256sum > /tmp/sums && mv /tmp/sums SHA256SUMS-all.txt)
           cat "$OUT/SHA256SUMS-all.txt"
       - uses: actions/upload-artifact@v5
         with:
