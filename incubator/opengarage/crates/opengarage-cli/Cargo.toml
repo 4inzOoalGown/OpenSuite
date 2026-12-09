@@ -1,0 +1,19 @@
+[package]
+name = "opengarage-cli"
+description = "Command line interface for OpenGarage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "opengarage"
+path = "src/main.rs"
+
+[dependencies]
+opengarage-core.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

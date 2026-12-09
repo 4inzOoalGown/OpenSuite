@@ -1,0 +1,158 @@
+export type Currency = 'CHF' | 'EUR';
+export type RecordKind = 'odometer' | 'fuel' | 'service' | 'cost' | 'part' | 'item' | 'document';
+
+export interface Vehicle {
+  id?: number;
+  kind: 'car' | 'motorcycle';
+  name: string;
+  make: string;
+  model: string;
+  year: number | null;
+  id_kind: 'vin' | 'frame';
+  vin: string | null;
+  plate: string;
+  fuel: string;
+  currency: Currency;
+  purchase_date: string | null;
+  purchase_price: number | null;
+  purchase_km: number | null;
+  notes: string;
+  archived: boolean;
+}
+
+export interface Reminder {
+  vehicle_id: number;
+  vehicle: string;
+  item_id: number;
+  item: string;
+  interval_km: number | null;
+  interval_months: number | null;
+  last_date: string | null;
+  last_km: number | null;
+  last_from: 'service' | 'base' | 'purchase' | null;
+  last_service_id: number | null;
+  due_date: string | null;
+  due_km: number | null;
+  current_km: number | null;
+  current_date: string | null;
+  km_per_day: number | null;
+  projected_date: string | null;
+  km_left: number | null;
+  days_left: number | null;
+  next_date: string | null;
+  due_by: 'date' | 'km' | null;
+  status: 'due' | 'soon' | 'ok' | 'unknown';
+  estimated: boolean;
+  reasons: string[];
+}
+
+export interface VehicleSummary {
+  vehicle: Vehicle;
+  current_km: number | null;
+  current_date: string | null;
+  due: number;
+  soon: number;
+  next: Reminder | null;
+}
+
+export interface Odometer { id: number; vehicle_id: number; date: string; km: number; replaced: boolean; old_final_km: number | null; note: string }
+export interface Fuel { id: number; vehicle_id: number; date: string; km: number; quantity: number; unit: 'l' | 'kwh'; amount: number | null; currency: Currency; full: boolean; missed: boolean; station: string; note: string }
+export interface Service { id: number; vehicle_id: number; kind: 'service' | 'repair' | 'inspection'; date: string; km: number | null; title: string; workshop: string; amount: number | null; currency: Currency; items: number[]; note: string }
+export interface Cost { id: number; vehicle_id: number; date: string; category: string; amount: number; currency: Currency; period_from: string | null; period_to: string | null; note: string }
+export interface Part { id: number; vehicle_id: number; date: string; name: string; part_number: string; brand: string; quantity: number; amount: number | null; currency: Currency; km: number | null; service_id: number | null; warranty_until: string | null; note: string }
+export interface Item { id: number; vehicle_id: number; name: string; interval_km: number | null; interval_months: number | null; base_date: string | null; base_km: number | null; note: string }
+export interface Doc { id: number; vehicle_id: number; name: string; original_name: string; stored: string; size: number; sha256: string; added: string; category: string; service_id: number | null; note: string }
+export type AnyRecord = Odometer | Fuel | Service | Cost | Part | Item | Doc;
+
+export interface Reading { date: string; km: number; src: 'purchase' | 'odometer' | 'fuel' | 'service' | 'part'; id: number; replaced: boolean; old_final: number | null; segment: number; effective: number }
+export interface Readings { readings: Reading[]; rate: { km_per_day: number; from: string; to: string } | null }
+
+export interface Fill {
+  id: number; date: string; km: number; effective_km: number; unit: 'l' | 'kwh'; quantity: number; amount: number | null; currency: Currency | null;
+  full: boolean; missed: boolean; price_per_unit: number | null; distance: number | null; segment_quantity: number | null; consumption: number | null; reason: string | null;
+}
+export interface UnitSummary { unit: 'l' | 'kwh'; fills: number; quantity: number; segments: number; distance: number; segment_quantity: number; average: number | null; min: number | null; max: number | null; last: number | null }
+export interface Consumption { fills: Fill[]; units: UnitSummary[]; mixed: boolean }
+
+export type Totals = Partial<Record<Currency, number>>;
+export interface Period { key: string; from: string | null; to: string | null; totals: Totals; by_category: Record<string, Totals>; distance: number | null; distance_complete: boolean; per_km: Partial<Record<Currency, number>> }
+export interface CostEntry { date: string; category: string; amount: number; currency: Currency; source: 'fuel' | 'service' | 'cost' | 'part'; id: number; label: string }
+export interface CostData { report: { currencies: Currency[]; years: Period[]; months: Period[]; all: Period }; entries: CostEntry[]; purchase: { amount: number | null; currency: Currency } }
+
+export interface TimelineRow { when: string; km: number | null; type: string; title: string; detail: string | null; items: string[]; amount: number | null; currency: Currency | null; id: number; future: boolean; status?: Reminder['status']; estimated?: boolean }
+export interface DocCheck { id: number; ok: boolean; problem: 'missing' | 'changed' | null }
+export interface VinCheck { normalized: string; id_kind: string; region: string | null; check_digit: 'valid' | 'invalid' | 'not_applicable'; check_required: boolean; warning: string | null }
+export interface Options { fuels: string[]; cost_categories: string[]; service_kinds: string[]; doc_categories: string[]; exports: string[]; soon_days: number; soon_km: number }
+export interface Info { data: string; database: string; schema_version: number; version: string; today: string; counts: Record<string, number> }
+export interface ExportResult { path: string; bytes: number; sha256: string; kind: string }
+export interface Manifest { format: string; version: number; created: number; app_version: string; schema_version: number; files: { path: string; size: number; sha256: string }[]; counts: Record<string, number> }
+export interface BackupResult { path: string; size: number; manifest: Manifest; warnings: string[] }
+export interface Inspection { path: string; ok: boolean; manifest: Manifest | null; problems: string[]; attachments: number; bytes: number }
+export interface Restored { data: string; kept: string | null; counts: Record<string, number> }
+
+export interface AppError { code: string; msg: string; params: Record<string, unknown> }
+
+export function parseError(e: unknown): AppError {
+  const raw = typeof e === 'string' ? e : String((e as Error)?.message ?? e);
+  try {
+    const j = JSON.parse(raw);
+    if (j && typeof j.code === 'string') return { code: j.code, msg: String(j.msg ?? ''), params: j.params ?? {} };
+  } catch {}
+  return { code: 'other', msg: raw, params: {} };
+}
+
+export const isDesktop = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+
+async function desktop<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<T>(cmd, args);
+}
+
+async function bridge<T>(cmd: string, args: unknown): Promise<T> {
+  const r = await fetch(`/__bridge/${cmd}`, { method: 'POST', body: JSON.stringify(args ?? {}) });
+  if (!r.ok) throw new Error(JSON.stringify({ code: 'unreachable', msg: `OpenGarage service not reachable (${r.status})`, params: {} }));
+  const j = await r.json();
+  if ('err' in j) throw new Error(j.err);
+  return j.ok as T;
+}
+
+export function garage<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
+  return isDesktop() ? desktop<T>('garage', { cmd, args }) : bridge<T>(cmd, args);
+}
+
+function desktopOnly<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
+  if (!isDesktop()) return Promise.reject(new Error(JSON.stringify({ code: 'desktop_only', msg: 'Only available in the desktop app', params: {} })));
+  return desktop<T>(cmd, args);
+}
+
+export const api = {
+  info: () => garage<Info>('info'),
+  options: () => garage<Options>('options'),
+  vehicles: (today: string) => garage<VehicleSummary[]>('vehicles', { today }),
+  saveVehicle: (vehicle: Vehicle) => garage<{ vehicle: Vehicle; vin: VinCheck | null }>('save_vehicle', { vehicle }),
+  deleteVehicle: (id: number) => garage<{ removed_files: number }>('delete_vehicle', { id }),
+  checkVin: (vin: string, id_kind: string) => garage<VinCheck>('check_vin', { vin, id_kind }),
+  list: <T>(kind: RecordKind, vehicle_id: number) => garage<T[]>('list', { kind, vehicle_id }),
+  save: <T>(kind: RecordKind, record: Record<string, unknown>) => garage<T>('save', { kind, record }),
+  remove: (kind: RecordKind, id: number) => garage<null>('delete', { kind, id }),
+  readings: (vehicle_id: number) => garage<Readings>('readings', { vehicle_id }),
+  consumption: (vehicle_id: number) => garage<Consumption>('consumption', { vehicle_id }),
+  reminders: (today: string, vehicle_id?: number) => garage<Reminder[]>('reminders', { today, vehicle_id: vehicle_id ?? null }),
+  costs: (vehicle_id: number) => garage<CostData>('costs', { vehicle_id }),
+  timeline: (vehicle_id: number, today: string) => garage<TimelineRow[]>('timeline', { vehicle_id, today }),
+  addDocument: (args: { vehicle_id: number; path: string; name?: string; category?: string; service_id?: number | null; note?: string; today: string }) => garage<Doc>('add_document', args),
+  updateDocument: (id: number, name: string, category: string, note: string) => garage<Doc>('update_document', { id, name, category, note }),
+  deleteDocument: (id: number) => garage<null>('delete_document', { id }),
+  checkDocuments: (vehicle_id: number) => garage<DocCheck[]>('check_documents', { vehicle_id }),
+  exportData: (vehicle_id: number, kind: string, lang: string, today: string, path?: string | null) => garage<ExportResult>('export', { vehicle_id, kind, lang, today, path: path ?? null }),
+  backup: (path: string) => garage<BackupResult>('backup', { path }),
+  inspectBackup: (path: string) => garage<Inspection>('inspect_backup', { path }),
+  restore: (path: string, mode: 'new' | 'replace', target: string | null, confirm: boolean) => garage<Restored>('restore', { path, mode, target, confirm }),
+  openDocument: (id: number) => desktopOnly<string>('open_document', { id }),
+  openExport: (path: string) => desktopOnly<string>('open_export', { path }),
+  dataFolder: () => (isDesktop() ? desktop<string>('data_folder', {}) : garage<Info>('info').then((i) => i.data)),
+  pickFile: () => desktopOnly<string | null>('pick_file'),
+  pickBackup: () => desktopOnly<string | null>('pick_backup'),
+  pickFolder: () => desktopOnly<string | null>('pick_folder'),
+  pickSave: (name: string, ext: string) => desktopOnly<string | null>('pick_save', { name, ext }),
+};

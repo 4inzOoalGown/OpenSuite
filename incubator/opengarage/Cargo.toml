@@ -1,0 +1,30 @@
+[workspace]
+resolver = "2"
+members = ["crates/opengarage-core", "crates/opengarage-cli", "app/src-tauri"]
+default-members = ["crates/opengarage-core", "crates/opengarage-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+rust-version = "1.89"
+
+[workspace.dependencies]
+opengarage-core = { path = "crates/opengarage-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+rusqlite = { version = "0.43", features = ["bundled"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+clap = { version = "4", features = ["derive", "env"] }
+anyhow = "1"
+open = "5"
+tempfile = "3"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[profile.dev.package.sha2]
+opt-level = 3
