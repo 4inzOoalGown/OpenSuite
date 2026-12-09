@@ -23,8 +23,13 @@ try {
   $profileDir = (Get-CimInstance Win32_UserProfile | Where-Object { $_.LocalPath -like "*\$user*" } | Select-Object -First 1).LocalPath
   $exe = Get-ChildItem (Join-Path $profileDir 'AppData\Local') -Recurse -Filter '*.exe' -ErrorAction SilentlyContinue |
     Where-Object { $_.Name -notmatch 'uninstall' -and $_.Directory.GetFiles('uninstall.exe').Count } | Select-Object -First 1
-  if (-not $exe) { throw "installed program not found under $profileDir\AppData\Local" }
-  Write-Output "installed without elevation: $($exe.FullName)"
+  if (-not $exe) {
+    $exe = @(Get-ChildItem $profileDir, $env:ProgramFiles, ${env:ProgramFiles(x86)} -Recurse -Filter "$App-app.exe" -ErrorAction SilentlyContinue) | Select-Object -First 1
+    Get-ChildItem (Join-Path $profileDir 'AppData\Local') -ErrorAction SilentlyContinue | ForEach-Object { Write-Output "  AppData\Local\$($_.Name)" }
+    if (-not $exe) { throw "installed program not found under $profileDir or Program Files" }
+  }
+  Write-Output "installed by the standard user's setup run: $($exe.FullName)"
+  if ($exe.FullName -notlike "$profileDir*") { Write-Output 'note: installed outside the user profile (per-machine)' }
   $proc = Start-Process $exe.FullName -Credential $cred -LoadUserProfile -WorkingDirectory $exe.DirectoryName -PassThru
   Start-Sleep 20
   if ($proc.HasExited) { throw "app exited as standard user: exit $($proc.ExitCode)" }

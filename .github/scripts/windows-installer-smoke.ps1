@@ -24,7 +24,7 @@ if ($p.ExitCode -ne 0) { throw "installer exited with $($p.ExitCode)" }
 if ($Kind -eq 'msi' -and -not (Get-ChildItem $dir -Filter *.exe -Recurse -ErrorAction SilentlyContinue)) {
   $prop = Select-String -Path $log -Pattern 'Property\(S\): INSTALLDIR = (.+)$' | Select-Object -Last 1
   if (-not $prop) { Get-Content $log -Tail 60; throw "MSI log has no INSTALLDIR" }
-  Write-Output "MSI ignored the requested folder and installed into $($prop.Matches[0].Groups[1].Value)"
+  Write-Output "MSI installed into $($prop.Matches[0].Groups[1].Value) (INSTALLDIR from the MSI log; the MSI reuses a folder remembered from an earlier install)"
   $dir = $prop.Matches[0].Groups[1].Value.Trim()
 }
 $exe = Get-ChildItem $dir -Filter *.exe -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch '^uninstall' } | Select-Object -First 1

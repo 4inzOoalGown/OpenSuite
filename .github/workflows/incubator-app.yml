@@ -124,6 +124,11 @@ jobs:
       - if: ${{ !cancelled() && inputs.native && inputs.extended && runner.os == 'Linux' }}
         run: xvfb-run -a -s "-screen 0 3900x2200x24" node ecosystem/tools/native-sizes.mjs ${{ runner.temp }}/native-shots/sizes ${{ inputs.app }}
         working-directory: .
+      - if: ${{ !cancelled() && inputs.native && inputs.extended && runner.os == 'Linux' }}
+        run: xvfb-run -a -s "-screen 0 3900x2200x24" node ecosystem/tools/native-sizes.mjs ${{ runner.temp }}/native-shots/sizes --gdk-scale 2 ${{ inputs.app }}
+        working-directory: .
+        env:
+          NATIVE_SIZES: 1280x720,1920x1080
       - if: ${{ !cancelled() && steps.winbuild.outcome == 'success' && inputs.native && inputs.extended && runner.os == 'Windows' }}
         shell: pwsh
         run: ./.github/scripts/windows-scale.ps1 ${{ runner.temp }}/native-shots/scale ${{ inputs.app }}
