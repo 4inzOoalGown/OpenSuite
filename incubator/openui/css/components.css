@@ -76,6 +76,7 @@
 .ou-btn:disabled { color: var(--ou-text-3); border-color: var(--ou-line); }
 .ou-btn.ou-primary { background: var(--ou-accent); border-color: var(--ou-accent); color: var(--ou-accent-text); font-weight: 600; }
 .ou-btn.ou-primary:hover:not(:disabled) { background: var(--ou-accent-hover); border-color: var(--ou-accent-hover); }
+.ou-btn.ou-primary:disabled { opacity: .45; cursor: default; color: var(--ou-accent-text); border-color: var(--ou-accent); }
 .ou-btn.ou-danger { color: var(--ou-error); }
 .ou-btn.ou-ghost, .ou-icon-btn { border-color: transparent; background: none; }
 .ou-btn.ou-ghost:hover:not(:disabled), .ou-icon-btn:hover:not(:disabled) { background: var(--ou-surface-3); }

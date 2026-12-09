@@ -27,6 +27,7 @@ const paths: Record<string, ReactNode> = {
   star: <path d="m8 2 1.8 3.8 4.2.5-3.1 2.9.8 4.1L8 11.3l-3.7 2 .8-4.1L2 6.3l4.2-.5z" />,
   stop: <rect x="4" y="4" width="8" height="8" />,
   filter: <path d="M2 3h12l-4.5 5.5V13l-3-1.5v-3z" />,
+  pencil: <><path d="M10.5 2.5 13.5 5.5 5.5 13.5H2.5v-3z" /><path d="m9 4 3 3" /></>,
 };
 
 export function Icon({ name, className = 'ou-icon' }: { name: keyof typeof paths | string; className?: string }) {
@@ -44,7 +45,7 @@ export interface Toast {
   text?: string;
 }
 
-export function Toasts({ items, dismiss }: { items: Toast[]; dismiss: (id: number) => void }) {
+export function Toasts({ items, dismiss, closeLabel = 'Close' }: { items: Toast[]; dismiss: (id: number) => void; closeLabel?: string }) {
   return (
     <div className="ou-toasts" aria-live="polite">
       {items.map((t) => (
@@ -54,7 +55,7 @@ export function Toasts({ items, dismiss }: { items: Toast[]; dismiss: (id: numbe
             <b>{t.title}</b>
             {t.text && <p>{t.text}</p>}
           </div>
-          <button className="ou-icon-btn" style={{ width: 20, height: 20 }} aria-label="Close" onClick={() => dismiss(t.id)}>×</button>
+          <button className="ou-icon-btn" style={{ width: 20, height: 20 }} aria-label={closeLabel} onClick={() => dismiss(t.id)}>×</button>
         </div>
       ))}
     </div>
