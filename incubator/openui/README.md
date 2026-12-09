@@ -46,3 +46,7 @@ node --test tools/build.test.mjs
 ## Licence
 
 MIT
+
+## Visual regression tests
+
+`npm run visual` renders every section of `docs/index.html` in light and dark theme (28 screenshots, Chromium from Playwright 1.63.0, 1280×800, scale 1) and compares them with `tools/visual-baseline/`. Fonts are pinned to DejaVu Sans in the test so the result does not depend on which system fonts are installed; install `fonts-dejavu-core` first. After an intended visual change, run `npm run visual:update`, look at the new images and commit them. The baselines were made on Linux; other platforms are not compared.

@@ -25,3 +25,12 @@ jobs:
       - run: node tools/build.mjs && node --test tools/build.test.mjs
         working-directory: incubator/openui
       - run: git diff --exit-code -- incubator/openui/dist
+      - run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core
+      - run: npm ci && npx playwright install --with-deps chromium && npm run visual
+        working-directory: incubator/openui
+      - if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: openui-visual-diffs
+          path: incubator/openui/test-results
+          if-no-files-found: ignore
