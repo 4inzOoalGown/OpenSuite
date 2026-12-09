@@ -8,7 +8,7 @@ export function defaultOptions(temp_dirs: string[], cache_dirs: string[]): Optio
 }
 
 export function recommended(a: Analysis): Set<number> {
-  return new Set(a.items.filter((i) => (i.category === 'temp' || i.category === 'cache') && i.documents === 0).map((i) => i.id));
+  return new Set(a.items.filter((i) => i.recommended === true).map((i) => i.id));
 }
 
 export interface SelectionInfo {

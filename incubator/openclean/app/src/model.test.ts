@@ -9,14 +9,15 @@ const item = (id: number, category: Item['category'], extra: Partial<Item> = {})
 const a: Analysis = {
   id: 'a', created: 0, options: {} as Analysis['options'], unreadable: 0, protected_skipped: 0, duration_ms: 0, summary: [],
   items: [
-    item(1, 'temp'), item(2, 'cache'), item(3, 'temp', { documents: 2 }), item(4, 'large'),
+    item(1, 'temp', { recommended: true }), item(2, 'cache', { recommended: true }), item(3, 'temp', { documents: 2 }), item(4, 'large'),
+    item(8, 'cache', { kind: 'app-data', recommended: false }),
     item(5, 'duplicate', { group: 1, mtime: 50 }), item(6, 'duplicate', { group: 1, mtime: 10 }), item(7, 'duplicate', { group: 1, mtime: 30 }),
   ],
   groups: [{ id: 1, size: 50, sha256: 'x', items: [5, 6, 7] }],
 };
 
 describe('selection', () => {
-  it('recommends only temporary and cache items without documents', () => {
+  it('selects only what the core marks as recommended', () => {
     expect([...recommended(a)].sort()).toEqual([1, 2]);
   });
   it('keeps the oldest copy of each duplicate group', () => {
@@ -31,7 +32,7 @@ describe('selection', () => {
     expect(selectionInfo(a, new Set([5, 7])).wholeGroups).toEqual([]);
   });
   it('sorts by size descending', () => {
-    expect(sortItems(a.items, 'size', true).map((i) => i.id)).toEqual([7, 6, 5, 4, 3, 2, 1]);
+    expect(sortItems(a.items, 'size', true).map((i) => i.id)).toEqual([8, 7, 6, 5, 4, 3, 2, 1]);
   });
   it('formats sizes with Swiss grouping', () => {
     expect(formatSize(1536, 'de-CH')).toBe('1.5 KB');

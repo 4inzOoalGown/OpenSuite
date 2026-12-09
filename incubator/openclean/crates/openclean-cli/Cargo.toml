@@ -15,5 +15,8 @@ clap.workspace = true
 anyhow.workspace = true
 serde_json.workspace = true
 
+[features]
+fault-injection = ["openclean-core/fault-injection"]
+
 [dev-dependencies]
 tempfile.workspace = true

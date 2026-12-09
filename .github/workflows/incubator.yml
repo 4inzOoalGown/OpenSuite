@@ -212,7 +212,9 @@ jobs:
       - run: npm run build
       - run: cargo test --locked --workspace
         working-directory: incubator/openclean
-      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked -p openclean-cli --features fault-injection
+        working-directory: incubator/openclean
+      - run: cargo clippy --locked --workspace --all-targets --features openclean-cli/fault-injection -- -D warnings
         working-directory: incubator/openclean
       - if: runner.os == 'Linux'
         run: cargo fmt --all --check

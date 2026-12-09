@@ -108,7 +108,7 @@ fn analyse_clean_restore_purge() {
     let first = a["groups"][0]["items"][0].as_u64().unwrap();
     let r = call(w, "clean", json!({"analysis": a["id"], "items": [first]})).unwrap();
     let n = call(w, "purge", json!({"batch": r["batch"]})).unwrap();
-    assert_eq!(n, 300_000);
+    assert_eq!(n["bytes"], 300_000);
     let st = call(w, "get_status", json!({})).unwrap();
     let actions: Vec<&str> = st["history"]
         .as_array()

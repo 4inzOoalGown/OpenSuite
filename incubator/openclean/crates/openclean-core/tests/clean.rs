@@ -407,7 +407,7 @@ fn purge_deletes_only_the_batch() {
         .clean(&a.id, &a.groups[0].items[..1], &never(), &mut |_, _| {})
         .unwrap();
     let id = r.batch.unwrap();
-    assert_eq!(fx.store.purge(&id).unwrap(), 70_000);
+    assert_eq!(fx.store.purge(&id).unwrap().bytes, 70_000);
     assert!(fx.store.batches().unwrap().is_empty());
     assert_eq!(fs::read_dir(fx.data.join("quarantine")).unwrap().count(), 0);
     let left = ["one", "two", "three"]

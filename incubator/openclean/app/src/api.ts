@@ -24,7 +24,12 @@ export interface Item {
   group: number | null;
   location: string;
   documents: number;
+  kind?: Kind;
+  recommended?: boolean;
+  links?: number;
 }
+
+export type Kind = 'os-temp' | 'known-cache' | 'app-data' | 'user-files';
 
 export interface Group {
   id: number;
@@ -50,6 +55,8 @@ export interface Analysis {
   unreadable: number;
   protected_skipped: number;
   duration_ms: number;
+  links_skipped?: number;
+  placeholders_skipped?: number;
 }
 
 export interface Entry {
@@ -59,7 +66,13 @@ export interface Entry {
   folder: boolean;
   category: Category;
   restored: boolean;
+  state?: 'pending' | 'copied' | 'moved' | 'restoring' | 'restored' | 'attention';
+  method?: 'rename' | 'copy';
+  links?: number;
+  note?: string;
 }
+
+export const held = (e: Entry) => (e.state ? ['moved', 'attention', 'copied'].includes(e.state) : !e.restored);
 
 export interface Batch {
   id: string;
@@ -69,7 +82,7 @@ export interface Batch {
 
 export interface HistoryEntry {
   at: number;
-  action: 'clean' | 'restore' | 'purge';
+  action: 'clean' | 'restore' | 'purge' | 'recover';
   batch: string;
   items: number;
   bytes: number;
@@ -83,14 +96,30 @@ export interface Status {
   analysis: Analysis | null;
   batches: Batch[];
   history: HistoryEntry[];
+  recovered?: { completed: number; rolled_back: number; attention: number; notes: string[] } | null;
+  quarantine_free?: number | null;
 }
 
 export interface CleanReport {
   batch: string | null;
   moved: number;
   bytes: number;
+  selected?: number;
+  selected_bytes?: number;
+  same_volume_bytes?: number;
+  other_volume_bytes?: number;
+  reclaimable_after_purge?: number;
   failed: { path: string; reason: string }[];
   cancelled: boolean;
+}
+
+export interface PurgeReport {
+  batch: string;
+  items: number;
+  bytes: number;
+  reclaimable: number;
+  free_before: number | null;
+  free_after: number | null;
 }
 
 export interface Progress {
@@ -119,7 +148,7 @@ export const api = {
   cancel: () => call<void>('cancel'),
   clean: (analysis: string, items: number[]) => call<CleanReport>('clean', { analysis, items }),
   restore: (batch: string) => call<CleanReport>('restore', { batch }),
-  purge: (batch: string) => call<number>('purge', { batch }),
+  purge: (batch: string) => call<PurgeReport>('purge', { batch }),
   reveal: (path: string) => call<void>('reveal_path', { path }),
   pickFolder: () => call<string | null>('pick_folder'),
 };

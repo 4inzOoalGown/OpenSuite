@@ -75,7 +75,7 @@ async fn restore(ctx: State<'_, Ctx>, batch: String) -> Result<CleanReport, Stri
 }
 
 #[tauri::command]
-async fn purge(ctx: State<'_, Ctx>, batch: String) -> Result<u64, String> {
+async fn purge(ctx: State<'_, Ctx>, batch: String) -> Result<openclean_core::PurgeReport, String> {
     service::purge(&ctx.data, &batch).map_err(err)
 }
 

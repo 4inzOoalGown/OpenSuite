@@ -114,13 +114,15 @@ await check('analysis finds temp, cache, large files and verified duplicates', a
 
 await check('protected folders are never listed', async () => {
   const text = await page.locator('.oc-items').innerText();
-  assert(!text.includes('.ssh') && !text.includes('Cookies') && !text.includes('chrome'), 'protected item listed');
-  assert(/Skipped: 2 protected/.test(await page.locator('.ou-statusbar').innerText()), await page.locator('.ou-statusbar').innerText());
+  assert(!text.includes('.ssh') && !text.includes('Cookies') && !text.includes('chrome') && !text.includes('google'), 'protected item listed');
+  assert(/Skipped: 3 protected/.test(await page.locator('.ou-statusbar').innerText()), (await page.locator('.ou-statusbar').innerText()).replace(/\n/g, ' | '));
 });
 
 await check('only safe temp and cache items are preselected', async () => {
   const on = (await checked()).map((p) => p.split(/[\\/]/).pop()).sort();
-  assert(on.join() === 'old.log,session-1,shader,thumbnails', on.join());
+  assert(on.join() === 'old.log,session-1,thumbnails', on.join());
+  const shader = page.locator('.oc-items tr:has-text("shader")');
+  assert(await shader.locator('.ou-badge:has-text("Application data")').count() === 1, 'application data badge');
   const exp = page.locator('.oc-items tr:has-text("export-1")');
   assert(await exp.locator('.ou-badge:has-text("personal files: 1")').count() === 1, 'document badge');
 });
@@ -145,7 +147,7 @@ await check('keep oldest leaves one copy per group', async () => {
   const on = await checked();
   assert(!on.some((p) => p.includes('Old')), 'oldest setup kept');
   assert(!on.some((p) => p.includes('Backup') && p.endsWith('Invoice.pdf')), 'oldest invoice kept');
-  assert(on.length === 7, `selected ${on.length}`);
+  assert(on.length === 6, `selected ${on.length}`);
 });
 
 await check('confirmation warns about documents and cancel changes nothing', async () => {
@@ -153,7 +155,8 @@ await check('confirmation warns about documents and cancel changes nothing', asy
   const dlg = page.locator('dialog[open].oc-confirm');
   await dlg.waitFor();
   const text = await dlg.innerText();
-  assert(text.includes('Selected: 7 items') && text.includes('media or keys: 1') && text.includes('Nothing is deleted'), text);
+  assert(text.includes('Selected: 6 items') && text.includes('media or keys: 1') && text.includes('Nothing is deleted'), text);
+  assert(text.includes('does not free space yet'), 'space note');
   await dlg.locator('button:has-text("Cancel")').click();
   assert(existsSync(join(home, 'Downloads/setup-a.exe')) && existsSync(join(temp, 'old.log')), 'nothing moved');
 });
@@ -162,19 +165,21 @@ await check('changed files are skipped, the rest moves to the quarantine', async
   writeFileSync(join(temp, 'old.log'), 'written after the analysis');
   await page.click('.ou-toolbar button:has-text("Move to quarantine")');
   await page.locator('dialog[open].oc-confirm button.ou-primary').click();
-  await page.locator('.ou-toast:has-text("quarantine: 6 (")').waitFor({ timeout: 15000 });
+  await page.locator('.ou-toast:has-text("quarantine: 5 (")').waitFor({ timeout: 15000 });
+  await page.locator('.ou-toast:has-text("no space is freed until the batch is deleted")').waitFor();
   await page.locator('.ou-toast:has-text("protected: 1")').waitFor();
   assert(!existsSync(join(temp, 'session-1')) && !existsSync(join(home, 'Downloads/setup-a.exe')), 'moved');
   assert(existsSync(join(home, 'Old/setup-a.exe')) && existsSync(join(home, 'Backup/Invoice.pdf')), 'kept copies');
   assert(existsSync(join(temp, 'old.log')) && existsSync(join(temp, 'export-1/report.docx')), 'skipped and unselected stay');
-  assert(await rows().count() === 5, `remaining rows ${await rows().count()}`);
+  assert(await rows().count() === 6, `remaining rows ${await rows().count()}`);
 });
 
 await check('quarantine restores everything to its place', async () => {
   await view('Quarantine');
   assert(await page.locator('.oc-batches tbody tr').count() === 1, 'one batch');
+  assert(await page.locator('.oc-batches th:has-text("Freed on deletion")').count() === 1, 'reclaim column');
   await page.click('.oc-batches button:has-text("Restore")');
-  await page.locator('.ou-toast:has-text("Restored: 6")').waitFor();
+  await page.locator('.ou-toast:has-text("Restored: 5")').waitFor();
   assert(existsSync(join(temp, 'session-1/a.tmp')) && existsSync(join(home, 'Downloads/setup-a.exe')) && existsSync(join(home, 'Backup/setup-a.exe')), 'restored');
   await page.locator('.ou-empty:has-text("The quarantine is empty")').waitFor();
 });
@@ -200,7 +205,12 @@ await check('purging needs a second confirmation and is recorded', async () => {
   assert(await page.locator('.oc-history tbody tr').count() === 4, 'four history rows');
 });
 
+async function clearToasts() {
+  while (await page.locator('.ou-toast button').count()) await page.locator('.ou-toast button').first().click();
+}
+
 if (shots) {
+  await clearToasts();
   await view('All findings');
   await page.locator('.oc-items tr:has-text("setup-a.exe")').first().click();
   await page.screenshot({ path: join(shots, 'openclean-light-1280.png') });
@@ -213,6 +223,7 @@ await check('settings: German, dark theme, Swiss numbers', async () => {
   await page.keyboard.press('Escape');
   assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'dark');
   await view('Alle Funde');
+  await clearToasts();
   const t = await page.locator('.oc-items').innerText();
   assert(/2\.0 MB/.test(t) && t.includes('Duplikate'), t.slice(0, 200));
   assert(await page.locator('button:has-text("In Quarantäne verschieben")').count() === 1, 'German toolbar');

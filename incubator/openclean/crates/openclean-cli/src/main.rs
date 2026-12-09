@@ -163,7 +163,18 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                     continue;
                 }
                 let g = i.group.map(|g| format!(" group {g}")).unwrap_or_default();
-                println!("{:>5}  {:<9} {:>12}  {}{}", i.id, c, mib(i.size), i.path, g);
+                let k = format!("{:?}", i.kind).to_lowercase();
+                let r = if i.recommended { "*" } else { " " };
+                println!(
+                    "{:>5}{} {:<9} {:<10} {:>12}  {}{}",
+                    i.id,
+                    r,
+                    c,
+                    k,
+                    mib(i.size),
+                    i.path,
+                    g
+                );
             }
         }
         Cmd::Clean { items, yes } => {
@@ -186,10 +197,18 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             }
             let r = service::clean(data, &a.id, &items, &never, &mut |_, _| {})?;
             println!(
-                "moved {} items ({}) into batch {}",
+                "moved {} of {} selected items ({} of {}) into batch {}",
                 r.moved,
+                r.selected,
                 mib(r.bytes),
+                mib(r.selected_bytes),
                 r.batch.unwrap_or_else(|| "-".into())
+            );
+            println!(
+                "same volume {}, copied from other volumes {}, recoverable by deleting the batch about {}",
+                mib(r.same_volume_bytes),
+                mib(r.other_volume_bytes),
+                mib(r.reclaimable_after_purge)
             );
             for f in r.failed {
                 println!("skipped {}: {}", f.path, f.reason);
@@ -200,7 +219,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                 println!(
                     "{}  {:>4} items  {:>12}",
                     b.id,
-                    b.entries.iter().filter(|e| !e.restored).count(),
+                    b.entries.iter().filter(|e| e.held()).count(),
                     mib(b.bytes())
                 );
             }
@@ -216,7 +235,20 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             if !yes {
                 bail!("purging deletes batch {batch} permanently; repeat with --yes to confirm");
             }
-            println!("deleted {}", mib(service::purge(data, &batch)?));
+            let r = service::purge(data, &batch)?;
+            println!(
+                "deleted {} items ({}); estimated space recovered {}",
+                r.items,
+                mib(r.bytes),
+                mib(r.reclaimable)
+            );
+            if let (Some(a), Some(b)) = (r.free_before, r.free_after) {
+                println!(
+                    "free space on the data volume before {} after {}",
+                    mib(a),
+                    mib(b)
+                );
+            }
         }
         Cmd::History => {
             for h in service::status(data)?.history {

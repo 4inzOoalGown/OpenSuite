@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { api, isDesktop, onProgress, type Analysis, type Category, type Options, type Progress, type Status } from './api';
+import { api, held, isDesktop, onProgress, type Analysis, type Category, type Options, type Progress, type Status } from './api';
 import { initialLang, translate, type Key, type Lang } from './i18n';
 import { baseName, defaultOptions, formatCount, formatSize, formatTime, MiB, recommended, selectDuplicatesKeepingOldest, selectionInfo, sortItems, type SortKey } from './model';
 import { Confirm, Icon, Toasts, useSplitter, type ConfirmSpec, type Toast } from './ui';
@@ -75,7 +75,15 @@ export function App() {
       return st;
     } catch (e) { setLoadErr(String((e as Error).message ?? e)); return null; }
   }, []);
-  useEffect(() => { void load().then((st) => { if (st?.analysis) setSel(recommended(st.analysis)); }); }, [load]);
+  useEffect(() => {
+    void load().then((st) => {
+      if (st?.analysis) setSel(recommended(st.analysis));
+      const r = st?.recovered;
+      if (r && r.completed + r.rolled_back + r.attention > 0) {
+        toast({ kind: r.attention ? 'warn' : 'info', title: t('recovered'), text: t('recoveredText', { done: r.completed, back: r.rolled_back, att: r.attention }) });
+      }
+    });
+  }, [load]);
   useEffect(() => { applyTheme(theme); localStorage.setItem('openclean.theme', theme); }, [theme]);
   useEffect(() => { document.documentElement.lang = lang; localStorage.setItem('openclean.lang', lang); }, [lang]);
   useEffect(() => {
@@ -92,6 +100,7 @@ export function App() {
   const a: Analysis | null = status?.analysis ?? null;
   const byId = useMemo(() => new Map((a?.items ?? []).map((i) => [i.id, i])), [a]);
   const info = useMemo(() => selectionInfo(a, sel), [a, sel]);
+  const appData = useMemo(() => (a ? a.items.filter((i) => sel.has(i.id) && i.kind === 'app-data').length : 0), [a, sel]);
   const rows = useMemo(() => {
     if (!a || view === 'quarantine' || view === 'history') return [];
     const of = view === 'all' ? a.items : a.items.filter((i) => i.category === view);
@@ -123,10 +132,12 @@ export function App() {
     try {
       const r = await api.clean(a.id, [...sel]);
       if (r.cancelled) toast({ kind: 'warn', title: t('cleanStopped') });
-      toast({ kind: r.failed.length ? 'warn' : 'ok', title: t('cleanDone', { n: r.moved, size: formatSize(r.bytes, locale) }), text: r.failed.length ? t('cleanSkipped', { n: r.failed.length }) : undefined });
+      const space = r.moved > 0 ? t('cleanSpace', { same: formatSize(r.same_volume_bytes ?? 0, locale), other: formatSize(r.other_volume_bytes ?? 0, locale), later: formatSize(r.reclaimable_after_purge ?? 0, locale) }) : '';
+      const skipped = r.failed.length ? `${t('cleanSkipped', { n: r.failed.length })}: ${r.failed[0].reason}` : '';
+      toast({ kind: r.failed.length ? 'warn' : 'ok', title: t('cleanDone', { n: r.moved, size: formatSize(r.bytes, locale) }), text: [space, skipped].filter(Boolean).join(' ') || undefined });
       const st = await load();
       if (st?.analysis) {
-        const gone = new Set(st.batches.flatMap((b) => b.entries.filter((e) => !e.restored).map((e) => e.original)));
+        const gone = new Set(st.batches.flatMap((b) => b.entries.filter(held).map((e) => e.original)));
         const left = { ...st.analysis, items: st.analysis.items.filter((i) => !gone.has(i.path)) };
         setStatus({ ...st, analysis: left });
         setSel(new Set());
@@ -163,7 +174,7 @@ export function App() {
   const nav = (v: View, label: string, count?: string, icon = 'file') => (
     <button key={v} aria-current={view === v ? 'page' : undefined} onClick={() => setView(v)}><Icon name={icon} />{label}{count !== undefined && <span className="ou-count">{count}</span>}</button>
   );
-  const quarantined = status.batches.reduce((n, b) => n + b.entries.filter((e) => !e.restored).reduce((m, e) => m + e.size, 0), 0);
+  const quarantined = status.batches.reduce((n, b) => n + b.entries.filter(held).reduce((m, e) => m + e.size, 0), 0);
 
   return (
     <div className="ou-app oc-app">
@@ -216,22 +227,29 @@ export function App() {
             status.batches.length === 0 ? <div className="ou-empty"><Icon name="shield" /><b>{t('noBatches')}</b><span>{t('noBatchesHint')}</span></div> : (
               <div className="ou-panel-body">
                 <table className="ou-table oc-batches">
-                  <thead><tr><th>{t('created')}</th><th className="ou-num">{t('items')}</th><th className="ou-num">{t('size')}</th><th>{t('path')}</th><th /></tr></thead>
+                  <thead><tr><th>{t('created')}</th><th className="ou-num">{t('items')}</th><th className="ou-num">{t('size')}</th><th className="ou-num" title={t('reclaimHint')}>{t('reclaimLater')}</th><th>{t('path')}</th><th /></tr></thead>
                   <tbody>
                     {status.batches.map((b) => {
-                      const live = b.entries.filter((e) => !e.restored);
+                      const live = b.entries.filter(held);
                       const bytes = live.reduce((n, e) => n + e.size, 0);
+                      const later = live.filter((e) => (e.links ?? 1) <= 1).reduce((n, e) => n + e.size, 0);
+                      const attention = live.filter((e) => e.state === 'attention');
                       return (
                         <tr key={b.id}>
                           <td>{formatTime(b.created, locale)}</td>
                           <td className="ou-num">{formatCount(live.length, locale)}</td>
                           <td className="ou-num">{formatSize(bytes, locale)}</td>
-                          <td className="ou-mono oc-trunc" title={live.map((e) => e.original).join('\n')}><bdi>{live.map((e) => baseName(e.original)).join(', ')}</bdi></td>
+                          <td className="ou-num">{formatSize(later, locale)}</td>
+                          <td className="ou-mono oc-trunc" title={live.map((e) => e.original + (e.note ? ` (${e.note})` : '')).join('\n')}>{attention.length > 0 && <span className="ou-badge ou-warn" title={attention.map((e) => e.note).join('\n')}>{t('attention', { n: attention.length })}</span>} <bdi>{live.map((e) => baseName(e.original)).join(', ')}</bdi></td>
                           <td className="oc-actions">
                             <button className="ou-btn oc-mini" disabled={busy !== null} onClick={() => void restore(b.id)}><Icon name="undo" />{t('restore')}</button>
                             <button className="ou-btn ou-ghost oc-mini" disabled={busy !== null} onClick={() => setConfirm({
                               title: t('confirm.purge.title'), body: t('confirm.purge.body', { n: live.length, size: formatSize(bytes, locale) }), action: t('purge'), danger: true,
-                              run: () => { api.purge(b.id).then((n) => { toast({ kind: 'ok', title: t('purged', { size: formatSize(n, locale) }) }); return load(); }, fail); },
+                              run: () => { api.purge(b.id).then((p) => {
+                                const freed = p.free_before != null && p.free_after != null ? Math.max(0, p.free_after - p.free_before) : null;
+                                toast({ kind: 'ok', title: t('purged', { size: formatSize(p.bytes, locale) }), text: freed === null ? t('purgedUnknown', { est: formatSize(p.reclaimable, locale) }) : t('purgedMeasured', { est: formatSize(p.reclaimable, locale), freed: formatSize(freed, locale) }) });
+                                return load();
+                              }, fail); },
                             })}>{t('purge')}</button>
                           </td>
                         </tr>
@@ -296,6 +314,8 @@ export function App() {
                           <td>{formatTime(i.mtime, locale)}</td>
                           <td className="oc-notes">
                             {i.documents > 0 && <span className="ou-badge ou-warn">{t('docs', { n: i.documents })}</span>}
+                            {i.kind === 'app-data' && <span className="ou-badge" title={t('kind.app-data.hint')}>{t('kind.app-data')}</span>}
+                            {(i.links ?? 1) > 1 && <span className="ou-badge" title={t('linksHint')}>{t('links', { n: i.links ?? 1 })}</span>}
                           </td>
                         </tr>
                       ))}
@@ -320,9 +340,13 @@ export function App() {
                   <div className="ou-key">{t('files')}</div><div className="ou-val">{formatCount(focused.files, locale)}</div>
                   <div className="ou-key">{t('modified')}</div><div className="ou-val">{formatTime(focused.mtime, locale)}</div>
                   <div className="ou-key">{t('location')}</div><div className="ou-val ou-mono oc-trunc" title={focused.location}><bdi>{focused.location}</bdi></div>
+                  {focused.kind && <><div className="ou-key">{t('kind')}</div><div className="ou-val">{t(`kind.${focused.kind}` as Key)}</div></>}
+                  <div className="ou-key">{t('preselect')}</div><div className="ou-val">{focused.recommended ? t('yes') : t('no')}</div>
                 </div>
                 <div className="oc-path ou-mono">{focused.path}</div>
                 <p className="oc-explain">{t(`desc.${focused.category}` as Key)}</p>
+                {focused.kind === 'app-data' && <div className="ou-inline-msg ou-warn"><Icon name="alert" /><div>{t('kind.app-data.hint')}</div></div>}
+                {(focused.links ?? 1) > 1 && <div className="ou-inline-msg"><Icon name="link" /><div>{t('linksHint')}</div></div>}
                 {focused.documents > 0 && <div className="ou-inline-msg ou-warn"><Icon name="alert" /><div>{t('confirm.clean.docs', { n: focused.documents })}</div></div>}
                 {focused.group !== null && (() => {
                   const g = a.groups.find((x) => x.id === focused.group)!;
@@ -368,6 +392,8 @@ export function App() {
             </table>
             {info.documents > 0 && <div className="ou-inline-msg ou-warn"><Icon name="alert" /><div>{t('confirm.clean.docs', { n: info.documents })}</div></div>}
             {info.byCategory.large > 0 && <div className="ou-inline-msg ou-warn"><Icon name="alert" /><div>{t('confirm.clean.large', { n: info.byCategory.large })}</div></div>}
+            {appData > 0 && <div className="ou-inline-msg ou-warn"><Icon name="alert" /><div>{t('confirm.clean.appData', { n: appData })}</div></div>}
+            <p className="oc-explain">{t('confirm.clean.space')}</p>
           </div>
           <footer><button className="ou-btn" autoFocus onClick={() => setCleaning(false)}>{t('cancel')}</button><button className="ou-btn ou-primary" onClick={() => void clean()}>{t('toQuarantine')}</button></footer>
         </dialog>

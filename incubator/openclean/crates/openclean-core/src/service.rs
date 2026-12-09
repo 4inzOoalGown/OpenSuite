@@ -1,5 +1,5 @@
-use crate::analyze::{analyze, default_locations, Analysis, Options};
-use crate::clean::{Batch, CleanReport, HistoryEntry, Store};
+use crate::analyze::{analyze_skipping, default_locations, Analysis, Options};
+use crate::clean::{Batch, CleanReport, HistoryEntry, PurgeReport, RecoveryReport, Store};
 use crate::error::{Error, Result};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -15,12 +15,21 @@ pub struct Status {
     pub analysis: Option<Analysis>,
     pub batches: Vec<Batch>,
     pub history: Vec<HistoryEntry>,
+    pub recovered: Option<RecoveryReport>,
+    pub quarantine_free: Option<u64>,
 }
 
 pub fn status(dir: &Path) -> Result<Status> {
     let st = Store::open(dir)?;
+    let recovered = match st.recover() {
+        Ok(r) => Some(r),
+        Err(Error::Busy(_)) => None,
+        Err(e) => return Err(e),
+    };
     let (temp_dirs, cache_dirs) = default_locations();
     Ok(Status {
+        recovered,
+        quarantine_free: crate::fsx::free_space(dir).ok(),
         data_dir: dir.display().to_string(),
         temp_dirs,
         cache_dirs,
@@ -38,7 +47,7 @@ pub fn run_analysis(
 ) -> Result<Analysis> {
     let st = Store::open(dir)?;
     let _lock = st.lock()?;
-    let a = analyze(opts, cancel, progress)?;
+    let a = analyze_skipping(opts, &[dir.to_path_buf()], cancel, progress)?;
     st.save_analysis(&a)?;
     Ok(a)
 }
@@ -57,7 +66,7 @@ pub fn restore(dir: &Path, batch: &str) -> Result<CleanReport> {
     Store::open(dir)?.restore(batch)
 }
 
-pub fn purge(dir: &Path, batch: &str) -> Result<u64> {
+pub fn purge(dir: &Path, batch: &str) -> Result<PurgeReport> {
     Store::open(dir)?.purge(batch)
 }
 

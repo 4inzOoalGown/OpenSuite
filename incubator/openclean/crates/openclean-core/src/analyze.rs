@@ -1,4 +1,5 @@
 use crate::error::{Error, Result};
+use crate::fsx;
 use crate::protect::{is_document, protected};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -30,6 +31,30 @@ pub struct Item {
     pub group: Option<u64>,
     pub location: String,
     pub documents: u64,
+    #[serde(default)]
+    pub file_id: Option<String>,
+    #[serde(default)]
+    pub mtime_ns: i64,
+    #[serde(default = "one")]
+    pub links: u64,
+    #[serde(default)]
+    pub kind: Kind,
+    #[serde(default)]
+    pub recommended: bool,
+}
+
+fn one() -> u64 {
+    1
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum Kind {
+    OsTemp,
+    KnownCache,
+    #[default]
+    AppData,
+    UserFiles,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -59,6 +84,10 @@ pub struct Analysis {
     pub unreadable: u64,
     pub protected_skipped: u64,
     pub duration_ms: u64,
+    #[serde(default)]
+    pub links_skipped: u64,
+    #[serde(default)]
+    pub placeholders_skipped: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -127,6 +156,40 @@ pub fn default_locations() -> (Vec<String>, Vec<String>) {
     (temp, cache)
 }
 
+const KNOWN_CACHES: &[&str] = &[
+    "thumbnails",
+    "fontconfig",
+    "mesa_shader_cache",
+    "mesa_shader_cache_db",
+    "pip",
+    "go-build",
+    "crashdumps",
+    "d3dscache",
+    "reportarchive",
+    "reportqueue",
+];
+
+pub fn classify(cat: Category, root: &Path, path: &Path) -> Kind {
+    match cat {
+        Category::Temp => Kind::OsTemp,
+        Category::Cache => {
+            let name = |p: &Path| {
+                p.file_name()
+                    .map(|n| n.to_string_lossy().to_lowercase())
+                    .unwrap_or_default()
+            };
+            if KNOWN_CACHES.contains(&name(root).as_str())
+                || KNOWN_CACHES.contains(&name(path).as_str())
+            {
+                Kind::KnownCache
+            } else {
+                Kind::AppData
+            }
+        }
+        Category::Large | Category::Duplicate => Kind::UserFiles,
+    }
+}
+
 pub(crate) fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -142,12 +205,11 @@ pub(crate) fn unique_id() -> String {
     format!("{n:x}")
 }
 
-pub(crate) fn mtime_of(m: &fs::Metadata) -> i64 {
-    m.modified()
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
+fn root_protected(root: &Path) -> bool {
+    protected(root).is_some()
+        || fs::canonicalize(root)
+            .ok()
+            .is_some_and(|c| protected(&c).is_some())
 }
 
 fn glob(p: &str, t: &str) -> bool {
@@ -204,6 +266,10 @@ struct Ctx<'a> {
     protected: u64,
     last: Instant,
     excludes: Vec<String>,
+    skip: Vec<PathBuf>,
+    links: u64,
+    placeholders: u64,
+    held_back: u64,
 }
 
 impl Ctx<'_> {
@@ -237,23 +303,31 @@ impl Ctx<'_> {
             for e in rd.flatten() {
                 self.tick(phase)?;
                 let p = e.path();
-                if excluded(&p, &self.excludes) {
+                if excluded(&p, &self.excludes) || self.skipped(&p) {
+                    self.held_back += 1;
                     continue;
                 }
                 if protected(&p).is_some() {
                     self.protected += 1;
+                    self.held_back += 1;
                     continue;
                 }
                 let Ok(m) = fs::symlink_metadata(&p) else {
                     self.unreadable += 1;
                     continue;
                 };
-                if m.file_type().is_symlink() {
+                let x = fsx::meta(&p, &m);
+                if x.reparse {
+                    self.links += 1;
+                    continue;
+                }
+                if x.placeholder {
+                    self.placeholders += 1;
                     continue;
                 }
                 if m.is_dir() {
                     stack.push(p);
-                } else {
+                } else if m.is_file() {
                     f(&p, &m);
                 }
             }
@@ -261,27 +335,47 @@ impl Ctx<'_> {
         Ok(())
     }
 
-    fn tree_size(&mut self, root: &Path, phase: &str) -> Result<(u64, u64, i64, u64)> {
-        let (mut bytes, mut files, mut newest, mut docs) = (0u64, 0u64, 0i64, 0u64);
+    fn skipped(&self, p: &Path) -> bool {
+        self.skip.iter().any(|s| p.starts_with(s))
+    }
+
+    fn tree_size(&mut self, root: &Path, phase: &str) -> Result<TreeSig> {
+        let mut t = TreeSig::default();
         self.walk(root, phase, &mut |p, m| {
-            bytes += m.len();
-            files += 1;
-            newest = newest.max(mtime_of(m));
-            docs += is_document(p) as u64;
+            t.bytes += m.len();
+            t.files += 1;
+            t.newest_ns = t.newest_ns.max(fsx::mtime_ns(m));
+            t.docs += is_document(p) as u64;
         })?;
-        Ok((bytes, files, newest, docs))
+        Ok(t)
     }
 }
 
-#[cfg(unix)]
-fn inode(m: &fs::Metadata) -> Option<(u64, u64)> {
-    use std::os::unix::fs::MetadataExt;
-    Some((m.dev(), m.ino()))
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct TreeSig {
+    pub bytes: u64,
+    pub files: u64,
+    pub newest_ns: i64,
+    pub docs: u64,
 }
 
-#[cfg(not(unix))]
-fn inode(_: &fs::Metadata) -> Option<(u64, u64)> {
-    None
+pub fn tree_sig(root: &Path) -> std::io::Result<(TreeSig, bool)> {
+    let mut t = TreeSig::default();
+    let mut special = false;
+    for (p, m) in fsx::walk_files(root)? {
+        let x = fsx::meta(&p, &m);
+        if x.reparse || x.placeholder {
+            special = true;
+            continue;
+        }
+        if m.is_file() {
+            t.bytes += m.len();
+            t.files += 1;
+            t.newest_ns = t.newest_ns.max(x.mtime_ns);
+            t.docs += is_document(&p) as u64;
+        }
+    }
+    Ok((t, special))
 }
 
 fn hash(path: &Path, limit: Option<u64>, cancel: &AtomicBool) -> Result<String> {
@@ -309,6 +403,27 @@ pub fn analyze(
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(&str, u64),
 ) -> Result<Analysis> {
+    analyze_skipping(opts, &[], cancel, progress)
+}
+
+struct Found<'a> {
+    category: Category,
+    path: &'a Path,
+    folder: bool,
+    size: u64,
+    files: u64,
+    mtime_ns: i64,
+    group: Option<u64>,
+    location: &'a Path,
+    documents: u64,
+}
+
+pub fn analyze_skipping(
+    opts: &Options,
+    skip: &[PathBuf],
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(&str, u64),
+) -> Result<Analysis> {
     let started = Instant::now();
     let mut cx = Ctx {
         cancel,
@@ -318,30 +433,44 @@ pub fn analyze(
         protected: 0,
         last: Instant::now(),
         excludes: opts.excludes.clone(),
+        skip: skip
+            .iter()
+            .flat_map(|p| [p.clone(), fs::canonicalize(p).unwrap_or(p.clone())])
+            .collect(),
+        links: 0,
+        placeholders: 0,
+        held_back: 0,
     };
     let mut items: Vec<Item> = Vec::new();
     let mut next = 1u64;
-    let mut push = |items: &mut Vec<Item>,
-                    category,
-                    path: &Path,
-                    folder,
-                    size,
-                    files,
-                    mtime,
-                    group,
-                    location: &Path,
-                    documents| {
+    let mut push = |items: &mut Vec<Item>, f: Found| {
+        let x = fs::symlink_metadata(f.path)
+            .ok()
+            .map(|m| fsx::meta(f.path, &m));
+        let kind = classify(f.category, f.location, f.path);
+        let links = if f.folder {
+            1
+        } else {
+            x.map(|x| x.links).unwrap_or(1)
+        };
+        let recommended =
+            matches!(kind, Kind::OsTemp | Kind::KnownCache) && f.documents == 0 && links <= 1;
         items.push(Item {
-            documents,
+            documents: f.documents,
             id: next,
-            category,
-            path: path.to_string_lossy().into_owned(),
-            folder,
-            size,
-            files,
-            mtime,
-            group,
-            location: location.to_string_lossy().into_owned(),
+            category: f.category,
+            path: f.path.to_string_lossy().into_owned(),
+            folder: f.folder,
+            size: f.size,
+            files: f.files,
+            mtime: f.mtime_ns.div_euclid(1_000_000_000),
+            group: f.group,
+            location: f.location.to_string_lossy().into_owned(),
+            file_id: fsx::id_string(x.and_then(|x| x.id)),
+            mtime_ns: f.mtime_ns,
+            links,
+            kind,
+            recommended,
         });
         next += 1;
         next - 1
@@ -357,8 +486,11 @@ pub fn analyze(
         }
         for d in dirs {
             let root = PathBuf::from(d);
-            if protected(&root).is_some() {
+            if root_protected(&root) {
                 cx.protected += 1;
+                continue;
+            }
+            if cx.skipped(&root) {
                 continue;
             }
             let Ok(rd) = fs::read_dir(&root) else {
@@ -367,7 +499,7 @@ pub fn analyze(
             for e in rd.flatten() {
                 cx.tick("locations")?;
                 let p = e.path();
-                if excluded(&p, &cx.excludes) {
+                if excluded(&p, &cx.excludes) || cx.skipped(&p) {
                     continue;
                 }
                 if protected(&p).is_some() {
@@ -378,31 +510,53 @@ pub fn analyze(
                     cx.unreadable += 1;
                     continue;
                 };
-                if m.file_type().is_symlink() {
+                let x = fsx::meta(&p, &m);
+                if x.reparse {
+                    cx.links += 1;
                     continue;
                 }
-                let (size, files, newest, docs) = if m.is_dir() {
-                    cx.tree_size(&p, "locations")?
+                if x.placeholder {
+                    cx.placeholders += 1;
+                    continue;
+                }
+                if !m.is_dir() && !m.is_file() {
+                    continue;
+                }
+                let t = if m.is_dir() {
+                    let before = cx.held_back;
+                    let t = cx.tree_size(&p, "locations")?;
+                    if cx.held_back != before {
+                        cx.protected += 1;
+                        continue;
+                    }
+                    t
                 } else {
-                    (m.len(), 1, mtime_of(&m), is_document(&p) as u64)
+                    TreeSig {
+                        bytes: m.len(),
+                        files: 1,
+                        newest_ns: x.mtime_ns,
+                        docs: is_document(&p) as u64,
+                    }
                 };
-                if files == 0 {
+                if t.files == 0 {
                     continue;
                 }
-                if cat == Category::Temp && newest > cutoff {
+                if cat == Category::Temp && t.newest_ns.div_euclid(1_000_000_000) > cutoff {
                     continue;
                 }
                 push(
                     &mut items,
-                    cat,
-                    &p,
-                    m.is_dir(),
-                    size,
-                    files,
-                    newest,
-                    None,
-                    &root,
-                    docs,
+                    Found {
+                        category: cat,
+                        path: &p,
+                        folder: m.is_dir(),
+                        size: t.bytes,
+                        files: t.files,
+                        mtime_ns: t.newest_ns,
+                        group: None,
+                        location: &root,
+                        documents: t.docs,
+                    },
                 );
             }
         }
@@ -411,10 +565,14 @@ pub fn analyze(
     let mut seen_large = HashSet::new();
     for r in &opts.large_roots {
         let root = PathBuf::from(r);
+        if root_protected(&root) {
+            cx.protected += 1;
+            continue;
+        }
         let mut found = vec![];
         cx.walk(&root, "large", &mut |p, m| {
             if m.len() >= opts.large_min {
-                found.push((p.to_path_buf(), m.len(), mtime_of(m)));
+                found.push((p.to_path_buf(), m.len(), fsx::mtime_ns(m)));
             }
         })?;
         for (p, size, mt) in found {
@@ -422,15 +580,17 @@ pub fn analyze(
                 let d = is_document(&p) as u64;
                 push(
                     &mut items,
-                    Category::Large,
-                    &p,
-                    false,
-                    size,
-                    1,
-                    mt,
-                    None,
-                    &root,
-                    d,
+                    Found {
+                        category: Category::Large,
+                        path: &p,
+                        folder: false,
+                        size,
+                        files: 1,
+                        mtime_ns: mt,
+                        group: None,
+                        location: &root,
+                        documents: d,
+                    },
                 );
             }
         }
@@ -441,10 +601,19 @@ pub fn analyze(
     let mut seen_paths = HashSet::new();
     for r in &opts.dupe_roots {
         let root = PathBuf::from(r);
+        if root_protected(&root) {
+            cx.protected += 1;
+            continue;
+        }
         let mut found = vec![];
         cx.walk(&root, "duplicates", &mut |p, m| {
             if m.len() >= opts.dupe_min.max(1) {
-                found.push((p.to_path_buf(), m.len(), mtime_of(m), inode(m)));
+                found.push((
+                    p.to_path_buf(),
+                    m.len(),
+                    fsx::mtime_ns(m),
+                    fsx::meta(p, m).id,
+                ));
             }
         })?;
         for (p, size, mt, ino) in found {
@@ -496,15 +665,17 @@ pub fn analyze(
                     .map(|(p, mt, root)| {
                         push(
                             &mut items,
-                            Category::Duplicate,
-                            p,
-                            false,
-                            size,
-                            1,
-                            *mt,
-                            Some(gid),
-                            root,
-                            is_document(p) as u64,
+                            Found {
+                                category: Category::Duplicate,
+                                path: p,
+                                folder: false,
+                                size,
+                                files: 1,
+                                mtime_ns: *mt,
+                                group: Some(gid),
+                                location: root,
+                                documents: is_document(p) as u64,
+                            },
                         )
                     })
                     .collect();
@@ -529,13 +700,17 @@ pub fn analyze(
     .map(|c| {
         let of: Vec<&Item> = items.iter().filter(|i| i.category == c).collect();
         let bytes: u64 = of.iter().map(|i| i.size).sum();
+        let single = |id: &u64| items.iter().any(|i| i.id == *id && i.links <= 1);
         let reclaimable = match c {
             Category::Duplicate => groups
                 .iter()
-                .map(|g| g.size * (g.items.len() as u64 - 1))
+                .map(|g| {
+                    let k = g.items.iter().filter(|i| single(i)).count() as u64;
+                    g.size * k.min(g.items.len() as u64 - 1)
+                })
                 .sum(),
             Category::Large => 0,
-            _ => bytes,
+            _ => of.iter().filter(|i| i.links <= 1).map(|i| i.size).sum(),
         };
         Summary {
             category: c,
@@ -555,5 +730,7 @@ pub fn analyze(
         unreadable: cx.unreadable,
         protected_skipped: cx.protected,
         duration_ms: started.elapsed().as_millis() as u64,
+        links_skipped: cx.links,
+        placeholders_skipped: cx.placeholders,
     })
 }
