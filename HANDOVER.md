@@ -1,318 +1,541 @@
-# Handover report: Open ecosystem, session 1 (2026-12-09)
+OPEN ECOSYSTEM — SESSION 2 HANDOVER FOR CHATGPT
 
-This report is self-contained. It describes what was built, what was verified, what was not, and what should happen next. "Verified" means a command was actually run in this session and its output was read. Everything else is marked unverified, incomplete or blocked.
+Date: 2026-12-09. Repository: https://github.com/4inzOoalGown/OpenSuite, branch `claude/ecosystem-foundation`. Not merged; no pull request.
+
+How to read this report: "verified" means a command ran in this session and its output was read, or a GitHub Actions result was fetched from the GitHub API. Everything else is marked as unverified, incomplete or blocked. Measurements are copied from real runs. No test result, screenshot or benchmark in this report is invented.
 
 ---
 
-## 1. Current development status
+## A. Summary
 
-### 1.1 Original assignment (summary)
-The owner (GitHub user `4inzOoalGown`) asked an autonomous agent to build an open-source ecosystem of desktop applications ("54 applications"; the assignment's own ID list A01–H02 actually contains **59**) plus shared infrastructure, with **OpenSuite** as the central repository. Key requirements:
+Session 2 continued from session 1 on the same branch. Nothing was restarted, and no existing project was rewritten.
 
-- Inspect existing repositories first (OpenSuite, OpenNull, OpenMesh, OpenShield, OpenVM, OpenDesk) and keep their functionality.
-- Repository naming `https://github.com/4inzOoalGown/<Project>.git`; check existence first; if repositories cannot be created, develop locally and document the setup.
-- Phase 0: machine-readable central registry and dashboard of all projects plus a journal.
-- Phase 1: **OpenUI** (shared UI design system), **OpenHub** (central software manager, "Zentrale Softwareverwaltung" with categories System, Security, Engineering, Network), shared config/logging/i18n/release infrastructure, security guidelines, documentation templates.
-- Phase 2 onwards: OpenSearch first, then OpenClean, OpenGarage, OpenParts, OpenAsset, OpenPrivacy, OpenCalc, OpenLearn, OpenOCR, OpenDisk; later phases up to Phase 10.
-- UI: professional, compact desktop look; no AI-style cards, gradients or emoji; light and dark themes; checked at 1280×720, 1920×1080, 2560×1440, 3440×1440, 3840×2160; German and English; Swiss formats.
-- Constraints: never overwrite projects, force-push or delete repositories; never fabricate test results, screenshots, benchmarks or build reports; defensive security only; never execute unverified downloads; signed, verified updates; established crypto libraries only; explicit approval for destructive operations; no reproduction of copyrighted standards (NIN/IEC/EN); no redistribution of proprietary software; no unpublished/unverified releases.
-- Owner preferences: commits authored only as `4inzOoalGown <254850417+4inzOoalGown@users.noreply.github.com>`, one short plain commit message line, no Co-Authored-By or other trailers; no explanatory AI-style comments in code (at most a short label).
+Done and verified:
 
-### 1.2 What was actually implemented
-Only **Phase 0** and **Phase 1 (partially)** were done:
+- **OpenHub (H01) P0 work, version 0.2.0:**
+  - an OS-level exclusive data-folder lock;
+  - crash recovery of interrupted install, rollback and uninstall;
+  - per-version integrity records;
+  - download cancel with retries;
+  - multi-key trust with a threshold;
+  - one shared service layer used by both the CLI and the Tauri commands;
+  - native command tests on Tauri's mock runtime;
+  - fault-injection crash tests;
+  - two dependency advisories fixed (zip, curve25519-dalek).
+- **OpenSearch (A07), new MVP:** filename and folder index in SQLite, incremental re-index, query engine, desktop app, benchmark.
+- **OpenClean (A03), new MVP:** read-only analysis; temp, cache, large-file and duplicate categories; a protected-path policy; a recoverable quarantine with restore; history; desktop app; fixture-only tests.
+- **OpenMonitor (A04), new initial version:**
+  - CPU (total and per core), RAM, swap, disk and network rates, and temperatures where exposed;
+  - graphs, interval choice, CSV export and a desktop app;
+  - its own overhead measured;
+  - GPU reported as unavailable.
+- **OpenDisk (A02), new, CLI only:** read-only volume and disk inventory with explicit "unavailable" states. Health is never invented. Fixture tests are kept separate from one real run in the cloud VM.
+- **Shared code:** `@openui/react` (icons, toasts, confirm dialog, splitter hook), now used by all four desktop apps. Every app follows the same "core → `service::dispatch` → CLI `ipc` and Tauri commands" structure.
+- **CI:** 14 jobs (Linux and Windows) for OpenHub, OpenSearch, OpenClean, OpenMonitor, OpenDisk, the registry and OpenUI. The final run on head `6ae9eb8` passed all 14 jobs, with the result fetched from the API. The Windows jobs build unsigned MSI and NSIS installers as artifacts.
+- **Audits:** `cargo audit` and `npm audit` were run locally. The remaining items are "unmaintained" warnings only (see G).
+- **Licence files:** Apache-2.0 for openhub, opensearch, openclean, opendisk and openmonitor; MIT for openui.
+- **Registry and dashboard:** updated. OPENLUX was inspected and its overlaps recorded.
 
-| Item | State |
+Not done, or blocked:
+
+- No new GitHub repositories. Creating them is blocked: the session cannot create repositories, so all work stays in `OpenSuite/incubator/`.
+- No Windows run on real hardware. The installers were built by CI, but nobody installed or started them.
+- No code signing.
+- No OpenDisk desktop UI.
+- No shared config or logging crate.
+- No accessibility audit.
+- No visual regression tests.
+- 52 of the 59 assignment projects are still "Not started".
+
+## B. Status table (59 assignment projects + 6 existing repositories)
+
+Stages: Not started / Implementation in progress / Functional prototype / Alpha / Beta. "Not started" means no code exists; the registry only holds proposed stacks and licences for those projects.
+
+| ID | Project | Stage | Version | Where | Build / tests (short) |
+|---|---|---|---|---|---|
+| A01 | OpenRecover | Not started | – | – | – |
+| A02 | OpenDisk | Implementation in progress | 0.1.0 | OpenSuite/incubator/opendisk | CI tests Linux+Windows (CLI only, no UI) |
+| A03 | OpenClean | Functional prototype | 0.1.0 | OpenSuite/incubator/openclean | CI tests + Windows MSI/NSIS (unsigned), see F |
+| A04 | OpenMonitor | Functional prototype | 0.1.0 | OpenSuite/incubator/openmonitor | CI tests + Windows MSI/NSIS (unsigned), see F |
+| A05 | OpenBench | Not started | – | – | – |
+| A06 | OpenDriver | Not started | – | – | – |
+| A07 | OpenSearch | Functional prototype | 0.1.0 | OpenSuite/incubator/opensearch | CI tests + Windows MSI/NSIS (unsigned), see F |
+| A08 | OpenBackup | Not started | – | – | – |
+| A09 | OpenBoot | Not started | – | – | – |
+| A10 | OpenDeploy | Not started | – | – | – |
+| B01 | OpenCAD | Not started | – | – | – |
+| B02 | OpenServer | Not started | – | – | – |
+| B03 | OpenPhoto | Not started | – | – | – |
+| B04 | OpenStudio | Not started | – | – | – |
+| B05 | OpenScan | Not started | – | – | – |
+| C01 | OpenElec | Not started | – | – | – |
+| C02 | OpenLux | Alpha | 0.6.0 | own-repository | own repo, not rebuilt here |
+| C03 | OpenBIM | Not started | – | – | – |
+| C04 | OpenSchema | Not started | – | – | – |
+| C05 | OpenCalc | Not started | – | – | – |
+| C06 | OpenCable | Not started | – | – | – |
+| C07 | OpenPanel | Not started | – | – | – |
+| C08 | OpenKNX | Not started | – | – | – |
+| C09 | OpenTender | Not started | – | – | – |
+| C10 | OpenPCB | Not started | – | – | – |
+| D01 | OpenDNS | Not started | – | – | – |
+| D02 | OpenVault | Not started | – | – | – |
+| D03 | OpenWall | Not started | – | – | – |
+| D04 | OpenSync | Not started | – | – | – |
+| D05 | OpenTransfer | Not started | – | – | – |
+| D06 | OpenNet | Not started | – | – | – |
+| D07 | OpenPrivacy | Not started | – | – | – |
+| D08 | OpenSandbox | Not started | – | – | – |
+| D09 | OpenAudit | Not started | – | – | – |
+| E01 | OpenLauncher | Not started | – | – | – |
+| E02 | OpenFPS | Not started | – | – | – |
+| E03 | OpenReplay | Not started | – | – | – |
+| E04 | OpenHost | Not started | – | – | – |
+| E05 | OpenMod | Not started | – | – | – |
+| E06 | OpenEngine | Not started | – | – | – |
+| E07 | OpenAsset | Not started | – | – | – |
+| E08 | OpenVoice | Not started | – | – | – |
+| F01 | OpenAIHub | Not started | – | – | – |
+| F02 | OpenAgent | Not started | – | – | – |
+| F03 | OpenCode | Not started | – | – | – |
+| F04 | OpenOCR | Not started | – | – | – |
+| F05 | OpenLearn | Not started | – | – | – |
+| F06 | OpenTranslate | Not started | – | – | – |
+| F07 | OpenVoiceAI | Not started | – | – | – |
+| F08 | OpenIndex | Not started | – | – | – |
+| G01 | OpenOBD | Not started | – | – | – |
+| G02 | OpenGarage | Not started | – | – | – |
+| G03 | OpenPrint | Not started | – | – | – |
+| G04 | OpenSlicer | Not started | – | – | – |
+| G05 | OpenMesh3D | Not started | – | – | – |
+| G06 | OpenECU | Not started | – | – | – |
+| G07 | OpenParts | Not started | – | – | – |
+| H01 | OpenHub | Functional prototype | 0.2.0 | OpenSuite/incubator/openhub | CI tests + Windows MSI/NSIS (unsigned), see F |
+| H02 | OpenUI | Functional prototype | 0.1.0 | OpenSuite/incubator/openui | node tests in CI; React helpers used by 4 apps |
+| X01 | OpenSuite | Beta | 0.9.0 | own-repository | own repo, not rebuilt here |
+| X02 | OpenMesh | Functional prototype | 0.1.0 | own-repository | own repo, not rebuilt here |
+| X03 | OpenShield | Functional prototype | – | own-repository | own repo, not rebuilt here |
+| X04 | OpenVM | Functional prototype | 0.1.0 | own-repository | own repo, not rebuilt here |
+| X05 | OpenDesk | Functional prototype | 0.1.0 | own-repository | own repo, not rebuilt here |
+| X06 | OpenNull | Functional prototype | 0.1.0 | own-repository | own repo, not rebuilt here |
+
+Notes on the table:
+- **X01–X06** are the owner's existing repositories. They were inspected in session 1, not modified, and not rebuilt in either session. Their stages come from reading their files.
+- **C02 OpenLux** is the owner's existing OPENLUX repository (v0.6.0, GPL-3.0-or-later, head `dfc979b`, inspected in session 2).
+  - Overlaps: OpenSuite bundles it as the external program "Lichtplaner" and also ships the HTML tools "Lichtberechnung" and "Beleuchtungsplaner". Its DWG/DXF reading overlaps with B01 OpenCAD.
+  - No duplicate project was created. Recommendation: OPENLUX stays the home of lighting calculation.
+  - It was not modified.
+- **A02 OpenDisk** is "Implementation in progress": a CLI with no desktop UI.
+
+## C. Repository information
+
+| Item | Value |
 |---|---|
-| Ecosystem registry + dashboard + journal + ADRs | Done, verified by tests |
-| OpenUI design system | Functional prototype, verified by tests and screenshots |
-| OpenHub core library + CLI | Functional prototype, verified by tests on Linux |
-| OpenHub desktop app (Tauri 2 + React) | Functional prototype; UI verified in Chromium via a test bridge; native window only smoke-started on Linux |
-| CI workflow for the incubator | Written and pushed, **never observed running** |
-| Shared config/logging/release infrastructure as separate libraries | **Not started** (OpenHub has its own config and history log only) |
-| Documentation templates for all projects | **Not started** (OpenHub and OpenUI have real docs that could serve as a template) |
-| Any Phase 2–10 application (OpenSearch etc.) | **Not started** |
-| New GitHub repositories | **Blocked**: the session could not create repositories |
+| Repository | https://github.com/4inzOoalGown/OpenSuite |
+| Working branch | `claude/ecosystem-foundation` |
+| `main` | `4889bcbcc6788bc266006d8f7502b25b894ef667` (unchanged; nothing merged) |
+| Branch head before this report | `6ae9eb8811b1e4cf884dfce9d4909b5874a34441` |
+| Pull requests | none opened |
+| Other repositories | not changed; no force push, no deletion |
+| Commit author | `4inzOoalGown <254850417+4inzOoalGown@users.noreply.github.com>`, no trailers |
 
-### 1.3 Projects
-- **Started:** OpenHub (H01), OpenUI (H02), ecosystem registry tooling.
-- **Functional (in tests on Linux):** OpenHub CLI and core; OpenHub UI in a browser against the CLI; OpenUI.
-- **Incomplete:** OpenHub (no Windows build, no real release hosting, no key rotation, no file locking, no proxy support), OpenUI (not packaged, not adopted by any other app).
-- **Not started:** all 57 other assignment projects. Their registry entries hold *proposed* stacks and licences only.
-- **Existing repositories (inspected, not modified):** OpenSuite (Electron 45 + React 19, v0.9.0, GPL-3.0-or-later), OpenMesh (Rust libp2p + Tauri), OpenShield (Rust + Tauri), OpenVM (Tauri, QEMU/Hyper-V), OpenDesk (Rust QUIC/SPAKE2), OpenNull (Electron browser), OPENLUX (v0.6.0). Their state in the registry comes from reading their files, not from building them.
+Session 2 commits:
 
----
+| Commit | Message | Size |
+|---|---|---|
+| `756912b55146efc8811f8aab58f0b14487662d4c` | OpenHub: locking, recovery, integrity records, trust settings, shared service, native tests | 47 files, +2 944 / −420 |
+| `3d0ea97053d3777debbc728a250ce8a502c6625a` | Add OpenSearch MVP; share OpenUI React helpers; widen OpenHub table slack | 62 files, +10 651 / −115 |
+| `9bb61f684ef36ebd53f5da287f21d37a04e112f3` | Add OpenClean MVP; fix OpenSearch path search on Windows | 55 files, +10 239 / −1 |
+| `6ae9eb8811b1e4cf884dfce9d4909b5874a34441` | Add OpenMonitor and OpenDisk; fix OpenHub dependency advisories; licences and registry | 69 files, +9 925 / −148 |
+| (this report's commit) | Session 2 handover; regenerated OpenHub screenshots | HANDOVER.md + 10 PNG |
 
-## 2. Technical implementation
+Totals:
+- Session 2 (from `9b788bc` to `6ae9eb8`): 222 files changed, +33 752 / −677.
+- Whole branch compared with `main`: 266 files, about +48 900 lines. Much of this is lockfiles, generated icons and screenshots.
 
-### 2.1 Repository, branch, commits
-- Repository: `https://github.com/4inzOoalGown/OpenSuite` (the old lowercase URL `.../opensuite` redirects; the session's clone used it)
-- Branch: `claude/ecosystem-foundation` (based on `main` at `4889bcb`). **Not merged; no pull request opened.**
-- Commits on the branch:
-  - `790e3df` Ecosystem registry, OpenUI tokens and OpenHub core
-  - `1afc6cf` OpenHub desktop app, docs, CI and registry update
-  - `2e606ea` Handover report, HTTP timeouts and more core tests
-  - later commits on the branch only correct this report
-- No other repository was changed. No force pushes, no deletions.
+Changed or added areas (all paths relative to the repository root):
 
-### 2.2 Layout (all paths relative to the OpenSuite repository root)
-```
-HANDOVER.md                       this report
-.github/workflows/incubator.yml   CI for ecosystem/ and incubator/ (new)
-ecosystem/
-  registry.json                   65 projects (59 assignment IDs + X01–X06 existing repos)
-  DASHBOARD.md                    generated; includes list of repositories to create
-  README.md                       stages, incubator policy, environment notes
-  JOURNAL.md                      dated work log incl. verified / not verified
-  adr/0001–0004                   architecture decisions
-  tools/registry.mjs              validator + renderer (node ecosystem/tools/registry.mjs [render])
-  tools/registry.test.mjs         5 tests
-incubator/
-  .gitignore                      target/, node_modules/, dist/ (except openui/dist), **/src-tauri/gen/
-  openui/
-    tokens/tokens.json            design tokens (fonts, sizes, spacing, radii, motion, light/dark colours, contrast pairs)
-    tools/build.mjs               tokens -> dist/tokens.css, dist/openui.css, dist/tokens.json; WCAG contrast check
-    tools/build.test.mjs          6 tests
-    css/components.css            ou-* components
-    js/openui.js                  setTheme, currentTheme, splitter, tabs, tree, sortableTable, menubar, toast, shortcuts
-    docs/index.html               interactive component reference
-    dist/                         committed build output (CI checks it is current)
-    README.md
-  openhub/
-    Cargo.toml                    workspace: crates/openhub-core, crates/openhub-cli, app/src-tauri (default members: core, cli)
-    crates/openhub-core/src/      catalog.rs (275 lines), hub.rs (443), view.rs (115), source.rs (85), digest.rs (42), error.rs (29), lib.rs
-    crates/openhub-core/tests/hub.rs   18 integration tests
-    crates/openhub-cli/src/main.rs     `openhub` binary (357 lines)
-    crates/openhub-cli/tests/cli.rs    1 end-to-end test
-    app/                          desktop app
-      src/App.tsx, src/views/{Library,Ecosystem,Pages}.tsx, src/{api,model,i18n,ui}.ts(x), src/styles.css
-      src/model.test.ts, src/i18n.test.ts   10 vitest tests
-      src-tauri/src/lib.rs        Tauri commands (147 lines), src-tauri/tauri.conf.json, capabilities/, icons/
-      e2e/ui.e2e.mjs              20 Playwright checks; e2e/bridge.mjs, fixture.mjs, zip.mjs
-      vite.config.ts              includes a dev-only CLI bridge (active only if OPENHUB_BRIDGE_ROOT is set)
-    docs/screenshots/*.png        5 screenshots (see section 3.3)
-    README.md, ARCHITECTURE.md, SECURITY.md, TESTING.md, BUILD.md, ROADMAP.md, CHANGELOG.md
-```
+    .github/workflows/incubator.yml        14 jobs (was 6)
+    ecosystem/registry.json, DASHBOARD.md   A02, A03, A04, A07, C02, H01, H02 updated
+    incubator/openhub/                      core: service.rs (new), hub.rs (locking, journal, recovery, integrity), catalog.rs; cli: ipc, trust, config; tests/process.rs (new); app: settings, integrity tab, cancel; src-tauri/tests/commands.rs (new); LICENSE
+    incubator/openui/react/index.tsx        shared React helpers (new); LICENSE (MIT)
+    incubator/opensearch/                   new: core (index, walk, query, service), CLI, Tauri app, e2e, BENCHMARK.md, LICENSE, screenshots
+    incubator/openclean/                    new: core (analyze, protect, clean, service), CLI, Tauri app, e2e, LICENSE, screenshots
+    incubator/openmonitor/                  new: core, CLI (incl. bench), Tauri app, e2e, LICENSE, screenshots
+    incubator/opendisk/                     new: core (volumes, Linux sysfs), CLI, fixture tests, LICENSE
 
-### 2.3 Technology stacks
-- **Registry tooling:** Node.js ESM, no dependencies, `node:test`.
-- **OpenUI:** JSON tokens → CSS custom properties `--ou-*`; plain CSS; vanilla JS; Node build script. Font stack: Segoe UI Variable / Segoe UI / system-ui; mono: Cascadia Mono / Consolas. Licence in registry/README: MIT (proposed).
-- **OpenHub:** Rust 2021 edition, built with Rust 1.97.0; Tauri 2.13; React 19; TypeScript 5.9; Vite 8; vitest 5. Licence Apache-2.0 (proposed).
-- Rust dependencies (workspace): ed25519-dalek 2 (rand_core), rand 0.8, sha2 0.10, base64 0.22, hex 0.4, serde/serde_json 1, semver 1, thiserror 2, zip 2 (deflate only), chrono 0.4 (clock, serde, std), ureq 2.12 (rustls TLS), clap 4 (derive, env), anyhow 1, tempfile 3 (tests). Desktop crate adds tauri 2, tauri-build 2.
-- npm (app): @tauri-apps/api ^2.13.0, react/react-dom ^19.3, dev: @tauri-apps/cli ^2.13.0, @vitejs/plugin-react ^6.3.1, typescript ~5.9.3, vite ^8.4.2, vitest ^5.1.2. Playwright 1.63.0 is **not** a dependency; it was used from a global install (CI installs it with `npm install --no-save playwright@1.63.0`).
+## D. OpenHub improvements (H01, 0.1.0 → 0.2.0)
 
-### 2.4 OpenHub architecture
-- **Catalogue:** one JSON document `{schema:1, sequence, issued, expires, apps:[{id,name,category,summary,homepage,license,releases:[{version,channel(stable|experimental),published,notes,artifacts:[{platform,kind(zip|msi|nsis),url,size,sha256,entry?}]}]}]}`. Unknown fields rejected. URLs must be `https://` or relative. Platform string = `<os>-<arch>` from Rust (`windows-x86_64`, `linux-x86_64`).
-- **Signed envelope:** `{payload: base64(exact catalogue bytes), signatures:[{key_id, sig}]}`. Ed25519 over the raw payload bytes (no canonicalisation needed). `key_id` = first 8 bytes of SHA-256(public key), hex. Verification requires ≥ threshold valid signatures from distinct trusted keys, `expires` in the future, `sequence` ≥ highest sequence previously accepted (stored in state.json), and a valid catalogue.
-- **Data folder:** `config.json` (sources, trusted keys, threshold, channel, platform), `state.json` (seen_sequence, installed apps), `catalog.json` (cached signed catalogue, re-verified on every load), `history.jsonl`, `apps/<id>/<version>/`, `downloads/`, `staging/`.
-- **Install flow:** plan (channel + platform) → stream download into `staging/` with size cap and SHA-256 → zip: extract with `enclosed_name()` path check, 200 000 entry limit, 16 GiB limit, then rename into `apps/<id>/<ver>/`; keep current + 2 previous versions → msi/nsis: move verified file to `downloads/`, **never execute** → append history.
-- **Rollback** switches to the newest kept previous version. **Uninstall** removes `apps/<id>/`. **Launch** canonicalises the entry path and refuses paths outside the version folder.
-- **Desktop app:** Tauri commands `get_status`, `setup(source, public_key, channel)`, `refresh`, `install(id, version?)` (emits `progress` events), `rollback`, `uninstall`, `launch`, `history`, `set_channel`. A mutex allows one action at a time. Data root: `OPENHUB_HOME`, else `OpenHub-Data/` next to the executable if a file named `portable` exists, else the OS app data folder. The UI renders a single `Overview` object (`openhub_core::view::overview`, also `openhub overview` on the CLI).
-- **Ecosystem view** in the app reads `ecosystem/registry.json` **at build time** (Vite alias `@registry`). It shows development state only.
-- **CLI commands:** init, keygen, sign, verify, hash, refresh, list, info, install, updates, update, rollback, uninstall, history, launch, channel, overview. Destructive commands refuse to run without a TTY confirmation or `--yes`.
+| Area | What changed | Evidence |
+|---|---|---|
+| Concurrency | Exclusive OS file lock on the data folder, recording the owning process. A second process gets a `busy` error instead of waiting or corrupting state. State files are written atomically (temp file + rename). | Core test: 6 threads × 25 mixed operations without corruption. CLI test: a second process gets `busy`. Desktop mock-runtime test: busy error. |
+| Crash recovery | Operation journal (`pending.json`). An interrupted install, update, rollback or uninstall is rolled forward or back on the next start. A reinstall keeps a backup that is restored on failure. | CLI fault-injection tests: the binary aborts itself at after-download, after-extract, after-move, after-state and uninstall-after-state; the next process finds a consistent state. |
+| Integrity data | A per-version integrity record of the *installed* package: size, SHA-256, platform, catalogue sequence, signing keys and verification time. It is kept when the version leaves the catalogue. The Integrity tab now compares installed and available packages (the session 1 bug where it always showed the latest version). | Core test; UI e2e. |
+| Downloads | Cancel (Stop button; `cancel` on the stdin of `openhub ipc`) with clean staging; retries with backoff for network errors; an installer retention setting. | CLI test: cancelling a 16 MB download. e2e: stopping a 96 MB download. |
+| Trust | Several keys, a threshold, add/remove with validation (`openhub trust`, `openhub config`); setup with several keys in the UI. | Core: 2-of-N threshold and add/remove validation. e2e: settings. |
+| Architecture | `openhub_core::service::dispatch` is the single implementation behind the CLI `ipc` command, the Tauri commands and the browser test bridge. The bridge no longer parses CLI text output. | Native command tests on Tauri's mock runtime run the real handlers and IPC permission checks: setup, refresh, install with progress events, update, rollback, uninstall, settings, launch (the started script writes a marker file), cancel, busy. |
+| UI | Interface size setting (100–150 %), persistent pane sizes, toasts kept inside the list panel, two-line names in narrow layouts, full summaries at 1280 px, empty state. | e2e (25 checks) at 5 resolutions; screenshots. |
+| Dependencies | zip 2.6.1 → 9.9.0 (RUSTSEC-2026-0367, -0368, -0369, -0429, -0545, -0548). ed25519-dalek 2 → 3.0.0 with curve25519-dalek 5.1.0 (RUSTSEC-2026-0620). Key generation now uses a 32-byte OS-random seed. | `cargo audit` after the change: only "unmaintained" warnings remain (see G). |
+| Windows | `cargo test` (core, CLI, desktop crate) and `npx tauri build` run on `windows-latest`. | CI run 48294634644: openhub-core (windows) and openhub-desktop (windows) passed; artifact `openhub-windows-unsigned` (MSI + NSIS). |
 
-### 2.5 Shared components
-- OpenUI CSS (`incubator/openui/dist/openui.css`) is imported by the OpenHub app via a Vite alias. **No other application uses OpenUI yet.** OpenSuite itself still has its own, different design (RAL 7035/7016 greys, copper accent, Barlow font).
-- The registry is consumed by the dashboard generator and the OpenHub ecosystem view.
+Still open for OpenHub:
+- No HTTP proxy support (ureq 2 without proxy configuration).
+- No real HTTPS test (all fixtures are local files).
+- No published catalogue and no key ceremony.
+- No root-of-trust or key rotation document.
+- No resume of interrupted downloads.
+- No self-update; OpenHub itself is unsigned.
+- No Start-menu shortcuts for zip apps.
+- The native window was not driven in session 2. `openhub-native-linux-xvfb.png` is still the session 1 screenshot with the old column layout.
 
----
+## E. New applications
 
-## 3. User interface
+All four follow the same structure:
+- `crates/<app>-core` holds the logic and a `service::dispatch(cmd, json, progress)` function.
+- `crates/<app>-cli` provides the CLI, with a hidden `ipc` command that reads `cancel` from stdin.
+- `app/` is a Tauri 2 + React 19 + TypeScript app using OpenUI CSS and `@openui/react`. Its Tauri commands call the same `dispatch`.
+- For the browser end-to-end test, a Vite development bridge (`/__bridge/<cmd>`, only with an environment variable set, not in production builds) spawns the real CLI.
 
-### 3.1 Design and layout (OpenHub)
-Classic three-pane desktop layout: toolbar (brand, search with Ctrl+F hint, Refresh) / left navigation (Library: All, Installed, Updates with counts; Categories with coloured markers; OpenHub: Ecosystem, History, Settings) / centre table (Name + summary, Category, Installed, Available, Size, Status, row action button) / right detail pane (title, category badge, summary, action buttons, tabs Overview / Versions / Integrity, property grid, release notes) / status bar (catalogue verification state, sequence, expiry, signing key IDs, channel, platform). Toasts bottom-right. Resizable panes (splitters). 28 px rows, 13 px text, flat surfaces, 1 px lines, one copper accent. Light and dark themes. German (de-CH formats, e.g. 03.12.2026) and English (en-GB, e.g. 3 Dec 2026).
+Each app has:
+- light and dark themes;
+- German (de-CH formats) and English (en-GB);
+- an interface size setting;
+- keyboard use;
+- the OpenUI compact desktop look (menu-less toolbar, left navigation, table, detail pane, status bar).
 
-### 3.2 Implemented interface functionality (verified in Chromium through the test bridge)
-First-start setup with key validation; library with filters and search; install / update / update all / rollback / uninstall with confirmation dialogs; version picker; integrity tab (hash, signing key); MSI "downloaded and verified, start it yourself" message; experimental-only label; refusal banner when the catalogue is tampered while the last verified one stays usable; history table; settings (language, theme, channel); ecosystem tree of all 65 registry projects with stage badges and a detail pane; keyboard navigation (arrow keys in the table, Ctrl+F, F5); responsive column hiding (Category column hidden below 760 px pane width, Size below 600 px).
+Licence file: Apache-2.0.
 
-### 3.3 Screenshots (committed, `incubator/openhub/docs/screenshots/`)
-| File | Content |
+Screenshots: **Linux Chromium through the CLI bridge, not native windows**; Linux fonts (no Segoe UI).
+
+### E1. OpenSearch (A07), `incubator/opensearch`, 0.1.0, Functional prototype
+
+- **Architecture:**
+  - SQLite via rusqlite 0.43 (bundled);
+  - a portable directory walker behind a `Walker` trait (an NTFS MFT/USN reader can be added later);
+  - query engine in `query.rs`;
+  - `service.rs`.
+- **Features:**
+  - index chosen folders (names, folders, size, mtime, type; no contents);
+  - several words must all match; `*`/`?` wildcards; `folder/part` path terms (both separators accepted);
+  - optional regex and full-path match;
+  - filters by type, extension, size, date and folder; sorting;
+  - incremental re-index that writes only changes;
+  - exclusions by pattern or path;
+  - unreadable folders counted; symlinks and junctions recorded but never followed; loop protection;
+  - saved and recent searches.
+  - UI: virtualised result list, open or reveal (only indexed paths), copy path or name, context menu.
+- **Missing:**
+  - file-system watching (re-index is manual);
+  - content search (FTS5);
+  - previews;
+  - NTFS MFT/USN reader;
+  - non-UTF-8 names are stored lossily.
+- **Name:** "OpenSearch" collides with Amazon's project, so it is a working name only.
+- **Tests:**
+
+  | Suite | Count |
+  |---|---|
+  | Core | 13 |
+  | CLI | 2 |
+  | Tauri mock runtime | 3 |
+  | UI unit | 7 |
+  | Playwright e2e | 21 checks |
+
+- **Builds:** CI Linux and Windows `cargo test`, clippy and fmt; Windows `tauri build` → `opensearch-windows-unsigned` (MSI + NSIS).
+- **Performance:** `BENCHMARK.md`, release build, 4 vCPU cloud container, warm cache, 100 000 synthetic files.
+
+  | Measurement | Result |
+  |---|---|
+  | Full index | 101 021 entries in 0.95 s |
+  | Unchanged rescan | 0.23 s, nothing written |
+  | Index size | 38.2 MB |
+  | Substring search (median) | 8.5 ms |
+  | Two-term search (median) | 9.8 ms |
+  | Glob search (median) | 6.3 ms |
+  | Regex search (median) | 60 ms |
+  | Peak RSS | 23.4 MB |
+
+  Cold cache, NTFS and Windows were not measured.
+- **Limits:** substring search is a full scan of the name column (no trigram index).
+- **Screenshots:** `incubator/opensearch/docs/screenshots/`: opensearch-results-1280.png, opensearch-empty-1280.png, opensearch-dark-{1280,1920,2560,3440,3840}.png.
+
+### E2. OpenClean (A03), `incubator/openclean`, 0.1.0, Functional prototype
+
+- **Architecture:**
+  - `analyze.rs`: read-only scan;
+  - `protect.rs`: protected-path policy, splitting on `/` and `\` so the Windows rules are also tested on Linux;
+  - `clean.rs`: quarantine store with `manifest.json` per batch, `history.jsonl`, `openclean.lock`;
+  - `service.rs`.
+- **Features:**
+  - temp folders (entries unchanged for at least N days, default 2), cache folders, large files above a threshold, duplicates (size → first-64 KiB SHA-256 → full SHA-256; hard links are not counted as copies);
+  - exclusions; estimated savings.
+  - Only temp and cache entries without personal files are preselected; large files and duplicates never are.
+  - Cleaning moves items to the quarantine. Before the move, type, size and mtime are re-checked against the analysis.
+  - At least one copy of each duplicate group is always kept (enforced in the core).
+  - Restore never overwrites; permanent delete asks again.
+  - Never listed or moved:
+    - system locations;
+    - credential and key stores (`.ssh`, `.gnupg`, `.aws`, `Microsoft\Credentials`, `Microsoft\Protect`, keyrings, password managers);
+    - browser and mail profiles.
+  - Symlinks are never followed.
+  - No registry cleaning, no elevated rights.
+  - UI: categories, checkbox table, details with duplicate group and hash, "keep oldest" selection, confirmation with warnings, quarantine view with restore and delete, history.
+- **Missing:**
+  - Windows Recycle Bin integration (the own quarantine is used everywhere);
+  - browser cache cleaning (profiles are protected as a whole);
+  - application-specific cleaners;
+  - scheduled runs;
+  - real Windows desktop use.
+- **Tests:** all on generated fixtures in temp directories, never on real user data.
+
+  | Suite | Count |
+  |---|---|
+  | Core | 14 |
+  | CLI | 2 |
+  | Tauri mock runtime | 3 |
+  | UI unit | 7 |
+  | Playwright e2e | 19 checks |
+
+  The e2e checks the files on disk after each step.
+- **Builds:** CI Linux and Windows; artifact `openclean-windows-unsigned`.
+- **Performance:** release build, warm cache, 20 000 files (~1.6 GB) with duplicate and large-file search. Analysis took 706, 749 and 759 ms in three runs and found 976 duplicates in 488 groups. Cold cache and Windows were not measured.
+- **Limits:** a move across volumes is copy then delete, which needs free space on the data volume.
+- **Screenshots:** `incubator/openclean/docs/screenshots/`: openclean-light-1280.png, openclean-dark-{1280,1920,2560,3440,3840}.png.
+
+### E3. OpenMonitor (A04), `incubator/openmonitor`, 0.1.0, Functional prototype
+
+- **Architecture:**
+  - sysinfo 0.37 (system, disk, network, component);
+  - `Monitor::sample` with rate computation;
+  - `History` ring buffer of 3 600 samples;
+  - one CSV format shared by Rust and TypeScript;
+  - Tauri side: a worker thread with start, stop, samples and save_csv.
+  - No kernel drivers, services or elevated rights.
+- **Features:**
+  - CPU total and per core, memory, swap, disk read/write and network receive/send rates (loopback excluded);
+  - temperatures where the OS exposes them (Linux hwmon; on Windows only what is available without drivers);
+  - interval 0.5, 1, 2 or 5 s; pause;
+  - SVG graphs; CSV export (UI and CLI);
+  - its own CPU, sample duration and memory shown in the status bar.
+  - GPU and missing sensors are shown as unavailable with a translated reason.
+- **Missing:**
+  - GPU load (needs NVML or D3DKMT);
+  - per-process list; alerts;
+  - per-disk and per-interface breakdown;
+  - long-term recording from the app.
+- **Tests:**
+
+  | Suite | Count |
+  |---|---|
+  | Core | 4 |
+  | CLI | 1 |
+  | Tauri mock runtime | 1 |
+  | UI unit | 6 |
+  | Playwright e2e | 15 checks |
+
+- **Builds:** CI Linux and Windows; artifact `openmonitor-windows-unsigned`.
+- **Performance:** `openmonitor bench`, release build, 4 vCPU cloud VM.
+
+  | Interval | Samples | Process CPU | Mean sample duration | Sampling share | Peak RSS |
+  |---|---|---|---|---|---|
+  | 1 s | 29 | 0.00 % (below the 10 ms tick resolution) | 0.59 ms | 0.059 % | 3.0 MB |
+  | 250 ms | 79 | 0.15 % | 0.60 ms | 0.242 % | 2.9 MB |
+
+  Accuracy check: with two busy loops on 4 vCPUs, OpenMonitor reported 50.0, 50.4 and 50.2 %. Windows and physical machines were not measured.
+- **Screenshots:** `incubator/openmonitor/docs/screenshots/`: openmonitor-light-1280.png, openmonitor-dark-{1280,1920,2560,3440,3840}.png.
+
+### E4. OpenDisk (A02), `incubator/opendisk`, 0.1.0, Implementation in progress (CLI only)
+
+- **Architecture:**
+  - `Avail<T>`, serialised as `{"state":"available","value":…}` or `{"state":"unavailable","reason":…}`;
+  - volumes via sysinfo on all platforms;
+  - physical disks via Linux sysfs (with a root parameter, so fixture trees can be read).
+- **Features:**
+  - volumes: mount point, file system, total, free and used space, SSD/HDD as reported, removable, read-only;
+  - Linux disks: size, model, vendor, serial, firmware, bus, rotational, removable, read-only, partitions, and hwmon temperature where present.
+  - Loop, RAM, zram, optical, dm and md devices are skipped.
+  - Health is always `unavailable` with a reason: no SMART or NVMe log reader.
+  - Read-only: nothing is opened for writing; no partition operations.
+- **Missing:**
+  - desktop UI;
+  - SMART and NVMe health (needs administrator rights);
+  - physical disk details on Windows and macOS (reported as unavailable there);
+  - history.
+- **Tests:** 5 core fixture-sysfs tests (NVMe with partitions and a sensor, SATA without a model, loop, empty and USB devices) and 2 CLI tests.
+
+  The only real-hardware run was the cloud VM: virtio disks, `rotational true`, no model, health unavailable. Its unedited output is in the README. No physical PC, NVMe drive or Windows system was tested.
+- **Builds:** CI Linux and Windows run test, clippy, fmt and `cargo run -p opendisk-cli`.
+- **Screenshots:** none (no UI).
+
+### Executables
+
+| What | Where | Persistent? |
+|---|---|---|
+| Windows installers (MSI + NSIS, **unsigned**, never installed or started by anyone) | CI run 48294634644 artifacts: openhub-windows-unsigned (16279168713), opensearch-windows-unsigned (16277484772), openclean-windows-unsigned (16279976376), openmonitor-windows-unsigned (16281300212). URL pattern: `https://github.com/4inzOoalGown/OpenSuite/actions/runs/48294634644/artifacts/<id>` (needs a GitHub login; artifacts expire by GitHub's retention policy) | Until expiry |
+| Linux CLI binaries | `incubator/<app>/target/debug/<cli>` and `target/release/` (opensearch, openclean, openmonitor) | **Only in this session's ephemeral container**, not committed |
+
+## F. CI and build results
+
+Toolchain:
+- locally: rustc 1.97.0, Node 22.23.5, tauri-cli 2.13.0, Playwright 1.63.0 (pinned dev dependency);
+- CI: `dtolnay/rust-toolchain@stable` on GitHub-hosted `ubuntu-latest` and `windows-latest`.
+
+Workflow `.github/workflows/incubator.yml`. Runs on pushes to `main` and `claude/**`, and on pull requests, for `ecosystem/**`, `incubator/**` and the workflow file.
+
+| Job | Steps |
 |---|---|
-| `openhub-library-1280.png` | Library, light, English, 1280×720, Chromium + test bridge |
-| `openhub-integrity-1280.png` | Integrity tab |
-| `openhub-ecosystem-1280.png` | Ecosystem view |
-| `openhub-library-dark-1920.png` | Dark theme, German, 1920×1080 |
-| `openhub-native-linux-xvfb.png` | Native Tauri window on Linux under Xvfb. **Taken before the final table layout fix**, so it shows the older column layout |
-Screenshots also exist for 3440×1440 in the session scratchpad, which is not persistent.
+| registry-openui | registry tests and validation; OpenUI build, tests and dist check |
+| openhub-core (ubuntu, windows) | `cargo test --locked`, fault-injection tests, clippy `-D warnings` |
+| openhub-ui | `npm ci`, typecheck, vitest, build, Playwright e2e, screenshots artifact |
+| openhub-desktop (ubuntu `--no-bundle`, windows) | `cargo test -p openhub-app`, `npx tauri build`; Windows uploads MSI + NSIS |
+| opensearch, openclean, openmonitor (ubuntu, windows) | `npm ci`, typecheck, vitest, build, `cargo test --locked --workspace`, clippy, then by OS: fmt + e2e + screenshots artifact on Linux; `tauri build` + `<app>-windows-unsigned` on Windows |
+| opendisk (ubuntu, windows) | test, clippy, fmt, `cargo run -p opendisk-cli` |
 
-### 3.4 Known visual and usability problems
-- Integrity tab: a row is labelled "sequence 2" (a value used as a label) and the tab always shows the **latest** release's hash and size, not the **installed** version's.
-- At 1280 px the summary text next to app names is truncated to a few characters.
-- Toasts overlay the right pane and can hide content (max 3, auto-dismiss 4.5 s / 9 s for errors).
-- At 3440 px and 3840 px with device scale 1 the UI looks small. On Windows, OS display scaling should handle this, but that is unverified.
-- No menu bar, no high-contrast theme, no screen-reader audit (only ARIA roles and labels in code).
-- Setup accepts exactly one public key; threshold is fixed at 1 from the UI.
-- Fonts: screenshots were rendered on Linux, where Segoe UI is missing and the fallback font was used; the Windows look is unverified.
+Runs, with results fetched from the GitHub API (`https://github.com/4inzOoalGown/OpenSuite/actions/runs/<id>`):
 
-### 3.5 UI/UX still required
-Fix the Integrity tab; multi-key setup; a proper empty and offline state for a first catalogue that fails to download; download progress with cancel; a "what changed" view for updates; Windows-native visual check at 100/125/150/200 % scaling; accessibility audit; a decision on whether OpenSuite adopts OpenUI.
+| Run | Commit | Result |
+|---|---|---|
+| 48276944325 | 1afc6cf (session 1) | cancelled (superseded) |
+| 48277713083 | 2e606ea (session 1) | success, 6 jobs. Session 1 never saw this result; it was first read in session 2. |
+| 48284714768 | 756912b | **failure**: openhub-ui, step `node e2e/ui.e2e.mjs` (layout width check on the CI runner). Fixed in 3d0ea97. |
+| 48288749484 | 3d0ea97 | **failure**: opensearch (windows-latest), `cargo test --locked --workspace`. A path search with `/` found 0 of 3 entries on Windows. Fixed in 9bb61f6 by normalising separators in path terms. |
+| 48291711376 | 9bb61f6 | success, 10/10 jobs |
+| **48294634644** | **6ae9eb8** | **success, 14/14 jobs** (opensearch, openclean, openmonitor, opendisk, openhub-core and openhub-desktop each on ubuntu and windows; openhub-ui; registry-openui) |
 
----
+Artifacts of run 48294634644:
 
-## 4. Testing and verification
+| ID | Name | Bytes |
+|---|---|---|
+| 16279168713 | openhub-windows-unsigned | 7 019 503 |
+| 16277484772 | opensearch-windows-unsigned | 7 842 332 |
+| 16279976376 | openclean-windows-unsigned | 5 393 335 |
+| 16281300212 | openmonitor-windows-unsigned | 5 065 255 |
+| 16278993145 | openhub-ui-screenshots | 1 462 030 |
+| 16278923369 | opensearch-ui-screenshots | 2 535 513 |
+| 16278643408 | openclean-ui-screenshots | 1 461 523 |
+| 16277714495 | openmonitor-ui-screenshots | 372 964 |
 
-### 4.1 Build results (Linux x86_64 container, Rust 1.97.0, Node 22.23)
-| Build | Result |
+The Windows artifact steps use `if-no-files-found: error`, so a passing job means the MSI and NSIS files existed. Their contents were not downloaded or inspected in this session.
+
+The commit that adds this report also changes `incubator/**` (screenshots), so it triggers another run. That run is **not** part of this report.
+
+Local test results, re-run at the end of the session on Linux x86_64:
+
+| Suite | Result |
 |---|---|
-| `cargo build` (core, CLI) | pass |
-| `cargo build -p openhub-app` (Tauri desktop, debug) | pass (about 85 s clean, binary 242 MB debug, unstripped) |
-| `cargo clippy --all-targets -D warnings` (core, CLI, desktop) | clean |
-| `npm run typecheck` / `npm run build` (Vite) | pass; bundle 309 kB JS (89 kB gzip), 23 kB CSS |
-| `node incubator/openui/tools/build.mjs` | pass, 54 contrast pairs |
-| Windows build (`npx tauri build`, MSI/NSIS) | **not run** |
-| Release build of any kind | **not run** |
+| Registry (node:test) | 5/5 |
+| OpenUI (node:test) | 6/6 |
+| OpenHub core / CLI / CLI with `fault-injection` / desktop mock runtime / UI unit / e2e | 27 / 4 / +2 (6 with the feature) / 3 / 10 / 25 checks |
+| OpenSearch core / CLI / desktop / UI / e2e | 13 / 2 / 3 / 7 / 21 checks |
+| OpenClean core / CLI / desktop / UI / e2e | 14 / 2 / 3 / 7 / 19 checks |
+| OpenMonitor core / CLI / desktop / UI / e2e | 4 / 1 / 1 / 6 / 15 checks |
+| OpenDisk core / CLI | 5 / 2 |
+| Total | 207 tests and e2e checks, 0 failures |
 
-### 4.2 Tests (final run in this session, all passing)
-| Suite | Count | Passed | Failed |
-|---|---|---|---|
-| Registry (node:test) | 5 | 5 | 0 |
-| OpenUI (node:test) | 6 | 6 | 0 |
-| OpenHub core integration (cargo test) | 18 | 18 | 0 |
-| OpenHub CLI end-to-end (cargo test) | 1 | 1 | 0 |
-| OpenHub UI unit (vitest) | 10 | 10 | 0 |
-| OpenHub UI end-to-end (Playwright, Chromium) | 20 checks | 20 | 0 |
-| **Total** | **60** | **60** | **0** |
+The Rust, node and vitest suites were re-run at the very end. The Playwright e2e suites last ran locally after the last code change (OpenHub was re-run for the regenerated screenshots), and they also passed on Linux in CI run 48294634644.
 
-Core tests cover: sign/verify roundtrip, tampered payload, unknown key and threshold, key ID mismatch, expiry, sequence rollback, validation errors, install/update/rollback/uninstall with history, corrupted download, size mismatch, zip slip, missing entry, installer download-only, channels, keeping two previous versions, URL scheme policy, tampered cached catalogue, overview view model.
+Audits, run locally:
 
-UI end-to-end runs against the **real `openhub` CLI** through a Vite development bridge, not through Tauri IPC. It checks setup, listing, zip install, MSI handling, update all, rollback, version picker, integrity tab, uninstall confirmation, tampered catalogue, keyboard, history, ecosystem view, German + dark, no page overflow and a minimum name-column width at 5 resolutions, and no console errors.
+| Area | Result |
+|---|---|
+| `cargo audit`, OpenHub | after the upgrade: no vulnerabilities; warning RUSTSEC-2026-0543 (chrono unmaintained) |
+| `cargo audit`, OpenSearch and OpenClean | no vulnerabilities; warnings: chrono, and zbus_names / zvariant / zvariant_derive unmaintained (via Tauri's Linux stack) |
+| `cargo audit`, OpenMonitor | no vulnerabilities; chrono warning |
+| `cargo audit`, OpenDisk | clean |
+| `npm audit` (4 apps) | 0 vulnerabilities |
 
-Native smoke test: the debug desktop binary started under Xvfb with a prepared data folder, called `get_status` through Tauri IPC and rendered the library (screenshot inspected). No interaction was performed in the native window.
+Audits are not part of CI yet.
 
-### 4.3 Performance measurements
-**None.** No benchmarks were run. The only numbers are incidental build times and bundle sizes above.
+## G. Critical self-assessment
 
-### 4.4 Security checks done
-- Code-level design review by the author only (no independent review, no fuzzing, no `cargo audit`, no `npm audit` review).
-- Tests for signature forgery, tampering, replay (sequence), expiry, hash/size mismatch, zip slip, URL scheme policy, entry path containment.
-- `.github/workflows/incubator.yml` uses no untrusted event inputs in `run:` steps.
+Against the session 2 assignment:
 
-### 4.5 Not tested
-Windows build, installer and runtime; real HTTPS downloads (all fixtures are local files; the HTTPS code path is compile-checked only); the Tauri command layer (`app/src-tauri/src/lib.rs`) has no automated tests; native window interaction; behaviour behind HTTP proxies; concurrent use of one data folder; large downloads; the CI workflow itself (pushed, but the run status could not be checked because the GitHub CLI token in the session was invalid); action versions used in the workflow (`actions/checkout@v7`, `actions/setup-node@v7` copied from the existing `pages.yml`; `actions/upload-artifact@v5`, `Swatinem/rust-cache@v2`, `dtolnay/rust-toolchain@stable` assumed).
+| Priority | Item | State |
+|---|---|---|
+| P0 | OpenHub integrity and concurrency | Done, tested |
+| P0 | Windows build verification | **Partly**: tests and installer builds pass on GitHub's Windows runners. Nobody installed or started an installer on a real Windows desktop. |
+| P0 | Native command verification | **Partly**: commands are tested on Tauri's mock runtime, which runs the real handlers but no webview. No native window was driven in session 2. |
+| P1 | Shared infrastructure | **Thin**: only `@openui/react` and a repeated code pattern. No shared Rust crate for config, logging, i18n or the `Avail` type, and no shared bridge. |
+| P1 | OpenSearch MVP | Done |
+| P1 | OpenClean MVP | Done |
+| P1 | OpenDisk MVP | **CLI only, no UI** |
+| P1 | OpenMonitor initial version | Done |
+| P2 | UI quality | Partly |
+| P2 | Audits | Run locally, not in CI |
+| P2 | Performance | Measured for 3 apps in a cloud VM only |
+| P2 | Repository separation | **Blocked** |
 
-### 4.6 Known bugs and limitations
-- Integrity tab shows latest, not installed, artifact data (see 3.4).
-- No file lock: the CLI and the desktop app (or two app instances) can modify the same data folder at once.
-- No HTTP proxy support (ureq 2 is used without proxy configuration). Corporate networks may not work.
-- HTTPS timeouts were added at the end of the session (connect 20 s, read 60 s); no test covers them.
-- Interrupted downloads leave files in `staging/`; `downloads/` (installers) is never cleaned; uninstall does not remove downloaded installers.
-- Zip symlink entries are extracted as regular files (safe, but apps that rely on symlinks break).
-- Expiry and rollback checks depend on the local clock.
-- The ecosystem view is frozen at build time.
+Weaknesses a reviewer should look at:
 
----
+1. **No independent review.** About 34 000 lines in four large commits, all written and tested by the same agent. Each commit holds 10 000 or more lines, which is hard to review; it should be split or reviewed per app before any merge.
+2. **Native windows are untested.** The UI e2e tests drive Chromium against the real CLI through a Vite bridge. WebView2 rendering, Windows fonts (screenshots use Linux fallback fonts), DPI scaling at 125–200 %, SmartScreen behaviour for unsigned installers and the file dialogs have not been checked.
+3. **OpenClean risk.** The protected-path list is pattern-based and has never met a real Windows profile, so an application-specific cache that holds valuable data could be offered for cleaning. Two things limit the damage: temp and cache entries are moved to a restorable quarantine, never deleted, and only entries without personal-file extensions are preselected. The cross-volume move (copy then delete) is tested only on one volume.
+4. **OpenSearch** does not meet the assignment's NTFS MFT/USN goal: it uses a portable walker, and its results go stale until the next re-index. Substring search is a linear scan. The name conflicts with Amazon OpenSearch.
+5. **OpenMonitor** overhead at 1 s shows 0.00 % because of tick resolution. The "sampling share" figure is a derived number, not a CPU counter. Temperature coverage on Windows will likely be "unavailable" on most machines. Disk and network rates are totals only.
+6. **OpenDisk** was only tested on fixtures and on virtio disks in a VM. Without SMART it says nothing about health, as intended; it should not yet be presented as a disk health tool.
+7. **OpenHub** still has no proxy support, no real HTTPS test, no published catalogue and no key rotation document. Its native screenshot is stale.
+8. **Duplication.** Four apps each carry their own copy of i18n plumbing, the bridge, the `Avail` type (OpenDisk and OpenMonitor) and the status bar logic. This should become shared crates and packages before more apps are added.
+9. **Dependency warnings.** chrono (unmaintained, via Tauri) and zbus-related crates (unmaintained, via Tauri on Linux) remain. Nothing can be done locally without upstream changes.
+10. **Repository growth.** OpenSuite now holds five incubator apps with lockfiles, icons and PNG screenshots. Splitting them out is overdue, but repositories cannot be created from this session.
+11. **Licensing.** The OpenSuite root has no LICENSE file; its package.json declares GPL-3.0-or-later. Incubator apps carry Apache-2.0 and OpenUI carries MIT. These licences are "proposed" in the registry and need the owner's confirmation.
+12. **Accessibility.** Keyboard use is tested, but there was no screen-reader or high-contrast audit.
 
-## 5. Remaining development
+## H. Comparison with session 1
 
-### 5.1 Missing features
-- OpenHub: Windows build and real-hardware verification, code signing of OpenHub itself, key rotation / root-of-trust document, multi-key threshold from the UI, file locking, proxy support, resumable downloads, cancel, Start-menu shortcuts for zip apps, self-update, cleanup of staging/downloads, a first real published catalogue.
-- OpenUI: versioned package, adoption by other apps, high-contrast theme, visual regression tests.
-- Shared infrastructure the assignment asked for: shared config, logging and release libraries; documentation templates; security guidelines document for all projects (only OpenHub's SECURITY.md exists).
-- All 57 other applications, starting with OpenSearch.
+| | Session 1 | Session 2 |
+|---|---|---|
+| Applications with code | 1 (OpenHub 0.1) + OpenUI | 5 (OpenHub 0.2, OpenSearch, OpenClean, OpenMonitor, OpenDisk CLI) + OpenUI with React helpers |
+| Tests | 60 (5 registry, 6 OpenUI, 18 + 1 OpenHub Rust, 10 UI unit, 20 e2e) | 207 (see F) |
+| Native command tests | none | mock-runtime tests in 4 apps |
+| CI | written, never observed (run 48277713083 had in fact passed 6/6; this was first read in session 2) | 14 jobs; failures in two runs were fixed; last code run 14/14 success with results fetched |
+| Windows | never built | tests and MSI/NSIS builds pass on CI runners; not run on real hardware |
+| Security audit | none | `cargo audit` and `npm audit`; 7 RUSTSEC advisories fixed in OpenHub |
+| OpenHub known bugs from session 1 | Integrity tab showed the latest version; no file lock; no Tauri command tests; summary truncated at 1280 px | all four fixed and tested |
+| Performance data | none | OpenSearch index and search benchmark, OpenClean analysis time, OpenMonitor overhead and accuracy (cloud VM only) |
+| Licence files | none | 6 |
+| Unchanged blockers | repository creation, release signing key, name decisions, real Windows hardware | same |
 
-### 5.2 Incomplete or placeholder implementations
-- Registry entries for the 56 "Not started" projects contain **proposed** stacks, licences and notes. These are planning data, not decisions or implementations.
-- Name-conflict flags for 37 projects come from general knowledge; none were checked against trademark registers.
-- `launch` in the browser test bridge always throws "only in desktop app"; launching is only tested in the core library.
+## I. Prompt for session 3
 
-### 5.3 Technical debt
-- The e2e bridge (`app/e2e/bridge.mjs`) re-implements the Tauri command mapping on top of the CLI and parses CLI text output with regular expressions for install/rollback results. It can drift from `src-tauri/src/lib.rs`.
-- Playwright is not a declared dev dependency.
-- Tauri crate dependencies are declared directly, not through workspace dependencies.
-- `dist/` of OpenUI is committed (deliberate, but needs discipline; CI checks it).
+    OPEN ECOSYSTEM — DEVELOPMENT SESSION 3
 
-### 5.4 Architecture problems / open decisions
-- Incubating many projects inside OpenSuite will bloat that repository; the move to separate repositories must happen early.
-- Threshold-1 single-key signing is a single point of compromise until a multi-key procedure is in place.
-- No decision yet on whether OpenSuite (Electron, own design) should adopt OpenUI.
+    Continue on branch claude/ecosystem-foundation of https://github.com/4inzOoalGown/OpenSuite. Read HANDOVER.md first. Do not restart or rewrite working components. Keep all constraints of sessions 1 and 2: no force-push, no deleting or overwriting repositories, no merge into main without the owner's review, no fabricated results, screenshots or benchmarks, no unverified downloads executed, no custom crypto, defensive security only, no secrets in reports, commits only as 4inzOoalGown <254850417+4inzOoalGown@users.noreply.github.com> with one short plain message line and no co-author or session trailers, no AI-style explanatory code comments. Professional compact desktop UI (no AI-style cards, gradients or emoji), light and dark, German and English with Swiss formats, checked at 1280×720, 1920×1080, 2560×1440, 3440×1440 and 3840×2160.
 
-### 5.5 Dependency issues
-- npm initially failed with an "edgesOut" error until versions were aligned with OpenMesh's lockfile; the current lockfile installs cleanly with `npm ci`.
-- ureq 2 is in maintenance; ureq 3 has a different API.
+    P0
+    1. Repository separation: if the owner has created empty repositories (OpenHub, OpenUI, OpenSearch, OpenClean, OpenMonitor, OpenDisk), move each app out with history (git subtree split) and keep the incubator copy until CI in the new repository is green. If they do not exist, stop and report this as blocked; do not create repositories without permission.
+       Acceptance: each new repository has README, LICENSE, CI that passes (run URL fetched from the API), and the registry points to it.
+    2. Shared Rust crate for the repeated pieces (Avail/unavailable values, data folder resolution, lock file, JSONL history, service dispatch helpers) and a shared TypeScript module for the dev bridge and i18n helpers; migrate all apps.
+       Acceptance: no behaviour change; all existing tests pass; duplicated code removed.
+    3. Native verification: drive at least one native window per app under Xvfb on Linux (tauri-driver or WebDriver) for start-up plus one main action; replace the stale openhub-native-linux-xvfb.png.
+       Acceptance: automated test in CI; screenshots labelled "native Linux".
+    4. Add cargo audit and npm audit to CI (fail on vulnerabilities; unmaintained warnings allowed and listed).
 
-### 5.6 Current blockers
-- **GitHub repository creation** for all new projects (needs the owner, or a token with repo-create rights).
-- **Windows verification** (needs CI to run or a Windows machine).
-- **Release signing key** generation and custody (needs the owner, offline, see `incubator/openhub/SECURITY.md`).
-- **Name decisions** for conflicting names (needs the owner).
+    P1
+    5. OpenDisk desktop UI (Tauri + OpenUI, read-only), Windows physical-disk inventory through documented APIs without drivers (IOCTL_STORAGE_QUERY_PROPERTY / WMI MSFT_PhysicalDisk) with explicit unavailable states; SMART/NVMe health only if it can be read without drivers and without writing; otherwise keep "unavailable".
+       Acceptance: fixture tests plus CI on Windows; real-hardware output only if actually run, clearly labelled.
+    6. OpenSearch: file-system watching (notify crate) with debounced incremental updates; optional content index (SQLite FTS5) for chosen text types with a size limit; trigram or similar index for substring search.
+       Acceptance: tests for watch updates; benchmark re-run with the same method and the old numbers kept for comparison.
+    7. OpenHub: HTTP(S) proxy support, a local HTTPS test server with a test-only CA, resume of interrupted downloads, root-of-trust/key rotation document.
+       Acceptance: tests for proxy and HTTPS paths; no production keys requested.
+    8. OpenMonitor: per-process list (top N by CPU and memory), per-disk and per-interface rates, simple thresholds with in-app alerts.
+       Acceptance: tests; overhead re-measured with openmonitor bench.
 
----
+    P2
+    9. Accessibility pass for all apps (keyboard-only, focus order, ARIA, contrast, high-contrast theme in OpenUI).
+    10. Visual regression tests (screenshot comparison with a tolerance) for each app at 1280 and 3840.
+    11. Next applications from the registry order only after P0 is done: OpenBackup (A08) or OpenPrivacy (D07), as an MVP with the same structure and safety rules.
 
-## 6. Independent self-review
+    Closing: update the registry, dashboard, journal and READMEs; fetch the actual CI results; write HANDOVER.md for session 3 in the same A–J format, starting with "OPEN ECOSYSTEM — SESSION 3 HANDOVER FOR CHATGPT", and output it in one copyable block. Do not report planned functionality as implemented.
 
-- **Scope versus assignment:** the assignment covered ~59 applications across 10 phases. This session delivered the registry, one design system and one application (OpenHub). Phase 2 was not started. The "shared config/logging/i18n/release infrastructure" was not built as reusable libraries; i18n exists only inside the OpenHub app.
-- **Over-investment risk:** the registry has extensive planning data for projects that do not exist. It is useful for orientation but can look like progress. Treat everything with stage "Not started" as zero work.
-- **Testing weakness:** the UI is tested through a CLI bridge, not through the real Tauri IPC. A bug in `lib.rs` (for example argument names or the progress event) would not be caught. No test touches real HTTPS.
-- **Potential bugs:** concurrent access to the data folder; integrity tab data; very large catalogues are capped at 16 MiB (intended); a stalled download relied on missing timeouts until the last commit; Windows path and permission behaviour untested.
-- **Security weaknesses:** threshold 1 by default; no key rotation; local clock trust; no proxy (may push users to unsafe workarounds); OpenHub binary unsigned; no dependency audit was run.
-- **UI/UX decisions to question:** the Integrity tab layout; single-key setup; Ecosystem view mixing development status into an end-user software manager (it may confuse users who expect installable apps); summary text nearly invisible at 1280 px.
-- **Needs further validation:** Windows build and installers, DPI scaling, fonts on Windows, the CI workflow, the security design by an independent reviewer.
-- **Process note:** several UI layout bugs were found only by looking at screenshots; the e2e suite originally passed with a collapsed name column. A width assertion was added, but visual regression testing is still missing.
+## J. Request for ChatGPT review
 
----
+Please review this report and, where possible, the branch `claude/ecosystem-foundation`, with particular attention to:
 
-## 7. Recommended next steps
+1. **OpenClean safety.** Is the protected-path list (`incubator/openclean/crates/openclean-core/src/protect.rs`) complete enough for Windows and Linux user profiles? Are the re-validation before a move and the "keep at least one copy" rule in `clean.rs` sufficient? Is anything preselected that should not be?
+2. **OpenHub trust model.** Signed catalogue with a threshold, sequence and expiry; lock and recovery journal in `hub.rs`. Look for gaps in crash recovery, lock handling on Windows and the key handling flow.
+3. **Honesty of claims.** Does any statement in this report or in the app READMEs read as more than what the evidence (tests, CI runs, measurements) supports?
+4. **Architecture.** Is the core → `service::dispatch` → CLI `ipc` / Tauri command pattern a good base for 59 apps? What should go into shared crates first?
+5. **Priorities.** Is the session 3 prompt ordered sensibly? Is repository separation or shared infrastructure the right first step?
+6. **UI.** Using the screenshots in each `docs/screenshots/` folder, does the design meet "professional compact desktop, no AI-style cards, gradients or emoji"?
 
-### P0: critical
-1. Get the incubator CI green on GitHub, including the `windows-latest` jobs (`cargo test`, `npx tauri build`). Fix whatever the Windows job reports.
-2. Add a file lock on the OpenHub data folder (CLI and app).
-3. Fix the Integrity tab to show the installed version's artifact and correct labels.
-4. Add automated tests for the Tauri command layer (`lib.rs`), or move the command logic into `openhub-core` so one tested function backs both CLI and app.
-5. The owner creates empty repositories `OpenHub` and `OpenUI`; split them out of the incubator with `git subtree split` (see `ecosystem/README.md`).
-
-### P1: important missing functionality
-1. Multi-key setup and threshold in the UI; documented key rotation (root-of-trust document).
-2. HTTP proxy support and a test against a local HTTPS server (self-signed CA in the test only).
-3. Cleanup of `staging/` and `downloads/`; cancel and resume for downloads.
-4. Start **OpenSearch** (Phase 2, ID A07) as the next application: Rust core + CLI + Tauri/OpenUI UI, Windows NTFS MFT/USN indexing with a portable directory-walk fallback, SQLite FTS5 content index, tests first; resolve the name conflict (OpenSearch is an AWS-led project) before publishing.
-5. Publish a first real signed catalogue (static hosting, e.g. GitHub Releases or Pages) after the key ceremony.
-
-### P2: quality and performance
-1. Visual regression tests (screenshot comparison) for OpenHub and the OpenUI docs page.
-2. `cargo audit` and `npm audit` in CI.
-3. Declare Playwright as a dev dependency with a pinned version.
-4. Measure release binary size, start-up time and install throughput on Windows.
-5. Accessibility audit (keyboard-only, screen reader, high contrast).
-
-### P3: optional
-Self-update of OpenHub, delta updates, mirrors and offline bundles, organisation policies, OpenUI npm package, OpenSuite migration to OpenUI.
-
----
-
-## 8. Information for the reviewer
-
-### 8.1 How to reproduce everything (Linux)
-```bash
-git clone https://github.com/4inzOoalGown/OpenSuite && cd OpenSuite && git checkout claude/ecosystem-foundation
-```
-```bash
-node --test ecosystem/tools/registry.test.mjs && node ecosystem/tools/registry.mjs
-```
-```bash
-cd incubator/openui && node tools/build.mjs && node --test tools/build.test.mjs
-```
-```bash
-cd incubator/openhub && cargo test && cargo clippy --all-targets -- -D warnings
-```
-```bash
-cd incubator/openhub/app && npm ci && npm run typecheck && npm test && npm run build
-```
-```bash
-cd incubator/openhub && cargo build -p openhub-cli && cd app && npm install --no-save playwright@1.63.0 && npx playwright install chromium && node e2e/ui.e2e.mjs
-```
-Desktop build on Linux needs `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev`, then `cd incubator/openhub/app && npx tauri build --no-bundle`.
-
-### 8.2 Environment facts from this session
-- Work ran in a Linux x86_64 cloud container; no Windows machine was available.
-- The agent could push to `4inzOoalGown/OpenSuite` but could not create repositories; the GitHub CLI token was invalid, so CI results and repository metadata could not be read.
-- Repository existence was checked with `git ls-remote` against public URLs (private repositories would look absent).
-- The registry lists `updated: 2026-12-09`.
-
-### 8.3 Constraints any follow-up prompt must keep
-- Do not force-push, delete repositories or overwrite existing projects; work on branches.
-- Never fabricate results; mark unverified work.
-- Defensive security only; no execution of unverified downloads; established crypto libraries only.
-- Commits as `4inzOoalGown <254850417+4inzOoalGown@users.noreply.github.com>`, one short plain message line, no trailers; no AI-style explanatory code comments.
-- Professional compact desktop UI, no AI-style cards, gradients or emoji; light and dark; German and English with Swiss formats; check the five resolutions.
-
-### 8.4 Suggested shape of the next prompt
-Ask for: (1) P0 items 1–4 with evidence (CI run links, test output); (2) repository split once the owner has created the repositories; (3) OpenSearch MVP in `incubator/opensearch` following the OpenHub structure (core crate, CLI, Tauri app with OpenUI, tests, docs, registry update, screenshots), with Windows-specific indexing behind a trait and a portable fallback; (4) an updated handover report in the same format.
+Please answer with concrete findings (file, line or screenshot, problem, suggested fix) and a short prioritised list of changes for session 3.

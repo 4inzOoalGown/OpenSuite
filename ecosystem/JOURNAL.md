@@ -33,3 +33,19 @@ Run CI on GitHub, fix what the Windows job reports, create the OpenHub and OpenU
 - Two core tests: tampered cached catalogue, overview view model (core suite now 18).
 - Screenshots committed under `incubator/openhub/docs/screenshots/`.
 - `HANDOVER.md` written at the repository root for external review.
+
+## 2026-12-09: Session 2
+
+### Done
+- OpenHub 0.2.0: data-folder lock, recovery journal, per-version integrity records, download cancel and retries, multi-key trust, shared service layer, native command tests on Tauri's mock runtime, fault-injection crash tests; zip 9 and ed25519-dalek 3 for seven RUSTSEC advisories.
+- New: OpenSearch (A07), OpenClean (A03), OpenMonitor (A04) with desktop apps; OpenDisk (A02) as a CLI.
+- `@openui/react` shared by all four desktop apps; LICENSE files; CI extended to 14 jobs.
+
+### Verified
+- CI run 48294634644 on 6ae9eb8: 14/14 jobs passed (Linux and Windows), including unsigned MSI/NSIS builds for four apps.
+- Local: 207 tests and e2e checks pass; cargo audit and npm audit run (only unmaintained warnings left).
+
+### Not verified
+- Any installer on a real Windows desktop; native windows of the new apps; real hardware beyond the cloud VM; cold-cache performance.
+
+Details: `HANDOVER.md`.
