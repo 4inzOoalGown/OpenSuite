@@ -23,7 +23,7 @@ const diag = () => s.exec("return JSON.stringify({ msgs: [...document.querySelec
 const waitFor = async (script, timeout = 30000) => {
   const end = Date.now() + timeout;
   while (!(await s.exec(script))) {
-    if (Date.now() > end) throw new Error(`timed out: ${script}\n     ui: ${await diag()}`);
+    if (Date.now() > end) { console.log(`     ui: ${await diag()}`); throw new Error(`timed out: ${script}`); }
     await new Promise((r) => setTimeout(r, 200));
   }
 };
@@ -33,6 +33,9 @@ const fill = async (css, value) => {
   const e = await s.find(css);
   await e.clear();
   await e.type(value);
+  const want = value.replace(/[\uE000-\uF8FF]/g, '');
+  const got = await s.exec(`return document.querySelector(${JSON.stringify(css)})?.value ?? null`);
+  if (want === value && got !== null && got !== want) console.log(`     typed ${JSON.stringify(want)} but the field holds ${JSON.stringify(got)}`);
 };
 
 await check('native window starts with Tauri IPC and an empty database in OPENPARTS_DATA', async () => {

@@ -25,7 +25,7 @@ const diag = () => s.exec("return JSON.stringify({ msgs: [...document.querySelec
 const waitFor = async (script, timeout = 60000) => {
   const end = Date.now() + timeout;
   while (!(await s.exec(script))) {
-    if (Date.now() > end) throw new Error(`timed out: ${script}\n     ui: ${await diag()}`);
+    if (Date.now() > end) { console.log(`     ui: ${await diag()}`); throw new Error(`timed out: ${script}`); }
     await new Promise((r) => setTimeout(r, 200));
   }
 };
@@ -41,7 +41,7 @@ const runs = () => (existsSync(join(data, 'history.jsonl')) ? readFileSync(join(
 const untilRuns = async (n) => {
   const end = Date.now() + 120000;
   while (runs() < n) {
-    if (Date.now() > end) throw new Error(`expected ${n} history entries, have ${runs()}\n     ui: ${await diag()}`);
+    if (Date.now() > end) { console.log(`     ui: ${await diag()}`); throw new Error(`expected ${n} history entries, have ${runs()}`); }
     await new Promise((r) => setTimeout(r, 200));
   }
   await waitFor("return !document.querySelector('.ob-progress')");
@@ -101,6 +101,8 @@ await check('restore of the whole snapshot matches every SHA-256 and leaves no .
   await nav('Restore');
   await s.find('.ob-tree [role="treeitem"]', 30000);
   await (await s.find('input[aria-label="Restore into"]')).type(`${out}${TAB}`);
+  const typed = await s.exec('return document.querySelector(\'input[aria-label="Restore into"]\').value');
+  if (typed !== out) console.log(`     typed ${JSON.stringify(out)} but the field holds ${JSON.stringify(typed)}`);
   await (await s.find('button.ob-restore-go')).click();
   await untilRuns(5);
   const r = lastReport();
