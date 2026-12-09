@@ -53,9 +53,30 @@ fn analyse_clean_and_restore_from_the_command_line() {
         .unwrap()
         .to_string();
 
+    let o = run(&data, &["usage"]);
+    assert!(
+        text(&o).contains("held: 1 items in 1 batches, 2.0 MiB"),
+        "{}",
+        text(&o)
+    );
+    assert!(text(&o).contains("limit: none"), "{}", text(&o));
+
     let o = run(&data, &["restore", &batch]);
     assert!(o.status.success(), "{}", text(&o));
     assert!(files.join("b/x.iso").exists());
+
+    let o = run(
+        &data,
+        &["settings", "--limit-mib", "1", "--margin-mib", "8"],
+    );
+    assert!(text(&o).contains("limit: 1.0 MiB"), "{}", text(&o));
+    assert!(text(&o).contains("margin: 8.0 MiB"), "{}", text(&o));
+    let o = run(&data, &["clean", "2", "--yes"]);
+    assert!(!o.status.success());
+    assert!(text(&o).contains("limit"), "{}", text(&o));
+    assert!(files.join("b/x.iso").exists());
+    let o = run(&data, &["settings", "--no-limit"]);
+    assert!(text(&o).contains("limit: none"), "{}", text(&o));
     assert!(text(&run(&data, &["history"])).contains("restore"));
 }
 

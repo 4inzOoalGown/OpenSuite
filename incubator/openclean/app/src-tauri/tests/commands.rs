@@ -135,3 +135,41 @@ fn stale_cancel_does_not_stop_the_next_analysis() {
     let a = call(&fx.win, "analyze", json!({"options": options(&fx)})).unwrap();
     assert_eq!(a["items"].as_array().unwrap().len(), 3);
 }
+
+#[test]
+fn a_quarantine_limit_is_saved_and_refuses_a_clean() {
+    let fx = fixture();
+    let w = &fx.win;
+    let st = call(w, "get_status", json!({})).unwrap();
+    assert_eq!(st["quarantine"]["items"], 0);
+    assert_eq!(st["settings"]["quarantine_limit"], Value::Null);
+    let u = call(
+        w,
+        "set_settings",
+        json!({"settings": {"quarantine_limit": 100_000, "free_margin": 0}}),
+    )
+    .unwrap();
+    assert_eq!(u["limit"], 100_000);
+    let a = call(w, "analyze", json!({"options": options(&fx)})).unwrap();
+    let first = a["groups"][0]["items"][0].as_u64().unwrap();
+    let e = call(w, "clean", json!({"analysis": a["id"], "items": [first]})).unwrap_err();
+    assert!(e.as_str().unwrap().contains("limit"), "{e}");
+    assert_eq!(
+        ["a", "b", "c"]
+            .iter()
+            .filter(|n| fx.files.join(n).join("setup.exe").exists())
+            .count(),
+        3
+    );
+    call(
+        w,
+        "set_settings",
+        json!({"settings": {"quarantine_limit": null, "free_margin": 0}}),
+    )
+    .unwrap();
+    let r = call(w, "clean", json!({"analysis": a["id"], "items": [first]})).unwrap();
+    assert_eq!(r["moved"], 1);
+    let st = call(w, "get_status", json!({})).unwrap();
+    assert_eq!(st["quarantine"]["items"], 1);
+    assert_eq!(st["quarantine"]["bytes"], 300_000);
+}

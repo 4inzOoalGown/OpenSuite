@@ -74,6 +74,32 @@ pub struct Summary {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Root {
+    pub path: String,
+    pub real: String,
+    #[serde(default)]
+    pub id: Option<String>,
+}
+
+fn note_root(roots: &mut Vec<Root>, root: &Path) {
+    let path = root.to_string_lossy().into_owned();
+    if roots.iter().any(|r| r.path == path) {
+        return;
+    }
+    let Ok(real) = fs::canonicalize(root) else {
+        return;
+    };
+    let id = fs::symlink_metadata(&real)
+        .ok()
+        .and_then(|m| fsx::id_string(fsx::meta(&real, &m).id));
+    roots.push(Root {
+        path,
+        real: real.to_string_lossy().into_owned(),
+        id,
+    });
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Analysis {
     pub id: String,
     pub created: i64,
@@ -88,6 +114,8 @@ pub struct Analysis {
     pub links_skipped: u64,
     #[serde(default)]
     pub placeholders_skipped: u64,
+    #[serde(default)]
+    pub roots: Vec<Root>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -449,6 +477,7 @@ pub fn analyze_skipping(
         odd: 0,
     };
     let mut items: Vec<Item> = Vec::new();
+    let mut roots: Vec<Root> = Vec::new();
     let mut next = 1u64;
     let mut push = |items: &mut Vec<Item>, f: Found| {
         let x = fs::symlink_metadata(f.path)
@@ -503,6 +532,7 @@ pub fn analyze_skipping(
             let Ok(rd) = fs::read_dir(&root) else {
                 continue;
             };
+            note_root(&mut roots, &root);
             for e in rd.flatten() {
                 cx.tick("locations")?;
                 let p = e.path();
@@ -582,6 +612,7 @@ pub fn analyze_skipping(
             cx.protected += 1;
             continue;
         }
+        note_root(&mut roots, &root);
         let mut found = vec![];
         cx.walk(&root, "large", &mut |p, m| {
             if m.len() >= opts.large_min {
@@ -618,6 +649,7 @@ pub fn analyze_skipping(
             cx.protected += 1;
             continue;
         }
+        note_root(&mut roots, &root);
         let mut found = vec![];
         cx.walk(&root, "duplicates", &mut |p, m| {
             if m.len() >= opts.dupe_min.max(1) {
@@ -748,5 +780,6 @@ pub fn analyze_skipping(
         duration_ms: started.elapsed().as_millis() as u64,
         links_skipped: cx.links,
         placeholders_skipped: cx.placeholders,
+        roots,
     })
 }

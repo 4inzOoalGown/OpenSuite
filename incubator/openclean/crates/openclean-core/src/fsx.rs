@@ -67,6 +67,73 @@ pub fn owned(_m: &fs::Metadata) -> bool {
     true
 }
 
+pub const RETRIES: u32 = 5;
+
+#[cfg(windows)]
+const WIN_TRANSIENT: &[i32] = &[5, 32, 33];
+
+pub fn transient(e: &io::Error) -> bool {
+    #[cfg(windows)]
+    if e.raw_os_error().is_some_and(|c| WIN_TRANSIENT.contains(&c)) {
+        return true;
+    }
+    e.kind() == io::ErrorKind::ResourceBusy
+}
+
+pub fn retry<T>(mut f: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    let mut wait = 25;
+    for _ in 0..RETRIES {
+        match f() {
+            Err(e) if transient(&e) => {
+                std::thread::sleep(std::time::Duration::from_millis(wait));
+                wait *= 2;
+            }
+            r => return r,
+        }
+    }
+    f()
+}
+
+pub fn reason(e: &io::Error) -> String {
+    #[cfg(windows)]
+    match e.raw_os_error() {
+        Some(32) | Some(33) => return format!("in use by another program (sharing violation: {e})"),
+        Some(5) => {
+            return format!(
+                "access denied: no permission, read-only, or held open by another program such as an antivirus scanner ({e})"
+            )
+        }
+        _ => {}
+    }
+    let what = match e.kind() {
+        io::ErrorKind::PermissionDenied => "permission denied",
+        io::ErrorKind::ReadOnlyFilesystem => "read-only file system",
+        io::ErrorKind::ResourceBusy => "in use",
+        io::ErrorKind::StorageFull => "no space left on the device",
+        io::ErrorKind::NotFound => "no longer available",
+        _ => return e.to_string(),
+    };
+    format!("{what} ({e})")
+}
+
+#[cfg(feature = "fault-injection")]
+pub(crate) fn fault(point: &str) {
+    if std::env::var("OPENCLEAN_FAULT").as_deref() == Ok(point) {
+        std::process::abort();
+    }
+}
+
+#[cfg(not(feature = "fault-injection"))]
+pub(crate) fn fault(_: &str) {}
+
+pub fn changed() -> io::Error {
+    io::Error::other("it changed since it was checked")
+}
+
+pub fn is_changed(e: &io::Error) -> bool {
+    e.kind() == io::ErrorKind::Other && e.to_string() == "it changed since it was checked"
+}
+
 pub fn id_string(id: Option<(u64, u64)>) -> Option<String> {
     id.map(|(a, b)| format!("{a:x}:{b:x}"))
 }
@@ -187,29 +254,34 @@ pub fn write_durable(path: &Path, data: &[u8]) -> io::Result<()> {
 }
 
 pub fn hash_file(path: &Path) -> io::Result<String> {
-    use sha2::{Digest, Sha256};
-    let mut f = fs::File::open(path)?;
-    let mut h = Sha256::new();
-    let mut buf = vec![0u8; 1 << 16];
-    loop {
-        let n = f.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        h.update(&buf[..n]);
-    }
-    Ok(hex::encode(h.finalize()))
+    Ok(hash_reader(&mut fs::File::open(path)?)?.0)
 }
 
 pub fn copy_file_hashed(src: &Path, dst: &Path, budget: &mut u64) -> io::Result<String> {
-    use sha2::{Digest, Sha256};
     let mut i = fs::File::open(src)?;
+    let h = copy_stream_hashed(&mut i, dst, budget)?.0;
+    if let Ok(t) = fs::metadata(src).and_then(|m| m.modified()) {
+        let _ = fs::File::options()
+            .write(true)
+            .open(dst)
+            .and_then(|f| f.set_modified(t));
+    }
+    Ok(h)
+}
+
+pub fn copy_stream_hashed(
+    i: &mut impl Read,
+    dst: &Path,
+    budget: &mut u64,
+) -> io::Result<(String, u64)> {
+    use sha2::{Digest, Sha256};
     let mut o = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(dst)?;
     let mut h = Sha256::new();
     let mut buf = vec![0u8; 1 << 16];
+    let mut n_all = 0u64;
     loop {
         let n = i.read(&mut buf)?;
         if n == 0 {
@@ -220,18 +292,26 @@ pub fn copy_file_hashed(src: &Path, dst: &Path, budget: &mut u64) -> io::Result<
             .ok_or_else(|| io::Error::other("it grew while it was being copied"))?;
         h.update(&buf[..n]);
         o.write_all(&buf[..n])?;
+        n_all += n as u64;
     }
     o.sync_all()?;
-    drop(o);
-    if let Ok(m) = fs::metadata(src) {
-        if let Ok(t) = m.modified() {
-            let _ = fs::File::options()
-                .write(true)
-                .open(dst)
-                .and_then(|f| f.set_modified(t));
+    Ok((hex::encode(h.finalize()), n_all))
+}
+
+pub fn hash_reader(r: &mut impl Read) -> io::Result<(String, u64)> {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 1 << 16];
+    let mut total = 0u64;
+    loop {
+        let n = r.read(&mut buf)?;
+        if n == 0 {
+            break;
         }
+        h.update(&buf[..n]);
+        total += n as u64;
     }
-    Ok(hex::encode(h.finalize()))
+    Ok((hex::encode(h.finalize()), total))
 }
 
 pub fn walk_files(root: &Path) -> io::Result<Vec<(PathBuf, fs::Metadata)>> {
@@ -282,48 +362,128 @@ fn remove_entry(p: &Path, m: &fs::Metadata) -> io::Result<()> {
 }
 
 #[cfg(windows)]
-mod win {
+pub mod win {
     use std::io;
     use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::io::AsRawHandle;
     use std::path::Path;
-    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{
-        CreateFileW, GetDiskFreeSpaceExW, GetFileInformationByHandle, MoveFileExW,
-        BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-        FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+        CreateFileW, FileBasicInfo, FileDispositionInfo, GetDiskFreeSpaceExW,
+        GetFileInformationByHandle, GetFileInformationByHandleEx, MoveFileExW,
+        SetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, DELETE, FILE_ATTRIBUTE_READONLY,
+        FILE_BASIC_INFO, FILE_DISPOSITION_INFO, FILE_FLAG_BACKUP_SEMANTICS,
+        FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
+        FILE_SHARE_WRITE, OPEN_EXISTING,
     };
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct Ident {
+        pub id: (u64, u64),
+        pub links: u64,
+        pub change: i64,
+        pub attributes: u32,
+    }
 
     fn wide(p: &Path) -> Vec<u16> {
         p.as_os_str().encode_wide().chain(Some(0)).collect()
     }
 
-    pub fn identity(path: &Path) -> io::Result<(Option<(u64, u64)>, u64)> {
+    struct Handle(HANDLE);
+
+    impl Drop for Handle {
+        fn drop(&mut self) {
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+
+    fn open(path: &Path, access: u32) -> io::Result<Handle> {
         let w = wide(path);
-        unsafe {
-            let h = CreateFileW(
+        let h = unsafe {
+            CreateFileW(
                 w.as_ptr(),
-                0,
+                access,
                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                 std::ptr::null(),
                 OPEN_EXISTING,
                 FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
                 std::ptr::null_mut(),
-            );
-            if h == INVALID_HANDLE_VALUE {
-                return Err(io::Error::last_os_error());
-            }
-            let mut info: BY_HANDLE_FILE_INFORMATION = std::mem::zeroed();
-            let ok = GetFileInformationByHandle(h, &mut info);
-            CloseHandle(h);
-            if ok == 0 {
-                return Err(io::Error::last_os_error());
-            }
-            let index = ((info.nFileIndexHigh as u64) << 32) | info.nFileIndexLow as u64;
-            Ok((
-                Some((info.dwVolumeSerialNumber as u64, index)),
-                info.nNumberOfLinks as u64,
-            ))
+            )
+        };
+        if h == INVALID_HANDLE_VALUE {
+            return Err(io::Error::last_os_error());
         }
+        Ok(Handle(h))
+    }
+
+    fn ident_of(h: HANDLE) -> io::Result<Ident> {
+        unsafe {
+            let mut info: BY_HANDLE_FILE_INFORMATION = std::mem::zeroed();
+            if GetFileInformationByHandle(h, &mut info) == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let mut basic: FILE_BASIC_INFO = std::mem::zeroed();
+            let change = if GetFileInformationByHandleEx(
+                h,
+                FileBasicInfo,
+                &mut basic as *mut FILE_BASIC_INFO as *mut core::ffi::c_void,
+                std::mem::size_of::<FILE_BASIC_INFO>() as u32,
+            ) != 0
+            {
+                basic.ChangeTime
+            } else {
+                0
+            };
+            let index = ((info.nFileIndexHigh as u64) << 32) | info.nFileIndexLow as u64;
+            Ok(Ident {
+                id: (info.dwVolumeSerialNumber as u64, index),
+                links: info.nNumberOfLinks as u64,
+                change,
+                attributes: info.dwFileAttributes,
+            })
+        }
+    }
+
+    pub fn ident(path: &Path) -> io::Result<Ident> {
+        let h = open(path, 0)?;
+        ident_of(h.0)
+    }
+
+    pub fn ident_file(f: &std::fs::File) -> io::Result<Ident> {
+        ident_of(f.as_raw_handle() as HANDLE)
+    }
+
+    pub fn identity(path: &Path) -> io::Result<(Option<(u64, u64)>, u64)> {
+        let i = ident(path)?;
+        Ok((Some(i.id), i.links))
+    }
+
+    pub fn delete_checked(path: &Path, check: &dyn Fn(&Ident) -> bool) -> io::Result<()> {
+        let h = open(path, DELETE | FILE_READ_ATTRIBUTES)?;
+        let i = ident_of(h.0)?;
+        if !check(&i) {
+            return Err(super::changed());
+        }
+        let d = FILE_DISPOSITION_INFO { DeleteFile: true };
+        if unsafe {
+            SetFileInformationByHandle(
+                h.0,
+                FileDispositionInfo,
+                &d as *const FILE_DISPOSITION_INFO as *const core::ffi::c_void,
+                std::mem::size_of::<FILE_DISPOSITION_INFO>() as u32,
+            )
+        } == 0
+        {
+            let e = io::Error::last_os_error();
+            if e.raw_os_error() == Some(5) && i.attributes & FILE_ATTRIBUTE_READONLY != 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "the file is read-only",
+                ));
+            }
+            return Err(e);
+        }
+        Ok(())
     }
 
     pub fn move_noreplace(src: &Path, dst: &Path) -> io::Result<()> {

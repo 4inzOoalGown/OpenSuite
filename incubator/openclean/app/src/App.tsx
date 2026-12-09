@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, held, isDesktop, onProgress, type Analysis, type Category, type Options, type Progress, type Status } from './api';
 import { initialLang, translate, type Key, type Lang } from './i18n';
-import { baseName, defaultOptions, formatCount, formatSize, formatTime, MiB, recommended, selectDuplicatesKeepingOldest, selectionInfo, sortItems, type SortKey } from './model';
+import { baseName, capacity, defaultOptions, formatCount, formatSize, formatTime, GiB, MiB, parseAmount, recommended, selectDuplicatesKeepingOldest, selectionInfo, sortItems, type SortKey } from './model';
 import { Confirm, Icon, Toasts, useSplitter, type ConfirmSpec, type Toast } from './ui';
 
 type View = 'all' | Category | 'quarantine' | 'history';
@@ -58,6 +58,7 @@ export function App() {
   const [confirm, setConfirm] = useState<ConfirmSpec | null>(null);
   const [cleaning, setCleaning] = useState(false);
   const [settings, setSettings] = useState(false);
+  const [capDraft, setCapDraft] = useState<{ limit: string; margin: string } | null>(null);
   const [sideW, sideHandle] = useSplitter(300, 220, 480, 'before', 'openclean.sideWidth');
   const [detW, detHandle] = useSplitter(320, 240, 560, 'after', 'openclean.detailsWidth');
 
@@ -153,6 +154,28 @@ export function App() {
     return load();
   }, fail);
 
+  const openSettings = () => {
+    const st = status?.settings;
+    setCapDraft({ limit: st?.quarantine_limit != null ? String(Math.round((st.quarantine_limit / GiB) * 1000) / 1000) : '', margin: String(Math.round((st?.free_margin ?? GiB) / MiB)) });
+    setSettings(true);
+  };
+  const limitValue = capDraft ? parseAmount(capDraft.limit, GiB) : null;
+  const marginValue = capDraft ? parseAmount(capDraft.margin, MiB) : null;
+  const capInvalid = limitValue === undefined || marginValue === undefined || marginValue === null;
+  const saveSettings = async () => {
+    if (!capDraft || capInvalid || !status) return;
+    const next = { quarantine_limit: limitValue ?? null, free_margin: marginValue ?? 0 };
+    const cur = status.settings;
+    if (!cur || cur.quarantine_limit !== next.quarantine_limit || cur.free_margin !== next.free_margin) {
+      try {
+        await api.setSettings(next);
+        await load();
+        toast({ kind: 'ok', title: t('saved') });
+      } catch (e) { fail(e); return; }
+    }
+    setSettings(false);
+  };
+
   const toggle = (id: number, on?: boolean) => setSel((s) => { const n = new Set(s); if (on ?? !n.has(id)) n.add(id); else n.delete(id); return n; });
   const allOn = rows.length > 0 && rows.every((r) => sel.has(r.id));
   const someOn = rows.some((r) => sel.has(r.id));
@@ -178,6 +201,10 @@ export function App() {
     <button key={v} aria-current={view === v ? 'page' : undefined} onClick={() => setView(v)}><Icon name={icon} />{label}{count !== undefined && <span className="ou-count">{count}</span>}</button>
   );
   const quarantined = status.batches.reduce((n, b) => n + b.entries.filter(held).reduce((m, e) => m + e.size, 0), 0);
+  const usage = status.quarantine ?? null;
+  const freeText = usage && usage.free !== null ? formatSize(usage.free, locale) : t('freeUnknown');
+  const limitText = usage && usage.limit !== null ? formatSize(usage.limit, locale) : t('noLimit');
+  const cap = capacity(usage, info.bytes);
 
   return (
     <div className="ou-app oc-app">
@@ -190,7 +217,7 @@ export function App() {
         <span className="ou-grow" />
         {a && <span className="oc-selinfo">{t('selected', { n: formatCount(info.count, locale), size: formatSize(info.bytes, locale) })}</span>}
         <button className="ou-btn ou-primary" disabled={!a || info.count === 0 || busy !== null || info.wholeGroups.length > 0} onClick={() => setCleaning(true)}><Icon name="trash" />{t('toQuarantine')}</button>
-        <button className="ou-icon-btn" aria-label={t('settings')} title={t('settings')} onClick={() => setSettings(true)}><Icon name="gear" /></button>
+        <button className="ou-icon-btn" aria-label={t('settings')} title={t('settings')} onClick={openSettings}><Icon name="gear" /></button>
       </div>
       <div className="ou-workspace">
         <aside className="ou-panel ou-side" style={{ flex: `0 0 ${sideW}px` }}>
@@ -226,8 +253,17 @@ export function App() {
         </aside>
         <div {...sideHandle} aria-label="Resize sidebar" />
         <main className="ou-panel oc-main" style={{ flex: 1 }}>
-          {view === 'quarantine' ? (
-            status.batches.length === 0 ? <div className="ou-empty"><Icon name="shield" /><b>{t('noBatches')}</b><span>{t('noBatchesHint')}</span></div> : (
+          {view === 'quarantine' ? (<>
+            {usage && (
+              <div className="oc-head oc-usage" aria-label={t('quarantine')}>
+                <div className="oc-head-text">
+                  <b>{t('qUsage', { items: formatCount(usage.items, locale), batches: formatCount(usage.batches, locale), size: formatSize(usage.bytes, locale) })}{usage.attention > 0 && <span className="ou-badge ou-warn oc-att">{t('attention', { n: usage.attention })}</span>}</b>
+                  <span>{t('qSpace', { free: freeText, limit: limitText, margin: formatSize(usage.margin, locale) })}</span>
+                </div>
+                <div className="oc-head-actions"><button className="ou-btn ou-ghost oc-mini" onClick={openSettings}>{t('qChange')}</button></div>
+              </div>
+            )}
+            {status.batches.length === 0 ? <div className="ou-empty"><Icon name="shield" /><b>{t('noBatches')}</b><span>{t('noBatchesHint')}</span></div> : (
               <div className="ou-panel-body">
                 <table className="ou-table oc-batches">
                   <thead><tr><th>{t('created')}</th><th className="ou-num">{t('items')}</th><th className="ou-num">{t('size')}</th><th className="ou-num" title={t('reclaimHint')}>{t('reclaimLater')}</th><th>{t('path')}</th><th /></tr></thead>
@@ -261,8 +297,8 @@ export function App() {
                   </tbody>
                 </table>
               </div>
-            )
-          ) : view === 'history' ? (
+            )}
+          </>) : view === 'history' ? (
             status.history.length === 0 ? <div className="ou-empty"><Icon name="clock" /><b>{t('noHistory')}</b></div> : (
               <div className="ou-panel-body">
                 <table className="ou-table oc-history">
@@ -381,6 +417,7 @@ export function App() {
         {a && <span>{t('skipped', { p: formatCount(a.protected_skipped, locale), u: formatCount(a.unreadable, locale) })}</span>}
         <span className="ou-grow" />
         {a && <span>{t('savings', { size: formatSize(reclaimable, locale) })}</span>}
+        {usage && <span className="oc-qstatus" title={usage.path}>{t('qStatus', { size: formatSize(usage.bytes, locale), free: freeText })}</span>}
       </footer>
       <Confirm spec={confirm} cancelLabel={t('cancel')} onClose={() => setConfirm(null)} />
       {cleaning && (
@@ -397,8 +434,10 @@ export function App() {
             {info.byCategory.large > 0 && <div className="ou-inline-msg ou-warn"><Icon name="alert" /><div>{t('confirm.clean.large', { n: info.byCategory.large })}</div></div>}
             {appData > 0 && <div className="ou-inline-msg ou-warn"><Icon name="alert" /><div>{t('confirm.clean.appData', { n: appData })}</div></div>}
             <p className="oc-explain">{t('confirm.clean.space')}</p>
+            {cap && <p className="oc-explain oc-capline">{t('qAfter', { after: formatSize(cap.after, locale), limit: limitText, free: freeText })}</p>}
+            {cap?.overLimit && <div className="ou-inline-msg ou-error oc-over"><Icon name="alert" /><div>{t('qOver', { limit: limitText })}</div></div>}
           </div>
-          <footer><button className="ou-btn" autoFocus onClick={() => setCleaning(false)}>{t('cancel')}</button><button className="ou-btn ou-primary" onClick={() => void clean()}>{t('toQuarantine')}</button></footer>
+          <footer><button className="ou-btn" autoFocus onClick={() => setCleaning(false)}>{t('cancel')}</button><button className="ou-btn ou-primary" disabled={cap?.overLimit === true} onClick={() => void clean()}>{t('toQuarantine')}</button></footer>
         </dialog>
       )}
       {settings && (
@@ -409,8 +448,13 @@ export function App() {
             <div className="ou-setting"><div>{t('theme')}</div><select className="ou-select" aria-label={t('theme')} value={theme} onChange={(e) => setTheme(e.target.value)}><option value="system">{t('theme.system')}</option><option value="light">{t('theme.light')}</option><option value="dark">{t('theme.dark')}</option></select></div>
             <div className="ou-setting"><div>{t('scale')}</div><select className="ou-select" aria-label={t('scale')} value={scale} onChange={(e) => setScale(Number(e.target.value))}>{[90, 100, 110, 125, 150, 175, 200].map((n) => <option key={n} value={n}>{n} %</option>)}</select></div>
             <div className="ou-setting"><div>{t('dataFolder')}</div><div className="ou-mono oc-datadir" title={status.data_dir}>{status.data_dir}</div></div>
+            {capDraft && <>
+              <div className="ou-setting"><div>{t('qLimit')}<p>{t('qLimitHint')}</p></div><input className="ou-input oc-amount" inputMode="decimal" aria-label={t('qLimit')} placeholder={t('noLimit')} aria-invalid={limitValue === undefined} value={capDraft.limit} onChange={(e) => setCapDraft({ ...capDraft, limit: e.target.value })} /></div>
+              <div className="ou-setting"><div>{t('qMargin')}<p>{t('qMarginHint')}</p></div><input className="ou-input oc-amount" inputMode="numeric" aria-label={t('qMargin')} aria-invalid={marginValue === undefined || marginValue === null} value={capDraft.margin} onChange={(e) => setCapDraft({ ...capDraft, margin: e.target.value })} /></div>
+              {capInvalid ? <div className="ou-inline-msg ou-error"><Icon name="alert" /><div>{t('qInvalid')}</div></div> : <p className="oc-note">{t('qRule')}</p>}
+            </>}
           </div>
-          <footer><button className="ou-btn ou-primary" autoFocus onClick={() => setSettings(false)}>OK</button></footer>
+          <footer><button className="ou-btn" onClick={() => setSettings(false)}>{t('cancel')}</button><button className="ou-btn ou-primary" autoFocus disabled={capInvalid} onClick={() => void saveSettings()}>OK</button></footer>
         </dialog>
       )}
     </div>

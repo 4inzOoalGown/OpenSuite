@@ -69,6 +69,12 @@ body { background: var(--ou-bg); }
 .oc-confirm .ou-dialog-body { display: grid; gap: 10px; }
 .oc-confirm p { margin: 0; line-height: 1.45; }
 .oc-confirm-table { width: auto; min-width: 260px; }
+.oc-usage .oc-head-text b { display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
+.oc-usage .oc-head-text span { font-variant-numeric: tabular-nums; }
+.oc-qstatus { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.oc-app .ou-btn.ou-primary:disabled { opacity: .45; cursor: default; }
+.oc-amount { width: 110px; text-align: right; }
+.oc-capline { font-variant-numeric: tabular-nums; }
 .oc-datadir { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @container (max-width: 820px) {
   .oc-c-files, .oc-c-date { width: 0; }

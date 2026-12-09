@@ -39,6 +39,12 @@ const en = {
   skipped: 'Skipped: {p} protected, {u} unreadable', analysedIn: 'Analysed {d} in {ms} ms', reveal: 'Open containing folder', copyPath: 'Copy path', copied: 'Copied to clipboard',
   language: 'Language', theme: 'Theme', 'theme.system': 'Follow system', 'theme.light': 'Light', 'theme.dark': 'Dark', scale: 'Interface size',
   dataFolder: 'Quarantine location', desktopOnly: 'Only available in the desktop app', failed2: 'Action failed', cancel: 'Cancel', analysisStopped: 'Analysis stopped', include: 'Include',
+  qUsage: 'Quarantine: {items} items in {batches} batches, {size}', qSpace: 'Free on the quarantine volume: {free} · Limit: {limit} · Free-space margin: {margin}',
+  noLimit: 'none', freeUnknown: 'unavailable (could not be measured)', qStatus: 'Quarantine {size} · {free} free', qChange: 'Change limits…',
+  qLimit: 'Quarantine limit', qLimitHint: 'In GB. Leave empty for no limit.', qMargin: 'Free-space margin', qMarginHint: 'In MB. This much stays free on the quarantine volume when items are copied from another volume.',
+  qRule: 'A move is refused when the quarantine would grow beyond the limit, or when copying from another volume would leave less free space than the margin.',
+  qAfter: 'Quarantine after this move: {after} (limit {limit}). Free on the quarantine volume: {free}.', qOver: 'This is more than the quarantine limit of {limit}. Restore or delete older batches, or raise the limit in the settings.',
+  qInvalid: 'Enter a number of zero or more', saved: 'Settings saved',
 } as const;
 
 export type Key = keyof typeof en;
@@ -84,6 +90,12 @@ const de: Record<Key, string> = {
   skipped: 'Übersprungen: {p} geschützt, {u} unlesbar', analysedIn: 'Analysiert {d} in {ms} ms', reveal: 'Ordner öffnen', copyPath: 'Pfad kopieren', copied: 'In die Zwischenablage kopiert',
   language: 'Sprache', theme: 'Darstellung', 'theme.system': 'Wie System', 'theme.light': 'Hell', 'theme.dark': 'Dunkel', scale: 'Grösse der Oberfläche',
   dataFolder: 'Speicherort der Quarantäne', desktopOnly: 'Nur in der Desktop-App verfügbar', failed2: 'Aktion fehlgeschlagen', cancel: 'Abbrechen', analysisStopped: 'Analyse gestoppt', include: 'Einbeziehen',
+  qUsage: 'Quarantäne: {items} Elemente in {batches} Stapeln, {size}', qSpace: 'Frei auf dem Quarantäne-Laufwerk: {free} · Grenze: {limit} · Reserve: {margin}',
+  noLimit: 'keine', freeUnknown: 'nicht verfügbar (konnte nicht gemessen werden)', qStatus: 'Quarantäne {size} · {free} frei', qChange: 'Grenzen ändern…',
+  qLimit: 'Grenze der Quarantäne', qLimitHint: 'In GB. Leer lassen für keine Grenze.', qMargin: 'Reserve an freiem Speicher', qMarginHint: 'In MB. So viel bleibt auf dem Quarantäne-Laufwerk frei, wenn Elemente von einem anderen Laufwerk kopiert werden.',
+  qRule: 'Ein Verschieben wird abgelehnt, wenn die Quarantäne über die Grenze wachsen würde oder wenn nach dem Kopieren von einem anderen Laufwerk weniger freier Speicher als die Reserve bliebe.',
+  qAfter: 'Quarantäne nach dem Verschieben: {after} (Grenze {limit}). Frei auf dem Quarantäne-Laufwerk: {free}.', qOver: 'Das ist mehr als die Grenze der Quarantäne von {limit}. Stellen Sie ältere Stapel wieder her, löschen Sie sie oder erhöhen Sie die Grenze in den Einstellungen.',
+  qInvalid: 'Geben Sie eine Zahl ab null ein', saved: 'Einstellungen gespeichert',
 };
 
 export const dicts = { en, de };

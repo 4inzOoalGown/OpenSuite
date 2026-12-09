@@ -72,6 +72,20 @@ enum Cmd {
         yes: bool,
     },
     History,
+    /// Show the size of the quarantine, free space and limits
+    Usage,
+    /// Show or change the quarantine limit and the free-space margin
+    Settings {
+        /// Largest total size of the quarantine in MiB
+        #[arg(long)]
+        limit_mib: Option<u64>,
+        /// Remove the quarantine limit
+        #[arg(long, conflicts_with = "limit_mib")]
+        no_limit: bool,
+        /// Free space in MiB that must remain on the quarantine volume after a copy
+        #[arg(long)]
+        margin_mib: Option<u64>,
+    },
     #[command(hide = true)]
     Ipc {
         cmd: String,
@@ -89,6 +103,30 @@ fn main() {
 
 fn mib(b: u64) -> String {
     format!("{:.1} MiB", b as f64 / 1048576.0)
+}
+
+fn print_usage(u: &openclean_core::Usage) {
+    println!("quarantine {}", u.path);
+    println!(
+        "held: {} items in {} batches, {}{}",
+        u.items,
+        u.batches,
+        mib(u.bytes),
+        if u.attention > 0 {
+            format!(", {} need attention", u.attention)
+        } else {
+            String::new()
+        }
+    );
+    println!(
+        "free on the quarantine volume: {}",
+        u.free.map(mib).unwrap_or_else(|| "unknown".into())
+    );
+    println!(
+        "limit: {}",
+        u.limit.map(mib).unwrap_or_else(|| "none".into())
+    );
+    println!("free-space margin: {}", mib(u.margin));
 }
 
 fn default_data() -> PathBuf {
@@ -261,6 +299,28 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                     mib(h.bytes),
                     h.failed
                 );
+            }
+        }
+        Cmd::Usage => print_usage(&service::usage(data)?),
+        Cmd::Settings {
+            limit_mib,
+            no_limit,
+            margin_mib,
+        } => {
+            let mut s = service::status(data)?.settings;
+            if limit_mib.is_some() || no_limit || margin_mib.is_some() {
+                if let Some(l) = limit_mib {
+                    s.quarantine_limit = Some(l << 20);
+                }
+                if no_limit {
+                    s.quarantine_limit = None;
+                }
+                if let Some(m) = margin_mib {
+                    s.free_margin = m << 20;
+                }
+                print_usage(&service::set_settings(data, &s)?);
+            } else {
+                print_usage(&service::usage(data)?);
             }
         }
         Cmd::Ipc { cmd, args } => {

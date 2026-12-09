@@ -89,6 +89,22 @@ export interface HistoryEntry {
   failed: number;
 }
 
+export interface Usage {
+  path: string;
+  batches: number;
+  items: number;
+  bytes: number;
+  attention: number;
+  free: number | null;
+  limit: number | null;
+  margin: number;
+}
+
+export interface Settings {
+  quarantine_limit: number | null;
+  free_margin: number;
+}
+
 export interface Status {
   data_dir: string;
   temp_dirs: string[];
@@ -98,6 +114,8 @@ export interface Status {
   history: HistoryEntry[];
   recovered?: { completed: number; rolled_back: number; attention: number; notes: string[] } | null;
   quarantine_free?: number | null;
+  quarantine?: Usage;
+  settings?: Settings;
 }
 
 export interface CleanReport {
@@ -149,6 +167,7 @@ export const api = {
   clean: (analysis: string, items: number[]) => call<CleanReport>('clean', { analysis, items }),
   restore: (batch: string) => call<CleanReport>('restore', { batch }),
   purge: (batch: string) => call<PurgeReport>('purge', { batch }),
+  setSettings: (settings: Settings) => call<Usage>('set_settings', { settings }),
   reveal: (path: string) => call<void>('reveal_path', { path }),
   pickFolder: () => call<string | null>('pick_folder'),
 };

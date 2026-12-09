@@ -1,5 +1,5 @@
 import { createServer } from 'vite';
-import { mkdtempSync, existsSync, mkdirSync, writeFileSync, truncateSync, utimesSync, readdirSync } from 'node:fs';
+import { mkdtempSync, existsSync, mkdirSync, writeFileSync, truncateSync, utimesSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -188,6 +188,11 @@ await check('quarantine restores everything to its place', async () => {
   await view('Quarantine');
   assert(await page.locator('.oc-batches tbody tr').count() === 1, 'one batch');
   assert(await page.locator('.oc-batches th:has-text("Freed on deletion")').count() === 1, 'reclaim column');
+  const head = await page.locator('.oc-usage').innerText();
+  assert(head.includes('Quarantine: 5 items in 1 batches'), head);
+  assert(/Free on the quarantine volume: [\d.,]+ [KMG]?B/.test(head) && head.includes('Limit: none') && head.includes('Free-space margin: 1.00 GB'), head);
+  assert((await page.locator('.ou-statusbar').innerText()).includes('free'), 'status bar shows free space');
+  if (shots) { await clearToasts(); await page.screenshot({ path: join(shots, 'openclean-quarantine-light-1280.png') }); }
   await page.click('.oc-batches button:has-text("Restore")');
   await page.locator('.ou-toast:has-text("Restored: 5")').waitFor();
   assert(existsSync(join(temp, 'session-1/a.tmp')) && existsSync(join(home, 'Downloads/setup-a.exe')) && existsSync(join(home, 'Backup/setup-a.exe')), 'restored');
@@ -215,6 +220,39 @@ await check('purging needs a second confirmation and is recorded', async () => {
   assert(await page.locator('.oc-history tbody tr').count() === 4, 'four history rows');
 });
 
+await check('a quarantine limit is saved, shown before a move and blocks a move above it', async () => {
+  await page.click('button[aria-label="Settings"]');
+  const dlg = page.locator('dialog[open]');
+  await dlg.locator('input[aria-label="Quarantine limit"]').fill('-3');
+  assert(await dlg.locator('button:has-text("OK")').isDisabled(), 'negative limit accepted');
+  await dlg.locator('input[aria-label="Quarantine limit"]').fill('0,001');
+  if (shots) await page.screenshot({ path: join(shots, 'openclean-settings-light-1280.png') });
+  await dlg.locator('button:has-text("OK")').click();
+  await page.locator('.ou-toast:has-text("Settings saved")').waitFor();
+  const saved = JSON.parse(readFileSync(join(data, 'settings.json'), 'utf8'));
+  assert(saved.quarantine_limit === Math.round(0.001 * 1024 ** 3), JSON.stringify(saved));
+  await view('Large files');
+  await page.click('button:has-text("Select none")');
+  await page.locator(`.oc-items input[aria-label="${join(home, 'Videos', 'movie.mkv')}"]`).check();
+  if (shots) await clearToasts();
+  await page.click('.ou-toolbar button:has-text("Move to quarantine")');
+  const conf = page.locator('dialog[open].oc-confirm');
+  await conf.waitFor();
+  const text = await conf.innerText();
+  assert(text.includes('Quarantine after this move: 300.0 MB') && text.includes('more than the quarantine limit of 1.0 MB'), text);
+  assert(await conf.locator('button.ou-primary').isDisabled(), 'move above the limit allowed');
+  if (shots) await page.screenshot({ path: join(shots, 'openclean-limit-light-1280.png') });
+  await conf.locator('button:has-text("Cancel")').click();
+  assert(existsSync(movie), 'movie untouched');
+  await page.click('button[aria-label="Settings"]');
+  await page.locator('dialog[open] input[aria-label="Quarantine limit"]').fill('');
+  await page.locator('dialog[open] button:has-text("OK")').click();
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
+  assert(JSON.parse(readFileSync(join(data, 'settings.json'), 'utf8')).quarantine_limit === null, 'limit removed');
+  await view('All findings');
+  await page.click('button:has-text("Select recommended")');
+});
+
 async function clearToasts() {
   while (await page.locator('.ou-toast button').count()) await page.locator('.ou-toast button').first().click();
 }
@@ -237,6 +275,7 @@ await check('settings: German, dark theme, Swiss numbers', async () => {
   const t = await page.locator('.oc-items').innerText();
   assert(/2\.0 MB/.test(t) && t.includes('Duplikate'), t.slice(0, 200));
   assert(await page.locator('button:has-text("In Quarantäne verschieben")').count() === 1, 'German toolbar');
+  assert(/Quarantäne [\d.’]+ (B|KB|MB|GB) · [\d.’]+ (B|KB|MB|GB) frei/.test(await page.locator('.ou-statusbar').innerText()), await page.locator('.ou-statusbar').innerText());
 });
 
 for (const [w, h] of [[1280, 720], [1920, 1080], [2560, 1440], [3440, 1440], [3840, 2160]]) {

@@ -80,6 +80,14 @@ async fn purge(ctx: State<'_, Ctx>, batch: String) -> Result<openclean_core::Pur
 }
 
 #[tauri::command]
+fn set_settings(
+    ctx: State<Ctx>,
+    settings: openclean_core::Settings,
+) -> Result<openclean_core::Usage, String> {
+    service::set_settings(&ctx.data, &settings).map_err(err)
+}
+
+#[tauri::command]
 async fn pick_folder<R: Runtime>(app: AppHandle<R>) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
     Ok(app
@@ -113,6 +121,7 @@ pub fn with_commands<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         clean,
         restore,
         purge,
+        set_settings,
         pick_folder,
         reveal_path
     ])

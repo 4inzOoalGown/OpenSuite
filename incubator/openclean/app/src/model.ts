@@ -1,4 +1,4 @@
-import type { Analysis, Category, Item, Options } from './api';
+import type { Analysis, Category, Item, Options, Usage } from './api';
 
 export const GiB = 1024 ** 3;
 export const MiB = 1024 ** 2;
@@ -8,7 +8,29 @@ export function defaultOptions(temp_dirs: string[], cache_dirs: string[]): Optio
 }
 
 export function recommended(a: Analysis): Set<number> {
-  return new Set(a.items.filter((i) => i.recommended === true).map((i) => i.id));
+  const safe = (i: Item) => i.recommended === true && (i.kind === 'os-temp' || i.kind === 'known-cache') && i.category !== 'large' && i.category !== 'duplicate';
+  return new Set(a.items.filter(safe).map((i) => i.id));
+}
+
+export interface Capacity {
+  held: number;
+  after: number;
+  limit: number | null;
+  overLimit: boolean;
+}
+
+export function capacity(u: Usage | null | undefined, adding: number): Capacity | null {
+  if (!u) return null;
+  const after = u.bytes + adding;
+  return { held: u.bytes, after, limit: u.limit, overLimit: u.limit !== null && after > u.limit };
+}
+
+export function parseAmount(text: string, unit: number): number | null | undefined {
+  const s = text.trim().replace(',', '.');
+  if (s === '') return null;
+  const n = Number(s);
+  if (!Number.isFinite(n) || n < 0) return undefined;
+  return Math.round(n * unit);
 }
 
 export interface SelectionInfo {

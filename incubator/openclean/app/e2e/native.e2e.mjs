@@ -1,4 +1,4 @@
-import { mkdtempSync, existsSync, mkdirSync, writeFileSync, utimesSync } from 'node:fs';
+import { mkdtempSync, existsSync, mkdirSync, writeFileSync, utimesSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,7 +26,7 @@ put('Cache/.ssh/id_test', 20, 1);
 const temp = join(dir, 'Temp');
 const cache = join(dir, 'Cache');
 
-const driver = await startDriver({ env: { OPENCLEAN_DATA: join(dir, 'data') } });
+const driver = await startDriver({ port: 4520, env: { OPENCLEAN_DATA: join(dir, 'data') } });
 const s = await openSession(driver, appBin);
 const { check, assert, done } = harness();
 const ENTER = '';
@@ -73,6 +73,25 @@ await check('quarantine moves the selection and restore puts it back', async () 
   await (await s.findText('.oc-batches button', 'Restore')).click();
   await s.findText('.ou-toast', 'Restored: 3', 20000);
   assert(existsSync(join(temp, 'old.log')) && existsSync(join(temp, 'session-1/a.tmp')) && existsSync(join(cache, 'thumbnails/t1.bin')), 'restored');
+});
+
+await check('a quarantine limit is saved through Tauri IPC and blocks a move above it', async () => {
+  await s.findText('.oc-usage', 'Free on the quarantine volume');
+  await (await s.findText('.oc-usage button', 'Change limits')).click();
+  await (await s.find('dialog[open] input[aria-label="Quarantine limit"]')).type('0,0001');
+  await (await s.findText('dialog[open] button', 'OK')).click();
+  await s.findText('.ou-toast', 'Settings saved');
+  const saved = JSON.parse(readFileSync(join(dir, 'data', 'settings.json'), 'utf8'));
+  assert(saved.quarantine_limit === Math.round(0.0001 * 1024 ** 3), JSON.stringify(saved));
+  await (await s.findText('.oc-nav button', 'All findings')).click();
+  await (await s.findText('button', 'Select recommended')).click();
+  await (await s.findText('.ou-toolbar button', 'Move to quarantine')).click();
+  await s.findText('dialog[open].oc-confirm', 'more than the quarantine limit');
+  assert(await s.exec("return document.querySelector('dialog[open].oc-confirm button.ou-primary').disabled"), 'move above the limit allowed');
+  await (await s.findText('dialog[open].oc-confirm button', 'Cancel')).click();
+  for (let i = 0; i < 50 && await s.count('dialog[open].oc-confirm'); i++) await new Promise((r) => setTimeout(r, 100));
+  assert(!(await s.count('dialog[open].oc-confirm')), 'confirmation closed');
+  assert(existsSync(join(temp, 'old.log')) && existsSync(join(cache, 'thumbnails/t1.bin')), 'files untouched');
 });
 
 if (shots && process.env.DISPLAY) screenGrab(join(shots, 'openclean-native-linux-xvfb.png'));

@@ -113,11 +113,16 @@ fn states(c: &Case) -> Vec<String> {
 }
 
 fn crash_clean(point: &str, copy: bool) -> Case {
+    crash_clean_with(point, copy, &[])
+}
+
+fn crash_clean_with(point: &str, copy: bool, extra: &[(&str, &str)]) -> Case {
     let c = setup();
     let mut env = vec![("OPENCLEAN_FAULT", point)];
     if copy {
         env.push(("OPENCLEAN_COPY_ALWAYS", "1"));
     }
+    env.extend_from_slice(extra);
     let o = run(&c.data, &env, &["clean", "1", "--yes"]);
     aborted(&o, point);
     c
@@ -186,6 +191,44 @@ fn interrupted_copy_at_every_step() {
             assert!(h.contains("recover"), "{h}");
         }
         recovers(&c);
+    }
+}
+
+#[test]
+fn interrupted_at_the_identity_check_comparison_and_rollback() {
+    for (point, copy, extra) in [
+        ("after-rename", false, vec![]),
+        ("before-source-removal", true, vec![]),
+        ("mid-rollback", true, vec![("OPENCLEAN_INJECT", "unlink:2")]),
+    ] {
+        let c = crash_clean_with(point, copy, &extra);
+        intact_somewhere_after_recovery(&c, point);
+        assert!(in_quarantine(&c), "{point}");
+        assert!(!c.tmp.join("job").exists(), "{point}");
+        recovers(&c);
+    }
+}
+
+#[test]
+fn a_removal_failure_without_a_crash_puts_everything_back() {
+    let c = setup();
+    let o = run(
+        &c.data,
+        &[
+            ("OPENCLEAN_COPY_ALWAYS", "1"),
+            ("OPENCLEAN_INJECT", "unlink:2"),
+        ],
+        &["clean", "1", "--yes"],
+    );
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(text(&o).contains("put back"), "{}", text(&o));
+    assert!(!in_quarantine(&c));
+    intact_somewhere(&c);
+    for n in 0..3u8 {
+        assert_eq!(
+            fs::read(c.tmp.join("job").join(format!("part{n}.bin"))).unwrap(),
+            vec![n + 1; 40_000]
+        );
     }
 }
 

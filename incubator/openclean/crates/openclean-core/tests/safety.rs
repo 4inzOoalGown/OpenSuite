@@ -407,16 +407,15 @@ fn not_enough_space_for_a_copy_leaves_everything_in_place() {
     let (mut store, a, files) = dupes(t.path());
     store.copy_always = true;
     store.free_space_override = Some(1_000);
-    let r = store
+    let e = store
         .clean(
             &a.id,
             &[item(&a, "two/setup.bin").id],
             &never(),
             &mut |_, _| {},
         )
-        .unwrap();
-    assert_eq!(r.moved, 0);
-    assert!(r.failed[0].reason.contains("free space"), "{r:?}");
+        .unwrap_err();
+    assert!(e.to_string().contains("free space"), "{e}");
     assert!(files.join("two/setup.bin").exists());
     assert!(store.batches().unwrap().is_empty());
 }

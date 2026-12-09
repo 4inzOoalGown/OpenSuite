@@ -1,5 +1,7 @@
 use crate::analyze::{analyze_skipping, default_locations, Analysis, Options};
-use crate::clean::{Batch, CleanReport, HistoryEntry, PurgeReport, RecoveryReport, Store};
+use crate::clean::{
+    Batch, CleanReport, HistoryEntry, PurgeReport, RecoveryReport, Settings, Store, Usage,
+};
 use crate::error::{Error, Result};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -17,6 +19,8 @@ pub struct Status {
     pub history: Vec<HistoryEntry>,
     pub recovered: Option<RecoveryReport>,
     pub quarantine_free: Option<u64>,
+    pub quarantine: Usage,
+    pub settings: Settings,
 }
 
 pub fn status(dir: &Path) -> Result<Status> {
@@ -27,8 +31,11 @@ pub fn status(dir: &Path) -> Result<Status> {
         Err(e) => return Err(e),
     };
     let (temp_dirs, cache_dirs) = default_locations();
+    let quarantine = st.usage()?;
     Ok(Status {
         recovered,
+        settings: st.settings(),
+        quarantine,
         quarantine_free: crate::fsx::free_space(dir).ok(),
         data_dir: dir.display().to_string(),
         temp_dirs,
@@ -70,6 +77,14 @@ pub fn purge(dir: &Path, batch: &str) -> Result<PurgeReport> {
     Store::open(dir)?.purge(batch)
 }
 
+pub fn usage(dir: &Path) -> Result<Usage> {
+    Store::open(dir)?.usage()
+}
+
+pub fn set_settings(dir: &Path, s: &Settings) -> Result<Usage> {
+    Store::open(dir)?.set_settings(s)
+}
+
 fn arg<T: DeserializeOwned>(args: &Value, key: &str) -> Result<T> {
     serde_json::from_value(args.get(key).cloned().unwrap_or(Value::Null))
         .map_err(|e| Error::Invalid(format!("{key}: {e}")))
@@ -104,6 +119,8 @@ pub fn dispatch(
         )?),
         "restore" => json!(restore(dir, &arg::<String>(args, "batch")?)?),
         "purge" => json!(purge(dir, &arg::<String>(args, "batch")?)?),
+        "get_usage" => json!(usage(dir)?),
+        "set_settings" => json!(set_settings(dir, &arg::<Settings>(args, "settings")?)?),
         other => return Err(Error::NotFound(format!("unknown command {other}"))),
     })
 }

@@ -1,15 +1,18 @@
-use crate::analyze::{now, tree_sig, unique_id, Analysis, Category, Item};
+use crate::analyze::{now, tree_sig, unique_id, Analysis, Category, Item, Root};
 use crate::error::{Error, Result};
-use crate::fsx;
+use crate::fsx::{self, fault};
 use crate::protect::protected;
+use crate::tree::{self, Dir, Info, Kind};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
-const MARGIN: u64 = 64 << 20;
+pub const DEFAULT_MARGIN: u64 = 1 << 30;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "kebab-case")]
@@ -54,6 +57,10 @@ pub struct Entry {
     pub links: u64,
     #[serde(default)]
     pub note: String,
+    #[serde(default)]
+    pub file_id: Option<String>,
+    #[serde(default)]
+    pub tree: Option<String>,
 }
 
 impl Entry {
@@ -139,25 +146,47 @@ pub struct HistoryEntry {
     pub failed: u64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Settings {
+    pub quarantine_limit: Option<u64>,
+    pub free_margin: u64,
+}
+
+impl Default for Settings {
+    fn default() -> Settings {
+        Settings {
+            quarantine_limit: None,
+            free_margin: DEFAULT_MARGIN,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Usage {
+    pub path: String,
+    pub batches: u64,
+    pub items: u64,
+    pub bytes: u64,
+    pub attention: u64,
+    pub free: Option<u64>,
+    pub limit: Option<u64>,
+    pub margin: u64,
+}
+
+pub type ProbeFn = dyn Fn(&str, &Path) -> io::Result<()> + Send + Sync;
+
 pub struct Store {
     pub dir: PathBuf,
     #[doc(hidden)]
     pub copy_always: bool,
     #[doc(hidden)]
     pub free_space_override: Option<u64>,
+    #[doc(hidden)]
+    pub probe: Option<Arc<ProbeFn>>,
 }
 
 pub struct Lock(#[allow(dead_code)] fs::File);
-
-#[cfg(feature = "fault-injection")]
-fn fault(point: &str) {
-    if std::env::var("OPENCLEAN_FAULT").as_deref() == Ok(point) {
-        std::process::abort();
-    }
-}
-
-#[cfg(not(feature = "fault-injection"))]
-fn fault(_: &str) {}
 
 fn crosses(e: &io::Error) -> bool {
     e.kind() == io::ErrorKind::CrossesDevices
@@ -167,97 +196,8 @@ fn exists(p: &Path) -> bool {
     fs::symlink_metadata(p).is_ok()
 }
 
-fn copy_tree_verified(src: &Path, dst: &Path, budget: &mut u64) -> io::Result<()> {
-    let m = fs::symlink_metadata(src)?;
-    if fsx::meta(src, &m).reparse {
-        return Err(io::Error::other("contains a link or junction"));
-    }
-    if !m.is_dir() && !m.is_file() {
-        return Err(io::Error::other("contains a special file"));
-    }
-    if !m.is_dir() {
-        let h = fsx::copy_file_hashed(src, dst, budget)?;
-        fault("mid-copy");
-        if fsx::hash_file(dst)? != h {
-            return Err(io::Error::other("the copy does not match the original"));
-        }
-        return Ok(());
-    }
-    fs::create_dir(dst)?;
-    for e in fs::read_dir(src)? {
-        let e = e?;
-        copy_tree_verified(&e.path(), &dst.join(e.file_name()), budget)?;
-    }
-    fsx::sync_dir(dst);
-    Ok(())
-}
-
-fn same_content(a: &Path, b: &Path) -> bool {
-    let (Ok(ma), Ok(mb)) = (fs::symlink_metadata(a), fs::symlink_metadata(b)) else {
-        return false;
-    };
-    if ma.is_dir() != mb.is_dir() {
-        return false;
-    }
-    if !ma.is_dir() {
-        return ma.len() == mb.len()
-            && matches!((fsx::hash_file(a), fsx::hash_file(b)), (Ok(x), Ok(y)) if x == y);
-    }
-    let Ok(files) = fsx::walk_files(a) else {
-        return false;
-    };
-    files.iter().all(|(p, m)| {
-        let Ok(rel) = p.strip_prefix(a) else {
-            return false;
-        };
-        let q = b.join(rel);
-        if m.is_dir() {
-            q.is_dir()
-        } else {
-            same_content(p, &q)
-        }
-    })
-}
-
 fn identical(a: &Path, b: &Path) -> bool {
-    let (Ok(ma), Ok(mb)) = (fs::symlink_metadata(a), fs::symlink_metadata(b)) else {
-        return false;
-    };
-    let (ta, tb) = (ma.file_type(), mb.file_type());
-    if ta.is_symlink() || tb.is_symlink() {
-        return ta.is_symlink()
-            && tb.is_symlink()
-            && matches!((fs::read_link(a), fs::read_link(b)), (Ok(x), Ok(y)) if x == y);
-    }
-    if ta.is_file() && tb.is_file() {
-        return ma.len() == mb.len()
-            && matches!((fsx::hash_file(a), fsx::hash_file(b)), (Ok(x), Ok(y)) if x == y);
-    }
-    if !(ta.is_dir() && tb.is_dir()) {
-        return false;
-    }
-    let names = |p: &Path| -> Option<Vec<std::ffi::OsString>> {
-        let mut v = fs::read_dir(p)
-            .ok()?
-            .map(|e| e.map(|e| e.file_name()))
-            .collect::<io::Result<Vec<_>>>()
-            .ok()?;
-        v.sort();
-        Some(v)
-    };
-    match (names(a), names(b)) {
-        (Some(x), Some(y)) if x == y => x.iter().all(|n| identical(&a.join(n), &b.join(n))),
-        _ => false,
-    }
-}
-
-fn same_file(a: &Path, b: &Path) -> bool {
-    let id = |p: &Path| {
-        fs::symlink_metadata(p)
-            .ok()
-            .and_then(|m| fsx::meta(p, &m).id)
-    };
-    matches!((id(a), id(b)), (Some(x), Some(y)) if x == y)
+    matches!((tree::manifest_at(a), tree::manifest_at(b)), (Ok(x), Ok(y)) if tree::same_content(&x, &y))
 }
 
 fn partial_of(dst: &Path) -> PathBuf {
@@ -278,6 +218,54 @@ fn discard(p: &Path) {
     }
 }
 
+fn volume_of_id(id: &Option<String>) -> Option<u64> {
+    id.as_deref()
+        .and_then(|s| s.split(':').next())
+        .and_then(|v| u64::from_str_radix(v, 16).ok())
+}
+
+#[cfg(feature = "fault-injection")]
+fn env_probe() -> Option<Arc<ProbeFn>> {
+    use std::sync::atomic::AtomicUsize;
+    let spec = std::env::var("OPENCLEAN_INJECT").ok()?;
+    let mut parts = spec.split(':');
+    let point = parts.next()?.to_string();
+    let nth: usize = parts.next()?.parse().ok()?;
+    let busy = parts.next() == Some("busy");
+    let seen = AtomicUsize::new(0);
+    Some(Arc::new(move |p: &str, _: &Path| {
+        if p == point && seen.fetch_add(1, Ordering::SeqCst) + 1 >= nth {
+            return Err(if busy {
+                io::Error::from(io::ErrorKind::ResourceBusy)
+            } else {
+                io::Error::from(io::ErrorKind::PermissionDenied)
+            });
+        }
+        Ok(())
+    }))
+}
+
+#[cfg(not(feature = "fault-injection"))]
+fn env_probe() -> Option<Arc<ProbeFn>> {
+    None
+}
+
+type Anchor = (Dir, OsString, Option<(u64, u64)>);
+
+struct Source {
+    dir: Dir,
+    name: OsString,
+    info: Info,
+    parent_id: Option<(u64, u64)>,
+}
+
+enum Moved {
+    Done,
+    Crosses,
+    Failed(String),
+    Kept(String),
+}
+
 impl Store {
     pub fn open(dir: &Path) -> Result<Store> {
         fs::create_dir_all(dir.join("quarantine"))?;
@@ -286,7 +274,15 @@ impl Store {
             copy_always: cfg!(feature = "fault-injection")
                 && std::env::var_os("OPENCLEAN_COPY_ALWAYS").is_some(),
             free_space_override: None,
+            probe: env_probe(),
         })
+    }
+
+    fn probe(&self, point: &str, path: &Path) -> io::Result<()> {
+        match &self.probe {
+            Some(p) => p(point, path),
+            None => Ok(()),
+        }
     }
 
     pub fn lock(&self) -> Result<Lock> {
@@ -328,6 +324,42 @@ impl Store {
             ));
         }
         Ok(serde_json::from_slice(&fs::read(p)?)?)
+    }
+
+    pub fn settings(&self) -> Settings {
+        fs::read(self.dir.join("settings.json"))
+            .ok()
+            .and_then(|d| serde_json::from_slice(&d).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn set_settings(&self, s: &Settings) -> Result<Usage> {
+        let _lock = self.lock()?;
+        self.write_json(Path::new("settings.json"), s)?;
+        self.usage()
+    }
+
+    pub fn usage(&self) -> Result<Usage> {
+        let s = self.settings();
+        let mut u = Usage {
+            path: self.dir.join("quarantine").display().to_string(),
+            batches: 0,
+            items: 0,
+            bytes: 0,
+            attention: 0,
+            free: self.free_space(),
+            limit: s.quarantine_limit,
+            margin: s.free_margin,
+        };
+        for b in self.batches()? {
+            u.batches += 1;
+            for e in b.entries.iter().filter(|e| e.held()) {
+                u.items += 1;
+                u.bytes = u.bytes.saturating_add(e.size);
+                u.attention += (e.state == State::Attention) as u64;
+            }
+        }
+        Ok(u)
     }
 
     fn log(&self, h: &HistoryEntry) -> Result<()> {
@@ -389,7 +421,26 @@ impl Store {
                 .is_some_and(|(d, q)| q.starts_with(d))
     }
 
-    pub fn check_item(&self, it: &Item) -> std::result::Result<fsx::Meta, String> {
+    fn root_of<'a>(it: &Item, roots: &'a [Root]) -> std::result::Result<&'a Root, String> {
+        roots
+            .iter()
+            .find(|r| r.path == it.location)
+            .ok_or_else(|| "its location is not part of this analysis; analyse again".to_string())
+    }
+
+    fn relative(it: &Item) -> std::result::Result<PathBuf, String> {
+        let rel = Path::new(&it.path)
+            .strip_prefix(&it.location)
+            .map_err(|_| "outside the analysed location".to_string())?;
+        if rel.as_os_str().is_empty()
+            || rel.components().any(|c| !matches!(c, Component::Normal(_)))
+        {
+            return Err("outside the analysed location".into());
+        }
+        Ok(rel.to_path_buf())
+    }
+
+    pub fn check_item(&self, it: &Item, roots: &[Root]) -> std::result::Result<fsx::Meta, String> {
         let src = Path::new(&it.path);
         if self.inside_data(src) {
             return Err("inside OpenClean's own data folder".into());
@@ -397,12 +448,30 @@ impl Store {
         if let Some(why) = protected(src) {
             return Err(format!("protected ({why})"));
         }
+        let root_info = Self::root_of(it, roots)?;
+        let rel = Self::relative(it)?;
         let root = Path::new(&it.location);
-        let rel = src
-            .strip_prefix(root)
-            .map_err(|_| "outside the analysed location".to_string())?;
         let croot = fs::canonicalize(root)
             .map_err(|e| format!("the analysed location is no longer available: {e}"))?;
+        let real = croot.join(&rel);
+        if let Some(why) = protected(&real) {
+            return Err(format!("protected ({why})"));
+        }
+        if self.inside_data(&real) {
+            return Err("inside OpenClean's own data folder".into());
+        }
+        if croot != Path::new(&root_info.real) {
+            return Err(
+                "the analysed location now resolves to another place (it was replaced by a link)"
+                    .into(),
+            );
+        }
+        let root_id = fs::symlink_metadata(&croot)
+            .ok()
+            .and_then(|m| fsx::id_string(fsx::meta(&croot, &m).id));
+        if root_info.id.is_some() && root_id != root_info.id {
+            return Err("the analysed location was replaced since the analysis".into());
+        }
         let parent = src.parent().ok_or("no parent folder")?;
         let cparent = fs::canonicalize(parent).map_err(|e| format!("no longer available: {e}"))?;
         let expected = match rel.parent() {
@@ -414,10 +483,6 @@ impl Store {
                 "the path now resolves outside the analysed location (a folder was replaced by a link)"
                     .into(),
             );
-        }
-        let name = src.file_name().ok_or("no file name")?;
-        if let Some(why) = protected(&cparent.join(name)) {
-            return Err(format!("protected ({why})"));
         }
         let m = fs::symlink_metadata(src).map_err(|e| format!("no longer available: {e}"))?;
         let x = fsx::meta(src, &m);
@@ -449,9 +514,163 @@ impl Store {
         Ok(x)
     }
 
+    fn anchor(&self, it: &Item, root: &Root) -> std::result::Result<Anchor, String> {
+        let rel = Self::relative(it)?;
+        let gone = |e: io::Error| {
+            format!(
+                "the analysed location changed (a folder on the way is now a link or was replaced): {}",
+                fsx::reason(&e)
+            )
+        };
+        let mut d = Dir::open_nofollow(Path::new(&root.real)).map_err(gone)?;
+        let rid = d.info().map_err(gone)?.id;
+        if root.id.is_some() && fsx::id_string(rid) != root.id {
+            return Err("the analysed location was replaced since the analysis".into());
+        }
+        if let Some(p) = rel.parent() {
+            for c in p.components() {
+                d = d.step(c.as_os_str()).map_err(gone)?;
+            }
+        }
+        let pid = d.info().map_err(gone)?.id;
+        let name = rel.file_name().ok_or("no file name")?.to_os_string();
+        Ok((d, name, pid))
+    }
+
+    fn source(&self, it: &Item, root: &Root) -> std::result::Result<Source, String> {
+        let (dir, name, parent_id) = self.anchor(it, root)?;
+        let info = dir
+            .stat(&name)
+            .map_err(|e| format!("no longer available: {}", fsx::reason(&e)))?;
+        match info.kind {
+            Kind::Link => return Err("is now a link or junction".into()),
+            Kind::Other => return Err("is now a special file".into()),
+            Kind::Dir if !it.folder => return Err("changed since the analysis".into()),
+            Kind::File if it.folder => return Err("changed since the analysis".into()),
+            _ => {}
+        }
+        if info.placeholder {
+            return Err("is an online-only file".into());
+        }
+        if it.file_id.is_some() && fsx::id_string(info.id) != it.file_id {
+            return Err("was replaced by another file since the analysis".into());
+        }
+        if !it.folder && (info.size != it.size || info.mtime_ns != it.mtime_ns) {
+            return Err("changed since the analysis".into());
+        }
+        Ok(Source {
+            dir,
+            name,
+            info,
+            parent_id,
+        })
+    }
+
+    fn still_anchored(&self, it: &Item, root: &Root, s: &Source) -> bool {
+        self.anchor(it, root)
+            .is_ok_and(|(_, _, pid)| pid.is_some() && pid == s.parent_id)
+    }
+
     pub fn recover(&self) -> Result<RecoveryReport> {
         let _lock = self.lock()?;
         self.recover_locked()
+    }
+
+    fn copy_verified(&self, stored: &Path, e: &Entry) -> Option<tree::Manifest> {
+        let m = tree::manifest_at(stored).ok()?;
+        let ok = match (&e.tree, &e.sha256) {
+            (Some(d), _) => tree::digest(&m) == *d,
+            (None, Some(h)) if !e.folder => {
+                m.len() == 1 && m.get(Path::new("")).and_then(|n| n.sha256.as_ref()) == Some(h)
+            }
+            _ => false,
+        };
+        ok.then_some(m)
+    }
+
+    fn recover_copied(
+        &self,
+        e: &mut Entry,
+        original: &Path,
+        stored: &Path,
+        rep: &mut RecoveryReport,
+    ) -> bool {
+        match (exists(original), exists(stored)) {
+            (false, true) => {
+                e.state = State::Moved;
+                rep.completed += 1;
+                true
+            }
+            (false, false) => {
+                e.state = State::Attention;
+                e.note = "neither the original nor the quarantine copy exists".into();
+                rep.attention += 1;
+                true
+            }
+            (true, false) => {
+                rep.rolled_back += 1;
+                rep.notes.push(format!(
+                    "{}: the quarantine copy is missing; the original was left in place",
+                    e.original
+                ));
+                false
+            }
+            (true, true) => {
+                let Some(cm) = self.copy_verified(stored, e) else {
+                    e.state = State::Attention;
+                    e.note = "the quarantine copy does not match its record; the original was kept"
+                        .into();
+                    rep.attention += 1;
+                    return true;
+                };
+                let Ok((pd, name)) = tree::split(original) else {
+                    e.state = State::Attention;
+                    e.note = "the original location cannot be opened; both are kept".into();
+                    rep.attention += 1;
+                    return true;
+                };
+                let om = match tree::manifest(&pd, &name) {
+                    Ok(m) if tree::covered(&m, &cm) => m,
+                    _ => {
+                        e.state = State::Attention;
+                        e.note = "the original changed after it was copied; both are kept".into();
+                        rep.attention += 1;
+                        return true;
+                    }
+                };
+                let probe = |p: &str, q: &Path| self.probe(p, q);
+                match tree::remove_verified(&pd, &name, &om, &probe) {
+                    Ok(()) => {
+                        e.state = State::Moved;
+                        rep.completed += 1;
+                        true
+                    }
+                    Err(f) => {
+                        let back = tree::put_back(&pd, &name, &cm, stored).is_ok()
+                            && tree::manifest(&pd, &name)
+                                .is_ok_and(|m| tree::same_content(&m, &cm));
+                        if back {
+                            discard(stored);
+                            rep.rolled_back += 1;
+                            rep.notes.push(format!(
+                                "{}: could not be removed ({}); left in place",
+                                e.original,
+                                fsx::reason(&f.error)
+                            ));
+                            false
+                        } else {
+                            e.state = State::Attention;
+                            e.note = format!(
+                                "the original was only partly removed ({}); the complete copy is in the quarantine",
+                                fsx::reason(&f.error)
+                            );
+                            rep.attention += 1;
+                            true
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fn recover_locked(&self) -> Result<RecoveryReport> {
@@ -482,23 +701,46 @@ impl Store {
                                 rep.notes.push(format!("{}: left in place", e.original));
                                 continue;
                             }
-                            (true, true) if e.method == Method::Copy => {
-                                discard(&stored);
-                                rep.rolled_back += 1;
-                                rep.notes.push(format!("{}: left in place", e.original));
-                                continue;
-                            }
                             (false, true) => {
-                                e.state = State::Moved;
-                                rep.completed += 1;
+                                let id = fs::symlink_metadata(&stored)
+                                    .ok()
+                                    .and_then(|m| fsx::id_string(fsx::meta(&stored, &m).id));
+                                if e.method == Method::Rename
+                                    && e.file_id.is_some()
+                                    && id != e.file_id
+                                {
+                                    e.state = State::Attention;
+                                    e.note = "the object in the quarantine is not the analysed item; check the original location".into();
+                                    rep.attention += 1;
+                                } else {
+                                    e.state = State::Moved;
+                                    rep.completed += 1;
+                                }
                             }
-                            (true, true) if same_file(&original, &stored) => {
+                            (true, true)
+                                if e.method == Method::Copy && identical(&original, &stored) =>
+                            {
                                 discard(&stored);
                                 rep.rolled_back += 1;
                                 rep.notes.push(format!("{}: left in place", e.original));
                                 continue;
                             }
-                            _ => {
+                            (true, true)
+                                if e.method == Method::Rename
+                                    && fs::symlink_metadata(&stored).is_ok_and(|m| m.is_file())
+                                    && same_file(&original, &stored) =>
+                            {
+                                let _ = fs::remove_file(&stored);
+                                rep.rolled_back += 1;
+                                rep.notes.push(format!("{}: left in place", e.original));
+                                continue;
+                            }
+                            (true, true) => {
+                                e.state = State::Attention;
+                                e.note = "interrupted; the original and a different quarantine copy both exist and are kept".into();
+                                rep.attention += 1;
+                            }
+                            (false, false) => {
                                 e.state = State::Attention;
                                 e.note = "interrupted; check the original location".into();
                                 rep.attention += 1;
@@ -506,26 +748,8 @@ impl Store {
                         }
                     }
                     State::Copied => {
-                        if !exists(&original) {
-                            e.state = State::Moved;
-                            rep.completed += 1;
-                        } else if self.remainder_matches(&original, &stored, &e) {
-                            match fsx::remove_tree(&original, &mut |_| {}) {
-                                Ok(()) => {
-                                    e.state = State::Moved;
-                                    rep.completed += 1;
-                                }
-                                Err(err) => {
-                                    e.state = State::Attention;
-                                    e.note = format!("original only partly removed: {err}");
-                                    rep.attention += 1;
-                                }
-                            }
-                        } else {
-                            e.state = State::Attention;
-                            e.note =
-                                "the original changed after it was copied; both are kept".into();
-                            rep.attention += 1;
+                        if !self.recover_copied(&mut e, &original, &stored, &mut rep) {
+                            continue;
                         }
                     }
                     State::Restoring => {
@@ -591,13 +815,6 @@ impl Store {
         Ok(rep)
     }
 
-    fn remainder_matches(&self, original: &Path, stored: &Path, e: &Entry) -> bool {
-        if !e.folder {
-            return e.sha256.is_some() && fsx::hash_file(original).ok() == e.sha256;
-        }
-        same_content(original, stored)
-    }
-
     pub fn clean(
         &self,
         analysis_id: &str,
@@ -638,11 +855,50 @@ impl Store {
                 return Err(Error::Refused(format!("every copy of a duplicate group would be removed ({} files); keep at least one", g.items.len())));
             }
         }
+        let settings = self.settings();
+        let data_volume = fsx::volume_of(&self.dir);
+        let mut free = self.free_space();
+        let total_bytes = wanted
+            .iter()
+            .fold(0u64, |n, i| n.saturating_add(by_id[i].size));
+        if let Some(limit) = settings.quarantine_limit {
+            let held = self.usage()?.bytes;
+            if held.saturating_add(total_bytes) > limit {
+                return Err(Error::Refused(format!(
+                    "the quarantine would hold {} bytes, more than its limit of {} bytes ({} bytes held now); restore or delete older batches, or raise the limit",
+                    held.saturating_add(total_bytes),
+                    limit,
+                    held
+                )));
+            }
+        }
+        let copy_bytes = wanted
+            .iter()
+            .filter(|i| {
+                self.copy_always
+                    || data_volume.is_none()
+                    || volume_of_id(&by_id[i].file_id) != data_volume
+            })
+            .fold(0u64, |n, i| n.saturating_add(by_id[i].size));
+        if copy_bytes > 0 {
+            match free {
+                Some(f) if f >= copy_bytes.saturating_add(settings.free_margin) => {}
+                Some(f) => {
+                    return Err(Error::Refused(format!(
+                        "not enough free space on the quarantine volume: {} bytes must be copied and {} bytes kept free, {} bytes are free",
+                        copy_bytes, settings.free_margin, f
+                    )))
+                }
+                None => {
+                    return Err(Error::Refused(
+                        "free space of the quarantine volume is unknown; items on other volumes cannot be copied".into(),
+                    ))
+                }
+            }
+        }
         let mut rep = CleanReport {
             selected: wanted.len() as u64,
-            selected_bytes: wanted
-                .iter()
-                .fold(0u64, |n, i| n.saturating_add(by_id[i].size)),
+            selected_bytes: total_bytes,
             ..Default::default()
         };
         let mut sha_of: HashMap<u64, String> = HashMap::new();
@@ -655,7 +911,7 @@ impl Store {
                 .iter()
                 .filter(|i| stays(i))
                 .filter(|i| {
-                    self.check_item(by_id[i]).is_ok()
+                    self.check_item(by_id[i], &a.roots).is_ok()
                         && fsx::hash_file(Path::new(&by_id[i].path)).ok().as_ref()
                             == Some(&g.sha256)
                 })
@@ -678,8 +934,6 @@ impl Store {
                 }
             }
         }
-        let data_volume = fsx::volume_of(&self.dir);
-        let mut free = self.free_space();
         let id = loop {
             let id = unique_id();
             match fs::create_dir(self.dir.join("quarantine").join(&id)) {
@@ -712,7 +966,7 @@ impl Store {
                 path: it.path.clone(),
                 reason,
             };
-            let x = match self.check_item(it) {
+            let x = match self.check_item(it, &a.roots) {
                 Ok(x) => x,
                 Err(why) => {
                     rep.failed.push(fail(why));
@@ -728,31 +982,39 @@ impl Store {
             let other_volume =
                 self.copy_always || x.id.map(|(v, _)| v) != data_volume || data_volume.is_none();
             if other_volume {
-                let need = it.size.saturating_add(MARGIN);
-                match free {
-                    Some(f) if f >= need => free = Some(f - it.size),
-                    Some(f) => {
-                        rep.failed.push(fail(format!(
-                            "not enough free space for the quarantine copy (needs {} bytes, {} free)",
-                            need, f
-                        )));
-                        continue;
-                    }
-                    None => {
-                        rep.failed.push(fail(
-                            "free space of the quarantine volume is unknown".into(),
-                        ));
-                        continue;
-                    }
+                if let Err(why) = Self::reserve(&mut free, it.size, settings.free_margin) {
+                    rep.failed.push(fail(why));
+                    continue;
                 }
             }
+            let root = match Self::root_of(it, &a.roots) {
+                Ok(r) => r,
+                Err(why) => {
+                    rep.failed.push(fail(why));
+                    continue;
+                }
+            };
+            let source = match self.source(it, root) {
+                Ok(s) => s,
+                Err(why) => {
+                    rep.failed.push(fail(why));
+                    continue;
+                }
+            };
             let slot = bdir.join("files").join(n.to_string());
-            fs::create_dir(&slot)?;
-            let name = src
-                .file_name()
-                .map(|n| n.to_os_string())
-                .unwrap_or_default();
-            let dst = slot.join(name);
+            let slot_dir = match fs::create_dir(&slot).and_then(|_| Dir::open(&slot)) {
+                Ok(d) => d,
+                Err(e) => {
+                    discard(&slot);
+                    rep.failed.push(fail(format!(
+                        "the quarantine folder cannot be written: {}",
+                        fsx::reason(&e)
+                    )));
+                    continue;
+                }
+            };
+            let dname = source.name.clone();
+            let dst = slot.join(&dname);
             batch.entries.push(Entry {
                 original: it.path.clone(),
                 stored: dst
@@ -773,25 +1035,34 @@ impl Store {
                 sha256: sha_of.get(iid).cloned(),
                 links: it.links,
                 note: String::new(),
+                file_id: fsx::id_string(source.info.id),
+                tree: None,
             });
             self.save_batch(&batch)?;
             fault("after-pending");
             let k = batch.entries.len() - 1;
+            let anchored = || self.still_anchored(it, root, &source);
             let result = if batch.entries[k].method == Method::Rename {
-                match fsx::rename_noreplace(&src, &dst) {
-                    Err(e) if crosses(&e) => {
-                        batch.entries[k].method = Method::Copy;
-                        self.save_batch(&batch)?;
-                        self.copy_in(&mut batch, k, it, &src, &dst)
+                match self.move_in(&source, &slot_dir, &dname, &anchored) {
+                    Moved::Done => Ok(()),
+                    Moved::Failed(why) => Err(why),
+                    Moved::Kept(note) => {
+                        batch.entries[k].state = State::Attention;
+                        batch.entries[k].note = note.clone();
+                        Err(note)
                     }
-                    Err(e) => Err(e.to_string()),
-                    Ok(()) => {
-                        fsx::sync_dir(&slot);
-                        Ok(())
-                    }
+                    Moved::Crosses => match Self::reserve(&mut free, it.size, settings.free_margin)
+                    {
+                        Err(why) => Err(why),
+                        Ok(()) => {
+                            batch.entries[k].method = Method::Copy;
+                            self.save_batch(&batch)?;
+                            self.copy_in(&mut batch, k, it, &a.roots, &source, &dst, &anchored)
+                        }
+                    },
                 }
             } else {
-                self.copy_in(&mut batch, k, it, &src, &dst)
+                self.copy_in(&mut batch, k, it, &a.roots, &source, &dst, &anchored)
             };
             match result {
                 Ok(()) => {
@@ -838,59 +1109,153 @@ impl Store {
         Ok(rep)
     }
 
+    fn reserve(free: &mut Option<u64>, size: u64, margin: u64) -> std::result::Result<(), String> {
+        let need = size.saturating_add(margin);
+        match *free {
+            Some(f) if f >= need => {
+                *free = Some(f - size);
+                Ok(())
+            }
+            Some(f) => Err(format!(
+                "not enough free space for the quarantine copy (needs {need} bytes including the free-space margin, {f} free)"
+            )),
+            None => Err("free space of the quarantine volume is unknown".into()),
+        }
+    }
+
+    fn move_in(&self, s: &Source, slot: &Dir, dname: &OsStr, anchored: &dyn Fn() -> bool) -> Moved {
+        let at = s.dir.path().join(&s.name);
+        if let Err(e) = self.probe("before-rename", &at) {
+            return Moved::Failed(fsx::reason(&e));
+        }
+        match s.dir.stat(&s.name) {
+            Ok(now) if now.unchanged(&s.info) => {}
+            _ => return Moved::Failed("changed just before it was moved; left in place".into()),
+        }
+        let r = fsx::retry(|| {
+            self.probe("rename", &at)?;
+            s.dir.rename(&s.name, slot, dname)
+        });
+        match r {
+            Err(e) if crosses(&e) => return Moved::Crosses,
+            Err(e) => return Moved::Failed(format!("{}; left in place", fsx::reason(&e))),
+            Ok(()) => {}
+        }
+        fault("after-rename");
+        let _ = self.probe("after-rename", &at);
+        let same = slot.stat(dname).is_ok_and(|i| i.same_object(&s.info));
+        if same && anchored() {
+            fsx::sync_dir(slot.path());
+            return Moved::Done;
+        }
+        match fsx::retry(|| slot.rename(dname, &s.dir, &s.name)) {
+            Ok(()) => Moved::Failed(
+                "it or its folder was replaced while it was being moved; what was moved was put back"
+                    .into(),
+            ),
+            Err(e) => Moved::Kept(format!(
+                "it or its folder was replaced while it was being moved and what was moved could not be put back ({}); it is kept in the quarantine",
+                fsx::reason(&e)
+            )),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn copy_in(
         &self,
         batch: &mut Batch,
         k: usize,
         it: &Item,
-        src: &Path,
+        roots: &[Root],
+        s: &Source,
         dst: &Path,
+        anchored: &dyn Fn() -> bool,
     ) -> std::result::Result<(), String> {
         let partial = partial_of(dst);
-        if let Err(e) = copy_tree_verified(src, &partial, &mut it.size.clone()) {
+        let probe = |p: &str, q: &Path| self.probe(p, q);
+        let cm = match tree::copy_out(&s.dir, &s.name, &partial, &mut it.size.clone(), &probe) {
+            Ok(m) => m,
+            Err(e) => {
+                discard(&partial);
+                return Err(format!("copy failed: {}; left in place", fsx::reason(&e)));
+            }
+        };
+        if let Err(e) = fsx::retry(|| {
+            self.probe("partial-rename", &partial)?;
+            fsx::rename_noreplace(&partial, dst)
+        }) {
             discard(&partial);
-            return Err(format!("copy failed: {e}"));
-        }
-        if let Err(e) = fsx::rename_noreplace(&partial, dst) {
-            discard(&partial);
-            return Err(format!("copy failed: {e}"));
+            return Err(format!("copy failed: {}; left in place", fsx::reason(&e)));
         }
         if let Some(p) = dst.parent() {
             fsx::sync_dir(p);
         }
         if !it.folder && batch.entries[k].sha256.is_none() {
-            batch.entries[k].sha256 = fsx::hash_file(dst).ok();
+            batch.entries[k].sha256 = cm.get(Path::new("")).and_then(|n| n.sha256.clone());
         }
+        batch.entries[k].tree = Some(tree::digest(&cm));
         batch.entries[k].state = State::Copied;
         self.save_batch(batch).map_err(|e| e.to_string())?;
         fault("after-copied");
-        if let Err(why) = self.check_item(it) {
+        let at = s.dir.path().join(&s.name);
+        let _ = self.probe("after-copied", &at);
+        if let Err(why) = self.check_item(it, roots) {
             discard(dst);
             return Err(format!(
                 "changed while it was copied ({why}); left in place"
             ));
         }
-        let mut first = true;
-        if let Err(e) = fsx::remove_tree(src, &mut |_| {
-            if first {
-                first = false;
-                fault("mid-source-removal");
+        let same = match tree::manifest(&s.dir, &s.name) {
+            Ok(sm) => {
+                let ok = tree::same_content(&sm, &cm)
+                    && sm
+                        .get(Path::new(""))
+                        .is_some_and(|n| n.info.same_object(&s.info))
+                    && anchored();
+                ok.then_some(sm)
             }
-        }) {
-            if exists(src) && self.check_item(it).is_ok() {
-                discard(dst);
-                return Err(format!("could not be removed: {e}; left in place"));
-            }
-            batch.entries[k].state = State::Attention;
-            batch.entries[k].note = format!(
-                "the original was only partly removed ({e}); the complete copy is in the quarantine"
+            Err(_) => None,
+        };
+        let Some(sm) = same else {
+            discard(dst);
+            return Err(
+                "changed while it was copied: the original no longer matches the copy file by file; left in place"
+                    .into(),
             );
-            return Err(batch.entries[k].note.clone());
+        };
+        fault("before-source-removal");
+        let _ = self.probe("before-source-removal", &at);
+        match tree::remove_verified(&s.dir, &s.name, &sm, &probe) {
+            Ok(()) => {
+                fsx::sync_dir(s.dir.path());
+                Ok(())
+            }
+            Err(f) if f.removed == 0 => {
+                discard(dst);
+                Err(format!(
+                    "could not be removed: {}; left in place",
+                    fsx::reason(&f.error)
+                ))
+            }
+            Err(f) => {
+                let back = tree::put_back(&s.dir, &s.name, &sm, dst).is_ok()
+                    && tree::manifest(&s.dir, &s.name).is_ok_and(|m| tree::same_content(&m, &cm));
+                if back {
+                    discard(dst);
+                    Err(format!(
+                        "could not be removed completely: {}; the removed part was put back from the verified copy and the item was left in place",
+                        fsx::reason(&f.error)
+                    ))
+                } else {
+                    batch.entries[k].state = State::Attention;
+                    batch.entries[k].note = format!(
+                        "the original was only partly removed ({}) and could not be put back completely; the complete copy is in the quarantine",
+                        fsx::reason(&f.error)
+                    );
+                    Err(batch.entries[k].note.clone())
+                }
+            }
         }
-        if let Some(p) = src.parent() {
-            fsx::sync_dir(p);
-        }
-        Ok(())
     }
 
     pub fn restore(&self, id: &str) -> Result<CleanReport> {
@@ -926,7 +1291,13 @@ impl Store {
                 continue;
             }
             if let Some(parent) = dst.parent() {
-                fs::create_dir_all(parent)?;
+                if let Err(err) = fs::create_dir_all(parent) {
+                    rep.failed.push(Failure {
+                        path: e.original.clone(),
+                        reason: fsx::reason(&err),
+                    });
+                    continue;
+                }
             }
             let previous = b.entries[n].state;
             b.entries[n].state = State::Restoring;
@@ -934,19 +1305,31 @@ impl Store {
             let mut outcome = if self.copy_always {
                 Err(io::Error::from(io::ErrorKind::CrossesDevices))
             } else {
-                fsx::rename_noreplace(&stored, &dst)
+                fsx::retry(|| {
+                    self.probe("restore-rename", &stored)?;
+                    fsx::rename_noreplace(&stored, &dst)
+                })
             };
             if matches!(&outcome, Err(e) if crosses(e)) {
                 let partial = restore_partial(&dst, id, n);
                 discard(&partial);
-                outcome = copy_tree_verified(&stored, &partial, &mut b.entries[n].size.clone())
-                    .and_then(|_| fsx::rename_noreplace(&partial, &dst))
+                let probe = |p: &str, q: &Path| self.probe(p, q);
+                outcome = tree::split(&stored)
+                    .and_then(|(d, name)| {
+                        tree::copy_out(&d, &name, &partial, &mut b.entries[n].size.clone(), &probe)
+                    })
+                    .and_then(|_| fsx::retry(|| fsx::rename_noreplace(&partial, &dst)))
                     .inspect_err(|_| discard(&partial));
                 if outcome.is_ok() {
                     b.entries[n].method = Method::Copy;
                     self.save_batch(&b)?;
                     fault("restore-after-copy");
-                    outcome = fsx::remove_tree(&stored, &mut |_| {});
+                    if let Err(err) = fsx::remove_tree(&stored, &mut |_| {}) {
+                        b.entries[n].note = format!(
+                            "restored; the quarantine copy could not be removed completely ({})",
+                            fsx::reason(&err)
+                        );
+                    }
                 }
             }
             match outcome {
@@ -954,7 +1337,9 @@ impl Store {
                     fault("restore-after-rename");
                     b.entries[n].state = State::Restored;
                     b.entries[n].restored = true;
-                    b.entries[n].note.clear();
+                    if !b.entries[n].note.starts_with("restored;") {
+                        b.entries[n].note.clear();
+                    }
                     rep.moved += 1;
                     rep.bytes = rep.bytes.saturating_add(b.entries[n].size);
                 }
@@ -965,7 +1350,7 @@ impl Store {
                     } else {
                         rep.failed.push(Failure {
                             path: b.entries[n].original.clone(),
-                            reason: err.to_string(),
+                            reason: fsx::reason(&err),
                         });
                     }
                 }
@@ -973,7 +1358,7 @@ impl Store {
             self.save_batch(&b)?;
         }
         if b.entries.iter().all(|e| !e.held()) {
-            fs::remove_dir_all(self.dir.join("quarantine").join(id))?;
+            let _ = fs::remove_dir_all(self.dir.join("quarantine").join(id));
         }
         self.log(&HistoryEntry {
             at: now(),
@@ -1011,4 +1396,13 @@ impl Store {
         })?;
         Ok(rep)
     }
+}
+
+fn same_file(a: &Path, b: &Path) -> bool {
+    let id = |p: &Path| {
+        fs::symlink_metadata(p)
+            .ok()
+            .and_then(|m| fsx::meta(p, &m).id)
+    };
+    matches!((id(a), id(b)), (Some(x), Some(y)) if x == y)
 }
