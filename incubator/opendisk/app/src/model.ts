@@ -1,4 +1,4 @@
-import type { Avail, Device, DeviceSnapshot, Partition, SmartAttribute, Snapshot } from './api';
+import type { Avail, Device, DeviceSnapshot, Health, Partition, SmartAttribute, Snapshot } from './api';
 
 export function val<T>(a: Avail<T> | undefined): T | null {
   return a && a.state === 'available' ? a.value : null;
@@ -125,9 +125,34 @@ export function range(points: Point[]): [number, number] | null {
   return lo === hi ? [lo - 1, hi + 1] : [lo, hi];
 }
 
-export function reportName(format: 'json' | 'text' | 'html', at: Date = new Date()): string {
+export function reportName(format: 'json' | 'csv' | 'text' | 'html', at: Date = new Date()): string {
   const stamp = at.toISOString().slice(0, 19).replace(/[:T]/g, '-');
   return `opendisk-report-${stamp}.${format === 'text' ? 'txt' : format}`;
 }
 
-export const MIME = { json: 'application/json', text: 'text/plain', html: 'text/html' } as const;
+export const MIME = { json: 'application/json', csv: 'text/csv', text: 'text/plain', html: 'text/html' } as const;
+
+export type Attention = 'bad' | 'warn' | 'ok' | 'unknown';
+
+export function attention(h: Health): Attention {
+  const st = val(h.reported_status)?.status;
+  const cw = val(h.nvme.critical_warning);
+  const media = val(h.nvme.media_errors);
+  const unc = [val(h.errors.read_uncorrected), val(h.errors.write_uncorrected)].filter((x): x is number => x !== null);
+  const failing = (val(h.smart) ?? []).some((a) => smartState(a) === 'failing');
+  if (st === 'failed' || st === 'unhealthy' || (cw !== null && cw > 0) || failing) return 'bad';
+  if (st === 'warning' || (media !== null && media > 0) || unc.some((x) => x > 0)) return 'warn';
+  if (st === 'passed' || st === 'healthy') return 'ok';
+  return 'unknown';
+}
+
+export interface SensorRow { device: Device; label: string; current: number; origin: string; location: string; primary: boolean }
+
+export function sensorRows(devices: Device[]): SensorRow[] {
+  return devices.flatMap((d) => d.health.sensors.map((s, i) => ({ device: d, label: s.label, current: s.current_c, origin: s.origin, location: s.location, primary: i === 0 })));
+}
+
+export function matches(q: string, ...fields: (string | null | undefined)[]): boolean {
+  const n = q.trim().toLowerCase();
+  return !n || fields.some((f) => f && f.toLowerCase().includes(n));
+}

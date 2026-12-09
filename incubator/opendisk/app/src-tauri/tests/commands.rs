@@ -101,6 +101,7 @@ fn reports_are_exported_in_every_format() {
         ("json", "json", "\"devices\""),
         ("text", "txt", "OpenDisk report"),
         ("html", "html", "<h1>OpenDisk report</h1>"),
+        ("csv", "csv", "source,collected_utc,device"),
     ] {
         let p = call(&fx.win, "export_report", json!({ "format": f })).unwrap();
         let p = p.as_str().unwrap();

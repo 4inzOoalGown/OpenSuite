@@ -228,6 +228,13 @@ pub struct NvmeLog {
     pub unsafe_shutdowns: u64,
     pub media_errors: u64,
     pub error_log_entries: u64,
+    pub warning_temp_minutes: u64,
+    pub critical_temp_minutes: u64,
+    pub sensors: Vec<(u8, f64)>,
+}
+
+pub fn kelvin_to_c(k: u16) -> f64 {
+    ((k as f64 - 273.15) * 10.0).round() / 10.0
 }
 
 pub fn nvme_health_log(b: &[u8]) -> R<NvmeLog> {
@@ -241,7 +248,7 @@ pub fn nvme_health_log(b: &[u8]) -> R<NvmeLog> {
     let units = |o: usize| sat(u128le(b, o).saturating_mul(512_000));
     Ok(NvmeLog {
         critical_warning: b[0],
-        temperature_c: (kelvin > 0).then(|| ((kelvin as f64 - 273.15) * 10.0).round() / 10.0),
+        temperature_c: (kelvin > 0).then(|| kelvin_to_c(kelvin)),
         available_spare: pct(b[3]),
         available_spare_threshold: pct(b[4]),
         percentage_used: b[5],
@@ -252,6 +259,14 @@ pub fn nvme_health_log(b: &[u8]) -> R<NvmeLog> {
         unsafe_shutdowns: sat(u128le(b, 144)),
         media_errors: sat(u128le(b, 160)),
         error_log_entries: sat(u128le(b, 176)),
+        warning_temp_minutes: u32le(b, 192) as u64,
+        critical_temp_minutes: u32le(b, 196) as u64,
+        sensors: (0..8u8)
+            .filter_map(|i| {
+                let k = u16le(b, 200 + 2 * i as usize);
+                (k > 0).then(|| (i + 1, kelvin_to_c(k)))
+            })
+            .collect(),
     })
 }
 

@@ -1,6 +1,8 @@
 use crate::parse::{self, LayoutEntry};
-use crate::{build_health, fail, Avail, Device, Fail, HealthInput, Partition};
+use crate::storage_wmi::{self, PhysicalDisk, Query, Reliability};
+use crate::{build_health, fail, Avail, Device, Fail, HealthInput, Partition, SourceRead};
 use std::mem::{offset_of, size_of};
+use std::time::Duration;
 use windows::core::{Error, HRESULT, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Storage::FileSystem::{
@@ -238,6 +240,34 @@ fn device(n: u32, h: &Handle, path: &str) -> Device {
     } else {
         Err(fail("not_nvme", "not an NVMe device"))
     };
+    let mut sources = vec![
+        SourceRead::new(
+            "ioctl_storage",
+            format!("{path}: IOCTL_STORAGE_QUERY_PROPERTY StorageDeviceProperty"),
+            &desc,
+            |_| "read".into(),
+        ),
+        SourceRead::new(
+            "ioctl_temperature",
+            format!("{path}: IOCTL_STORAGE_QUERY_PROPERTY StorageDeviceTemperatureProperty"),
+            &temps,
+            |_| "read".into(),
+        ),
+        SourceRead::new(
+            "ioctl_layout",
+            format!("{path}: IOCTL_DISK_GET_DRIVE_LAYOUT_EX"),
+            &layout,
+            |l| format!("{} partitions", l.entries.len()),
+        ),
+    ];
+    if bus == 17 {
+        sources.push(SourceRead::new(
+            crate::NVME_LOG,
+            format!("{path}: IOCTL_STORAGE_QUERY_PROPERTY StorageDeviceProtocolSpecificProperty, NVMe log page 02h"),
+            &nvme,
+            |_| "read".into(),
+        ));
+    }
     let smart = if bus == 17 {
         Err(fail(
             "not_ata",
@@ -276,14 +306,93 @@ fn device(n: u32, h: &Handle, path: &str) -> Device {
         partition_style: style,
         partitions,
         mounts: vec![],
+        state: Avail::coded("not_reported", "not read on Windows"),
         health: build_health(HealthInput {
             sensor: t(|v| v.current),
             warning: t(|v| v.warning),
             critical: t(|v| v.critical),
+            sensor_origin: "ioctl_temperature",
             nvme,
             smart,
         }),
+        sources,
     }
+}
+
+fn wmi_fail(e: wmi::WMIError, what: &str) -> Fail {
+    match e {
+        wmi::WMIError::HResultError { hres } => storage_wmi::hresult_fail(hres, what),
+        other => fail("os_error", format!("{what}: {other}")),
+    }
+}
+
+fn wql(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+fn query_wmi() -> Query {
+    let con = match wmi::WMIConnection::with_namespace_path(storage_wmi::NAMESPACE) {
+        Ok(c) => c,
+        Err(e) => {
+            let f = wmi_fail(e, "WMI Storage Management");
+            return Query {
+                disks: Err(f.clone()),
+                reliability: Err(f),
+            };
+        }
+    };
+    let disks: Result<Vec<PhysicalDisk>, Fail> = con
+        .raw_query("SELECT ObjectId, DeviceId, FriendlyName, SerialNumber, MediaType, BusType, HealthStatus, OperationalStatus, Size, FirmwareVersion FROM MSFT_PhysicalDisk")
+        .map_err(|e| wmi_fail(e, "MSFT_PhysicalDisk"));
+    let reliability = disks.clone().map(|list| {
+        list.iter()
+            .filter_map(|d| Some((d.device_id.clone()?, d.object_id.clone()?)))
+            .map(|(id, obj)| {
+                let q = format!(
+                    "ASSOCIATORS OF {{MSFT_PhysicalDisk.ObjectId=\"{}\"}} WHERE AssocClass = MSFT_PhysicalDiskToStorageReliabilityCounter",
+                    wql(&obj)
+                );
+                let r = con
+                    .raw_query::<Reliability>(q)
+                    .map_err(|e| wmi_fail(e, "MSFT_StorageReliabilityCounter"))
+                    .and_then(|l| {
+                        l.into_iter().next().ok_or_else(|| {
+                            fail(
+                                "not_reported",
+                                "Windows returned no reliability counter for this drive",
+                            )
+                        })
+                    });
+                (id, r)
+            })
+            .collect()
+    });
+    Query { disks, reliability }
+}
+
+pub fn storage_query(timeout: Duration) -> Query {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let spawned = std::thread::Builder::new()
+        .name("opendisk-wmi".into())
+        .spawn(move || {
+            let _ = tx.send(query_wmi());
+        });
+    let late = |what: String| {
+        let f = fail("timeout", what);
+        Query {
+            disks: Err(f.clone()),
+            reliability: Err(f),
+        }
+    };
+    if let Err(e) = spawned {
+        return late(format!("WMI query thread could not start: {e}"));
+    }
+    rx.recv_timeout(timeout).unwrap_or_else(|_| {
+        late(format!(
+            "WMI Storage Management did not answer within {} s",
+            timeout.as_secs()
+        ))
+    })
 }
 
 pub fn devices() -> Vec<Device> {
@@ -291,10 +400,19 @@ pub fn devices() -> Vec<Device> {
     for n in 0..64u32 {
         let path = format!("\\\\.\\PhysicalDrive{n}");
         if let Ok(h) = open(&path, 0) {
-            out.push(device(n, &h, &path));
+            out.push((n, device(n, &h, &path)));
         }
     }
-    out
+    if out.is_empty() {
+        return vec![];
+    }
+    let q = storage_query(Duration::from_secs(20));
+    out.into_iter()
+        .map(|(n, mut d)| {
+            storage_wmi::apply(&mut d, &n.to_string(), &q);
+            d
+        })
+        .collect()
 }
 
 pub fn volume_extent(mount: &str) -> Option<(String, u64)> {

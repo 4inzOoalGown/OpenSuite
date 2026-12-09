@@ -1,5 +1,8 @@
-import { mkdirSync, writeFileSync, symlinkSync } from 'node:fs';
+import { mkdirSync, writeFileSync, symlinkSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const recorded = (name) => readFileSync(fileURLToPath(new URL(`../../crates/opendisk-core/tests/fixtures/${name}`, import.meta.url)));
 
 export function makeFixture(dir) {
   const sys = join(dir, 'sysfs');
@@ -54,13 +57,20 @@ export function makeFixture(dir) {
     put(`udev/b${devno}`, Object.entries(udev).map(([k, v]) => `E:${k}=${v}`).join('\n'));
   };
 
-  disk('nvme0n1', '259:0', 1953525168, { 'queue/rotational': '0', 'queue/logical_block_size': '512', removable: '0', ro: '0', 'device/model': 'Fixture NVMe SSD 1TB', 'device/serial': 'FX-NVME-0001', 'device/firmware_rev': '4B2QJXD7', 'device/nvme0/hwmon/hwmon2/temp1_input': '41850' });
+  disk('nvme0n1', '259:0', 1953525168, { 'queue/rotational': '0', 'queue/logical_block_size': '512', removable: '0', ro: '0', 'device/model': 'Fixture NVMe SSD 1TB', 'device/serial': 'FX-NVME-0001', 'device/firmware_rev': '4B2QJXD7', 'device/nvme0/hwmon/hwmon2/temp1_input': '41850',
+    'device/nvme0/hwmon/hwmon2/name': 'nvme', 'device/nvme0/hwmon/hwmon2/temp1_label': 'Composite', 'device/nvme0/hwmon/hwmon2/temp1_max': '82000', 'device/nvme0/hwmon/hwmon2/temp1_crit': '85000',
+    'device/nvme0/hwmon/hwmon2/temp2_input': '49000', 'device/nvme0/hwmon/hwmon2/temp2_label': 'Sensor 1' });
   put('udev/b259:0', 'E:ID_PART_TABLE_TYPE=gpt');
   partition('nvme0n1', 'nvme0n1p1', 1, '259:1', 2048, 532480, { ID_PART_ENTRY_TYPE: EFI, ID_PART_ENTRY_NAME: 'EFI\\x20system\\x20partition', ID_FS_TYPE: 'vfat' });
   partition('nvme0n1', 'nvme0n1p2', 2, '259:2', 534528, 32768, { ID_PART_ENTRY_TYPE: MSR, ID_PART_ENTRY_NAME: 'Microsoft\\x20reserved\\x20partition' });
   partition('nvme0n1', 'nvme0n1p3', 3, '259:3', 567296, 1000000000, { ID_PART_ENTRY_TYPE: BASIC, ID_PART_ENTRY_NAME: 'Basic\\x20data\\x20partition', ID_FS_TYPE: 'ntfs' });
   partition('nvme0n1', 'nvme0n1p4', 4, '259:4', 1100000000, 850000000, { ID_PART_ENTRY_TYPE: LINUX, ID_PART_ENTRY_NAME: 'root', ID_FS_TYPE: 'ext4' });
   put('raw/nvme0n1/nvme-smart-log.bin', nvmeLog());
+
+  disk('nvme1n1', '259:5', 3907029168, { 'queue/rotational': '0', 'queue/logical_block_size': '512', removable: '0', ro: '0', 'device/model': 'Fixture NVMe 2TB', 'device/serial': 'FX-SC-NVME-0002' });
+  put('raw/nvme1n1/smartctl.json', recorded('fixture-smartctl-nvme-synthetic.json'));
+  disk('sdc', '8:32', 976773168, { 'queue/rotational': '0', 'queue/logical_block_size': '512', removable: '0', ro: '0', 'device/model': 'Fixture SATA SSD 500GB', 'device/state': 'running', 'device/ioerr_cnt': '0x0' });
+  put('raw/sdc/smartctl.json', recorded('fixture-smartctl-permission-denied-synthetic.json'));
 
   disk('sda', '8:0', 7814037168, { 'queue/rotational': '1', 'queue/logical_block_size': '512', removable: '0', ro: '0' });
   put('udev/b8:0', 'E:ID_PART_TABLE_TYPE=gpt');
@@ -75,7 +85,7 @@ export function makeFixture(dir) {
 
   const ATA = 'devices/pci0000:00/0000:00:17.0/ata1/host0/target0:0:0/0:0:0:0';
   const USB = 'devices/pci0000:00/0000:00:14.0/usb2/2-1/2-1:1.0/host6/target6:0:0/6:0:0:0';
-  for (const [target, k, v] of [[ATA, 'model', 'Fixture HDD 4TB'], [ATA, 'vendor', 'ATA'], [ATA, 'rev', 'SC60'], [ATA, 'serial', 'FX-HDD-0002'], [USB, 'model', 'Fixture USB Flash'], [USB, 'vendor', 'Generic']]) put(`${target}/${k}`, v);
+  for (const [target, k, v] of [[ATA, 'model', 'Fixture HDD 4TB'], [ATA, 'vendor', 'ATA'], [ATA, 'rev', 'SC60'], [ATA, 'serial', 'FX-HDD-0002'], [ATA, 'state', 'running'], [ATA, 'ioerr_cnt', '0x3'], [USB, 'model', 'Fixture USB Flash'], [USB, 'vendor', 'Generic']]) put(`${target}/${k}`, v);
   symlinkSync(join(sys, ATA), join(sys, 'block/sda/device'));
   symlinkSync(join(sys, USB), join(sys, 'block/sdb/device'));
 

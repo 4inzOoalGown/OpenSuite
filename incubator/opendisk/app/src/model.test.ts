@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Avail, Device, Partition, SmartAttribute, Snapshot } from './api';
-import { criticalWarnings, deviceKey, formatBytes, formatTime, linePath, mediaKind, range, reportName, segments, series, smartState, unallocated, val } from './model';
+import type { Avail, Device, Health, Partition, SmartAttribute, Snapshot } from './api';
+import { attention, criticalWarnings, deviceKey, matches, sensorRows, formatBytes, formatTime, linePath, mediaKind, range, reportName, segments, series, smartState, unallocated, val } from './model';
 
 const na = <T,>(reason = 'x', code?: string): Avail<T> => ({ state: 'unavailable', reason, code });
 const ok = <T,>(value: T): Avail<T> => ({ state: 'available', value });
@@ -10,13 +10,18 @@ const part = (n: number, start: number, size: number): Partition => ({
   name: `p${n}`, number: ok(n), start, size, type_id: na(), kind: na(), label: na(), file_system: na(), mount: na('not mounted', 'not_mounted'), used: na(), free: na(),
 });
 
+const health = (extra: Partial<Health> = {}): Health => ({
+  temperature_c: na(), warning_temperature_c: na(), critical_temperature_c: na(), max_temperature_c: na(), sensors: [], power_on_hours: na(), power_cycles: na(), smart: na(),
+  wear_percent: na(), reported_status: na(), origins: {},
+  errors: { read_total: na(), read_corrected: na(), read_uncorrected: na(), write_total: na(), write_corrected: na(), write_uncorrected: na(), logged_errors: na(), kernel_io_errors: na() },
+  nvme: { critical_warning: na(), warning_temp_minutes: na(), critical_temp_minutes: na(), available_spare: na(), available_spare_threshold: na(), percentage_used: na(), media_errors: na(), data_read_bytes: na(), data_written_bytes: na(), unsafe_shutdowns: na(), error_log_entries: na() },
+  ...extra,
+});
+
 const dev = (extra: Partial<Device> = {}): Device => ({
   name: 'nvme0n1', size: 1000 * MB, model: ok('Example'), vendor: na(), serial: ok('S1'), firmware: na(), transport: ok('nvme'), rotational: ok(false),
-  removable: false, read_only: false, sector_size: ok(512), partition_style: ok('gpt'), partitions: [], mounts: [],
-  health: {
-    temperature_c: na(), warning_temperature_c: na(), critical_temperature_c: na(), power_on_hours: na(), power_cycles: na(), smart: na(),
-    nvme: { critical_warning: na(), available_spare: na(), available_spare_threshold: na(), percentage_used: na(), media_errors: na(), data_read_bytes: na(), data_written_bytes: na(), unsafe_shutdowns: na(), error_log_entries: na() },
-  },
+  removable: false, read_only: false, sector_size: ok(512), partition_style: ok('gpt'), partitions: [], mounts: [], state: na(), sources: [],
+  health: health(),
   ...extra,
 });
 
@@ -92,5 +97,36 @@ describe('formatting', () => {
     const at = new Date(Date.UTC(2026, 11, 9, 12, 0, 0));
     expect(reportName('text', at)).toBe('opendisk-report-2026-12-09-12-00-00.txt');
     expect(reportName('html', at)).toBe('opendisk-report-2026-12-09-12-00-00.html');
+  });
+});
+
+describe('health overview helpers', () => {
+  it('flags only what the device or OS reported', () => {
+    expect(attention(health())).toBe('unknown');
+    expect(attention(health({ reported_status: ok({ status: 'passed', origin: 'smartctl' }) }))).toBe('ok');
+    expect(attention(health({ reported_status: ok({ status: 'warning', origin: 'wmi_physical_disk' }) }))).toBe('warn');
+    expect(attention(health({ reported_status: ok({ status: 'failed', origin: 'smartctl' }) }))).toBe('bad');
+    const h = health();
+    h.nvme.critical_warning = ok(4);
+    expect(attention(h)).toBe('bad');
+    const e = health({ reported_status: ok({ status: 'healthy', origin: 'wmi_physical_disk' }) });
+    e.errors.read_uncorrected = ok(2);
+    expect(attention(e)).toBe('warn');
+    const s = health({ smart: ok([{ id: 5, name: 'x', flags: 0, prefailure: true, current: 9, worst: 9, threshold: ok(10), raw: 0 }]) });
+    expect(attention(s)).toBe('bad');
+  });
+
+  it('lists every sensor with its drive and marks the primary one', () => {
+    const a = dev({ health: health({ sensors: [{ label: 'nvme Composite', current_c: 40, origin: 'hwmon', location: '/x' }, { label: 'nvme Sensor 1', current_c: 45, origin: 'hwmon', location: '/y' }] }) });
+    const b = dev({ name: 'sda' });
+    const rows = sensorRows([a, b]);
+    expect(rows.map((r) => [r.device.name, r.label, r.primary])).toEqual([['nvme0n1', 'nvme Composite', true], ['nvme0n1', 'nvme Sensor 1', false]]);
+  });
+
+  it('filters case-insensitively over several fields', () => {
+    expect(matches('', 'a')).toBe(true);
+    expect(matches('SDA', 'sda1', null)).toBe(true);
+    expect(matches('ntfs', 'sda1', undefined, 'ext4')).toBe(false);
+    expect(reportName('csv', new Date(Date.UTC(2026, 11, 9, 12, 0, 0)))).toBe('opendisk-report-2026-12-09-12-00-00.csv');
   });
 });

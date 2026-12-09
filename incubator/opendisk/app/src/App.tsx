@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { api, isDesktop, type Avail, type Device, type Health, type Inventory, type ReportFormat, type Snapshot } from './api';
+import { api, isDesktop, type Avail, type Device, type Health, type Inventory, type ReportedStatus, type ReportFormat, type Snapshot, type SourceRead } from './api';
 import { has, initialLang, smartNamesDe, translate, type Key, type Lang } from './i18n';
 import {
+  attention, matches, sensorRows, type Attention,
   criticalWarnings, deviceKey, deviceTitle, formatBytes, formatCount, formatTemp, formatTime, linePath, mediaKind, MIME, percent, range, reportName,
   segments, series, smartState, unallocated, val, type Point,
 } from './model';
@@ -9,7 +10,8 @@ import { Icon, Toasts, useSplitter, type Toast } from './ui';
 
 type Tr = (k: Key, v?: Record<string, string | number>) => string;
 type Tab = 'overview' | 'health' | 'info' | 'history';
-type View = { kind: 'drive'; name: string } | { kind: 'volumes' };
+type View = { kind: 'drive'; name: string } | { kind: 'volumes' } | { kind: 'health' } | { kind: 'temps' } | { kind: 'partitions' };
+const FORMATS: ReportFormat[] = ['html', 'csv', 'json', 'text'];
 const TABS: Tab[] = ['overview', 'health', 'info', 'history'];
 
 function applyTheme(theme: string) {
@@ -23,14 +25,63 @@ function reasonText(a: { reason: string; code?: string }, t: Tr): string {
   return a.code === 'os_error' || a.code === 'invalid_data' ? `${t(k)}: ${a.reason}` : t(k);
 }
 
-function Na({ a, t, short }: { a: { reason: string; code?: string }; t: Tr; short?: boolean }) {
+function Na({ a, t, short, tiny }: { a: { reason: string; code?: string }; t: Tr; short?: boolean; tiny?: boolean }) {
+  if (tiny) return <span className="od-na" title={`${t('unavailable')} — ${reasonText(a, t)} (${a.reason})`}>{t('na')}</span>;
   if (short) return <span className="od-na" title={`${reasonText(a, t)} (${a.reason})`}>{t('unavailable')}</span>;
   return <span className="od-na" title={a.reason}>{t('unavailable')} — {reasonText(a, t)}</span>;
 }
 
-function V<X>({ a, t, f, short }: { a: Avail<X>; t: Tr; f?: (v: X) => ReactNode; short?: boolean }) {
-  if (a.state === 'unavailable') return <Na a={a} t={t} short={short} />;
+function V<X>({ a, t, f, short, tiny }: { a: Avail<X>; t: Tr; f?: (v: X) => ReactNode; short?: boolean; tiny?: boolean }) {
+  if (a.state === 'unavailable') return <Na a={a} t={t} short={short} tiny={tiny} />;
   return <>{f ? f(a.value) : String(a.value)}</>;
+}
+
+function originLabel(id: string | undefined, t: Tr): string {
+  if (!id) return '';
+  const k = `origin.${id}`;
+  return has(k) ? t(k) : id;
+}
+
+function statusText(r: ReportedStatus, t: Tr): string {
+  const k = `status.${r.status}`;
+  const base = has(k) ? t(k) : r.status;
+  return r.detail ? `${base} · ${r.detail}` : base;
+}
+
+function AttBadge({ a, t }: { a: Attention; t: Tr }) {
+  const cls = a === 'bad' ? 'ou-error' : a === 'warn' ? 'ou-warn' : a === 'ok' ? 'ou-ok' : '';
+  return <span className={`ou-badge od-att ${cls}`}>{t(`att.${a}` as Key)}</span>;
+}
+
+function resultText(v: string, t: Tr): string {
+  if (v === 'read') return t('resultRead');
+  const m = /^(\d+) (sensors|partitions|attributes)$/.exec(v);
+  if (m) return t(m[2] === 'sensors' ? 'sensorCount' : m[2] === 'partitions' ? 'partCount' : 'attrCount', { n: m[1] });
+  return v;
+}
+
+function SourcesTable({ sources, t }: { sources: SourceRead[]; t: Tr }) {
+  return (
+    <div className="od-tablewrap">
+      <table className="ou-table ou-dense od-sources" aria-label={t('sourcesTitle')}>
+        <colgroup><col className="od-c-src" /><col /><col className="od-c-res" /></colgroup>
+        <thead><tr><th>{t('source')}</th><th>{t('location')}</th><th>{t('result')}</th></tr></thead>
+        <tbody>
+          {sources.map((s, i) => (
+            <tr key={i}>
+              <td>{originLabel(s.id, t)}</td>
+              <td className="ou-mono od-loc" title={s.location}>{s.location}</td>
+              <td><V a={s.result} t={t} f={(v) => resultText(v, t)} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function ThermoIcon() {
+  return <svg className="ou-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 9.2V3a1.5 1.5 0 0 1 3 0v6.2a3 3 0 1 1-3 0z" /><path d="M8 6v5" /></svg>;
 }
 
 function DiskIcon() {
@@ -125,6 +176,8 @@ export function App() {
   const [selPart, setSelPart] = useState<number | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [settings, setSettings] = useState(false);
+  const [query, setQuery] = useState('');
+  const [selHealth, setSelHealth] = useState<string | null>(null);
   const [sideW, sideHandle] = useSplitter(260, 200, 440, 'before', 'opendisk.sideWidth');
   const started = useRef(false);
 
@@ -142,7 +195,7 @@ export function App() {
       setInv(i);
       setLoadErr(null);
       const list = i.devices.state === 'available' ? i.devices.value : [];
-      setView((v) => (v && (v.kind === 'volumes' || list.some((d) => d.name === v.name)) ? v : list.length ? { kind: 'drive', name: list[0].name } : { kind: 'volumes' }));
+      setView((v) => (v && (v.kind !== 'drive' || list.some((d) => d.name === v.name)) ? v : list.length ? { kind: 'drive', name: list[0].name } : { kind: 'volumes' }));
       setHist(await api.history(i.source));
     } catch (e) {
       setLoadErr(String((e as Error).message ?? e));
@@ -158,10 +211,14 @@ export function App() {
     localStorage.setItem('opendisk.scale', String(scale));
   }, [scale]);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'F5') { e.preventDefault(); if (!busy) void refresh(); } };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'F5') { e.preventDefault(); if (!busy) void refresh(); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'e') { e.preventDefault(); exportRef.current(); }
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [busy, refresh]);
+  const exportRef = useRef<() => void>(() => {});
 
   const devices = inv?.devices.state === 'available' ? inv.devices.value : [];
   const dev = view?.kind === 'drive' ? devices.find((d) => d.name === view.name) ?? null : null;
@@ -183,6 +240,7 @@ export function App() {
       }
     } catch (e) { fail(e); }
   };
+  exportRef.current = () => { void exportReport(); };
 
   if (!inv) {
     return loadErr
@@ -270,7 +328,15 @@ export function App() {
   const health = (d: Device) => {
     const h = d.health;
     const n = h.nvme;
-    const row = (label: string, node: ReactNode, cls = '') => <tr className={cls}><td>{label}</td><td>{node}</td></tr>;
+    const e = h.errors;
+    const o = h.origins;
+    const row = <X,>(label: string, a: Avail<X>, f: (v: X) => ReactNode, origin?: string) => (
+      <tr><td>{label}</td><td><V a={a} t={t} f={f} /></td><td className="od-dim">{a.state === 'available' ? originLabel(origin, t) : ''}</td></tr>
+    );
+    const temp = (v: number) => formatTemp(v, locale);
+    const count = (v: number) => formatCount(v, locale);
+    const bad = (v: number) => <span className={v > 0 ? 'od-bad' : ''}>{formatCount(v, locale)}</span>;
+    const mins = (v: number) => t('minutes', { n: formatCount(v, locale) });
     return (
       <>
         <div className="od-cols">
@@ -278,33 +344,51 @@ export function App() {
             <h3>{t('temperature')}</h3>
             <TempGauge h={h} t={t} locale={locale} />
           </section>
-          <section className="od-section"><h3>{t('basicHealth')}</h3><p className="od-note">{t('basicHealthNote')}</p></section>
+          <section className="od-section">
+            <h3>{t('basicHealth')}</h3>
+            <p className="od-note">{t('basicHealthNote')}</p>
+            <p className="od-note od-status-line">{t('reportedStatus')}: <V a={h.reported_status} t={t} f={(r) => <b>{statusText(r, t)}</b>} /> <AttBadge a={attention(h)} t={t} /></p>
+          </section>
         </div>
         <section className="od-section">
           <table className="ou-table od-health" aria-label={t('basicHealth')}>
-            <colgroup><col className="od-c-metric" /><col /></colgroup>
-            <thead><tr><th>{t('metric')}</th><th>{t('value')}</th></tr></thead>
+            <colgroup><col className="od-c-metric" /><col /><col className="od-c-origin" /></colgroup>
+            <thead><tr><th>{t('metric')}</th><th>{t('value')}</th><th>{t('readFrom')}</th></tr></thead>
             <tbody>
-              {row(t('temperature'), <V a={h.temperature_c} t={t} f={(v) => formatTemp(v, locale)} />)}
-              {row(t('warningTemp'), <V a={h.warning_temperature_c} t={t} f={(v) => formatTemp(v, locale)} />)}
-              {row(t('criticalTemp'), <V a={h.critical_temperature_c} t={t} f={(v) => formatTemp(v, locale)} />)}
-              {row(t('powerOnHours'), <V a={h.power_on_hours} t={t} f={hours} />)}
-              {row(t('powerCycles'), <V a={h.power_cycles} t={t} f={(v) => formatCount(v, locale)} />)}
-              <tr className="od-group"><td colSpan={2}>{t('nvmeLog')}</td></tr>
-              {row(t('criticalWarning'), <V a={n.critical_warning} t={t} f={(v) => { const w = criticalWarnings(v); return w.length ? <span className="od-bad">{w.map((x) => t(`cw.${x}` as Key)).join(', ')}</span> : t('none'); }} />)}
-              {row(t('availableSpare'), <V a={n.available_spare} t={t} f={pct} />)}
-              {row(t('spareThreshold'), <V a={n.available_spare_threshold} t={t} f={pct} />)}
-              {row(t('percentageUsed'), <V a={n.percentage_used} t={t} f={pct} />)}
-              {row(t('mediaErrors'), <V a={n.media_errors} t={t} f={(v) => <span className={v > 0 ? 'od-bad' : ''}>{formatCount(v, locale)}</span>} />)}
-              {row(t('dataRead'), <V a={n.data_read_bytes} t={t} f={(v) => formatBytes(v, locale)} />)}
-              {row(t('dataWritten'), <V a={n.data_written_bytes} t={t} f={(v) => formatBytes(v, locale)} />)}
-              {row(t('unsafeShutdowns'), <V a={n.unsafe_shutdowns} t={t} f={(v) => formatCount(v, locale)} />)}
-              {row(t('errorLogEntries'), <V a={n.error_log_entries} t={t} f={(v) => formatCount(v, locale)} />)}
+              {row(t('reportedStatus'), h.reported_status, (r) => statusText(r, t), o.reported_status)}
+              {row(t('temperature'), h.temperature_c, temp, o.temperature_c)}
+              {row(t('warningTemp'), h.warning_temperature_c, temp, o.warning_temperature_c)}
+              {row(t('criticalTemp'), h.critical_temperature_c, temp, o.critical_temperature_c)}
+              {row(t('maxTemp'), h.max_temperature_c, temp, o.max_temperature_c)}
+              {row(t('powerOnHours'), h.power_on_hours, hours, o.power_on_hours)}
+              {row(t('powerCycles'), h.power_cycles, count, o.power_cycles)}
+              {row(t('wear'), h.wear_percent, pct, o.wear_percent)}
+              <tr className="od-group"><td colSpan={3}>{t('nvmeLog')}</td></tr>
+              {row(t('criticalWarning'), n.critical_warning, (v) => { const w = criticalWarnings(v); return w.length ? <span className="od-bad">{w.map((x) => t(`cw.${x}` as Key)).join(', ')}</span> : t('none'); }, o.nvme)}
+              {row(t('availableSpare'), n.available_spare, pct, o.nvme)}
+              {row(t('spareThreshold'), n.available_spare_threshold, pct, o.nvme)}
+              {row(t('percentageUsed'), n.percentage_used, pct, o.nvme)}
+              {row(t('mediaErrors'), n.media_errors, bad, o.nvme)}
+              {row(t('dataRead'), n.data_read_bytes, (v) => formatBytes(v, locale), o.nvme)}
+              {row(t('dataWritten'), n.data_written_bytes, (v) => formatBytes(v, locale), o.nvme)}
+              {row(t('unsafeShutdowns'), n.unsafe_shutdowns, count, o.nvme)}
+              {row(t('errorLogEntries'), n.error_log_entries, count, o.nvme)}
+              {row(t('warnTempTime'), n.warning_temp_minutes, mins, o.nvme)}
+              {row(t('critTempTime'), n.critical_temp_minutes, mins, o.nvme)}
+              <tr className="od-group"><td colSpan={3}>{t('errorCounters')}</td></tr>
+              {row(t('readTotal'), e.read_total, count, o['errors.read_total'])}
+              {row(t('readCorrected'), e.read_corrected, count, o['errors.read_corrected'])}
+              {row(t('readUncorrected'), e.read_uncorrected, bad, o['errors.read_uncorrected'])}
+              {row(t('writeTotal'), e.write_total, count, o['errors.write_total'])}
+              {row(t('writeCorrected'), e.write_corrected, count, o['errors.write_corrected'])}
+              {row(t('writeUncorrected'), e.write_uncorrected, bad, o['errors.write_uncorrected'])}
+              {row(t('loggedErrors'), e.logged_errors, count, o['errors.logged_errors'])}
+              {row(t('kernelIoErrors'), e.kernel_io_errors, count, o['errors.kernel_io_errors'])}
             </tbody>
           </table>
         </section>
         <section className="od-section" aria-label={t('smartAttributes')}>
-          <h3>{t('smartAttributes')}{h.smart.state === 'available' && <span className="od-sub">{formatCount(h.smart.value.length, locale)}</span>}</h3>
+          <h3>{t('smartAttributes')}{h.smart.state === 'available' && <span className="od-sub">{formatCount(h.smart.value.length, locale)} · {originLabel(o.smart, t)}</span>}</h3>
           {h.smart.state === 'unavailable' ? <p className="od-smart-na"><Na a={h.smart} t={t} /></p> : (
             <div className="od-tablewrap">
               <table className="ou-table ou-dense od-smart">
@@ -329,6 +413,22 @@ export function App() {
             </div>
           )}
         </section>
+        <section className="od-section" aria-label={t('sensors')}>
+          <h3>{t('sensors')}<span className="od-sub">{t('sensorCount', { n: h.sensors.length })}</span></h3>
+          {!h.sensors.length ? <p className="od-empty-note od-dim">{t('noSensors')}</p> : (
+            <div className="od-tablewrap">
+              <table className="ou-table ou-dense od-sensors">
+                <colgroup><col className="od-c-sensor" /><col className="od-c-size" /><col className="od-c-src" /><col /></colgroup>
+                <thead><tr><th>{t('sensor')}</th><th className="ou-num">{t('currentVal')}</th><th>{t('readFrom')}</th><th>{t('location')}</th></tr></thead>
+                <tbody>{h.sensors.map((x, i) => <tr key={i}><td>{x.label}</td><td className="ou-num">{formatTemp(x.current_c, locale)}</td><td>{originLabel(x.origin, t)}</td><td className="ou-mono od-loc" title={x.location}>{x.location}</td></tr>)}</tbody>
+              </table>
+            </div>
+          )}
+        </section>
+        <section className="od-section" aria-label={t('sourcesTitle')}>
+          <h3>{t('sourcesTitle')}</h3>
+          <SourcesTable sources={d.sources} t={t} />
+        </section>
       </>
     );
   };
@@ -348,6 +448,7 @@ export function App() {
         <div className="ou-key">{t('mediaType')}</div><div className="ou-val"><V a={d.rotational} t={t} f={() => kind(d)} /></div>
         <div className="ou-key">{t('removable')}</div><div className="ou-val">{yn(d.removable)}</div>
         <div className="ou-key">{t('readOnly')}</div><div className="ou-val">{yn(d.read_only)}</div>
+        <div className="ou-key">{t('deviceState')}</div><div className="ou-val"><V a={d.state} t={t} /></div>
         <div className="ou-group">{t('partitions')}</div>
         <div className="ou-key">{t('partitionStyle')}</div><div className="ou-val"><V a={d.partition_style} t={t} f={(s) => (has(`style.${s}`) ? t(`style.${s}` as Key) : s)} /></div>
         <div className="ou-key">{t('partitions')}</div><div className="ou-val">{formatCount(d.partitions.length, locale)}</div>
@@ -436,6 +537,156 @@ export function App() {
     </>
   );
 
+  const openHealth = (name: string) => { setView({ kind: 'drive', name }); setTab('health'); setSelPart(null); };
+  const filterBox = (label: string) => (
+    <input className="ou-input od-filter" type="search" aria-label={label} placeholder={label} value={query} onChange={(e) => setQuery(e.target.value)} />
+  );
+  const header = (title: string, note: string, extra?: ReactNode) => (
+    <div className="od-head">
+      <div className="od-head-text"><b>{title}</b><span title={note}>{note}</span></div>
+      {extra}
+    </div>
+  );
+
+  const healthOverview = () => {
+    const list = devices.filter((d) => matches(query, d.name, val(d.model), val(d.serial), val(d.transport)));
+    const sel = list.find((d) => d.name === selHealth) ?? list[0] ?? null;
+    const move = (e: React.KeyboardEvent) => {
+      if (!sel) return;
+      const i = list.indexOf(sel);
+      if (e.key === 'ArrowDown' && i < list.length - 1) { e.preventDefault(); setSelHealth(list[i + 1].name); }
+      if (e.key === 'ArrowUp' && i > 0) { e.preventDefault(); setSelHealth(list[i - 1].name); }
+      if (e.key === 'Enter') { e.preventDefault(); openHealth(sel.name); }
+    };
+    return (
+      <>
+        {header(t('view.health'), t('healthNote'), filterBox(t('filter')))}
+        <div className="ou-panel-body od-body">
+          <section className="od-section">
+            <div className="od-tablewrap" tabIndex={0} onKeyDown={move} aria-label={t('view.health')}>
+              <table className="ou-table ou-dense od-overview" aria-label={t('view.health')}>
+                <colgroup><col /><col className="od-c-status" /><col className="od-c-n" /><col className="od-c-n" /><col className="od-c-s" /><col className="od-c-s" /><col className="od-c-s" /><col className="od-c-s" /></colgroup>
+                <thead><tr><th>{t('drive')}</th><th>{t('reportedStatus')}</th><th className="ou-num" title={t('temperature')}>{t('col.temp')}</th><th className="ou-num" title={t('powerOnHours')}>{t('col.poh')}</th><th className="ou-num" title={t('wear')}>{t('col.wear')}</th><th className="ou-num" title={t('availableSpare')}>{t('col.spare')}</th><th className="ou-num" title={t('mediaErrors')}>{t('col.media')}</th><th className="ou-num" title={t('uncorrected')}>{t('col.unc')}</th></tr></thead>
+                <tbody>
+                  {list.map((d) => {
+                    const h = d.health;
+                    const unc = [val(h.errors.read_uncorrected), val(h.errors.write_uncorrected)].filter((x): x is number => x !== null);
+                    return (
+                      <tr key={d.name} aria-selected={sel?.name === d.name} onClick={() => setSelHealth(d.name)} onDoubleClick={() => openHealth(d.name)}>
+                        <td title={`${d.name} · ${deviceTitle(d)}`}><b>{deviceTitle(d)}</b>{val(d.model) !== null && <span className="od-dim"> {d.name}</span>}</td>
+                        <td className="od-status-cell" title={val(h.reported_status) ? statusText(val(h.reported_status)!, t) : undefined}>{attention(h) !== 'unknown' && <AttBadge a={attention(h)} t={t} />}<V a={h.reported_status} t={t} f={(r) => statusText(r, t)} short /></td>
+                        <td className="ou-num"><V a={h.temperature_c} t={t} f={(v) => formatTemp(v, locale)} tiny /></td>
+                        <td className="ou-num"><V a={h.power_on_hours} t={t} f={hours} tiny /></td>
+                        <td className="ou-num"><V a={h.wear_percent} t={t} f={pct} tiny /></td>
+                        <td className="ou-num"><V a={h.nvme.available_spare} t={t} f={pct} tiny /></td>
+                        <td className="ou-num"><V a={h.nvme.media_errors} t={t} f={(v) => <span className={v > 0 ? 'od-bad' : ''}>{formatCount(v, locale)}</span>} tiny /></td>
+                        <td className="ou-num">{unc.length ? <span className={unc.some((x) => x > 0) ? 'od-bad' : ''}>{formatCount(unc.reduce((a, b) => a + b, 0), locale)}</span> : <Na a={h.errors.read_uncorrected as { reason: string; code?: string }} t={t} tiny />}</td>
+                      </tr>
+                    );
+                  })}
+                  {!list.length && <tr><td colSpan={8}>{devices.length ? t('noMatch') : t('noDrives')}</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </section>
+          {sel && (
+            <section className="od-section od-detail" aria-label={t('sourcesTitle')}>
+              <h3>{t('sourcesTitle')}<span className="od-sub">{deviceTitle(sel)} · {sel.name}</span><span className="ou-grow" /><button className="ou-btn" onClick={() => openHealth(sel.name)}>{t('openHealth')}</button></h3>
+              <SourcesTable sources={sel.sources} t={t} />
+            </section>
+          )}
+        </div>
+      </>
+    );
+  };
+
+  const temps = () => {
+    const list = devices.filter((d) => matches(query, d.name, val(d.model)));
+    const rows = sensorRows(list);
+    return (
+      <>
+        {header(t('view.temps'), t('healthNote'), filterBox(t('filter')))}
+        <div className="ou-panel-body od-body">
+          <section className="od-section">
+            <h3>{t('driveTemp')}<span className="od-sub">{t('healthCount', { n: list.length })}</span></h3>
+            <div className="od-tablewrap">
+              <table className="ou-table ou-dense od-temps" aria-label={t('driveTemp')}>
+                <colgroup><col /><col className="od-c-t" /><col className="od-c-t" /><col className="od-c-t" /><col className="od-c-t" /><col className="od-c-origin" /></colgroup>
+                <thead><tr><th>{t('drive')}</th><th className="ou-num">{t('currentVal')}</th><th className="ou-num">{t('warningTemp')}</th><th className="ou-num">{t('criticalTemp')}</th><th className="ou-num" title={t('maxTemp')}>{t('col.max')}</th><th>{t('readFrom')}</th></tr></thead>
+                <tbody>
+                  {list.map((d) => {
+                    const h = d.health;
+                    const f = (v: number) => formatTemp(v, locale);
+                    return (
+                      <tr key={d.name} onDoubleClick={() => openHealth(d.name)}>
+                        <td title={d.name}><b>{deviceTitle(d)}</b>{val(d.model) !== null && <span className="od-dim"> {d.name}</span>}</td>
+                        <td className="ou-num"><V a={h.temperature_c} t={t} f={f} tiny /></td>
+                        <td className="ou-num"><V a={h.warning_temperature_c} t={t} f={f} tiny /></td>
+                        <td className="ou-num"><V a={h.critical_temperature_c} t={t} f={f} tiny /></td>
+                        <td className="ou-num"><V a={h.max_temperature_c} t={t} f={f} tiny /></td>
+                        <td>{h.temperature_c.state === 'available' ? originLabel(h.origins.temperature_c, t) : <Na a={h.temperature_c} t={t} />}</td>
+                      </tr>
+                    );
+                  })}
+                  {!list.length && <tr><td colSpan={6}>{devices.length ? t('noMatch') : t('noDrives')}</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </section>
+          <section className="od-section">
+            <h3>{t('sensors')}<span className="od-sub">{t('sensorCount', { n: rows.length })}</span></h3>
+            {!rows.length ? <p className="od-empty-note od-dim">{t('noSensors')}</p> : (
+              <div className="od-tablewrap">
+                <table className="ou-table ou-dense od-sensors" aria-label={t('sensors')}>
+                  <colgroup><col className="od-c-dev" /><col className="od-c-sensor" /><col className="od-c-size" /><col className="od-c-src" /><col /></colgroup>
+                  <thead><tr><th>{t('drive')}</th><th>{t('sensor')}</th><th className="ou-num">{t('currentVal')}</th><th>{t('readFrom')}</th><th>{t('location')}</th></tr></thead>
+                  <tbody>{rows.map((r, i) => <tr key={i}><td title={r.device.name}>{r.device.name}</td><td>{r.label}</td><td className="ou-num">{formatTemp(r.current, locale)}</td><td>{originLabel(r.origin, t)}</td><td className="ou-mono od-loc" title={r.location}>{r.location}</td></tr>)}</tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
+      </>
+    );
+  };
+
+  const allPartitions = () => {
+    const rows = devices.flatMap((d) => d.partitions.map((p) => ({ d, p }))).filter(({ d, p }) => matches(query, d.name, val(d.model), p.name, val(p.label), val(p.kind), val(p.file_system), val(p.mount)));
+    return (
+      <>
+        {header(t('view.partitions'), t('readOnlyNote'), filterBox(t('filter')))}
+        <div className="ou-panel-body od-body">
+          <section className="od-section">
+            <h3>{t('partitions')}<span className="od-sub">{t('partCount', { n: rows.length })}</span></h3>
+            <div className="od-tablewrap">
+              <table className="ou-table ou-dense od-allparts" aria-label={t('view.partitions')}>
+                <colgroup><col className="od-c-drv" /><col className="od-c-num" /><col /><col className="od-c-type" /><col className="od-c-fs" /><col className="od-c-off" /><col className="od-c-size" /><col className="od-c-mount" /><col className="od-c-size" /><col className="od-c-size" /></colgroup>
+                <thead><tr><th>{t('drive')}</th><th className="ou-num">{t('number')}</th><th>{t('label')}</th><th>{t('type')}</th><th>{t('fileSystem')}</th><th className="ou-num">{t('offset')}</th><th className="ou-num">{t('size')}</th><th>{t('mount')}</th><th className="ou-num">{t('used')}</th><th className="ou-num">{t('free')}</th></tr></thead>
+                <tbody>
+                  {rows.map(({ d, p }) => (
+                    <tr key={`${d.name}/${p.name}`} onDoubleClick={() => { setView({ kind: 'drive', name: d.name }); setTab('overview'); setSelPart(d.partitions.indexOf(p)); }}>
+                      <td title={deviceTitle(d)}>{d.name}</td>
+                      <td className="ou-num"><V a={p.number} t={t} short /></td>
+                      <td title={p.name}>{val(p.label) ?? p.name}</td>
+                      <td title={val(p.type_id) ?? undefined}><V a={p.kind} t={t} f={(k) => kindLabel(k, t)} short /></td>
+                      <td><V a={p.file_system} t={t} short /></td>
+                      <td className="ou-num" title={t('bytesExact', { n: formatCount(p.start, locale) })}>{formatBytes(p.start, locale)}</td>
+                      <td className="ou-num" title={t('bytesExact', { n: formatCount(p.size, locale) })}>{formatBytes(p.size, locale)}</td>
+                      <td className="ou-mono">{val(p.mount) ?? <span className="od-dim">{reasonText(p.mount as { reason: string; code?: string }, t)}</span>}</td>
+                      <td className="ou-num">{val(p.used) !== null ? formatBytes(val(p.used), locale) : '–'}</td>
+                      <td className="ou-num">{val(p.free) !== null ? formatBytes(val(p.free), locale) : '–'}</td>
+                    </tr>
+                  ))}
+                  {!rows.length && <tr><td colSpan={10}>{query ? t('noMatch') : t('noPartitions')}</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </>
+    );
+  };
+
   const drive = (d: Device) => {
     const cw = val(d.health.nvme.critical_warning);
     const bus = val(d.transport);
@@ -470,9 +721,9 @@ export function App() {
         <button className="ou-btn" disabled={busy} onClick={() => void refresh()} title="F5">{busy ? <span className="ou-spinner od-spin" /> : <Icon name="refresh" />}{t('refresh')}</button>
         <span className="ou-grow" />
         <select className="ou-select od-format" aria-label={t('format')} title={t('format')} value={format} onChange={(e) => setFormat(e.target.value as ReportFormat)}>
-          {(['html', 'text', 'json'] as const).map((f) => <option key={f} value={f}>{t(`fmt.${f}` as Key)}</option>)}
+          {FORMATS.map((f) => <option key={f} value={f}>{t(`fmt.${f}` as Key)}</option>)}
         </select>
-        <button className="ou-btn" onClick={() => void exportReport()}><Icon name="download" />{t('exportReport')}</button>
+        <button className="ou-btn" onClick={() => void exportReport()} title="Ctrl+E"><Icon name="download" />{t('exportReport')}</button>
         <button className="ou-icon-btn" aria-label={t('settings')} title={t('settings')} onClick={() => setSettings(true)}><Icon name="gear" /></button>
       </div>
       <div className="ou-workspace">
@@ -487,6 +738,10 @@ export function App() {
                   <span className="od-drive-text"><b>{deviceTitle(d)}</b><span>{d.name} · {formatBytes(d.size, locale)}</span></span>
                 </button>
               ))}
+              <h4>{t('diagnostics')}</h4>
+              <button aria-current={view?.kind === 'health' ? 'page' : undefined} onClick={() => { setView({ kind: 'health' }); setQuery(''); }}><Icon name="shield" />{t('view.health')}</button>
+              <button aria-current={view?.kind === 'temps' ? 'page' : undefined} onClick={() => { setView({ kind: 'temps' }); setQuery(''); }}><ThermoIcon />{t('view.temps')}</button>
+              <button aria-current={view?.kind === 'partitions' ? 'page' : undefined} onClick={() => { setView({ kind: 'partitions' }); setQuery(''); }}><Icon name="tree" />{t('view.partitions')}<span className="ou-count">{devices.reduce((n, d) => n + d.partitions.length, 0)}</span></button>
               <h4>{t('volumes')}</h4>
               <button aria-current={view?.kind === 'volumes' ? 'page' : undefined} onClick={() => setView({ kind: 'volumes' })}><Icon name="box" />{t('volumesTitle')}<span className="ou-count">{inv.volumes.length}</span></button>
             </nav>
@@ -494,7 +749,7 @@ export function App() {
         </aside>
         <div {...sideHandle} aria-label="Resize sidebar" />
         <main className="ou-panel od-main">
-          {view?.kind === 'volumes' ? volumes() : dev ? drive(dev) : <div className="ou-empty"><DiskIcon /><b>{t('noDrives')}</b></div>}
+          {view?.kind === 'volumes' ? volumes() : view?.kind === 'health' ? healthOverview() : view?.kind === 'temps' ? temps() : view?.kind === 'partitions' ? allPartitions() : dev ? drive(dev) : <div className="ou-empty"><DiskIcon /><b>{t('noDrives')}</b></div>}
           <Toasts items={toasts} dismiss={(id) => setToasts((l) => l.filter((x) => x.id !== id))} />
         </main>
       </div>

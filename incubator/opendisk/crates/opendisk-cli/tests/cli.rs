@@ -115,3 +115,22 @@ fn report_flag_writes_html() {
         .unwrap();
     assert!(!bad.status.success());
 }
+
+#[test]
+fn report_flag_writes_csv() {
+    let t = fixture();
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("health.csv");
+    let o = Command::new(env!("CARGO_BIN_EXE_opendisk"))
+        .arg("--sysfs")
+        .arg(t.path())
+        .arg("--report")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let csv = std::fs::read_to_string(&out).unwrap();
+    assert!(csv.starts_with("source,collected_utc,device,model,serial,section,item,value"));
+    assert!(csv.contains(",sda,,,health,power_on_hours,,h,unavailable,needs_root,"));
+    assert!(csv.contains(",sda,,,partition,sda1 size,512000000,bytes,available,"));
+}

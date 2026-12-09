@@ -22,7 +22,7 @@ describe('i18n', () => {
 
 describe('reason codes and partition kinds', () => {
   it('translates every reason code the core emits', () => {
-    for (const c of ['not_reported', 'not_mounted', 'no_sensor', 'needs_root', 'needs_admin', 'not_nvme', 'not_ata', 'write_handle', 'unsupported', 'os_error', 'invalid_data', 'platform']) {
+    for (const c of ['not_reported', 'not_mounted', 'no_sensor', 'needs_root', 'needs_admin', 'not_nvme', 'not_ata', 'write_handle', 'unsupported', 'os_error', 'invalid_data', 'platform', 'not_installed', 'standby', 'timeout']) {
       expect(Object.keys(dicts.en)).toContain(`reason.${c}`);
     }
   });
@@ -30,5 +30,14 @@ describe('reason codes and partition kinds', () => {
     for (const k of ['efi', 'msr', 'basic', 'recovery', 'ldm-metadata', 'ldm-data', 'spaces', 'linux', 'linux-swap', 'linux-lvm', 'linux-raid', 'linux-root', 'linux-home', 'bios-boot', 'apfs', 'hfs', 'extended', 'gpt-protective', 'ntfs-exfat', 'fat32', 'fat16', 'fat12', 'other']) {
       expect(Object.keys(dicts.de)).toContain(`ptype.${k}`);
     }
+  });
+});
+
+describe('origins', () => {
+  it('translates every origin id the core emits', () => {
+    for (const o of ['sysfs', 'nvme_class', 'hwmon', 'udev', 'smartctl', 'nvme_log', 'ata_smart', 'ioctl_storage', 'ioctl_temperature', 'ioctl_layout', 'wmi_physical_disk', 'wmi_reliability']) {
+      expect(Object.keys(dicts.de)).toContain(`origin.${o}`);
+    }
+    for (const s of ['passed', 'failed', 'healthy', 'warning', 'unhealthy', 'unknown']) expect(Object.keys(dicts.de)).toContain(`status.${s}`);
   });
 });

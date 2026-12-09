@@ -14,34 +14,93 @@ OpenDisk only reads. It does not create, change, format or wipe partitions, does
   - `IOCTL_DISK_GET_DRIVE_GEOMETRY_EX` (size, sector size), `IOCTL_DISK_GET_DRIVE_LAYOUT_EX` (MBR/GPT, offsets, lengths, type, GPT name), `IOCTL_DISK_IS_WRITABLE`,
   - NVMe SMART/Health log page 0x02 through `StorageDeviceProtocolSpecificProperty` (first with the zero-access handle; if Windows answers "access denied", once more with a `GENERIC_READ` handle; if that is denied too, the values are reported unavailable with "needs administrator rights"),
   - `IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS` on `\\.\C:` etc. to map drive letters to partitions.
+- **Drive health diagnostics** (details in "Health: what is read from where" below): Linux sysfs, `/sys/class/nvme`, hwmon temperature sensors, `smartctl --json` when it is installed; Windows storage IOCTLs plus WMI `MSFT_PhysicalDisk` and `MSFT_StorageReliabilityCounter`. Every value carries the source it was read from (`origins`), and every drive lists the sources that were tried and what each returned (`sources`).
 - **Health values as the device reports them**: temperature, warning/critical limit, power-on hours, power cycles; NVMe critical warning (decoded bits), available spare, spare threshold, percentage used, media errors, data read/written, unsafe shutdowns, error log entries; ATA SMART attribute table (id, name, current, worst, threshold, raw). There is **no computed health percentage or score**. Each value is either `available` or `unavailable` with a reason and a reason code (`needs_root`, `needs_admin`, `not_nvme`, `write_handle`, …) that the app translates.
 - **Raw parsers are platform independent** (`crates/opendisk-core/src/parse.rs`): `STORAGE_DEVICE_DESCRIPTOR`, `DISK_GEOMETRY_EX`, seek penalty and temperature descriptors, the protocol-specific query and its response envelope, the 512-byte NVMe health log, the 512-byte ATA SMART data and threshold pages (with checksum check), `DRIVE_LAYOUT_INFORMATION_EX`, `VOLUME_DISK_EXTENTS`. The Windows module only performs the IOCTLs. Its compile-time assertions check every offset the parsers use against the `windows` crate struct definitions (`offset_of!`/`size_of`), so a layout mismatch fails `cargo check --target x86_64-pc-windows-msvc`.
 - **Diagnostic history**: every refresh in the app (service command `get_inventory`) appends one line per snapshot (time, source, per drive: temperature, power-on hours, power cycles, percentage used, spare, media errors, data read/written) to `history.jsonl` in the app data folder; the last 500 are kept. `history` returns them, filtered by source so fixture data never mixes with this computer's data.
-- **Reports**: JSON, plain text or HTML (English). Desktop app: save dialog. Browser bridge: download. CLI: `--report <file>` (format from the extension). Report paths must end with the format's extension, must not be device paths (`/dev/…`, `\\.\…`, `\\?\…`) and must not be an existing non-file.
+- **Reports**: JSON, CSV, plain text or printable HTML (English).
+  - CSV: one row per value (`source,collected_utc,device,model,serial,section,item,value,unit,state,reason_code,reason,origin,current,worst,threshold`); unavailable values are rows with `state=unavailable` and the reason. For `section=source` the `origin` column holds the location that was read. Text cells that start with `=`, `+`, `-` or `@` get a leading `'` so spreadsheet programs do not run them as formulas. RFC 4180 quoting, CRLF line ends, UTF-8 without BOM.
+  - HTML: summary table for all drives, then one section per drive (device, health values with "read from", temperature sensors, SMART table, partitions, sources read), volumes. `@media print` / `@page A4` styles: each drive starts on a new page, table headers repeat. Fixture reports carry a visible "Fixture data" note. Desktop app: save dialog. Browser bridge: download. CLI: `--report <file>` (format from the extension). Report paths must end with the format's extension, must not be device paths (`/dev/…`, `\\.\…`, `\\?\…`) and must not be an existing non-file.
 - **Source label**: every inventory says where it came from: `this computer` or `fixture: <path>`. The app shows it in the status bar.
+
+## Health: what is read from where
+
+No value is computed or estimated. A value is either read from the device or operating system, or shown as unavailable with a reason code. There is no health score. The only derived thing is the "attention" badge in the app: it reports a problem only when the drive or the OS reported one (self-assessment failed, Windows health status Warning/Unhealthy, NVMe critical warning bit set, a SMART attribute at or below its threshold, media errors or uncorrected errors above 0). Without such a report it shows nothing more than the reported status.
+
+### Linux (no root needed for any of it)
+
+| Value | Source | Notes |
+|---|---|---|
+| Model, serial, firmware, size, rotational, removable, read-only, sector size | `/sys/block/<dev>`, `/sys/block/<dev>/device`, for NVMe also `/sys/class/nvme/nvmeN` | as before |
+| NVMe controller state and transport | `/sys/class/nvme/nvmeN/state`, `transport` | listed under "sources" |
+| Kernel device state | `/sys/block/<dev>/device/state` (SCSI/SATA) or the NVMe controller `state` | |
+| Temperature sensors | every `hwmonN` under the device (`device/hwmon/hwmonN`, `device/hwmonN`, `device/nvme*/hwmonN`, `/sys/class/nvme/nvmeN/hwmonN`): `tempK_input`, `tempK_label`, hwmon `name` | the first sensor is the drive temperature |
+| Warning / critical limit, highest temperature | `temp1_max`, `temp1_crit`, `temp1_highest` of that hwmon | for the NVMe driver `temp1_max` is the over-temperature threshold and `temp1_crit` the critical composite temperature; for `drivetemp` they come from the drive's SCT data |
+| I/O errors counted by the kernel since boot | `/sys/block/<dev>/device/ioerr_cnt` (SCSI/SATA/USB) | not a drive counter |
+| SMART self-assessment, NVMe health log, ATA SMART table, ATA error log count, SCSI error counter log, power-on hours, power cycles, temperature | `smartctl --json=c --all --nocheck=standby /dev/<dev>`, only if `smartctl` is found in an absolute `PATH` entry or `/usr/sbin`, `/usr/local/sbin`, `/sbin` | 15 s timeout per drive. `--nocheck=standby` means a sleeping disk is not woken (reason `standby`). OpenDisk never passes self-test, set or enable options; a test checks the exact argument list. |
+
+Without root, `smartctl` cannot open the device. OpenDisk recognises "Permission denied" / "Operation not permitted" in smartctl's JSON messages and shows the values as unavailable with reason `needs_admin` ("needs administrator rights") instead of failing. When smartctl is not installed the reason stays `needs_root` and the sources list says `not_installed`. "Unable to detect device type" (for example virtio disks) gives `unsupported`. Values that smartctl does not report for a drive become `not_reported`. Values from sysfs/hwmon take precedence; smartctl fills only what is still unavailable.
+
+### Windows (no administrator rights requested)
+
+| Value | Source | Needs admin? |
+|---|---|---|
+| Vendor, model, firmware, serial, bus, removable | `IOCTL_STORAGE_QUERY_PROPERTY` / `StorageDeviceProperty` (zero-access handle) | no |
+| Temperature, warning and critical limit | `StorageDeviceTemperatureProperty` | no (driver dependent) |
+| NVMe SMART/Health log (critical warning, spare, percentage used, data read/written, power-on hours, power cycles, unsafe shutdowns, media errors, error log entries, time above warning/critical temperature, temperature sensors 1–8) | `StorageDeviceProtocolSpecificProperty`, NVMe log page 02h; first zero-access handle, then once `GENERIC_READ` | often works without admin; "access denied" is shown as `needs_admin` |
+| Windows health status and operational status | WMI `ROOT\Microsoft\Windows\Storage`, `MSFT_PhysicalDisk` (`HealthStatus`, `OperationalStatus`, `MediaType`), matched by `DeviceId` = N of `PhysicalDriveN` | usually readable without admin |
+| Temperature, highest temperature, wear, power-on hours, start/stop cycles, read/write errors total/corrected/uncorrected | `MSFT_StorageReliabilityCounter` via `ASSOCIATORS OF {MSFT_PhysicalDisk.ObjectId=…} WHERE AssocClass = MSFT_PhysicalDiskToStorageReliabilityCounter` | usually needs admin; `WBEM_E_ACCESS_DENIED` / `E_ACCESSDENIED` are shown as `needs_admin` |
+| ATA SMART table | not read (needs a write handle, reason `write_handle`) | — |
+
+WMI runs on its own thread (the `wmi` crate, MTA) with a 20 s limit; a slow or missing provider gives `timeout` or `unsupported` for those values, the IOCTL values stay. A reliability `Temperature` or `TemperatureMax` of 0 is treated as "no reading", not as 0 °C. Precedence: IOCTL values first, WMI fills what is still unavailable.
+
+### What was verified where
+
+| | Linux (this VM) | Windows |
+|---|---|---|
+| sysfs, `/sys/class/nvme`, hwmon, `ioerr_cnt` readers | fixture trees in tests; real run on the VM (virtio disks: no hwmon, no `ioerr_cnt`, no NVMe) | — |
+| smartctl parser | synthetic fixture JSON only (ATA, NVMe, SCSI, permission denied, standby, unknown device type) | — |
+| smartctl process runner (arguments, timeout, empty output) | a test script standing in for smartctl (unix only); the real smartctl was **not run**: it is not installed on the VM and installing it was not possible in this session | — |
+| real smartctl on real drives | **not verified** | **not verified** |
+| WMI mapping (`storage_wmi.rs`) | synthetic fixture JSON in tests | — |
+| WMI query code (`windows.rs`) | — | **type-checked only** (`cargo check` and `clippy --target x86_64-pc-windows-msvc`); not run. CI's Windows native test will run it on the runner's virtual disks |
+| NVMe health log via IOCTL | parser tests | the earlier IOCTL code ran inside the Windows native test on a GitHub runner (see HANDOVER.md); whether that runner's disk returned an NVMe log is not recorded; the new fields (temperature sensors, time above limits) have not run on Windows |
+
+### Test fixtures
+
+All fixture files are synthetic, written to the smartctl 7.x JSON layout and the NVMe 1.4 health log layout; none is recorded from a real device. Their names start with `fixture-` and end with `-synthetic`, and each smartctl file says so in `build_info`:
+
+- `crates/opendisk-core/tests/fixtures/fixture-smartctl-{ata,nvme,scsi,permission-denied,standby,no-device-type}-synthetic.json`
+- `crates/opendisk-core/tests/fixtures/fixture-nvme-health-log-synthetic.bin` (512-byte NVMe log page 02h)
+- `crates/opendisk-core/tests/fixtures/fixture-wmi-storage-synthetic.json` (`MSFT_PhysicalDisk` / `MSFT_StorageReliabilityCounter` properties)
+
+Fixture trees may carry `raw/<dev>/smartctl.json`; it is fed to the same parser. In fixture mode smartctl is never started. The browser and native tests build their tree with `app/e2e/fixture.mjs`, which copies two of these files.
 
 ## What it does not do
 
 - No ATA SMART on Windows: `SMART_RCV_DRIVE_DATA` and `IOCTL_ATA_PASS_THROUGH` require a disk handle opened with write access. OpenDisk never requests write access, so the SMART table is reported unavailable with that reason (`write_handle`).
-- No SMART or NVMe health log on Linux on a real machine: sysfs does not expose them and the ioctls need root. Reported unavailable (`needs_root`).
+- No own SMART/NVMe ioctls on Linux: sysfs does not expose those logs and the ioctls need root. With `smartctl` installed and run with enough rights the values are read through it; otherwise they are unavailable (`needs_root`, `needs_admin`).
+- No SMART self-tests, no firmware commands, no partitioning, no writes. smartctl is started only with `--json=c --all --nocheck=standby`.
 - No macOS drive details (volumes only).
 - No partition operations, benchmarks, surface scans or firmware actions.
 - The ATA SMART parser is used only with fixture data in this version (see below), because neither platform gives OpenDisk a read-only path to the SMART table.
 
 ## Fixture data
 
-`opendisk --sysfs <dir>` (hidden option) and `OPENDISK_FIXTURE=<dir>` for the desktop app read a fixture tree instead of the real system: `block/…` (sysfs layout), optional `udev/b<major>:<minor>` (udev database entries), optional `raw/<device>/nvme-smart-log.bin`, `raw/<device>/ata-smart-data.bin`, `raw/<device>/ata-smart-thresholds.bin` (raw device responses fed to the same parsers) and optional `volumes.json`. Fixture inventories are labelled `fixture: <dir>` everywhere. Raw dumps are never read from the real `/sys`.
+`opendisk --sysfs <dir>` (hidden option) and `OPENDISK_FIXTURE=<dir>` for the desktop app read a fixture tree instead of the real system: `block/…` (sysfs layout), optional `udev/b<major>:<minor>` (udev database entries), optional `raw/<device>/nvme-smart-log.bin`, `raw/<device>/ata-smart-data.bin`, `raw/<device>/ata-smart-thresholds.bin`, `raw/<device>/smartctl.json` (raw device responses and smartctl output fed to the same parsers), `class/nvme/<controller>` and hwmon directories in the sysfs layout and optional `volumes.json`. Fixture inventories are labelled `fixture: <dir>` everywhere. Raw dumps are never read from the real `/sys`.
 
 ## Use
 
 ```bash
 cargo run -p opendisk-cli --                       # table
 cargo run -p opendisk-cli -- --json                # JSON: {"state":"available","value":…} or {"state":"unavailable","reason":…,"code":…}
-cargo run -p opendisk-cli -- --report disk.html    # report (.json, .txt or .html)
+cargo run -p opendisk-cli -- --report disk.html    # report (.json, .csv, .txt or .html)
 cd app && npm ci && npm run tauri dev              # desktop app (Vite port 5178)
 ```
 
-Keyboard: F5 refreshes. Settings: German (de-CH formats) / English, light/dark/system, interface size.
+Desktop app views: physical drives (tabs Overview, Health, Device information, History), Diagnostics → Health overview (all drives, reported status, temperature, hours, wear, spare, media and uncorrected errors, and the sources read for the selected drive; arrow keys move, Enter or double-click opens the drive's Health tab), Temperatures (drive temperature with limits and every sensor with location), All partitions (read-only list with type, type ID tooltip, file system, offset, size, mount, used, free; filter box), Volumes.
+
+Keyboard: F5 refreshes, Ctrl+E exports the report in the selected format. Settings: German (de-CH formats) / English, light/dark/system, interface size.
 
 ## Build and test
 
@@ -52,54 +111,54 @@ cargo fmt --all --check
 cargo check --target x86_64-pc-windows-msvc -p opendisk-core -p opendisk-cli
 cd app && npm ci && npm run typecheck && npm test && npm run build
 node e2e/ui.e2e.mjs                  # needs target/debug/opendisk; SHOTS=<dir> saves screenshots
+cd app && npx tauri build --debug --no-bundle
+xvfb-run -a -s "-screen 0 1280x800x24" node e2e/native.e2e.mjs   # WebDriver ports 4526 (fixture) and 4528 (real system)
 ```
 
-Results on 2026-12-09 in the cloud VM (Linux 6.18, rustc 1.97.0, Node 22, Playwright 1.63.0 Chromium):
+Results on 2026-12-09 in the cloud VM (Linux 6.18, rustc 1.97.0, Node 22, Playwright 1.63.0 Chromium, WebKitGTK via tauri-driver), after the health diagnostics work:
 
 | Command | Result |
 |---|---|
-| `cargo test --locked --workspace` | core: parse 12, diagnostics 8, sysfs 5; CLI 4; Tauri mock runtime 2: all passed |
+| `cargo test --locked --workspace` | core: diagnostics 8, health 12, parse 12, sysfs 5; CLI 5; Tauri mock runtime 2 (44 in total): all passed |
 | `cargo clippy --locked --workspace --all-targets -- -D warnings` | no warnings |
 | `cargo fmt --all --check` | clean |
-| `cargo check --target x86_64-pc-windows-msvc -p opendisk-core` / `-p opendisk-cli`, and clippy for that target | passed (type check only; nothing was linked or run on Windows) |
-| `npm run typecheck`, `npm test`, `npm run build` | passed; vitest 13 tests |
-| `node e2e/ui.e2e.mjs` | 18 passed, 0 failed |
+| `cargo check` and `cargo clippy -- -D warnings` with `--target x86_64-pc-windows-msvc -p opendisk-core -p opendisk-cli` | passed (type check only, includes the `wmi` crate; nothing linked or run on Windows) |
+| `npm run typecheck`, `npm test`, `npm run build` | passed; vitest 17 tests |
+| `node e2e/ui.e2e.mjs` (browser, CLI bridge, fixture data) | 26 passed, 0 failed |
+| `node e2e/native.e2e.mjs` (native GUI, Tauri + WebKitGTK under Xvfb) | 5 passed, 0 failed (3 fixture, 2 real system) |
 
-The existing tests (`crates/opendisk-core/tests/sysfs.rs`, `crates/opendisk-cli/tests/cli.rs`) were kept, but their assertions were adapted to the new model: temperature moved to `health.temperature_c`, the health test checks the individual values instead of one health string, the CLI JSON test checks `health.power_on_hours.state` and `health.smart.state`, and the fixture label is now `fixture: <path>`.
+Changes to existing tests: the fixture tree now has five drives (new: `nvme1n1` with the synthetic smartctl NVMe output, `sdc` with the synthetic smartctl permission-denied output) and hwmon limits on `nvme0n1`, so the drive count (3 → 5), the "Warning limit" expectation (unavailable → 82.0 °C) and the native drive count were updated. The text report now has a "Read from" column between label and value. The Tauri mock test also exports CSV.
 
 ## What has been verified where
 
-- **Fixtures (Linux, this VM)**: sysfs, udev, raw NVMe log and SMART pages, volume linking, history, reports, the service commands, the Tauri commands on the mock runtime, and the whole UI through the CLI bridge in Chromium.
-- **Real hardware**: only the cloud VM below (virtio disks, no SMART, no udev database, no temperature sensors).
-- **Windows**: the code compiles for `x86_64-pc-windows-msvc` and the struct offsets are checked at compile time. It has **not been run** on Windows; no physical NVMe, SATA or USB drive has been tested.
+- **Fixtures (Linux, this VM)**: sysfs, `/sys/class/nvme`, hwmon, udev, raw NVMe log and SMART pages, smartctl JSON, WMI property sets, volume linking, history, reports, the service commands, the Tauri commands on the mock runtime, and the whole UI through the CLI bridge in Chromium.
+- **Real hardware**: only the cloud VM below (virtio disks, no SMART, no udev database, no temperature sensors, smartctl not installed).
+- **Windows**: the code compiles for `x86_64-pc-windows-msvc` and the struct offsets are checked at compile time. The earlier IOCTL code ran on a GitHub Windows runner (HANDOVER.md); this session's Windows changes (WMI, new NVMe log fields) have **not been run** on Windows; no physical NVMe, SATA or USB drive has been tested.
 
 ### Real run in the cloud VM
 
-`cargo run -p opendisk-cli` on 2026-12-09, output unedited:
+`./target/debug/opendisk` on 2026-12-09 19:05 UTC, first drive, output unedited (the other five virtio disks look the same):
 
     source: this computer (linux)
-    
+
     Volumes
-      /                        ext4       270.6 GB total    47.3 GB free  82.5% used hdd
+      /                        ext4       270.6 GB total     3.7 GB free  98.6% used hdd
       /opt/claude-code         ext4       327.3 MB total    24.3 MB free  92.6% used hdd read-only
       /opt/env-runner          ext4        51.3 MB total    16.4 MB free  68.0% used hdd read-only
-    
+
     Disks
       vda          274.9 GB  model unavailable  bus virtio  rotational true  temperature unavailable  partitions 0
                  health: unavailable (ATA SMART attributes are not exposed in sysfs; reading them needs root rights)
-      vdb           10.2 MB  model unavailable  bus virtio  rotational true  temperature unavailable  partitions 0
-                 health: unavailable (ATA SMART attributes are not exposed in sysfs; reading them needs root rights)
-      vdc          328.4 MB  model unavailable  bus virtio  rotational true  temperature unavailable  partitions 0
-                 health: unavailable (ATA SMART attributes are not exposed in sysfs; reading them needs root rights)
-      vdd           52.3 MB  model unavailable  bus virtio  rotational true  temperature unavailable  partitions 0
-                 health: unavailable (ATA SMART attributes are not exposed in sysfs; reading them needs root rights)
-      vde            0.8 MB  model unavailable  bus virtio  rotational true  temperature unavailable  partitions 0
-                 health: unavailable (ATA SMART attributes are not exposed in sysfs; reading them needs root rights)
-      vdf            8.9 MB  model unavailable  bus virtio  rotational true  temperature unavailable  partitions 0
-                 health: unavailable (ATA SMART attributes are not exposed in sysfs; reading them needs root rights)
+                 sources: Linux sysfs read; Linux hwmon sensor unavailable (no temperature sensor exposed for this disk); udev database unavailable (the udev database is not available); ATA SMART data pages unavailable (ATA SMART attributes are not exposed in sysfs; reading them needs root rights); smartctl (smartmontools) unavailable (smartctl is not installed; without it the drive's own health data needs root rights)
+
+`--report vm.csv` on the same VM wrote 286 lines (42 660 bytes); `--report vm.html` 39 076 bytes.
 
 The virtio disks report `rotational 1` and no model; OpenDisk shows that as the kernel reports it. Whole-disk file systems (`/dev/vda` on `/`) are linked to their disk.
 
 ## Screenshots
 
-`docs/screenshots/` holds browser screenshots (Chromium, CLI bridge) of the desktop UI **with fixture data** (the drive names start with "Fixture"): `opendisk-light-1280.png` (English) and `opendisk-dark-{1280,1920,2560,3440,3840}.png` (German). They are produced by `SHOTS=../docs/screenshots node e2e/ui.e2e.mjs`.
+`docs/screenshots/` holds browser screenshots (Chromium, CLI bridge) of the desktop UI **with fixture data** (the drive names start with "Fixture"), produced by `SHOTS=../docs/screenshots node e2e/ui.e2e.mjs`:
+- `opendisk-light-1280.png` (drive overview, English), `opendisk-health-light-1280.png` (health overview), `opendisk-drive-health-light-1280.png` (Health tab with "Read from"), `opendisk-temperatures-light-1280.png`;
+- `opendisk-dark-{1280,1920,2560,3440,3840}.png` (drive overview, German) and `opendisk-health-dark-{1280,1920,3840}.png` (health overview, German).
+
+Native GUI screenshots (Tauri + WebKitGTK, Xvfb), produced by `SHOTS=../docs/screenshots node e2e/native.e2e.mjs`: `opendisk-native-linux-webdriver.png`, `opendisk-native-linux-xvfb.png` (fixture), `opendisk-native-linux-system.png` and `opendisk-native-linux-health.png` (this VM's real virtio disks).

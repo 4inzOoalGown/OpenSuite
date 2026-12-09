@@ -3,10 +3,13 @@ pub mod linux;
 pub mod parse;
 pub mod report;
 pub mod service;
+pub mod smartctl;
+pub mod storage_wmi;
 #[cfg(windows)]
 pub mod windows;
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -66,6 +69,21 @@ impl<T> Avail<T> {
         match self {
             Avail::Available { .. } => self,
             _ => f(),
+        }
+    }
+    pub fn code(&self) -> Option<&str> {
+        match self {
+            Avail::Available { .. } => None,
+            Avail::Unavailable { code, .. } => code.as_deref(),
+        }
+    }
+}
+
+impl<T> From<Result<T, Fail>> for Avail<T> {
+    fn from(r: Result<T, Fail>) -> Self {
+        match r {
+            Ok(v) => Avail::ok(v),
+            Err((c, m)) => Avail::coded(&c, m),
         }
     }
 }
@@ -131,6 +149,10 @@ pub struct SmartAttribute {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NvmeHealth {
     pub critical_warning: Avail<u8>,
+    #[serde(default = "not_read")]
+    pub warning_temp_minutes: Avail<u64>,
+    #[serde(default = "not_read")]
+    pub critical_temp_minutes: Avail<u64>,
     pub available_spare: Avail<u8>,
     pub available_spare_threshold: Avail<u8>,
     pub percentage_used: Avail<u8>,
@@ -145,6 +167,8 @@ impl NvmeHealth {
     pub fn unavailable(code: &str, reason: &str) -> NvmeHealth {
         NvmeHealth {
             critical_warning: Avail::coded(code, reason),
+            warning_temp_minutes: Avail::coded(code, reason),
+            critical_temp_minutes: Avail::coded(code, reason),
             available_spare: Avail::coded(code, reason),
             available_spare_threshold: Avail::coded(code, reason),
             percentage_used: Avail::coded(code, reason),
@@ -157,15 +181,155 @@ impl NvmeHealth {
     }
 }
 
+fn not_read<T>() -> Avail<T> {
+    Avail::coded("not_reported", "not read")
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TempSensor {
+    pub label: String,
+    pub current_c: f64,
+    pub origin: String,
+    pub location: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReportedStatus {
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    pub origin: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ErrorCounters {
+    pub read_total: Avail<u64>,
+    pub read_corrected: Avail<u64>,
+    pub read_uncorrected: Avail<u64>,
+    pub write_total: Avail<u64>,
+    pub write_corrected: Avail<u64>,
+    pub write_uncorrected: Avail<u64>,
+    pub logged_errors: Avail<u64>,
+    pub kernel_io_errors: Avail<u64>,
+}
+
+impl ErrorCounters {
+    pub fn unavailable(code: &str, reason: &str) -> ErrorCounters {
+        ErrorCounters {
+            read_total: Avail::coded(code, reason),
+            read_corrected: Avail::coded(code, reason),
+            read_uncorrected: Avail::coded(code, reason),
+            write_total: Avail::coded(code, reason),
+            write_corrected: Avail::coded(code, reason),
+            write_uncorrected: Avail::coded(code, reason),
+            logged_errors: Avail::coded(code, reason),
+            kernel_io_errors: Avail::coded(code, reason),
+        }
+    }
+}
+
+impl Default for ErrorCounters {
+    fn default() -> Self {
+        ErrorCounters::unavailable("not_reported", "not reported")
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Health {
     pub temperature_c: Avail<f64>,
     pub warning_temperature_c: Avail<f64>,
     pub critical_temperature_c: Avail<f64>,
+    #[serde(default = "not_read")]
+    pub max_temperature_c: Avail<f64>,
+    #[serde(default)]
+    pub sensors: Vec<TempSensor>,
     pub power_on_hours: Avail<u64>,
     pub power_cycles: Avail<u64>,
+    #[serde(default = "not_read")]
+    pub wear_percent: Avail<u8>,
+    #[serde(default = "not_read")]
+    pub reported_status: Avail<ReportedStatus>,
+    #[serde(default)]
+    pub errors: ErrorCounters,
     pub nvme: NvmeHealth,
     pub smart: Avail<Vec<SmartAttribute>>,
+    #[serde(default)]
+    pub origins: BTreeMap<String, String>,
+}
+
+impl Health {
+    pub fn set<T>(
+        &mut self,
+        key: &str,
+        origin: &str,
+        slot: fn(&mut Health) -> &mut Avail<T>,
+        v: Option<T>,
+    ) {
+        if let Some(v) = v {
+            if !slot(self).is_available() {
+                *slot(self) = Avail::ok(v);
+                self.origins.insert(key.into(), origin.into());
+            }
+        }
+    }
+    pub fn retag(&mut self, from: &str, code: &str, reason: &str) {
+        fn re<T>(a: &mut Avail<T>, from: &str, code: &str, reason: &str) {
+            if a.code() == Some(from) {
+                *a = Avail::coded(code, reason);
+            }
+        }
+        re(&mut self.temperature_c, from, code, reason);
+        re(&mut self.power_on_hours, from, code, reason);
+        re(&mut self.power_cycles, from, code, reason);
+        re(&mut self.wear_percent, from, code, reason);
+        re(&mut self.reported_status, from, code, reason);
+        re(&mut self.smart, from, code, reason);
+        let n = &mut self.nvme;
+        re(&mut n.critical_warning, from, code, reason);
+        re(&mut n.warning_temp_minutes, from, code, reason);
+        re(&mut n.critical_temp_minutes, from, code, reason);
+        re(&mut n.available_spare, from, code, reason);
+        re(&mut n.available_spare_threshold, from, code, reason);
+        re(&mut n.percentage_used, from, code, reason);
+        re(&mut n.media_errors, from, code, reason);
+        re(&mut n.data_read_bytes, from, code, reason);
+        re(&mut n.data_written_bytes, from, code, reason);
+        re(&mut n.unsafe_shutdowns, from, code, reason);
+        re(&mut n.error_log_entries, from, code, reason);
+        let e = &mut self.errors;
+        re(&mut e.read_total, from, code, reason);
+        re(&mut e.read_corrected, from, code, reason);
+        re(&mut e.read_uncorrected, from, code, reason);
+        re(&mut e.write_total, from, code, reason);
+        re(&mut e.write_corrected, from, code, reason);
+        re(&mut e.write_uncorrected, from, code, reason);
+        re(&mut e.logged_errors, from, code, reason);
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SourceRead {
+    pub id: String,
+    pub location: String,
+    pub result: Avail<String>,
+}
+
+impl SourceRead {
+    pub fn new<T>(
+        id: &str,
+        location: impl Into<String>,
+        r: &Result<T, Fail>,
+        ok: impl FnOnce(&T) -> String,
+    ) -> SourceRead {
+        SourceRead {
+            id: id.into(),
+            location: location.into(),
+            result: match r {
+                Ok(v) => Avail::ok(ok(v)),
+                Err((c, m)) => Avail::coded(c, m.clone()),
+            },
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -184,7 +348,11 @@ pub struct Device {
     pub partition_style: Avail<String>,
     pub partitions: Vec<Partition>,
     pub mounts: Vec<String>,
+    #[serde(default = "not_read")]
+    pub state: Avail<String>,
     pub health: Health,
+    #[serde(default)]
+    pub sources: Vec<SourceRead>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -334,6 +502,7 @@ pub struct HealthInput {
     pub sensor: Avail<f64>,
     pub warning: Avail<f64>,
     pub critical: Avail<f64>,
+    pub sensor_origin: &'static str,
     pub nvme: Result<parse::NvmeLog, Fail>,
     pub smart: Result<Vec<SmartAttribute>, Fail>,
 }
@@ -342,35 +511,77 @@ fn from_fail<T>(f: &Fail) -> Avail<T> {
     Avail::coded(&f.0, f.1.clone())
 }
 
+pub const NVME_LOG: &str = "nvme_log";
+pub const ATA_SMART: &str = "ata_smart";
+
 pub fn build_health(i: HealthInput) -> Health {
     let primary: Fail = match (&i.nvme, &i.smart) {
         (Err(n), Err(s)) if n.0 == "not_nvme" => s.clone(),
         (Err(n), _) => n.clone(),
         (Ok(_), _) => fail("not_reported", "not reported"),
     };
+    let mut origins = BTreeMap::new();
     let attrs = i.smart.as_ref().ok();
-    let pick = |nv: Option<u64>, ata: Option<u64>| match nv.or(ata) {
-        Some(v) => Avail::ok(v),
+    let log = i.nvme.as_ref().ok();
+    let mut pick = |key: &str, nv: Option<u64>, ata: Option<u64>| match (nv, ata) {
+        (Some(v), _) => {
+            origins.insert(key.to_string(), NVME_LOG.to_string());
+            Avail::ok(v)
+        }
+        (None, Some(v)) => {
+            origins.insert(key.to_string(), ATA_SMART.to_string());
+            Avail::ok(v)
+        }
+        _ => from_fail(&primary),
+    };
+    let power_on_hours = pick(
+        "power_on_hours",
+        log.map(|l| l.power_on_hours),
+        attrs.and_then(|a| parse::ata_power_on_hours(a)),
+    );
+    let power_cycles = pick(
+        "power_cycles",
+        log.map(|l| l.power_cycles),
+        attrs.and_then(|a| parse::ata_power_cycles(a)),
+    );
+    let wear_percent = match log {
+        Some(l) => {
+            origins.insert("wear_percent".into(), NVME_LOG.into());
+            Avail::ok(l.percentage_used)
+        }
         None => from_fail(&primary),
     };
-    let log = i.nvme.as_ref().ok();
-    let temperature_c = i.sensor.clone().or_else(|| {
-        match log
-            .and_then(|l| l.temperature_c)
-            .or_else(|| attrs.and_then(|a| parse::ata_temperature(a)))
-        {
-            Some(t) => Avail::ok(t),
-            None => i.sensor.clone(),
+    let temperature_c = if i.sensor.is_available() {
+        origins.insert("temperature_c".into(), i.sensor_origin.into());
+        i.sensor.clone()
+    } else if let Some(t) = log.and_then(|l| l.temperature_c) {
+        origins.insert("temperature_c".into(), NVME_LOG.into());
+        Avail::ok(t)
+    } else if let Some(t) = attrs.and_then(|a| parse::ata_temperature(a)) {
+        origins.insert("temperature_c".into(), ATA_SMART.into());
+        Avail::ok(t)
+    } else {
+        i.sensor.clone()
+    };
+    for (k, a) in [
+        ("warning_temperature_c", &i.warning),
+        ("critical_temperature_c", &i.critical),
+    ] {
+        if a.is_available() {
+            origins.insert(k.into(), i.sensor_origin.into());
         }
-    });
+    }
     let nvme = match &i.nvme {
         Ok(l) => {
+            origins.insert("nvme".into(), NVME_LOG.into());
             let pct = |v: Option<u8>| {
                 v.map(Avail::ok)
                     .unwrap_or_else(|| Avail::coded("invalid_data", "value outside 0 to 100 %"))
             };
             NvmeHealth {
                 critical_warning: Avail::ok(l.critical_warning),
+                warning_temp_minutes: Avail::ok(l.warning_temp_minutes),
+                critical_temp_minutes: Avail::ok(l.critical_temp_minutes),
                 available_spare: pct(l.available_spare),
                 available_spare_threshold: pct(l.available_spare_threshold),
                 percentage_used: Avail::ok(l.percentage_used),
@@ -383,22 +594,46 @@ pub fn build_health(i: HealthInput) -> Health {
         }
         Err(f) => NvmeHealth::unavailable(&f.0, &f.1),
     };
+    if i.smart.is_ok() {
+        origins.insert("smart".into(), ATA_SMART.into());
+    }
+    let mut errors = ErrorCounters::unavailable(&primary.0, &primary.1);
+    errors.kernel_io_errors = Avail::coded("not_reported", "not exposed for this device");
+    let sensors = log
+        .map(|l| {
+            l.sensors
+                .iter()
+                .map(|(n, c)| TempSensor {
+                    label: format!("NVMe temperature sensor {n}"),
+                    current_c: *c,
+                    origin: NVME_LOG.into(),
+                    location: "NVMe SMART/Health log".into(),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     Health {
         temperature_c,
         warning_temperature_c: i.warning,
         critical_temperature_c: i.critical,
-        power_on_hours: pick(
-            log.map(|l| l.power_on_hours),
-            attrs.and_then(|a| parse::ata_power_on_hours(a)),
-        ),
-        power_cycles: pick(
-            log.map(|l| l.power_cycles),
-            attrs.and_then(|a| parse::ata_power_cycles(a)),
-        ),
+        max_temperature_c: Avail::coded("not_reported", "not reported"),
+        sensors,
+        power_on_hours,
+        power_cycles,
+        wear_percent,
+        reported_status: match (&i.nvme, &i.smart) {
+            (Ok(_), _) | (_, Ok(_)) => Avail::coded(
+                "not_reported",
+                "the overall self-assessment is not part of the data that was read",
+            ),
+            _ => from_fail(&primary),
+        },
+        errors,
         nvme,
         smart: match i.smart {
             Ok(a) => Avail::ok(a),
             Err(f) => from_fail(&f),
         },
+        origins,
     }
 }

@@ -51,7 +51,7 @@ pub fn snapshot(inv: &Inventory) -> Snapshot {
                     temperature_c: v(&d.health.temperature_c),
                     power_on_hours: v(&d.health.power_on_hours),
                     power_cycles: v(&d.health.power_cycles),
-                    percentage_used: v(&d.health.nvme.percentage_used),
+                    percentage_used: v(&d.health.wear_percent),
                     available_spare: v(&d.health.nvme.available_spare),
                     media_errors: v(&d.health.nvme.media_errors),
                     data_written_bytes: v(&d.health.nvme.data_written_bytes),

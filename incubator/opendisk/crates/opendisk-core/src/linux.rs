@@ -1,4 +1,7 @@
-use crate::{build_health, fail, parse, Avail, Device, Fail, HealthInput, Partition};
+use crate::{
+    build_health, fail, parse, smartctl, Avail, Device, Fail, Health, HealthInput, Partition,
+    SourceRead, TempSensor,
+};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -51,28 +54,102 @@ fn transport(name: &str, dev: &Path) -> Avail<String> {
     Avail::coded("not_reported", "bus not recognised")
 }
 
-fn temperature(dev: &Path) -> Avail<f64> {
-    let mut dirs: Vec<PathBuf> = vec![dev.join("device")];
-    if let Ok(rd) = fs::read_dir(dev.join("device")) {
-        dirs.extend(rd.flatten().map(|e| e.path()).filter(|p| {
-            p.file_name()
-                .is_some_and(|n| n.to_string_lossy().starts_with("nvme"))
-        }));
-    }
-    for d in dirs {
-        let Ok(rd) = fs::read_dir(d.join("hwmon")) else {
+pub struct Thermal {
+    pub current: Avail<f64>,
+    pub warning: Avail<f64>,
+    pub critical: Avail<f64>,
+    pub highest: Avail<f64>,
+    pub sensors: Vec<TempSensor>,
+    pub dirs: Vec<PathBuf>,
+}
+
+fn is_hwmon(n: &str) -> bool {
+    n.len() > 5 && n.starts_with("hwmon") && n[5..].chars().all(|c| c.is_ascii_digit())
+}
+
+fn hwmon_dirs(candidates: &[PathBuf]) -> Vec<PathBuf> {
+    let mut out: Vec<(PathBuf, PathBuf)> = vec![];
+    for d in candidates {
+        let Ok(rd) = fs::read_dir(d) else {
             continue;
         };
-        for h in rd.flatten() {
-            if let Some(milli) =
-                read(&h.path().join("temp1_input")).and_then(|s| s.parse::<f64>().ok())
-            {
-                return Avail::ok(milli / 1000.0);
+        let mut found: Vec<PathBuf> = vec![];
+        for e in rd.flatten() {
+            let n = e.file_name().to_string_lossy().into_owned();
+            if n == "hwmon" {
+                if let Ok(inner) = fs::read_dir(e.path()) {
+                    found.extend(
+                        inner
+                            .flatten()
+                            .filter(|x| is_hwmon(&x.file_name().to_string_lossy()))
+                            .map(|x| x.path()),
+                    );
+                }
+            } else if is_hwmon(&n) {
+                found.push(e.path());
+            }
+        }
+        found.sort();
+        for f in found {
+            let c = fs::canonicalize(&f).unwrap_or_else(|_| f.clone());
+            if !out.iter().any(|(x, _)| x == &c) {
+                out.push((c, f));
             }
         }
     }
-    Avail::coded("no_sensor", "no temperature sensor exposed for this disk")
+    out.into_iter().map(|(_, f)| f).collect()
 }
+
+fn milli(p: &Path) -> Option<f64> {
+    read(p)?.parse::<f64>().ok().map(|m| m / 1000.0)
+}
+
+pub fn thermal(candidates: &[PathBuf]) -> Thermal {
+    let dirs = hwmon_dirs(candidates);
+    let none = || Avail::coded("no_sensor", "no temperature sensor exposed for this disk");
+    let mut t = Thermal {
+        current: none(),
+        warning: none(),
+        critical: none(),
+        highest: none(),
+        sensors: vec![],
+        dirs: dirs.clone(),
+    };
+    let mut primary = true;
+    for h in &dirs {
+        let name = read(&h.join("name")).unwrap_or_else(|| "hwmon".into());
+        for i in 1..=16 {
+            let Some(c) = milli(&h.join(format!("temp{i}_input"))) else {
+                continue;
+            };
+            let label =
+                read(&h.join(format!("temp{i}_label"))).unwrap_or_else(|| format!("temp{i}"));
+            t.sensors.push(TempSensor {
+                label: format!("{name} {label}"),
+                current_c: c,
+                origin: HWMON.into(),
+                location: h.join(format!("temp{i}_input")).display().to_string(),
+            });
+            if primary {
+                primary = false;
+                let lim = |f: &str| match milli(&h.join(format!("temp{i}_{f}"))) {
+                    Some(v) => Avail::ok(v),
+                    None => {
+                        Avail::coded("not_reported", format!("not exposed by the {name} sensor"))
+                    }
+                };
+                t.current = Avail::ok(c);
+                t.warning = lim("max");
+                t.critical = lim("crit");
+                t.highest = lim("highest");
+            }
+        }
+    }
+    t
+}
+
+pub const HWMON: &str = "hwmon";
+pub const SYSFS: &str = "sysfs";
 
 fn unescape(s: &str) -> String {
     let b = s.as_bytes();
@@ -170,15 +247,71 @@ fn smart(name: &str, raw_dir: Option<&Path>) -> Result<Vec<crate::SmartAttribute
     }
 }
 
+pub enum Mode<'a> {
+    System { smartctl: Option<PathBuf> },
+    Fixture { raw: &'a Path },
+}
+
 pub fn devices(sys: &Path) -> Vec<Device> {
     if sys == Path::new("/sys") {
-        read_devices(sys, Some(Path::new("/run/udev/data")), None)
+        let mode = Mode::System {
+            smartctl: smartctl::locate(),
+        };
+        read_devices(sys, Path::new("/run/udev/data"), &mode)
     } else {
-        read_devices(sys, Some(&sys.join("udev")), Some(&sys.join("raw")))
+        let raw = sys.join("raw");
+        read_devices(sys, &sys.join("udev"), &Mode::Fixture { raw: &raw })
     }
 }
 
-fn read_devices(sys: &Path, udev_dir: Option<&Path>, raw_root: Option<&Path>) -> Vec<Device> {
+fn controller(name: &str) -> Option<String> {
+    let rest = name.strip_prefix("nvme")?;
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    (!digits.is_empty()).then(|| format!("nvme{digits}"))
+}
+
+fn hex_or_dec(s: &str) -> Option<u64> {
+    match s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+        Some(h) => u64::from_str_radix(h, 16).ok(),
+        None => s.parse().ok(),
+    }
+}
+
+fn smartctl_source(name: &str, mode: &Mode, h: &mut Health) -> SourceRead {
+    let (location, r) = match mode {
+        Mode::Fixture { raw } => {
+            let p = raw.join(name).join("smartctl.json");
+            let r = match fs::read(&p) {
+                Ok(b) => smartctl::parse(&b),
+                Err(_) => Err(fail("not_reported", "no smartctl output in the fixture")),
+            };
+            (format!("fixture file {}", p.display()), r)
+        }
+        Mode::System { smartctl: prog } => {
+            let dev = format!("/dev/{name}");
+            let loc = match prog {
+                Some(p) => format!("{} ({})", smartctl::command_line(&dev), p.display()),
+                None => "smartctl: not found in PATH, /usr/sbin, /usr/local/sbin or /sbin".into(),
+            };
+            (loc, smartctl::read(prog.as_deref(), &dev))
+        }
+    };
+    match &r {
+        Ok(rep) => {
+            smartctl::apply(h, rep);
+            h.retag(
+                "needs_root",
+                "not_reported",
+                "not reported by smartctl for this device",
+            );
+        }
+        Err(f) if f.0 == "needs_admin" => h.retag("needs_root", "needs_admin", &f.1),
+        Err(_) => {}
+    }
+    SourceRead::new(smartctl::ORIGIN, location, &r, |rep| rep.summary())
+}
+
+fn read_devices(sys: &Path, udev_dir: &Path, mode: &Mode) -> Vec<Device> {
     let mut out = vec![];
     let Ok(rd) = fs::read_dir(sys.join("block")) else {
         return out;
@@ -201,6 +334,8 @@ fn read_devices(sys: &Path, udev_dir: Option<&Path>, raw_root: Option<&Path>) ->
             continue;
         }
         let d = dev.join("device");
+        let ctrl = controller(&name).map(|c| sys.join("class/nvme").join(c));
+        let ctrl = ctrl.filter(|c| c.is_dir());
         let mut partitions = vec![];
         if let Ok(rd) = fs::read_dir(&dev) {
             for e in rd.flatten() {
@@ -209,7 +344,7 @@ fn read_devices(sys: &Path, udev_dir: Option<&Path>, raw_root: Option<&Path>) ->
                     partitions.push(partition(
                         e.file_name().to_string_lossy().into_owned(),
                         &p,
-                        udev_dir,
+                        Some(udev_dir),
                     ));
                 }
             }
@@ -219,25 +354,145 @@ fn read_devices(sys: &Path, udev_dir: Option<&Path>, raw_root: Option<&Path>) ->
             Some(r) => Avail::ok(r == 1),
             None => Avail::coded("not_reported", "not reported by the kernel"),
         };
-        let u = udev(udev_dir, &dev);
+        let u = udev(Some(udev_dir), &dev);
         let partition_style = match from_udev(&u, "ID_PART_TABLE_TYPE", "partition table") {
             Avail::Available { value } if value == "dos" => Avail::ok("mbr".to_string()),
             Avail::Unavailable { .. } if partitions.is_empty() => Avail::ok("none".to_string()),
             other => other,
         };
-        let raw_dir = raw_root.map(|r| r.join(&name));
-        let health = build_health(HealthInput {
-            sensor: temperature(&dev),
-            warning: Avail::coded("not_reported", "not exposed in sysfs"),
-            critical: Avail::coded("not_reported", "not exposed in sysfs"),
-            nvme: nvme_health(&name, raw_dir.as_deref()),
-            smart: smart(&name, raw_dir.as_deref()),
+        let raw_dir = match mode {
+            Mode::Fixture { raw } => Some(raw.join(&name)),
+            Mode::System { .. } => None,
+        };
+        let mut candidates = vec![d.clone()];
+        if let Ok(rd) = fs::read_dir(&d) {
+            let mut extra: Vec<PathBuf> = rd
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.file_name()
+                        .is_some_and(|n| n.to_string_lossy().starts_with("nvme"))
+                })
+                .collect();
+            extra.sort();
+            candidates.extend(extra);
+        }
+        candidates.extend(ctrl.clone());
+        let th = thermal(&candidates);
+        let nvme = nvme_health(&name, raw_dir.as_deref());
+        let ata = smart(&name, raw_dir.as_deref());
+        let mut sources = vec![SourceRead {
+            id: SYSFS.into(),
+            location: dev.display().to_string(),
+            result: Avail::ok("read".into()),
+        }];
+        if name.starts_with("nvme") {
+            sources.push(match &ctrl {
+                Some(c) => SourceRead {
+                    id: "nvme_class".into(),
+                    location: c.display().to_string(),
+                    result: Avail::ok(
+                        ["state", "transport"]
+                            .iter()
+                            .filter_map(|k| read(&c.join(k)).map(|v| format!("{k} {v}")))
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                    ),
+                },
+                None => SourceRead {
+                    id: "nvme_class".into(),
+                    location: sys.join("class/nvme").display().to_string(),
+                    result: Avail::coded("not_reported", "no controller directory for this disk"),
+                },
+            });
+        }
+        sources.push(SourceRead {
+            id: HWMON.into(),
+            location: if th.dirs.is_empty() {
+                d.display().to_string()
+            } else {
+                th.dirs
+                    .iter()
+                    .map(|p| p.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            },
+            result: if th.sensors.is_empty() {
+                Avail::coded("no_sensor", "no temperature sensor exposed for this disk")
+            } else {
+                Avail::ok(format!("{} sensors", th.sensors.len()))
+            },
         });
+        sources.push(SourceRead {
+            id: "udev".into(),
+            location: match read(&dev.join("dev")) {
+                Some(n) => udev_dir.join(format!("b{n}")).display().to_string(),
+                None => udev_dir.display().to_string(),
+            },
+            result: match &u {
+                Some(_) => Avail::ok("read".into()),
+                None => Avail::coded("not_reported", NO_UDEV),
+            },
+        });
+        let raw_loc = |f: &str| match &raw_dir {
+            Some(r) => format!("fixture file {}", r.join(f).display()),
+            None => format!("/dev/{name}: ioctl (not issued by OpenDisk without root rights)"),
+        };
+        if name.starts_with("nvme") {
+            sources.push(SourceRead::new(
+                crate::NVME_LOG,
+                raw_loc("nvme-smart-log.bin"),
+                &nvme,
+                |_| "read".into(),
+            ));
+        } else {
+            sources.push(SourceRead::new(
+                crate::ATA_SMART,
+                raw_loc("ata-smart-data.bin"),
+                &ata,
+                |a| format!("{} attributes", a.len()),
+            ));
+        }
+        let mut health = build_health(HealthInput {
+            sensor: th.current,
+            warning: th.warning,
+            critical: th.critical,
+            sensor_origin: HWMON,
+            nvme,
+            smart: ata,
+        });
+        health.sensors.splice(0..0, th.sensors);
+        health.set(
+            "max_temperature_c",
+            HWMON,
+            |h| &mut h.max_temperature_c,
+            th.highest.value().copied(),
+        );
+        if let Some(n) = read(&d.join("ioerr_cnt")).and_then(|s| hex_or_dec(&s)) {
+            health.set(
+                "errors.kernel_io_errors",
+                SYSFS,
+                |h| &mut h.errors.kernel_io_errors,
+                Some(n),
+            );
+        }
+        sources.push(smartctl_source(&name, mode, &mut health));
+        let state = ctrl
+            .as_ref()
+            .and_then(|c| read(&c.join("state")))
+            .or_else(|| read(&d.join("state")))
+            .map(Avail::ok)
+            .unwrap_or_else(|| Avail::coded("not_reported", "not reported by the kernel"));
+        let from_ctrl = |f: &str| ctrl.as_ref().and_then(|c| read(&c.join(f)));
         out.push(Device {
             size: sectors * 512,
-            model: text(&d.join("model"), "model"),
+            model: read(&d.join("model"))
+                .or_else(|| from_ctrl("model"))
+                .map(Avail::ok)
+                .unwrap_or_else(|| text(&d.join("model"), "model")),
             vendor: text(&d.join("vendor"), "vendor"),
             serial: read(&d.join("serial"))
+                .or_else(|| from_ctrl("serial"))
                 .or_else(|| read(&d.join("wwid")))
                 .or_else(|| read(&dev.join("serial")))
                 .map(Avail::ok)
@@ -248,6 +503,7 @@ fn read_devices(sys: &Path, udev_dir: Option<&Path>, raw_root: Option<&Path>) ->
                     )
                 }),
             firmware: read(&d.join("firmware_rev"))
+                .or_else(|| from_ctrl("firmware_rev"))
                 .or_else(|| read(&d.join("rev")))
                 .map(Avail::ok)
                 .unwrap_or_else(|| {
@@ -266,7 +522,9 @@ fn read_devices(sys: &Path, udev_dir: Option<&Path>, raw_root: Option<&Path>) ->
             partition_style,
             partitions,
             mounts: vec![],
+            state,
             health,
+            sources,
             name,
         });
     }

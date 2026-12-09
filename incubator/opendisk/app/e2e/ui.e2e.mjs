@@ -48,15 +48,15 @@ const healthRow = (label) => page.locator('.od-health tbody tr', { has: page.loc
 await check('drive list shows the physical drives of the fixture', async () => {
   await page.locator('.od-drive').first().waitFor();
   const names = await page.locator('.od-drive').allInnerTexts();
-  assert(names.length === 3, names.join(' | '));
+  assert(names.length === 5, names.join(' | '));
   assert(names[0].includes('Fixture NVMe SSD 1TB') && names[0].includes('nvme0n1'), names[0]);
-  assert(names[1].includes('Fixture HDD 4TB') && names[2].includes('Fixture USB Flash'), names.join(' | '));
+  assert(names[1].includes('Fixture NVMe 2TB') && names[2].includes('Fixture HDD 4TB') && names[3].includes('Fixture USB Flash') && names[4].includes('Fixture SATA SSD 500GB'), names.join(' | '));
   assert(!names.join().includes('loop0'), 'loop device listed');
 });
 
 await check('status bar names the fixture as source', async () => {
   const s = await page.locator('.ou-statusbar').innerText();
-  assert(s.includes(`Fixture: ${sys}`) && s.includes('Last refresh') && s.includes('3 drives'), s);
+  assert(s.includes(`Fixture: ${sys}`) && s.includes('Last refresh') && s.includes('5 drives'), s);
   assert(await page.locator('.od-source.od-fixture').count() === 1, 'fixture highlighted');
 });
 
@@ -90,7 +90,17 @@ await check('NVMe health log values are shown as reported', async () => {
   assert((await healthRow('Available spare').innerText()) === '100 %', 'spare');
   assert((await healthRow('Critical warning').innerText()) === 'None', 'warning');
   assert((await healthRow('Data written').innerText()) === '15.30 TB', await healthRow('Data written').innerText());
-  assert((await healthRow('Warning limit').innerText()).startsWith('Unavailable — Not reported'), 'warning limit unavailable');
+  assert((await healthRow('Warning limit').innerText()) === '82.0 °C', await healthRow('Warning limit').innerText());
+  assert((await healthRow('Critical limit').innerText()) === '85.0 °C', 'critical limit from hwmon');
+  const origin = (label) => page.locator('.od-health tbody tr', { has: page.locator(`td:first-child:text-is("${label}")`) }).locator('td').nth(2).innerText();
+  assert((await origin('Warning limit')) === 'hwmon sensor', await origin('Warning limit'));
+  assert((await origin('Power-on hours')) === 'NVMe health log', await origin('Power-on hours'));
+  assert((await healthRow('Highest reported temperature').innerText()).startsWith('Unavailable — Not reported'), 'highest unavailable');
+  const sensors = await page.locator('.od-sensors tbody tr').allInnerTexts();
+  assert(sensors.length === 2 && sensors[0].includes('nvme Composite') && sensors[1].includes('nvme Sensor 1') && sensors[1].includes('49.0 °C'), sensors.join(' | '));
+  const src = await page.locator('.od-sources tbody tr').allInnerTexts();
+  assert(src.some((r) => r.includes('NVMe health log') && r.includes('nvme-smart-log.bin')), src.join(' | '));
+  assert(src.some((r) => r.startsWith('smartctl') && r.includes('Not reported')), src.join(' | '));
   const smart = await page.locator('.od-smart-na').innerText();
   assert(smart.includes('Unavailable — NVMe drives have no SMART attribute table'), smart);
   const all = await page.locator('.od-health').innerText();
@@ -143,6 +153,63 @@ await check('refresh with F5 records history', async () => {
   assert(lines.length === 2 && JSON.parse(lines[1]).source === `fixture: ${sys}`, lines.length);
 });
 
+await check('health overview lists every drive with reported values only', async () => {
+  await page.locator('.od-nav button:has-text("Health overview")').click();
+  const rows = page.locator('.od-overview tbody tr');
+  assert(await rows.count() === 5, `rows ${await rows.count()}`);
+  const r = await rows.allInnerTexts();
+  assert(r[1].includes('Fixture NVMe 2TB') && r[1].includes('Problem reported') && r[1].includes('Failed (drive self-assessment)') && r[1].includes('23 %') && r[1].includes('18,766 h'), r[1]);
+  assert(r[0].includes('Unavailable') && r[0].includes('41.9 °C') && r[0].includes('4 %'), r[0]);
+  assert(r[3].includes('Fixture USB Flash') && r[3].includes('Unavailable'), r[3]);
+  assert(!/score|health %/i.test(await page.locator('.od-overview').innerText()), 'no score');
+  await rows.nth(4).click();
+  const src = await page.locator('.od-detail .od-sources').innerText();
+  assert(src.includes('smartctl') && src.includes('Access denied; needs administrator rights'), src);
+  await page.locator('.od-tablewrap[tabindex="0"]').focus();
+  await page.keyboard.press('ArrowUp');
+  assert((await page.locator('.od-overview tbody tr[aria-selected="true"]').innerText()).includes('Fixture USB Flash'), 'arrow up');
+  await page.locator('input[aria-label="Filter"]').fill('2TB');
+  assert(await rows.count() === 1, 'filter');
+  await page.locator('.od-overview tbody tr').first().dblclick();
+  assert((await page.locator('[role=tab][aria-selected=true]').innerText()) === 'Health', 'opens health tab');
+  assert((await healthRow('Media and data integrity errors').innerText()) === '3', 'media errors from smartctl');
+  assert((await healthRow('Critical warning').innerText()).includes('Reliability degraded'), 'critical warning decoded');
+  assert((await healthRow('Time above warning temperature').innerText()) === '12 min', 'warning time');
+  const origin = await page.locator('.od-health tbody tr', { has: page.locator('td:first-child:text-is("Media and data integrity errors")') }).locator('td').nth(2).innerText();
+  assert(origin === 'smartctl', origin);
+});
+
+await check('smartctl permission error is shown as needs administrator rights', async () => {
+  await drive('Fixture SATA SSD 500GB');
+  await tab('Health');
+  assert((await healthRow('Power-on hours').innerText()) === 'Unavailable — Access denied; needs administrator rights', await healthRow('Power-on hours').innerText());
+  assert((await healthRow('I/O errors counted by the kernel since boot').innerText()) === '0', 'ioerr_cnt');
+  assert((await page.locator('.od-smart-na').innerText()).includes('needs administrator rights'), 'smart reason');
+});
+
+await check('temperatures view lists drive temperatures and every sensor', async () => {
+  await page.locator('.od-nav button:has-text("Temperatures")').click();
+  const rows = await page.locator('.od-temps tbody tr').allInnerTexts();
+  assert(rows.length === 5, `rows ${rows.length}`);
+  assert(rows[0].includes('41.9 °C') && rows[0].includes('82.0 °C') && rows[0].includes('85.0 °C') && rows[0].includes('hwmon sensor'), rows[0]);
+  assert(rows[1].includes('47.0 °C') && rows[1].includes('smartctl'), rows[1]);
+  assert(rows[2].includes('36.0 °C') && rows[2].includes('ATA SMART data'), rows[2]);
+  assert(rows[3].includes('Unavailable'), rows[3]);
+  const sensors = await page.locator('.od-sensors tbody tr').allInnerTexts();
+  assert(sensors.length === 4 && sensors[2].includes('nvme1n1') && sensors[3].includes('55.0 °C'), sensors.join(' | '));
+});
+
+await check('all partitions view with filter', async () => {
+  await page.locator('.od-nav button:has-text("All partitions")').click();
+  const rows = page.locator('.od-allparts tbody tr');
+  assert(await rows.count() === 6, `rows ${await rows.count()}`);
+  await page.locator('input[aria-label="Filter"]').fill('ntfs');
+  assert(await rows.count() === 1 && (await rows.first().innerText()).includes('Basic data'), 'ntfs filter');
+  await page.locator('input[aria-label="Filter"]').fill('');
+  const all = await rows.allInnerTexts();
+  assert(all[4].includes('sda') && all[4].includes('ext4') && all[4].includes('/data'), all[4]);
+});
+
 await check('volumes capacity overview', async () => {
   await page.locator('.od-nav button:has-text("Volume capacity")').click();
   const rows = page.locator('.od-volumes tbody tr');
@@ -165,7 +232,20 @@ await check('export report downloads text and HTML', async () => {
   const [dl2] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Export report")')]);
   const html = readFileSync(await dl2.path(), 'utf8');
   assert(dl2.suggestedFilename().endsWith('.html') && html.includes('<h1>OpenDisk report</h1>') && html.includes('Reallocated sectors count'), 'html report');
+  assert(html.includes('@media print') && html.includes('<h2>Summary</h2>') && html.includes('Fixture data: these values come from test files'), 'printable html');
   await page.locator('.ou-toast:has-text("Report downloaded")').first().waitFor();
+});
+
+await check('CSV health report through Ctrl+E', async () => {
+  await page.selectOption('select[aria-label="Report format"]', 'csv');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+e')]);
+  assert(dl.suggestedFilename().endsWith('.csv'), dl.suggestedFilename());
+  const csv = readFileSync(await dl.path(), 'utf8');
+  const lines = csv.split('\r\n');
+  assert(lines[0] === 'source,collected_utc,device,model,serial,section,item,value,unit,state,reason_code,reason,origin,current,worst,threshold', lines[0]);
+  assert(lines.some((l) => l.includes(',nvme1n1,Fixture NVMe 2TB,FX-SC-NVME-0002,health,reported_status,failed,,available,,,smartctl,,,')), 'status row');
+  assert(lines.some((l) => l.includes(',sdc,Fixture SATA SSD 500GB,,health,power_on_hours,,h,unavailable,needs_admin,')), 'needs admin row');
+  await page.selectOption('select[aria-label="Report format"]', 'html');
 });
 
 const inspect = process.env.INSPECT;
@@ -184,6 +264,14 @@ if (shots) {
   await tab('Overview');
   await page.locator('.ou-toast').first().waitFor({ state: 'detached', timeout: 8000 }).catch(() => {});
   await page.screenshot({ path: join(shots, 'opendisk-light-1280.png') });
+  await page.locator('.od-nav button:has-text("Health overview")').click();
+  await page.locator('.od-overview tbody tr').nth(1).click();
+  await page.screenshot({ path: join(shots, 'opendisk-health-light-1280.png') });
+  await drive('Fixture NVMe 2TB');
+  await tab('Health');
+  await page.screenshot({ path: join(shots, 'opendisk-drive-health-light-1280.png') });
+  await page.locator('.od-nav button:has-text("Temperatures")').click();
+  await page.screenshot({ path: join(shots, 'opendisk-temperatures-light-1280.png') });
 }
 
 await check('settings: German, dark theme, Swiss numbers', async () => {
@@ -203,6 +291,12 @@ await check('settings: German, dark theme, Swiss numbers', async () => {
   assert((await page.locator('.ou-statusbar').innerText()).includes('Testdaten:'), 'German source');
   await drive('Fixture HDD 4TB');
   assert((await page.locator('.od-smart tbody').innerText()).includes('Neu zugewiesene Sektoren'), 'German SMART names');
+  await page.locator('.od-nav button:has-text("Zustandsübersicht")').click();
+  const r = await page.locator('.od-overview tbody tr').nth(1).innerText();
+  assert(r.includes('Problem gemeldet') && r.includes('Nicht bestanden') && /18['’]766 h/.test(r), r);
+  await drive('Fixture SATA SSD 500GB');
+  await tab('Zustand');
+  assert((await healthRow('Betriebsstunden').innerText()) === 'Nicht verfügbar — Zugriff verweigert; Administratorrechte nötig', 'German needs admin');
   await drive('Fixture NVMe SSD 1TB');
   await tab('Übersicht');
 });
@@ -218,6 +312,21 @@ for (const [w, h] of [[1280, 720], [1920, 1080], [2560, 1440], [3440, 1440], [38
       assert(o.s <= o.c, `${sel} overflows: ${JSON.stringify(o)}`);
     }
     if (shots) await page.screenshot({ path: join(shots, `opendisk-dark-${w}.png`) });
+  });
+}
+
+for (const [w, h] of [[1280, 720], [1920, 1080], [3840, 2160]]) {
+  await check(`health overview fits at ${w}x${h}`, async () => {
+    await page.setViewportSize({ width: w, height: h });
+    await page.locator('.od-nav button:has-text("Zustandsübersicht")').click();
+    await page.waitForTimeout(150);
+    const m = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight, iw: innerWidth, ih: innerHeight }));
+    assert(m.sw <= m.iw && m.sh <= m.ih, `page overflows: ${JSON.stringify(m)}`);
+    for (const sel of ['.od-tablewrap', '.od-head', '.ou-toolbar']) {
+      const o = await page.locator(sel).first().evaluate((e) => ({ s: e.scrollWidth, c: e.clientWidth }));
+      assert(o.s <= o.c, `${sel} overflows: ${JSON.stringify(o)}`);
+    }
+    if (shots) await page.screenshot({ path: join(shots, `opendisk-health-dark-${w}.png`) });
   });
 }
 

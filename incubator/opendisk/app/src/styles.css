@@ -106,3 +106,28 @@ body { background: var(--ou-bg); }
   .od-parts td:nth-child(3), .od-parts th:nth-child(3) { padding: 0; }
   .od-c-metric { width: 220px; }
 }
+.od-filter { width: 220px; flex: none; }
+.od-c-origin { width: 210px; }
+.od-c-src { width: 190px; }
+.od-c-res { width: 34%; }
+.od-c-sensor { width: 220px; }
+.od-c-att { width: 148px; }
+.od-c-status { width: 30%; }
+.od-c-drv { width: 96px; }
+.od-loc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ou-text-2); }
+.od-sources td, .od-overview td, .od-temps td, .od-allparts td, .od-sensors td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.od-overview tbody tr, .od-temps tbody tr, .od-allparts tbody tr { cursor: default; }
+.od-tablewrap:focus-visible { outline: 2px solid var(--ou-accent); outline-offset: -2px; }
+.od-detail h3 .ou-btn { font-weight: 400; }
+.od-status-line { margin-top: 6px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.od-att { white-space: nowrap; }
+@container (max-width: 860px) {
+  .od-c-origin { width: 140px; }
+  .od-c-src { width: 130px; }
+  .od-c-att { width: 120px; }
+}
+.od-empty-note { margin: 0; }
+.od-c-n { width: 84px; }
+.od-c-s { width: 84px; }
+.od-c-t { width: 104px; }
+.od-status-cell .od-att { margin-right: 6px; }

@@ -11,7 +11,7 @@ struct Cli {
     /// Print JSON instead of a table
     #[arg(long)]
     json: bool,
-    /// Write a report to this file (.json, .txt or .html)
+    /// Write a report to this file (.json, .csv, .txt or .html)
     #[arg(long, value_name = "FILE")]
     report: Option<PathBuf>,
     /// Read devices from a sysfs copy instead of /sys (for tests)
@@ -119,6 +119,13 @@ fn main() -> anyhow::Result<()> {
                     d.partitions.len()
                 );
                 let mut parts = vec![];
+                if let Avail::Available { value } = &h.reported_status {
+                    parts.push(format!(
+                        "reported status {} ({})",
+                        value.status,
+                        report::origin_label(&value.origin)
+                    ));
+                }
                 for (label, a) in [
                     ("power-on hours", &h.power_on_hours),
                     ("power cycles", &h.power_cycles),
@@ -127,8 +134,8 @@ fn main() -> anyhow::Result<()> {
                         parts.push(format!("{label} {value}"));
                     }
                 }
-                if let Avail::Available { value } = &h.nvme.percentage_used {
-                    parts.push(format!("NVMe percentage used {value} %"));
+                if let Avail::Available { value } = &h.wear_percent {
+                    parts.push(format!("wear {value} %"));
                 }
                 if let Avail::Available { value } = &h.smart {
                     parts.push(format!("SMART attributes {}", value.len()));
@@ -146,6 +153,19 @@ fn main() -> anyhow::Result<()> {
                     parts.join(", ")
                 };
                 println!("             health: {health}");
+                let sources: Vec<String> = d
+                    .sources
+                    .iter()
+                    .map(|s| match &s.result {
+                        Avail::Available { value } => {
+                            format!("{} {value}", report::origin_label(&s.id))
+                        }
+                        Avail::Unavailable { reason, .. } => {
+                            format!("{} unavailable ({reason})", report::origin_label(&s.id))
+                        }
+                    })
+                    .collect();
+                println!("             sources: {}", sources.join("; "));
             }
         }
     }

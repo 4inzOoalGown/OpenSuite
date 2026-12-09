@@ -39,6 +39,8 @@ export interface SmartAttribute {
 
 export interface NvmeHealth {
   critical_warning: Avail<number>;
+  warning_temp_minutes: Avail<number>;
+  critical_temp_minutes: Avail<number>;
   available_spare: Avail<number>;
   available_spare_threshold: Avail<number>;
   percentage_used: Avail<number>;
@@ -49,14 +51,50 @@ export interface NvmeHealth {
   error_log_entries: Avail<number>;
 }
 
+export interface TempSensor {
+  label: string;
+  current_c: number;
+  origin: string;
+  location: string;
+}
+
+export interface ReportedStatus {
+  status: string;
+  detail?: string;
+  origin: string;
+}
+
+export interface ErrorCounters {
+  read_total: Avail<number>;
+  read_corrected: Avail<number>;
+  read_uncorrected: Avail<number>;
+  write_total: Avail<number>;
+  write_corrected: Avail<number>;
+  write_uncorrected: Avail<number>;
+  logged_errors: Avail<number>;
+  kernel_io_errors: Avail<number>;
+}
+
+export interface SourceRead {
+  id: string;
+  location: string;
+  result: Avail<string>;
+}
+
 export interface Health {
   temperature_c: Avail<number>;
   warning_temperature_c: Avail<number>;
   critical_temperature_c: Avail<number>;
+  max_temperature_c: Avail<number>;
+  sensors: TempSensor[];
   power_on_hours: Avail<number>;
   power_cycles: Avail<number>;
+  wear_percent: Avail<number>;
+  reported_status: Avail<ReportedStatus>;
+  errors: ErrorCounters;
   nvme: NvmeHealth;
   smart: Avail<SmartAttribute[]>;
+  origins: Record<string, string>;
 }
 
 export interface Device {
@@ -74,7 +112,9 @@ export interface Device {
   partition_style: Avail<string>;
   partitions: Partition[];
   mounts: string[];
+  state: Avail<string>;
   health: Health;
+  sources: SourceRead[];
 }
 
 export interface Inventory {
@@ -106,7 +146,7 @@ export interface Snapshot {
   devices: DeviceSnapshot[];
 }
 
-export type ReportFormat = 'json' | 'text' | 'html';
+export type ReportFormat = 'json' | 'csv' | 'text' | 'html';
 
 export const isDesktop = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
