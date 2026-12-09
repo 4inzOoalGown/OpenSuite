@@ -253,6 +253,7 @@ fn insufficient_space_stops_with_a_clear_error() {
 fn raw_devices_and_other_non_files_are_refused() {
     let t = tempfile::tempdir().unwrap();
     let out = t.path();
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut paths: Vec<PathBuf> = [
         "/dev/sda",
         "/dev/nvme0n1",

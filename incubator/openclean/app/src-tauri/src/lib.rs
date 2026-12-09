@@ -123,6 +123,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            main_window(app)?;
             let data = std::env::var_os("OPENCLEAN_DATA")
                 .map(PathBuf::from)
                 .unwrap_or(app.path().app_local_data_dir()?);
@@ -131,4 +132,34 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running OpenClean");
+}
+
+fn main_window<R: tauri::Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
+    let conf = app
+        .config()
+        .app
+        .windows
+        .first()
+        .cloned()
+        .unwrap_or_default();
+    #[allow(unused_mut)]
+    let mut b = tauri::WebviewWindowBuilder::from_config(app.handle(), &conf)?;
+    #[cfg(windows)]
+    if let Ok(args) = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
+        let dir = std::env::var_os("WEBVIEW2_USER_DATA_FOLDER")
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                args.split_whitespace()
+                    .find_map(|a| a.strip_prefix("--user-data-dir="))
+                    .map(|d| std::path::PathBuf::from(d.trim_matches('"')))
+            });
+        if let Some(dir) = dir {
+            b = b.data_directory(dir);
+        }
+        b = b.additional_browser_args(&format!(
+            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection {args}"
+        ));
+    }
+    b.build()?;
+    Ok(())
 }

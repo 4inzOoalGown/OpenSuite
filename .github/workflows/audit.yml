@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [openhub, opensearch, openclean, openmonitor, opendisk]
+        app: [openhub, opensearch, openclean, openmonitor, opendisk, openrecover]
     runs-on: ubuntu-latest
     defaults:
       run:

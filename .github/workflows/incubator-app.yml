@@ -96,6 +96,10 @@ jobs:
         working-directory: incubator/${{ inputs.app }}/app
       - if: inputs.native && runner.os == 'Windows'
         shell: pwsh
+        run: ./.github/scripts/windows-installer-smoke.ps1 -App ${{ inputs.app }}
+        working-directory: .
+      - if: ${{ !cancelled() && inputs.native && runner.os == 'Windows' }}
+        shell: pwsh
         run: |
           $driver = Join-Path $env:EdgeWebDriver 'msedgedriver.exe'
           $have = ((& $driver --version) -split ' ')[3]
@@ -114,15 +118,15 @@ jobs:
             & $driver --version
           }
           $env:NATIVE_DRIVER = $driver
+          $env:NATIVE_LOG = Join-Path $env:RUNNER_TEMP 'msedgedriver.log'
           $env:NATIVE_APP = (Get-ChildItem ../target/release -Filter '*-app.exe' | Select-Object -First 1).FullName
           node e2e/native.e2e.mjs
+          $code = $LASTEXITCODE
+          if ($code -ne 0 -and (Test-Path $env:NATIVE_LOG)) { Get-Content $env:NATIVE_LOG -Tail 150 }
+          exit $code
         working-directory: incubator/${{ inputs.app }}/app
         env:
           SHOTS: ${{ runner.temp }}/native-shots
-      - if: inputs.native && runner.os == 'Windows'
-        shell: pwsh
-        run: ./.github/scripts/windows-installer-smoke.ps1 -App ${{ inputs.app }}
-        working-directory: .
       - if: inputs.native && always()
         uses: actions/upload-artifact@v5
         with:

@@ -134,10 +134,41 @@ fn data_root<R: Runtime>(app: &tauri::App<R>) -> PathBuf {
 pub fn run() {
     with_commands(tauri::Builder::default())
         .setup(|app| {
+            main_window(app)?;
             let root = data_root(app);
             app.manage(Ctx::new(root));
             Ok(())
         })
         .run(tauri::generate_context!())
         .expect("error while running OpenHub");
+}
+
+fn main_window<R: tauri::Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
+    let conf = app
+        .config()
+        .app
+        .windows
+        .first()
+        .cloned()
+        .unwrap_or_default();
+    #[allow(unused_mut)]
+    let mut b = tauri::WebviewWindowBuilder::from_config(app.handle(), &conf)?;
+    #[cfg(windows)]
+    if let Ok(args) = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
+        let dir = std::env::var_os("WEBVIEW2_USER_DATA_FOLDER")
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                args.split_whitespace()
+                    .find_map(|a| a.strip_prefix("--user-data-dir="))
+                    .map(|d| std::path::PathBuf::from(d.trim_matches('"')))
+            });
+        if let Some(dir) = dir {
+            b = b.data_directory(dir);
+        }
+        b = b.additional_browser_args(&format!(
+            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection {args}"
+        ));
+    }
+    b.build()?;
+    Ok(())
 }

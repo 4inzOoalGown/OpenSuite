@@ -11,7 +11,7 @@
   },
   "app": {
     "windows": [
-      { "title": "OpenSearch", "width": 1280, "height": 800, "minWidth": 900, "minHeight": 560 }
+      { "title": "OpenSearch", "width": 1280, "height": 800, "minWidth": 900, "minHeight": 560, "create": false }
     ],
     "security": {
       "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src ipc: http://ipc.localhost"

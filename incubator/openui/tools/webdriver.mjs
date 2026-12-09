@@ -12,22 +12,28 @@ async function call(base, method, path, body) {
 }
 
 export async function startDriver({ port = 4444, env = {} } = {}) {
-  const args = ['--port', String(port), '--native-port', String(port + 1)];
-  if (process.env.NATIVE_DRIVER) args.push('--native-driver', process.env.NATIVE_DRIVER);
-  const proc = spawn(DRIVER, args, { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const direct = process.platform === 'win32' && !!process.env.NATIVE_DRIVER;
+  const args = direct ? [`--port=${port}`] : ['--port', String(port), '--native-port', String(port + 1)];
+  if (direct && process.env.NATIVE_LOG) args.push('--verbose', `--log-path=${process.env.NATIVE_LOG}`);
+  if (!direct && process.env.NATIVE_DRIVER) args.push('--native-driver', process.env.NATIVE_DRIVER);
+  const proc = spawn(direct ? process.env.NATIVE_DRIVER : DRIVER, args, { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
   proc.stdout.on('data', (d) => (log += d));
   proc.stderr.on('data', (d) => (log += d));
   const base = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 100; i++) {
-    try { await fetch(base + '/status'); return { base, stop: () => proc.kill(), log: () => log }; } catch { await sleep(100); }
+    try { await fetch(base + '/status'); return { base, direct, stop: () => proc.kill(), log: () => log }; } catch { await sleep(100); }
   }
   proc.kill();
   throw new Error(`tauri-driver did not start: ${log}`);
 }
 
 export async function openSession(driver, application, args = []) {
-  const v = await call(driver.base, 'POST', '/session', { capabilities: { alwaysMatch: { 'tauri:options': { application, args } } } });
+  const binary = /\.exe$/i.test(application) ? application : `${application}.exe`;
+  const caps = driver.direct
+    ? { browserName: 'webview2', 'ms:edgeChromium': true, 'ms:edgeOptions': { binary, args } }
+    : { 'tauri:options': { application, args } };
+  const v = await call(driver.base, 'POST', '/session', { capabilities: { alwaysMatch: caps } });
   const base = `${driver.base}/session/${v.sessionId}`;
   const el = (id) => ({
     click: () => call(base, 'POST', `/element/${id}/click`, {}),

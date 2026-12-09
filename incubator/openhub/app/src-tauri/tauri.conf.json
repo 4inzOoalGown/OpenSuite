@@ -11,7 +11,7 @@
   },
   "app": {
     "windows": [
-      { "title": "OpenHub", "width": 1280, "height": 800, "minWidth": 960, "minHeight": 600, "decorations": true }
+      { "title": "OpenHub", "width": 1280, "height": 800, "minWidth": 960, "minHeight": 600, "decorations": true, "create": false }
     ],
     "security": {
       "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src ipc: http://ipc.localhost"
