@@ -2,7 +2,7 @@
 
 | Suite | Command (from `incubator/openhub`) | Covers |
 |---|---|---|
-| Core integration | `cargo test -p openhub-core` | signing, threshold, expiry, rollback protection, tampering, size/hash mismatch, zip slip, install/update/rollback/uninstall, channels, history, launch path containment, cached catalogue re-verification, overview |
+| Core integration | `cargo test -p openhub-core` | 18 tests: signing, threshold, key ID check, expiry, rollback protection, tampering, size/hash mismatch, zip slip, missing entry, install/update/rollback/uninstall, kept versions, channels, history, entry path resolution, installer download only, URL scheme policy, tampered cached catalogue, overview view model |
 | CLI end-to-end | `cargo test -p openhub-cli` | keygen → sign → init → refresh → install → update → rollback through the real binary |
 | Lint | `cargo clippy --all-targets -- -D warnings` | |
 | UI unit | `cd app && npm test` | state model, filters, counts, Swiss/British size and date formats, translation completeness |

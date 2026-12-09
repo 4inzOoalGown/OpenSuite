@@ -393,3 +393,40 @@ fn unsigned_source_schemes_are_refused() {
     let local = Source::parse("/media/usb/catalog.json").unwrap();
     assert_eq!(local.resolve("a.zip").unwrap(), Source::Local(Path::new("/media/usb/a.zip").into()));
 }
+
+#[test]
+fn tampered_cached_catalogue_is_not_trusted() {
+    let f = Fixture::new();
+    f.publish(&f.catalog(1, vec![f.release("1.0.0", Channel::Stable)]));
+    let mut hub = f.hub();
+    hub.refresh(Utc::now()).unwrap();
+    assert!(hub.catalog(Utc::now()).is_ok());
+    let p = f.root.join("catalog.json");
+    let mut v: serde_json::Value = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+    let mut other = f.catalog(1, vec![f.release("9.9.9", Channel::Stable)]).sign(&[&generate_key()]).unwrap();
+    other.signatures = v["signed"]["signatures"].as_array().unwrap().iter().map(|s| serde_json::from_value(s.clone()).unwrap()).collect();
+    v["signed"] = serde_json::to_value(&other).unwrap();
+    std::fs::write(&p, serde_json::to_vec(&v).unwrap()).unwrap();
+    assert!(matches!(Hub::open(&f.root).unwrap().catalog(Utc::now()), Err(Error::Signature(_))));
+}
+
+#[test]
+fn overview_reflects_installed_state_and_updates() {
+    let f = Fixture::new();
+    f.publish(&f.catalog(1, vec![f.release("1.0.0", Channel::Stable)]));
+    let mut hub = f.hub();
+    let o = view::overview(&hub, Utc::now());
+    assert_eq!(o.sequence, None);
+    assert!(o.apps.is_empty());
+    f.install(&mut hub, None).unwrap();
+    f.publish(&f.catalog(2, vec![f.release("1.0.0", Channel::Stable), f.release("1.1.0", Channel::Stable)]));
+    hub.refresh(Utc::now()).unwrap();
+    let o = view::overview(&hub, Utc::now());
+    assert_eq!(o.sequence, Some(2));
+    assert!(o.error.is_none());
+    let a = &o.apps[0];
+    assert_eq!(a.installed.as_ref().unwrap().version, Version::new(1, 0, 0));
+    assert_eq!(a.latest.as_ref().unwrap().version, Version::new(1, 1, 0));
+    assert!(a.update && a.can_launch && !a.can_rollback);
+    assert_eq!(a.releases.iter().map(|r| r.version.to_string()).collect::<Vec<_>>(), ["1.1.0", "1.0.0"]);
+}

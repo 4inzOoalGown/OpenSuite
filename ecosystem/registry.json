@@ -1938,7 +1938,7 @@
         "Start-menu shortcuts, resumable downloads, self-update"
       ],
       "build": "Linux: cargo build of core, CLI and desktop app passes (Rust 1.97); vite build passes. Windows: not built.",
-      "tests": "16 core + 1 CLI integration tests, 10 UI unit tests, 20 UI end-to-end checks (Chromium via CLI bridge): all pass locally. Native window smoke-launched under Xvfb on Linux.",
+      "tests": "18 core + 1 CLI integration tests, 10 UI unit tests, 20 UI end-to-end checks (Chromium via CLI bridge): all pass locally. Native window smoke-launched under Xvfb on Linux.",
       "knownBugs": [],
       "securityIssues": [],
       "nextMilestone": "Run CI incl. Windows build, publish first signed catalogue for released Open apps",

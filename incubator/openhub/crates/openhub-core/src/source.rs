@@ -49,6 +49,8 @@ impl Source {
                 let resp = ureq::AgentBuilder::new()
                     .redirects(5)
                     .https_only(true)
+                    .timeout_connect(std::time::Duration::from_secs(20))
+                    .timeout_read(std::time::Duration::from_secs(60))
                     .user_agent(concat!("OpenHub/", env!("CARGO_PKG_VERSION")))
                     .build()
                     .get(url)
