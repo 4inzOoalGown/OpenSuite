@@ -28,6 +28,7 @@ dest, app, fault, smoke, native = sys.argv[1:]
 s = open('.github/workflows/incubator-app.yml').read()
 s = s.split('jobs:', 1)[1]
 s = s.replace('incubator/${{ inputs.app }}/', '').replace('incubator/${{ inputs.app }}', '.')
+s = re.sub(r"inputs\.app == '([a-z]+)'", lambda m: 'true' if m.group(1) == app else 'false', s)
 s = s.replace('${{ inputs.app }}', app)
 s = s.replace("inputs.fault_crate != ''", 'true' if fault else 'false').replace("inputs.fault_crate == ''", 'false' if fault else 'true')
 s = s.replace('${{ inputs.fault_crate }}', fault)
@@ -66,5 +67,8 @@ ps = ps.replace('param([Parameter(Mandatory)][string]$App,', "param([string]$App
 open(f'{dest}/.github/scripts/windows-installer-smoke.ps1', 'w').write(ps)
 for extra in ['windows-edgedriver.ps1']:
     open(f'{dest}/.github/scripts/{extra}', 'w').write(open(f'.github/scripts/{extra}').read())
+if app == 'openhub':
+    sig = open('.github/scripts/windows-test-signing.ps1').read().replace('incubator/openhub/target', 'target').replace('Push-Location incubator/openhub', 'Push-Location .')
+    open(f'{dest}/.github/scripts/windows-test-signing.ps1', 'w').write(sig)
 PY
 echo "$dest: $(git -C "$dest" log --oneline | wc -l) commits from incubator/$app at $src"
