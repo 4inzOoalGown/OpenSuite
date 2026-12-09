@@ -16,7 +16,7 @@ if (shots) mkdirSync(shots, { recursive: true });
 
 const dir = mkdtempSync(join(tmpdir(), 'openhub-native-'));
 const fx = makeFixture(dir, cli);
-const driver = await startDriver({ env: { OPENHUB_HOME: join(dir, 'hub') } });
+const driver = await startDriver({ port: Number(process.env.WEBDRIVER_PORT ?? 4522), env: { OPENHUB_HOME: join(dir, 'hub') } });
 const s = await openSession(driver, appBin);
 const { check, assert, done } = harness();
 const row = (name) => s.findText('.hub-table tbody td', name);
@@ -56,7 +56,20 @@ await check('start runs the installed program through the native launcher', asyn
   if (process.platform === 'win32') assert(/Error/.test(hist), 'failed start recorded as an error');
 });
 
-if (shots && process.env.DISPLAY) screenGrab(join(shots, 'openhub-native-linux-xvfb.png'));
+await check('switch to a TUF test repository through real Tauri IPC', async () => {
+  const tuf = fx.tuf();
+  await (await s.findText('nav button', 'Settings')).click();
+  await (await s.find('#tuf-src')).type(tuf.source);
+  await (await s.find('.hub-switch button.ou-primary')).click();
+  await (await s.findText('dialog[open] button', 'Switch')).click();
+  await s.findText('.ou-toast', 'Update metadata now comes from the TUF repository', 30000);
+  assert(await s.count('.hub-roles tbody tr') === 4, 'four TUF roles listed');
+  const bar = await s.exec("return document.querySelector('.ou-statusbar').innerText");
+  assert(bar.includes('TUF root 1'), bar);
+  if (shots) await s.screenshot(join(shots, `openhub-native-${process.platform === 'win32' ? 'windows' : 'linux'}-tuf.png`));
+});
+
+if (shots && process.env.DISPLAY && process.platform === 'linux') screenGrab(join(shots, 'openhub-native-linux-xvfb.png'));
 
 await s.close();
 driver.stop();

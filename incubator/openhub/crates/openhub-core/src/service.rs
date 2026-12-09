@@ -5,10 +5,10 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
-use crate::authenticode::Signature;
+use crate::authenticode::{Publisher, Signature};
 use crate::catalog::{decode_public, Channel, TrustedKey};
 use crate::error::{Error, Result};
-use crate::hub::{Config, HistoryEntry, Hub, Launched, Outcome};
+use crate::hub::{Config, Format, HistoryEntry, Hub, Launched, Outcome};
 use crate::view::{overview, Overview};
 
 #[derive(Debug, Serialize)]
@@ -26,7 +26,10 @@ pub enum Status {
 #[derive(Debug, Clone, Deserialize)]
 pub struct SetupArgs {
     pub source: String,
+    #[serde(default)]
     pub keys: Vec<String>,
+    #[serde(default)]
+    pub root: Option<String>,
     #[serde(default = "one")]
     pub threshold: usize,
     pub channel: Channel,
@@ -44,12 +47,15 @@ pub enum InstallResult {
         version: String,
         path: String,
         notes: Vec<String>,
+        signature: Option<Signature>,
+        publisher: Publisher,
     },
     Installer {
         id: String,
         version: String,
         path: String,
         signature: Signature,
+        publisher: Publisher,
     },
 }
 
@@ -79,15 +85,38 @@ pub fn setup(root: &Path, a: SetupArgs) -> Result<Status> {
         .filter(|k| !k.trim().is_empty())
         .map(|k| parse_key(k))
         .collect::<Result<Vec<_>>>()?;
-    Hub::init(
-        root,
-        Config::new(
-            vec![a.source.trim().to_string()],
-            keys,
-            a.threshold,
-            a.channel,
-        ),
-    )?;
+    let config = Config::new(
+        vec![a.source.trim().to_string()],
+        keys,
+        a.threshold,
+        a.channel,
+    );
+    match a.root.as_deref().filter(|r| !r.trim().is_empty()) {
+        Some(r) => Hub::init_tuf(
+            root,
+            Config {
+                format: Format::Tuf,
+                threshold: config.threshold.max(1),
+                ..config
+            },
+            r.as_bytes(),
+        )?,
+        None => Hub::init(root, config)?,
+    };
+    Ok(status(root))
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct UseTufArgs {
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub root: Option<String>,
+}
+
+pub fn use_tuf(root: &Path, a: UseTufArgs) -> Result<Status> {
+    let file = a.root.as_deref().filter(|r| !r.trim().is_empty());
+    Hub::open(root)?.use_tuf(a.source.as_deref(), file.map(str::as_bytes), Utc::now())?;
     Ok(status(root))
 }
 
@@ -112,17 +141,29 @@ pub fn install(
     let plan = hub.plan(&v.catalog, id, want.as_ref())?;
     let version = plan.release.version.to_string();
     Ok(match hub.execute(&plan, &v, cancel, progress)? {
-        Outcome::Installed { path, notes } => InstallResult::Installed {
+        Outcome::Installed {
+            path,
+            notes,
+            signature,
+            publisher,
+        } => InstallResult::Installed {
             id: id.into(),
             version,
             path: path.display().to_string(),
             notes,
+            signature,
+            publisher,
         },
-        Outcome::InstallerReady { path, signature } => InstallResult::Installer {
+        Outcome::InstallerReady {
+            path,
+            signature,
+            publisher,
+        } => InstallResult::Installer {
             id: id.into(),
             version,
             path: path.display().to_string(),
             signature,
+            publisher,
         },
     })
 }
@@ -239,6 +280,7 @@ pub fn dispatch(
         "launch" => json!(launch(root, &arg::<String>(args, "id")?)?),
         "history" => json!(history(root)?),
         "configure" => json!(configure(root, arg(args, "settings")?)?),
+        "use_tuf" => json!(use_tuf(root, arg(args, "args")?)?),
         other => return Err(Error::NotFound(format!("unknown command {other}"))),
     })
 }

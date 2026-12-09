@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, onProgress, type AppView, type Settings as HubSettings, type Status } from './api';
 import { LangCtx, initialLang, translate, type Key, type Lang } from './i18n';
-import { categoryOrder, counts, daysUntil, filterApps, formatDate, type View } from './model';
+import { categoryOrder, counts, daysUntil, filterApps, formatDate, inspectRoot, publisherText, signatureText, type View } from './model';
 import { Confirm, Icon, Toasts, useSplitter, type ConfirmSpec, type Toast } from './ui';
 import { AppTable, Details, type Actions } from './views/Library';
 import { Ecosystem } from './views/Ecosystem';
@@ -90,8 +90,14 @@ export function App() {
       const sg = out.signature;
       const sig = sg.state === 'valid' ? (sg.signer ? t('sig.valid', { who: sg.signer }) : t('sig.validAnon'))
         : sg.state === 'invalid' ? t('sig.invalid', { reason: sg.reason }) : t(`sig.${sg.state}`);
-      toast({ kind: 'warn', title: t('doneInstaller', { name: a.name }), text: `${t('doneInstallerBody', { path: out.path })} ${sig}` });
-    } else toast({ kind: out.notes.length ? 'warn' : 'ok', title: t('done', { name: a.name, v: out.version }), text: out.notes.join(' ') || undefined });
+      const pub = out.publisher.state !== 'unconfigured' ? ` ${t('publisherRow')}: ${publisherText(t, out.publisher)}.` : '';
+      toast({ kind: 'warn', title: t('doneInstaller', { name: a.name }), text: `${t('doneInstallerBody', { path: out.path })} ${sig}${pub}` });
+    } else {
+      const extra = [...out.notes];
+      if (out.signature) extra.push(`${t('exeSig')}: ${signatureText(t, out.signature)}`);
+      if (out.publisher.state !== 'unconfigured') extra.push(`${t('publisherRow')}: ${publisherText(t, out.publisher)}`);
+      toast({ kind: out.notes.length ? 'warn' : 'ok', title: t('done', { name: a.name, v: out.version }), text: extra.join(' ') || undefined });
+    }
   }), [run, t, toast]);
 
   const actions: Actions = {
@@ -122,6 +128,21 @@ export function App() {
   };
 
   const refresh = () => run(null, async () => { setStatus(await api.refresh()); toast({ kind: 'ok', title: t('refreshed') }); });
+  const switchTuf = async (source: string, root: string | null) => {
+    const go = () => run(null, async () => { setStatus(await api.useTuf({ source, root })); toast({ kind: 'ok', title: t('switched') }); });
+    if (!root) {
+      setConfirm({ title: t('confirm.tuf.title', { source }), body: t('confirm.tuf.body', { n: status?.state === 'ready' ? status.overview.threshold : 1 }), action: t('switch'), run: go });
+      return;
+    }
+    try {
+      const r = await inspectRoot(root);
+      setConfirm({
+        title: t('confirm.root.title', { v: r.version }),
+        body: t('confirm.root.body', { sha: r.sha256, d: formatDate(r.expires, lang === 'de' ? 'de-CH' : 'en-GB') }),
+        action: t('switch'), danger: true, run: go,
+      });
+    } catch (e) { toast({ kind: 'error', title: t('failed'), text: t('rootInvalid', { e: String((e as Error).message ?? e) }) }); }
+  };
   const updateAll = () => run('*', async () => {
     for (const a of apps.filter((x) => x.update)) {
       setBusy(a.id);
@@ -153,7 +174,7 @@ export function App() {
     );
 
   const ov = status.overview;
-  const exp = daysUntil(ov.expires);
+  const exp = ov.format === 'tuf' && ov.tuf ? daysUntil(ov.tuf.root.expires < ov.tuf.targets.expires ? ov.tuf.root.expires : ov.tuf.targets.expires) : daysUntil(ov.expires);
   const navItem = (p: Page, label: string, icon: string, count?: number, key?: string) => {
     const on = p.kind === page.kind && (p.kind !== 'category' || (page.kind === 'category' && page.category === p.category));
     return (
@@ -223,7 +244,8 @@ export function App() {
                   removeKey={(id) => setConfirm({
                     title: t('confirm.removeKey.title', { id }), body: t('confirm.removeKey.body'), action: t('removeKey'), danger: true,
                     run: () => run(null, async () => { setStatus(await api.configure({ remove_key: id })); toast({ kind: 'ok', title: t('keyRemoved', { id }) }); }),
-                  })} />
+                  })}
+                  switchTuf={(src, root) => void switchTuf(src, root)} />
               )}
             </div>
             <Toasts items={toasts} dismiss={(id) => setToasts((l) => l.filter((x) => x.id !== id))} />
@@ -238,7 +260,9 @@ export function App() {
           )}
         </div>
         <footer className="ou-statusbar">
-          {ov.error ? <span className="hub-st-bad"><Icon name="alert" />{t('catalogError')}</span> : (
+          {ov.error ? <span className="hub-st-bad"><Icon name="alert" />{t('catalogError')}</span> : ov.format === 'tuf' && ov.tuf ? (
+            <span className="hub-st-ok"><Icon name="shield" />{t('metaOk')} · {t('tufVersions', { r: ov.tuf.root.version, t: ov.tuf.targets.version })} · {t('validUntil', { d: formatDate(ov.expires, lang === 'de' ? 'de-CH' : 'en-GB') })} · {t('lastVerified')} {formatDate(ov.tuf.verified_at, lang === 'de' ? 'de-CH' : 'en-GB', true)}{ov.tuf.test_repository && <b className="hub-st-test"> · {t('testRepoShort')}</b>}</span>
+          ) : (
             <span className="hub-st-ok"><Icon name="shield" />{t('catalogOk')} · {t('sequence', { n: ov.sequence ?? '–' })} · {t('validUntil', { d: formatDate(ov.expires, lang === 'de' ? 'de-CH' : 'en-GB') })} · {t('keys')} {ov.key_ids.join(', ')}</span>
           )}
           <span className="ou-grow" />

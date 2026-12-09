@@ -7,6 +7,7 @@ pub mod net;
 pub mod service;
 pub mod shortcut;
 pub mod source;
+pub mod tuf;
 pub mod view;
 
 pub use catalog::{
@@ -14,8 +15,8 @@ pub use catalog::{
 };
 pub use error::{Error, Result};
 pub use hub::{
-    acquire_lock, current_platform, Action, Config, HistoryEntry, Hub, HubLock, Installed,
-    InstalledArtifact, Outcome, Plan, UpdateInfo, Verified,
+    acquire_lock, current_platform, Action, Config, Format, HistoryEntry, Hub, HubLock, Installed,
+    InstalledArtifact, Outcome, Plan, SourceStatus, Switched, UpdateInfo, Verified,
 };
 pub use net::{Network, Roots};
 pub use source::Source;

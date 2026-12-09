@@ -3,7 +3,8 @@ use semver::Version;
 use serde::Serialize;
 
 use crate::catalog::{App, ArtifactKind, Channel, Release};
-use crate::hub::{Hub, Installed};
+use crate::hub::{Format, Hub, Installed, SourceStatus};
+use crate::tuf::TufState;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ReleaseView {
@@ -14,6 +15,7 @@ pub struct ReleaseView {
     pub size: Option<u64>,
     pub kind: Option<ArtifactKind>,
     pub sha256: Option<String>,
+    pub publisher: Option<String>,
     pub available: bool,
 }
 
@@ -34,7 +36,16 @@ pub struct AppView {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct SourceView {
+    pub source: String,
+    pub status: Option<SourceStatus>,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct Overview {
+    pub format: Format,
+    pub tuf: Option<TufState>,
+    pub source_status: Vec<SourceView>,
     pub platform: String,
     pub channel: Channel,
     pub sources: Vec<String>,
@@ -66,6 +77,7 @@ fn release_view(r: &Release, platform: &str) -> ReleaseView {
         size: a.map(|a| a.size),
         kind: a.map(|a| a.kind.clone()),
         sha256: a.map(|a| a.sha256.clone()),
+        publisher: a.and_then(|a| a.publisher.clone()),
         available: a.is_some(),
     }
 }
@@ -103,6 +115,17 @@ fn app_view(hub: &Hub, app: &App) -> AppView {
 
 pub fn overview(hub: &Hub, now: DateTime<Utc>) -> Overview {
     let mut o = Overview {
+        format: hub.config.format,
+        tuf: hub.state.tuf.clone(),
+        source_status: hub
+            .config
+            .sources
+            .iter()
+            .map(|s| SourceView {
+                source: s.clone(),
+                status: hub.state.sources.get(s).cloned(),
+            })
+            .collect(),
         platform: hub.config.platform.clone(),
         channel: hub.config.channel,
         sources: hub.config.sources.clone(),

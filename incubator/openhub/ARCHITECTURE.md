@@ -58,15 +58,23 @@ The signature covers the raw payload bytes, so no JSON canonicalisation is neede
 3. `sequence` ≥ the highest sequence this client has accepted (rollback/freeze protection),
 4. a valid catalogue as above.
 
-This is a reduced form of the TUF ideas (threshold, expiry, monotonic version). It has no separate root/targets/snapshot/timestamp roles yet; key rotation is a manual client re-initialisation (see SECURITY.md).
+This format (format 1, `"format": "signed"`) is a reduced form of the TUF ideas (threshold, expiry, monotonic version) with manual key rotation.
+
+### TUF repository (format 2)
+
+With `"format": "tuf"` the source is a TUF repository (`metadata/`, `targets/`). `openhub_core::tuf` verifies root, targets, snapshot and timestamp with `tough` through OpenHub's own HTTPS transport, follows root rotations, and reads the target `catalog.json` (schema 2: `schema`, `issued`, `apps`; no `sequence` or `expires`). Relative artifact URLs must be targets listed with the same length and SHA-256. The targets version is used as the catalogue sequence, the earliest role expiry as the catalogue expiry. Details, migration and tests: TRUST.md.
 
 ## Data folder
 
 ```
 <root>/
-  config.json        sources, trusted keys, threshold, channel, platform
-  state.json         highest accepted sequence, installed apps
-  catalog.json       last verified signed catalogue (re-verified on every load)
+  config.json        format, sources, trusted keys, threshold, channel, platform, network
+  state.json         highest accepted sequence, installed apps with integrity records,
+                     TUF state (versions, expiry, keys), per-source status
+  catalog.json       last verified signed catalogue (format 1, re-verified on every load)
+  tuf/root.json      newest verified TUF root (format 2)
+  tuf/datastore/     tough's rollback and clock state
+  tuf/current/       last verified TUF metadata and catalog.json (re-verified offline on every load)
   history.jsonl      append-only action log
   apps/<id>/<ver>/   unpacked versions (current + up to 2 previous)
   downloads/         verified installers (msi/nsis)
@@ -86,6 +94,6 @@ Rollback switches `state.json` back to the most recent kept version. Uninstall r
 
 ## Desktop application
 
-The Tauri shell exposes a small set of commands (`get_status`, `setup`, `refresh`, `install`, `rollback`, `uninstall`, `launch`, `history`, `set_channel`) that call `openhub-core` directly. One action runs at a time. The UI is React with OpenUI styles; it renders a single `Overview` object produced by `openhub_core::view::overview`, which is also available as `openhub overview` for tests and scripts.
+The Tauri shell exposes a small set of commands (`get_status`, `setup_hub`, `refresh`, `install`, `cancel`, `rollback`, `uninstall`, `launch`, `history`, `configure`, `use_tuf`) that call `openhub-core` through `service::dispatch`. One action runs at a time. The UI is React with OpenUI styles; it renders a single `Overview` object produced by `openhub_core::view::overview`, which is also available as `openhub overview` for tests and scripts.
 
 The **Ecosystem** view is read from `ecosystem/registry.json` at build time and shows development state only; it does not imply that releases exist.

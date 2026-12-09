@@ -29,6 +29,12 @@ rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem
 clap = { version = "4", features = ["derive", "env"] }
 anyhow = "1"
 tempfile = "3"
+tough = { version = "0.24.1", default-features = false }
+tokio = { version = "1", default-features = false, features = ["rt"] }
+url = "2"
+jiff = "0.2"
+aws-lc-rs = { version = "1", features = ["prebuilt-nasm"] }
+futures = { version = "0.3", default-features = false, features = ["std"] }
 
 [profile.release]
 lto = "thin"

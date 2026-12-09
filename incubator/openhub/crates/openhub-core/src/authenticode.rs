@@ -1,7 +1,7 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "lowercase")]
 pub enum Signature {
     Valid { signer: Option<String> },
@@ -23,6 +23,68 @@ impl std::fmt::Display for Signature {
             }
             Signature::Unavailable { reason } => write!(f, "Authenticode not checked: {reason}"),
         }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "lowercase")]
+pub enum Publisher {
+    Trusted { name: String },
+    Mismatch { expected: String, reason: String },
+    Unchecked { expected: String, reason: String },
+    Unconfigured,
+}
+
+impl Publisher {
+    pub fn refused(&self) -> bool {
+        matches!(self, Publisher::Mismatch { .. })
+    }
+}
+
+impl std::fmt::Display for Publisher {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Publisher::Trusted { name } => write!(f, "trusted publisher {name}"),
+            Publisher::Mismatch { expected, reason } => {
+                write!(f, "publisher {expected} expected: {reason}")
+            }
+            Publisher::Unchecked { expected, reason } => {
+                write!(f, "publisher {expected} not checked: {reason}")
+            }
+            Publisher::Unconfigured => write!(f, "no expected publisher in the catalogue"),
+        }
+    }
+}
+
+pub fn publisher(expected: Option<&str>, sig: &Signature) -> Publisher {
+    let Some(expected) = expected else {
+        return Publisher::Unconfigured;
+    };
+    let expected = expected.to_string();
+    match sig {
+        Signature::Valid { signer: Some(s) } if *s == expected => {
+            Publisher::Trusted { name: expected }
+        }
+        Signature::Valid { signer: Some(s) } => Publisher::Mismatch {
+            expected,
+            reason: format!("signed by {s}"),
+        },
+        Signature::Valid { signer: None } => Publisher::Mismatch {
+            expected,
+            reason: "the signer name could not be read".into(),
+        },
+        Signature::Unsigned => Publisher::Mismatch {
+            expected,
+            reason: "the file has no Authenticode signature".into(),
+        },
+        Signature::Invalid { reason } => Publisher::Mismatch {
+            expected,
+            reason: format!("the Authenticode signature is not trusted: {reason}"),
+        },
+        Signature::Unavailable { reason } => Publisher::Unchecked {
+            expected,
+            reason: reason.clone(),
+        },
     }
 }
 

@@ -61,6 +61,24 @@ export function makeFixture(dir, bin) {
       ]));
       publish(3, next);
     },
+    tuf() {
+      const env = { ...process.env, OPENHUB_DEV_TOOLS: '1' };
+      const tdir = join(dir, 'tuf');
+      const dev = (...a) => execFileSync(bin, ['--root', join(dir, 'dev-hub'), 'dev', ...a], { env });
+      dev('tuf-init', tdir, '--root-key', join(dir, 'test.secret'));
+      const next = structuredClone(base);
+      next[0].releases.push(rel('0.4.0', 'stable', 'Test release 0.4.0: faster indexing', artifact('opensearch-0.4.0.zip', tool('0.4.0'), 'zip', 'bin/run.sh'), 1));
+      next[0].releases.push(rel('0.5.0', 'stable', 'Test release 0.5.0 from the TUF test repository', artifact('opensearch-0.5.0.zip', tool('0.5.0'), 'zip', 'bin/run.sh'), 0));
+      const files = [...new Set(next.flatMap((a) => a.releases.flatMap((r) => r.artifacts.map((x) => x.url))))];
+      writeFileSync(join(dir, 'tuf-catalog.json'), JSON.stringify({ schema: 2, issued: new Date(Date.now() - 36e5).toISOString(), apps: next }, null, 2));
+      dev('tuf-publish', tdir, '--catalog', join(dir, 'tuf-catalog.json'), ...files.flatMap((f) => ['--target', join(repo, f)]));
+      return {
+        source: join(tdir, 'repo'),
+        rootFile: join(tdir, 'repo', 'metadata', '1.root.json'),
+        breakTimestamp() { writeFileSync(join(tdir, 'repo', 'metadata', 'timestamp.json'), '{"signed": {}, "signatures": []}'); },
+        newTimestamp() { dev('tuf-timestamp', tdir); },
+      };
+    },
     tamper() {
       const p = join(repo, 'catalog.json');
       const s = JSON.parse(readFileSync(p, 'utf8'));

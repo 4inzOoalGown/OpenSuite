@@ -49,11 +49,13 @@ fn release(repo: &Path, v: &str, size: usize) -> Release {
             size: data.len() as u64,
             sha256: sha256_hex(&data),
             entry: Some("run.sh".into()),
+            publisher: None,
         }],
     }
 }
 
 struct Fx {
+    secret: String,
     _dir: tempfile::TempDir,
     root: std::path::PathBuf,
     source: String,
@@ -110,6 +112,7 @@ fn fixture() -> Fx {
         source: repo.join("catalog.json").to_string_lossy().into(),
         public: serde_json::to_string(&encode_public(&key.verifying_key())).unwrap(),
         root,
+        secret: openhub_core::catalog::encode_secret(&key),
         _dir: dir,
         _app: app,
         win,
@@ -154,7 +157,7 @@ fn setup_refresh_install_update_rollback_uninstall() {
     let r = call(w, "install", json!({"id": "demo", "version": "1.0.0"})).unwrap();
     assert_eq!(
         r,
-        json!({"kind": "installed", "id": "demo", "version": "1.0.0", "path": r["path"], "notes": []})
+        json!({"kind": "installed", "id": "demo", "version": "1.0.0", "path": r["path"], "notes": [], "signature": null, "publisher": {"state": "unconfigured"}})
     );
     let r = call(w, "install", json!({"id": "demo"})).unwrap();
     assert_eq!(r["version"], "1.1.0");
@@ -257,4 +260,139 @@ fn cancel_before_install_is_reset_and_busy_lock_is_reported() {
     );
     drop(lock);
     call(w, "uninstall", json!({"id": "demo"})).unwrap();
+}
+
+fn tuf_repo(fx: &Fx, legacy: bool) -> openhub_core::tuf::dev::DevRepo {
+    use openhub_core::tuf::dev::{DevRepo, Options};
+    let dir = fx._dir.path().join("tuf");
+    let mut repo = DevRepo::create(
+        &dir,
+        Options {
+            root_keys: if legacy {
+                vec![openhub_core::catalog::decode_secret(&fx.secret).unwrap()]
+            } else {
+                vec![]
+            },
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    let files = fx._dir.path().join("tuf-files");
+    std::fs::create_dir_all(&files).unwrap();
+    let rels: Vec<Release> = ["1.0.0", "2.0.0"]
+        .iter()
+        .map(|v| release(&files, v, 10))
+        .collect();
+    for r in &rels {
+        let name = &r.artifacts[0].url;
+        repo.add_target(name, &std::fs::read(files.join(name)).unwrap())
+            .unwrap();
+    }
+    let doc = openhub_core::tuf::CatalogDocument {
+        schema: 2,
+        issued: Utc::now() - Duration::hours(1),
+        apps: vec![App {
+            id: "demo".into(),
+            name: "Demo".into(),
+            category: "system".into(),
+            summary: "Test".into(),
+            homepage: String::new(),
+            license: "MIT".into(),
+            releases: rels,
+        }],
+    };
+    repo.add_target("catalog.json", &serde_json::to_vec(&doc).unwrap())
+        .unwrap();
+    repo.publish().unwrap();
+    repo
+}
+
+#[test]
+fn switch_to_tuf_keeps_installs_and_reports_trust_state() {
+    let fx = fixture();
+    let w = &fx.win;
+    call(
+        w,
+        "setup_hub",
+        json!({"args": {"source": fx.source, "keys": [fx.public], "channel": "stable"}}),
+    )
+    .unwrap();
+    call(w, "refresh", json!({})).unwrap();
+    call(w, "install", json!({"id": "demo", "version": "1.0.0"})).unwrap();
+    let before =
+        call(w, "get_status", json!({})).unwrap()["overview"]["apps"][0]["installed"].clone();
+    assert_eq!(before["artifacts"]["1.0.0"]["metadata"], Value::Null);
+    let repo = tuf_repo(&fx, true);
+
+    let e = call(
+        w,
+        "use_tuf",
+        json!({"args": {"source": repo.source(), "root": "{not json"}}),
+    )
+    .unwrap_err();
+    assert!(
+        e.as_str().unwrap().contains("root metadata cannot be read"),
+        "{e}"
+    );
+    let st = call(w, "get_status", json!({})).unwrap();
+    assert_eq!(st["overview"]["format"], "signed");
+
+    let st = call(w, "use_tuf", json!({"args": {"source": repo.source()}})).unwrap();
+    let ov = &st["overview"];
+    assert_eq!(ov["format"], "tuf");
+    assert_eq!(ov["sequence"], 1);
+    assert_eq!(ov["tuf"]["root"]["version"], 1);
+    assert_eq!(ov["tuf"]["targets"]["threshold"], 2);
+    assert_eq!(ov["tuf"]["test_repository"], true);
+    assert_eq!(ov["source_status"][0]["source"], repo.source());
+    assert_eq!(ov["source_status"][0]["status"]["error"], Value::Null);
+    assert_eq!(ov["source_status"][0]["status"]["metadata"]["timestamp"], 1);
+    assert_eq!(ov["apps"][0]["installed"], before);
+
+    let r = call(w, "install", json!({"id": "demo"})).unwrap();
+    assert_eq!(r["version"], "2.0.0");
+    let st = call(w, "get_status", json!({})).unwrap();
+    let inst = &st["overview"]["apps"][0]["installed"];
+    assert_eq!(inst["artifacts"]["2.0.0"]["metadata"]["targets"], 1);
+    assert_eq!(inst["artifacts"]["1.0.0"], before["artifacts"]["1.0.0"]);
+
+    std::fs::write(repo.metadata_dir().join("timestamp.json"), b"{}").unwrap();
+    let e = call(w, "refresh", json!({})).unwrap_err();
+    assert!(
+        e.as_str().unwrap().contains("update metadata refused"),
+        "{e}"
+    );
+    let st = call(w, "get_status", json!({})).unwrap();
+    let s0 = &st["overview"]["source_status"][0]["status"];
+    assert!(s0["error"].as_str().unwrap().contains("timestamp"), "{s0}");
+    assert!(s0["verified"].is_string());
+    assert_eq!(st["overview"]["sequence"], 1);
+    let h = call(w, "history", json!({})).unwrap();
+    assert!(h.as_array().unwrap().iter().any(|e| e["action"] == "trust"));
+}
+
+#[test]
+fn setup_with_a_tuf_root_file() {
+    let fx = fixture();
+    let w = &fx.win;
+    let repo = tuf_repo(&fx, false);
+    let root = String::from_utf8(repo.root_bytes().unwrap()).unwrap();
+    let e = call(
+        w,
+        "setup_hub",
+        json!({"args": {"source": repo.source(), "root": "{}", "channel": "stable"}}),
+    )
+    .unwrap_err();
+    assert!(e.as_str().unwrap().contains("root metadata"), "{e}");
+    let st = call(
+        w,
+        "setup_hub",
+        json!({"args": {"source": repo.source(), "root": root, "channel": "stable"}}),
+    )
+    .unwrap();
+    assert_eq!(st["overview"]["format"], "tuf");
+    assert_eq!(st["overview"]["tuf"], Value::Null);
+    let st = call(w, "refresh", json!({})).unwrap();
+    assert_eq!(st["overview"]["tuf"]["snapshot"]["version"], 1);
+    assert_eq!(st["overview"]["apps"][0]["latest"]["version"], "2.0.0");
 }

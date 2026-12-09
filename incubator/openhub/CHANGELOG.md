@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.0 (unreleased)
+
+- TUF update metadata (format 2) with `tough` 0.24.1: root, targets, snapshot and timestamp roles, thresholds, expiry, root rotation chain, rollback protection in tough's datastore and in `state.json`, fast-forward recovery by key rotation, consistent and plain snapshots, size limits, OpenHub's HTTPS transport (TLS validation, proxy and CA settings unchanged)
+- Catalogue schema 2 as the TUF target `catalog.json`; artifacts must match the signed target entries
+- Recovery from invalid repository metadata: the last verified state stays usable, the error is stored per source, nothing is installed from unverified metadata
+- Migration: `openhub trust tuf` and Settings accept a first root signed by the trusted catalogue keys, or a root file trusted explicitly; installed applications and integrity records are kept
+- `init --root-file`, setup screen option for a TUF repository
+- Integrity records and UI separate package checksum, update metadata, executable signature (Authenticode) and trusted publisher; optional `publisher` per artifact, enforced when named
+- Settings: trust state per source (format, role versions, expiry, thresholds, root SHA-256, last attempt, last verification, last error), switch to TUF, trust another root file
+- Test-only `openhub dev tuf-init|tuf-publish|tuf-rotate|tuf-timestamp` (requires `OPENHUB_DEV_TOOLS=1`, marks roots as test repositories)
+- 75 TUF tests against a local folder and the local HTTPS server; WINDOWS-CODE-SIGNING.md
+
 ## 0.2.0 (unreleased)
 
 - Process-wide OS file lock with owner information and `busy` errors; operation journal and recovery of interrupted installs, rollbacks and uninstalls

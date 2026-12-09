@@ -1,4 +1,47 @@
 export type Channel = 'stable' | 'experimental';
+export type Format = 'signed' | 'tuf';
+
+export interface Versions {
+  root: number;
+  timestamp: number;
+  snapshot: number;
+  targets: number;
+}
+
+export interface RoleState {
+  version: number;
+  expires: string;
+  keys: string[];
+  threshold: number;
+}
+
+export interface TufState {
+  source: string;
+  root: RoleState;
+  timestamp: RoleState;
+  snapshot: RoleState;
+  targets: RoleState;
+  consistent_snapshot: boolean;
+  root_sha256: string;
+  catalog_sha256: string;
+  catalog_length: number;
+  signed_by: string[];
+  verified_at: string;
+  test_repository: boolean;
+}
+
+export interface SourceStatus {
+  attempted: string;
+  verified: string | null;
+  error: string | null;
+  sequence: number | null;
+  metadata: Versions | null;
+}
+
+export interface SourceView {
+  source: string;
+  status: SourceStatus | null;
+}
 
 export interface ReleaseView {
   version: string;
@@ -8,6 +51,7 @@ export interface ReleaseView {
   size: number | null;
   kind: 'zip' | 'msi' | 'nsis' | null;
   sha256: string | null;
+  publisher: string | null;
   available: boolean;
 }
 
@@ -20,6 +64,9 @@ export interface InstalledArtifact {
   sequence: number;
   key_ids: string[];
   verified_at: string;
+  metadata?: Versions | null;
+  authenticode?: Signature | null;
+  publisher?: Publisher | null;
 }
 
 export interface Installed {
@@ -47,6 +94,9 @@ export interface AppView {
 }
 
 export interface Overview {
+  format: Format;
+  tuf: TufState | null;
+  source_status: SourceView[];
   platform: string;
   channel: Channel;
   sources: string[];
@@ -92,9 +142,15 @@ export type Signature =
   | { state: 'invalid'; reason: string }
   | { state: 'unavailable'; reason: string };
 
+export type Publisher =
+  | { state: 'trusted'; name: string }
+  | { state: 'mismatch'; expected: string; reason: string }
+  | { state: 'unchecked'; expected: string; reason: string }
+  | { state: 'unconfigured' };
+
 export type InstallResult =
-  | { kind: 'installed'; id: string; version: string; path: string; notes: string[] }
-  | { kind: 'installer'; id: string; version: string; path: string; signature: Signature };
+  | { kind: 'installed'; id: string; version: string; path: string; notes: string[]; signature: Signature | null; publisher: Publisher }
+  | { kind: 'installer'; id: string; version: string; path: string; signature: Signature; publisher: Publisher };
 
 export interface Launched {
   path: string;
@@ -105,8 +161,14 @@ export interface Launched {
 export interface SetupArgs {
   source: string;
   keys: string[];
+  root?: string | null;
   threshold: number;
   channel: Channel;
+}
+
+export interface UseTufArgs {
+  source?: string | null;
+  root?: string | null;
 }
 
 export interface Settings {
@@ -146,6 +208,7 @@ export const api = {
   launch: (id: string) => call<Launched>('launch', { id }),
   history: () => call<HistoryEntry[]>('history'),
   configure: (settings: Settings) => call<Status>('configure', { settings }),
+  useTuf: (args: UseTufArgs) => call<Status>('use_tuf', { args }),
 };
 
 export async function onProgress(fn: (p: Progress) => void): Promise<() => void> {

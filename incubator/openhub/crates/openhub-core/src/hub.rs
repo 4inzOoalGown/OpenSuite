@@ -13,6 +13,7 @@ use crate::catalog::{
 use crate::error::{Error, Result};
 use crate::net::Network;
 use crate::source::Source;
+use crate::tuf::{TufState, Versions};
 
 const KEEP_PREVIOUS: usize = 2;
 const MAX_UNPACKED: u64 = 16 * 1024 * 1024 * 1024;
@@ -23,9 +24,20 @@ pub fn current_platform() -> String {
     format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH)
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Format {
+    #[default]
+    Signed,
+    Tuf,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
+    #[serde(default)]
+    pub format: Format,
     pub sources: Vec<String>,
+    #[serde(default)]
     pub trusted_keys: Vec<TrustedKey>,
     #[serde(default = "one")]
     pub threshold: usize,
@@ -51,6 +63,7 @@ impl Config {
         channel: Channel,
     ) -> Config {
         Config {
+            format: Format::Signed,
             sources,
             trusted_keys,
             threshold,
@@ -72,7 +85,7 @@ impl Config {
         for s in &self.sources {
             Source::parse(s)?;
         }
-        if self.trusted_keys.is_empty() {
+        if self.trusted_keys.is_empty() && self.format == Format::Signed {
             return Err(Error::Invalid(
                 "at least one trusted key is required".into(),
             ));
@@ -85,7 +98,9 @@ impl Config {
         if distinct.len() != self.trusted_keys.len() {
             return Err(Error::Invalid("a trusted key is listed twice".into()));
         }
-        if self.threshold == 0 || self.threshold > self.trusted_keys.len() {
+        if !self.trusted_keys.is_empty()
+            && (self.threshold == 0 || self.threshold > self.trusted_keys.len())
+        {
             return Err(Error::Invalid(format!(
                 "threshold must be between 1 and the number of trusted keys ({})",
                 self.trusted_keys.len()
@@ -148,12 +163,42 @@ pub struct InstalledArtifact {
     pub sequence: u64,
     pub key_ids: Vec<String>,
     pub verified_at: DateTime<Utc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<Versions>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authenticode: Option<crate::authenticode::Signature>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publisher: Option<crate::authenticode::Publisher>,
 }
 
 pub struct Verified {
     pub catalog: Catalog,
     pub source: Source,
     pub key_ids: Vec<String>,
+    pub metadata: Option<Versions>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SourceStatus {
+    pub attempted: DateTime<Utc>,
+    #[serde(default)]
+    pub verified: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub sequence: Option<u64>,
+    #[serde(default)]
+    pub metadata: Option<Versions>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Switched {
+    pub source: String,
+    pub root_version: u64,
+    pub root_sha256: String,
+    pub accepted_by: Vec<String>,
+    pub explicit: bool,
+    pub versions: Versions,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -247,6 +292,10 @@ pub struct State {
     #[serde(default)]
     pub seen_payload: Option<String>,
     pub installed: BTreeMap<String, Installed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tuf: Option<TufState>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sources: BTreeMap<String, SourceStatus>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -284,10 +333,13 @@ pub enum Outcome {
     Installed {
         path: PathBuf,
         notes: Vec<String>,
+        signature: Option<crate::authenticode::Signature>,
+        publisher: crate::authenticode::Publisher,
     },
     InstallerReady {
         path: PathBuf,
         signature: crate::authenticode::Signature,
+        publisher: crate::authenticode::Publisher,
     },
 }
 
@@ -326,6 +378,31 @@ impl Hub {
                 root.display()
             )));
         }
+        if config.format == Format::Tuf {
+            return Err(Error::Invalid(
+                "a TUF data folder needs a trusted root file".into(),
+            ));
+        }
+        write_json_atomic(&root.join("config.json"), &config)?;
+        Hub::open(root)
+    }
+
+    pub fn init_tuf(root: impl Into<PathBuf>, config: Config, anchor: &[u8]) -> Result<Hub> {
+        let root = root.into();
+        let config = Config {
+            format: Format::Tuf,
+            ..config
+        };
+        config.validate()?;
+        crate::tuf::parse_root(anchor)?;
+        let _g = acquire_lock(&root, "initialise")?;
+        if root.join("config.json").exists() {
+            return Err(Error::Refused(format!(
+                "{} is already initialised",
+                root.display()
+            )));
+        }
+        crate::tuf::Store::new(&root).reset(anchor)?;
         write_json_atomic(&root.join("config.json"), &config)?;
         Hub::open(root)
     }
@@ -343,6 +420,8 @@ impl Hub {
     }
 
     pub fn recover(&mut self) -> Result<()> {
+        crate::tuf::Store::new(&self.root).recover()?;
+        let _ = remove_any(&self.root.join("tuf.new"));
         let staging = self.root.join("staging");
         if staging.is_dir() {
             for e in fs::read_dir(&staging)?.flatten() {
@@ -496,17 +575,215 @@ impl Hub {
         let _g = self.begin("refresh the catalogue")?;
         let (mut refused, mut last) = (None, None);
         for s in self.config.sources.clone().iter() {
-            match self.refresh_from(s, now) {
-                Ok(c) => return Ok(c),
-                Err(e @ (Error::Signature(_) | Error::Rollback { .. } | Error::Expired(_))) => {
+            let res = match self.config.format {
+                Format::Signed => self.refresh_from(s, now),
+                Format::Tuf => self.refresh_tuf(s, now),
+            };
+            let status = SourceStatus {
+                attempted: now,
+                verified: res.is_ok().then_some(now),
+                error: res.as_ref().err().map(|e| e.to_string()),
+                sequence: res.as_ref().ok().map(|c| c.sequence),
+                metadata: match (&res, &self.state.tuf) {
+                    (Ok(_), Some(t)) if self.config.format == Format::Tuf => Some(t.versions()),
+                    _ => None,
+                },
+            };
+            let keep = self.state.sources.get(s).and_then(|o| o.verified);
+            self.state.sources.insert(
+                s.clone(),
+                SourceStatus {
+                    verified: status.verified.or(keep),
+                    ..status
+                },
+            );
+            match res {
+                Ok(c) => {
+                    self.save_state()?;
+                    return Ok(c);
+                }
+                Err(
+                    e @ (Error::Signature(_)
+                    | Error::Rollback { .. }
+                    | Error::Expired(_)
+                    | Error::Metadata(_)),
+                ) => {
                     refused.get_or_insert(e);
                 }
                 Err(e) => last = Some(e),
             }
         }
+        self.state
+            .sources
+            .retain(|k, _| self.config.sources.contains(k));
+        self.save_state()?;
         Err(refused
             .or(last)
             .unwrap_or_else(|| Error::Invalid("no catalogue source configured".into())))
+    }
+
+    fn refresh_tuf(&mut self, src: &str, now: DateTime<Utc>) -> Result<Catalog> {
+        let store = crate::tuf::Store::new(&self.root);
+        let loaded = store.update(src, &self.config.network, self.state.tuf.as_ref(), now)?;
+        self.state.tuf = Some(loaded.state);
+        self.save_state()?;
+        Ok(loaded.catalog)
+    }
+
+    pub fn use_tuf(
+        &mut self,
+        source: Option<&str>,
+        root: Option<&[u8]>,
+        now: DateTime<Utc>,
+    ) -> Result<Switched> {
+        let _g = self.begin("switch to TUF update metadata")?;
+        let source = match source.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(s) => s.to_string(),
+            None if self.config.format == Format::Tuf => self
+                .config
+                .sources
+                .first()
+                .cloned()
+                .ok_or_else(|| Error::Invalid("no repository configured".into()))?,
+            None => {
+                return Err(Error::Invalid(
+                    "give the address of the TUF repository".into(),
+                ))
+            }
+        };
+        Source::parse(&source)?;
+        match self.switch_to(&source, root, now) {
+            Ok(out) => Ok(out),
+            Err(e) => {
+                self.state.sources.insert(
+                    source.clone(),
+                    SourceStatus {
+                        attempted: now,
+                        verified: None,
+                        error: Some(e.to_string()),
+                        sequence: None,
+                        metadata: None,
+                    },
+                );
+                self.save_state()?;
+                Err(e)
+            }
+        }
+    }
+
+    fn switch_to(
+        &mut self,
+        source: &str,
+        root: Option<&[u8]>,
+        now: DateTime<Utc>,
+    ) -> Result<Switched> {
+        let source = source.to_string();
+        let legacy = self.config.format == Format::Signed;
+        let (anchor, accepted_by, explicit) = match root {
+            Some(b) => {
+                crate::tuf::parse_root(b)?;
+                let by = if legacy {
+                    crate::tuf::verify_with_legacy(b, &self.config.trusted_keys, self.config.threshold)
+                        .unwrap_or_default()
+                } else {
+                    vec![]
+                };
+                (b.to_vec(), by, true)
+            }
+            None if legacy => {
+                let b = crate::tuf::fetch_first_root(&source, &self.config.network)?;
+                let by = crate::tuf::verify_with_legacy(
+                    &b,
+                    &self.config.trusted_keys,
+                    self.config.threshold,
+                )?;
+                (b, by, false)
+            }
+            None => {
+                return Err(Error::Refused(
+                    "this data folder already uses TUF metadata; give a root file to trust it explicitly".into(),
+                ))
+            }
+        };
+        let staged = crate::tuf::Store::at(self.root.join("tuf.new"));
+        let loaded = staged
+            .reset(&anchor)
+            .and_then(|_| staged.update(&source, &self.config.network, None, now));
+        let loaded = match loaded {
+            Ok(l) => l,
+            Err(e) => {
+                let _ = remove_any(staged.dir());
+                return Err(e);
+            }
+        };
+        crate::tuf::Store::new(&self.root).adopt(&staged)?;
+        let mut c = self.config.clone();
+        c.format = Format::Tuf;
+        if legacy {
+            c.sources = vec![source.clone()];
+        } else {
+            c.sources.retain(|s| *s != source);
+            c.sources.insert(0, source.clone());
+        }
+        c.validate()?;
+        write_json_atomic(&self.root.join("config.json"), &c)?;
+        self.config = c;
+        let st = loaded.state;
+        let out = Switched {
+            source: source.clone(),
+            root_version: crate::tuf::parse_root(&anchor)?.signed.version.get(),
+            root_sha256: crate::digest::sha256_hex(&anchor),
+            accepted_by,
+            explicit,
+            versions: st.versions(),
+        };
+        self.state
+            .sources
+            .retain(|k, _| self.config.sources.contains(k));
+        self.state.sources.insert(
+            source.clone(),
+            SourceStatus {
+                attempted: now,
+                verified: Some(now),
+                error: None,
+                sequence: Some(st.targets.version),
+                metadata: Some(st.versions()),
+            },
+        );
+        self.state.tuf = Some(st);
+        self.save_state()?;
+        self.log(HistoryEntry {
+            at: now,
+            app: "openhub".into(),
+            action: "trust".into(),
+            version: None,
+            from: None,
+            ok: true,
+            detail: format!(
+                "update metadata now from the TUF repository {source}; root version {} (SHA-256 {}) {}; verified {}",
+                out.root_version,
+                &out.root_sha256[..16],
+                if out.explicit {
+                    "trusted explicitly".to_string()
+                } else {
+                    format!("accepted by catalogue keys {}", out.accepted_by.join(", "))
+                },
+                out.versions
+            ),
+        })?;
+        Ok(out)
+    }
+
+    pub fn accepted_sequence(&self) -> u64 {
+        match self.config.format {
+            Format::Signed => self.state.seen_sequence,
+            Format::Tuf => self
+                .state
+                .tuf
+                .as_ref()
+                .map(|t| t.targets.version)
+                .unwrap_or(0),
+        }
     }
 
     fn refresh_from(&mut self, src: &str, now: DateTime<Utc>) -> Result<Catalog> {
@@ -541,6 +818,18 @@ impl Hub {
     }
 
     pub fn catalog(&self, now: DateTime<Utc>) -> Result<Verified> {
+        if self.config.format == Format::Tuf {
+            let st = self.state.tuf.as_ref().ok_or_else(|| {
+                Error::NotFound("no verified update metadata yet, refresh first".into())
+            })?;
+            let l = crate::tuf::Store::new(&self.root).load(st, now)?;
+            return Ok(Verified {
+                catalog: l.catalog,
+                source: l.base,
+                key_ids: l.state.signed_by.clone(),
+                metadata: Some(l.state.versions()),
+            });
+        }
         let cached: CachedCatalog = read_json(&self.root.join("catalog.json"))?
             .ok_or_else(|| Error::NotFound("no catalogue yet, refresh first".into()))?;
         let (catalog, key_ids) = cached
@@ -550,6 +839,7 @@ impl Hub {
             catalog,
             source: Source::parse(&cached.source)?,
             key_ids,
+            metadata: None,
         })
     }
 
@@ -601,10 +891,13 @@ impl Hub {
         let id = plan.app.id.clone();
         let op = format!("install {id} {}", plan.release.version);
         let _g = self.begin(&op)?;
-        if v.catalog.sequence != self.state.seen_sequence {
+        if v.catalog.sequence != self.accepted_sequence()
+            || v.metadata.is_some() != (self.config.format == Format::Tuf)
+        {
             return Err(Error::Invalid(format!(
                 "the catalogue changed since this was planned (sequence {} now {}); plan again",
-                v.catalog.sequence, self.state.seen_sequence
+                v.catalog.sequence,
+                self.accepted_sequence()
             )));
         }
         let plan = self.plan(&v.catalog, &id, Some(&plan.release.version))?;
@@ -620,10 +913,14 @@ impl Hub {
         self.end_pending()?;
         let (ok, detail) = match &res {
             Ok(Outcome::Installed { notes, .. }) => (true, notes.join("; ")),
-            Ok(Outcome::InstallerReady { path, signature }) => (
+            Ok(Outcome::InstallerReady {
+                path,
+                signature,
+                publisher,
+            }) => (
                 true,
                 format!(
-                    "verified installer saved to {} ({signature}); not started",
+                    "verified installer saved to {} ({signature}; {publisher}); not started",
                     path.display()
                 ),
             ),
@@ -762,9 +1059,21 @@ impl Hub {
             };
             let path = dir.join(format!("{id}-{ver}.{ext}"));
             fs::rename(&part, &path)?;
-            self.prune_installers(id, &path)?;
             let signature = crate::authenticode::check(&path);
-            return Ok(Outcome::InstallerReady { path, signature });
+            let publisher =
+                crate::authenticode::publisher(plan.artifact.publisher.as_deref(), &signature);
+            if publisher.refused() {
+                let _ = fs::remove_file(&path);
+                return Err(Error::Refused(format!(
+                    "Authenticode check of the installer failed: {publisher}; the file was deleted"
+                )));
+            }
+            self.prune_installers(id, &path)?;
+            return Ok(Outcome::InstallerReady {
+                path,
+                signature,
+                publisher,
+            });
         }
         let app_dir = self.root.join("apps").join(id);
         fs::create_dir_all(&app_dir)?;
@@ -785,6 +1094,28 @@ impl Hub {
                     "entry {entry} is missing in the archive"
                 )));
             }
+        }
+        let signature = plan
+            .artifact
+            .entry
+            .as_ref()
+            .filter(|e| e.to_ascii_lowercase().ends_with(".exe"))
+            .map(|e| crate::authenticode::check(&tmp.join(e)));
+        let publisher = match &signature {
+            Some(sig) => crate::authenticode::publisher(plan.artifact.publisher.as_deref(), sig),
+            None => match &plan.artifact.publisher {
+                Some(p) => crate::authenticode::Publisher::Unchecked {
+                    expected: p.clone(),
+                    reason: "the package declares no .exe entry program".into(),
+                },
+                None => crate::authenticode::Publisher::Unconfigured,
+            },
+        };
+        if publisher.refused() {
+            fs::remove_dir_all(&tmp)?;
+            return Err(Error::Refused(format!(
+                "Authenticode check of the entry program failed: {publisher}"
+            )));
         }
         fault("after-extract");
         let target = app_dir.join(&ver);
@@ -821,6 +1152,9 @@ impl Hub {
                 sequence: v.catalog.sequence,
                 key_ids: v.key_ids.clone(),
                 verified_at: Utc::now(),
+                metadata: v.metadata,
+                authenticode: signature.clone(),
+                publisher: Some(publisher.clone()),
             },
         );
         artifacts.retain(|k, _| *k == ver || previous.iter().any(|p| p.to_string() == *k));
@@ -851,6 +1185,8 @@ impl Hub {
         Ok(Outcome::Installed {
             path: target,
             notes,
+            signature,
+            publisher,
         })
     }
 
@@ -1205,7 +1541,7 @@ fn load(root: &Path) -> Result<(Config, State)> {
             root.display()
         ))
     })?;
-    if config.trusted_keys.is_empty() {
+    if config.trusted_keys.is_empty() && config.format == Format::Signed {
         return Err(Error::Invalid("config.json lists no trusted keys".into()));
     }
     let state = read_json(&root.join("state.json"))?.unwrap_or_default();

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { api, type Channel, type HistoryEntry, type Overview, type SetupArgs, type Settings as HubSettings } from '../api';
+import { api, type Channel, type HistoryEntry, type Overview, type RoleState, type SetupArgs, type Settings as HubSettings, type SourceView } from '../api';
 import { useT, type Key, type Lang } from '../i18n';
-import { formatDate } from '../model';
+import { daysUntil, formatDate, formatVersions } from '../model';
 import { Icon } from '../ui';
 
 export function History({ names, stamp }: { names: Record<string, string>; stamp: number }) {
@@ -31,7 +31,91 @@ export function History({ names, stamp }: { names: Record<string, string>; stamp
   );
 }
 
-export function Settings({ overview, root, lang, setLang, theme, setTheme, scale, setScale, configure, removeKey }: {
+function SourcesTable({ rows }: { rows: SourceView[] }) {
+  const t = useT();
+  return (
+    <table className="ou-table ou-dense hub-sources" aria-label={t('sources')}>
+      <thead><tr><th>{t('srcCol')}</th><th>{t('lastAttempt')}</th><th>{t('lastVerified')}</th><th>{t('h.result')}</th></tr></thead>
+      <tbody>
+        {rows.map(({ source, status: s }) => (
+          <tr key={source}>
+            <td className="ou-mono hub-src" title={source}>{source}</td>
+            <td>{s ? formatDate(s.attempted, t.locale, true) : t('notTried')}</td>
+            <td>{s?.verified ? formatDate(s.verified, t.locale, true) : t('never')}</td>
+            <td className="hub-src-result">
+              {!s ? '–' : s.error
+                ? <><span className="ou-badge ou-error">{t('error')}</span> <span className="hub-src-err" title={s.error}>{s.error}</span></>
+                : <><span className="ou-badge ou-ok">{t('ok')}</span> <span className="ou-muted">{s.metadata ? formatVersions(s.metadata) : s.sequence !== null ? t('sequence', { n: s.sequence }) : ''}</span></>}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function TrustState({ overview }: { overview: Overview }) {
+  const t = useT();
+  const tuf = overview.tuf;
+  if (overview.format !== 'tuf') return null;
+  if (!tuf) return <div className="ou-inline-msg hub-trust-msg"><Icon name="alert" /><div>{t('tufNotYet')}</div></div>;
+  const roles: [Key, RoleState][] = [['role.root', tuf.root], ['role.targets', tuf.targets], ['role.snapshot', tuf.snapshot], ['role.timestamp', tuf.timestamp]];
+  return (
+    <>
+      {tuf.test_repository && <div className="ou-inline-msg ou-warn hub-trust-msg"><Icon name="alert" /><div>{t('testRepo')}</div></div>}
+      <table className="ou-table ou-dense hub-roles" aria-label={t('format.tuf')}>
+        <thead><tr><th>{t('role')}</th><th>{t('version')}</th><th>{t('expires')}</th><th>{t('signatures')}</th></tr></thead>
+        <tbody>
+          {roles.map(([k, r]) => {
+            const d = daysUntil(r.expires);
+            return (
+              <tr key={k}>
+                <td>{t(k)}</td>
+                <td className="ou-num">{r.version}</td>
+                <td>{formatDate(r.expires, t.locale, true)}{d !== null && d < (k === 'role.root' || k === 'role.targets' ? 7 : 0) && <> <span className="ou-badge ou-warn">{t('expSoon')}</span></>}</td>
+                <td>{t('keysOf', { k: r.threshold, n: r.keys.length })}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <div className="ou-setting"><div>{t('lastVerified')}</div><div>{formatDate(tuf.verified_at, t.locale, true)}</div></div>
+      <div className="ou-setting"><div>{t('rootSha')}</div><div className="ou-mono hub-hash hub-root-sha">{tuf.root_sha256}</div></div>
+      <div className="ou-setting"><div>{t('consistent')}</div><div>{t(tuf.consistent_snapshot ? 'yes' : 'no')}</div></div>
+    </>
+  );
+}
+
+function SwitchTuf({ overview, onSwitch }: { overview: Overview; onSwitch: (source: string, root: string | null) => void }) {
+  const t = useT();
+  const tuf = overview.format === 'tuf';
+  const [source, setSource] = useState('');
+  const [root, setRoot] = useState<{ name: string; text: string } | null>(null);
+  if (tuf)
+    return (
+      <div className="ou-setting"><div>{t('replaceRoot')}<p>{t('replaceRootHint')}</p></div>
+        <label className="ou-btn ou-danger">{t('chooseRoot')}<input type="file" accept=".json" hidden aria-label={t('replaceRoot')}
+          onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onSwitch(overview.sources[0] ?? '', await f.text()); }} /></label>
+      </div>
+    );
+  return (
+    <form className="hub-switch" onSubmit={(e) => { e.preventDefault(); if (source.trim()) onSwitch(source.trim(), root?.text ?? null); }}>
+      <div className="ou-setting"><div>{t('switchTuf')}<p>{t('switchTufHint', { n: overview.threshold })}</p></div><div /></div>
+      <div className="ou-field"><label htmlFor="tuf-src">{t('tufAddress')}</label>
+        <input id="tuf-src" className="ou-input ou-mono" value={source} onChange={(e) => setSource(e.target.value)} placeholder="https://…/repository" required /></div>
+      <div className="hub-switch-row">
+        <label className="ou-btn">{t('chooseRoot')}<input type="file" accept=".json" hidden aria-label={t('rootFile')}
+          onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; setRoot(f ? { name: f.name, text: await f.text() } : null); }} /></label>
+        <span className="ou-muted" title={t('rootFileHint')}>{root ? root.name : `${t('rootFile')}: ${t('noRootFile')}`}</span>
+        {root && <button type="button" className="ou-btn ou-ghost hub-row-btn" onClick={() => setRoot(null)}>{t('removeKey')}</button>}
+        <span className="ou-grow" />
+        <button className="ou-btn ou-primary" disabled={!source.trim()}>{t('switch')}</button>
+      </div>
+    </form>
+  );
+}
+
+export function Settings({ overview, root, lang, setLang, theme, setTheme, scale, setScale, configure, removeKey, switchTuf }: {
   overview: Overview;
   root: string;
   lang: Lang;
@@ -42,6 +126,7 @@ export function Settings({ overview, root, lang, setLang, theme, setTheme, scale
   setScale: (n: number) => void;
   configure: (s: HubSettings) => void;
   removeKey: (id: string) => void;
+  switchTuf: (source: string, root: string | null) => void;
 }) {
   const [customProxy, setCustomProxy] = useState(false);
   const t = useT();
@@ -69,7 +154,6 @@ export function Settings({ overview, root, lang, setLang, theme, setTheme, scale
           <select className="ou-select" value={overview.channel} onChange={(e) => configure({ channel: e.target.value as Channel })} aria-label={t('channel')}>
             <option value="stable">{t('stable')}</option><option value="experimental">{t('experimental')}</option>
           </select></div>
-        <div className="ou-setting"><div>{t('sources')}<p>{t('sourcesHint')}</p></div><div className="ou-mono" style={{ textAlign: 'right' }}>{overview.sources.map((s) => <div key={s}>{s}</div>)}</div></div>
         <div className="ou-setting"><div>{t('keepInstallers')}<p>{t('keepHint')}</p></div>
           <input className="ou-input ou-num" type="number" min={1} max={50} style={{ width: 80 }} defaultValue={overview.keep_installers} key={overview.keep_installers} aria-label={t('keepInstallers')}
             onBlur={(e) => { const n = Number(e.target.value); if (n !== overview.keep_installers) configure({ keep_installers: n }); }} /></div>
@@ -96,24 +180,32 @@ export function Settings({ overview, root, lang, setLang, theme, setTheme, scale
         {overview.ca_file && <div className="ou-setting"><div>{t('caFile')}<p>{t('caFileHint')}</p></div><div className="ou-mono">{overview.ca_file}</div></div>}
       </section>
       <section>
-        <h3>{t('trusted')}</h3>
+        <h3>{t('trust')}</h3>
+        <div className="ou-setting"><div>{t('format')}<p>{t('formatHint')}</p></div><div>{t(overview.format === 'tuf' ? 'format.tuf' : 'format.signed')}</div></div>
+        <TrustState overview={overview} />
+        <div className="ou-setting"><div>{t('sources')}<p>{t('sourcesHint')}</p></div><div /></div>
+        <SourcesTable rows={overview.source_status} />
+        <SwitchTuf overview={overview} onSwitch={switchTuf} />
+      </section>
+      <section>
+        <h3>{overview.format === 'tuf' ? t('legacyKeys') : t('trusted')}</h3>
         <table className="ou-table ou-dense hub-keys">
           <tbody>
             {overview.key_ids.map((k) => (
               <tr key={k}>
                 <td className="ou-mono">{k}</td>
-                <td>{overview.signed_by.includes(k) && <span className="ou-badge ou-ok">{t('verifiedOk')}</span>}</td>
-                <td style={{ textAlign: 'right' }}><button className="ou-btn ou-ghost hub-row-btn" disabled={nKeys <= overview.threshold} onClick={() => removeKey(k)}>{t('removeKey')}</button></td>
+                <td>{overview.format === 'signed' && overview.signed_by.includes(k) && <span className="ou-badge ou-ok">{t('verifiedOk')}</span>}</td>
+                <td style={{ textAlign: 'right' }}>{overview.format === 'signed' && <button className="ou-btn ou-ghost hub-row-btn" disabled={nKeys <= overview.threshold} onClick={() => removeKey(k)}>{t('removeKey')}</button>}</td>
               </tr>
             ))}
           </tbody>
         </table>
-        <div className="ou-setting"><div>{t('threshold')}<p>{t('thresholdHint')}</p></div>
+        {overview.format === 'signed' && <div className="ou-setting"><div>{t('threshold')}<p>{t('thresholdHint')}</p></div>
           <select className="ou-select" value={overview.threshold} onChange={(e) => configure({ threshold: Number(e.target.value) })} aria-label={t('threshold')}>
             {Array.from({ length: nKeys }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n} / {nKeys}</option>)}
-          </select></div>
-        <div className="ou-setting"><div />
-          <label className="ou-btn">{t('addKey')}<input type="file" accept=".json,.pub" hidden onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) configure({ add_key: await f.text() }); }} /></label></div>
+          </select></div>}
+        {overview.format === 'signed' && <div className="ou-setting"><div />
+          <label className="ou-btn">{t('addKey')}<input type="file" accept=".json,.pub" hidden onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) configure({ add_key: await f.text() }); }} /></label></div>}
       </section>
       <section>
         <h3>{t('platform')}</h3>
@@ -128,6 +220,8 @@ export function Setup({ root, onDone }: { root: string; onDone: (a: SetupArgs) =
   const t = useT();
   const [source, setSource] = useState('');
   const [keys, setKeys] = useState<string[]>(['']);
+  const [kind, setKind] = useState<'keys' | 'tuf'>('keys');
+  const [rootFile, setRootFile] = useState('');
   const [threshold, setThreshold] = useState(1);
   const [channel, setChannel] = useState<Channel>('stable');
   const [err, setErr] = useState<string | null>(null);
@@ -138,15 +232,29 @@ export function Setup({ root, onDone }: { root: string; onDone: (a: SetupArgs) =
     e.preventDefault();
     setBusy(true);
     setErr(null);
-    try { await onDone({ source: source.trim(), keys: filled, threshold: Math.min(threshold, Math.max(1, filled.length)), channel }); }
+    try {
+      if (kind === 'tuf') await onDone({ source: source.trim(), keys: [], root: rootFile, threshold: 1, channel });
+      else await onDone({ source: source.trim(), keys: filled, threshold: Math.min(threshold, Math.max(1, filled.length)), channel });
+    }
     catch (x) { setErr(String((x as Error).message ?? x)); } finally { setBusy(false); }
   };
   return (
     <form className="hub-setup" onSubmit={submit}>
       <h2><Icon name="shield" /> {t('setupTitle')}</h2>
       <p className="ou-muted">{t('setupLead')}</p>
-      <div className="ou-field"><label htmlFor="s-src">{t('source')}</label><input id="s-src" className="ou-input" value={source} onChange={(e) => setSource(e.target.value)} required placeholder="https://github.com/…/catalog.json" /></div>
-      {keys.map((k, i) => (
+      <div className="ou-field"><label htmlFor="s-kind">{t('setupKind')}</label>
+        <select id="s-kind" className="ou-select" value={kind} onChange={(e) => setKind(e.target.value as 'keys' | 'tuf')}>
+          <option value="keys">{t('setup.keys')}</option><option value="tuf">{t('setup.tuf')}</option>
+        </select></div>
+      <div className="ou-field"><label htmlFor="s-src">{t(kind === 'tuf' ? 'source.tuf' : 'source')}</label><input id="s-src" className="ou-input" value={source} onChange={(e) => setSource(e.target.value)} required placeholder={kind === 'tuf' ? 'https://…/repository' : 'https://github.com/…/catalog.json'} /></div>
+      {kind === 'tuf' && (
+        <div className="ou-field">
+          <label htmlFor="s-root">{t('rootFile')}</label>
+          <textarea id="s-root" className="ou-textarea ou-mono" rows={4} value={rootFile} onChange={(e) => setRootFile(e.target.value)} required placeholder='{"signed": {"_type": "root", …}, "signatures": […]}' />
+          <div><label className="ou-btn">{t('loadFile')}<input type="file" accept=".json" hidden onChange={async (e) => { const f = e.target.files?.[0]; if (f) setRootFile(await f.text()); }} /></label></div>
+        </div>
+      )}
+      {kind === 'keys' && keys.map((k, i) => (
         <div className="ou-field" key={i}>
           <label htmlFor={`s-key-${i}`}>{t('publicKey')}{keys.length > 1 ? ` ${i + 1}` : ''}</label>
           <textarea id={`s-key-${i}`} className="ou-textarea ou-mono" rows={4} value={k} onChange={(e) => setKey(i, e.target.value)} required={i === 0} placeholder='{"key_id": "…", "public_key": "…"}' />
@@ -156,8 +264,8 @@ export function Setup({ root, onDone }: { root: string; onDone: (a: SetupArgs) =
           </div>
         </div>
       ))}
-      <div><button type="button" className="ou-btn ou-ghost" onClick={() => setKeys((l) => [...l, ''])}>{t('moreKey')}</button></div>
-      {filled.length > 1 && (
+      {kind === 'keys' && <div><button type="button" className="ou-btn ou-ghost" onClick={() => setKeys((l) => [...l, ''])}>{t('moreKey')}</button></div>}
+      {kind === 'keys' && filled.length > 1 && (
         <div className="ou-field"><label htmlFor="s-th">{t('threshold')}</label>
           <select id="s-th" className="ou-select" value={Math.min(threshold, filled.length)} onChange={(e) => setThreshold(Number(e.target.value))}>
             {filled.map((_, i) => <option key={i} value={i + 1}>{i + 1} / {filled.length}</option>)}

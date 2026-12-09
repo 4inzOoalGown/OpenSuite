@@ -55,6 +55,8 @@ pub struct Artifact {
     pub sha256: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entry: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publisher: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -164,7 +166,7 @@ pub fn decode_secret(s: &str) -> Result<SigningKey> {
 
 impl Catalog {
     pub fn validate(&self) -> Result<()> {
-        if self.schema != SCHEMA {
+        if self.schema != SCHEMA && self.schema != crate::tuf::CATALOG_SCHEMA {
             return Err(Error::Invalid(format!(
                 "unsupported catalogue schema {}",
                 self.schema
@@ -208,6 +210,14 @@ impl Catalog {
                             "{} {}: artifact url must be https or relative",
                             app.id, r.version
                         )));
+                    }
+                    if let Some(p) = &a.publisher {
+                        if p.trim().is_empty() || p.len() > 256 || p.chars().any(char::is_control) {
+                            return Err(Error::Invalid(format!(
+                                "{} {}: publisher must be a non-empty certificate subject name",
+                                app.id, r.version
+                            )));
+                        }
                     }
                     if let Some(e) = &a.entry {
                         if !safe_relative_path(e) {
@@ -312,6 +322,12 @@ impl SignedCatalog {
             )));
         }
         let cat: Catalog = serde_json::from_slice(&bytes)?;
+        if cat.schema != SCHEMA {
+            return Err(Error::Invalid(format!(
+                "a signed catalogue must have schema {SCHEMA}, got {}",
+                cat.schema
+            )));
+        }
         cat.validate()?;
         if cat.expires <= policy.now {
             return Err(Error::Expired(cat.expires));

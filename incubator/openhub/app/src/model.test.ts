@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { AppView, ReleaseView } from './api';
-import { appState, categoryOrder, counts, daysUntil, filterApps, formatDate, formatSize, matches } from './model';
+import type { AppView, ReleaseView, TufState } from './api';
+import { translate } from './i18n';
+import { appState, categoryOrder, counts, daysUntil, filterApps, formatDate, formatSize, formatVersions, inspectRoot, matches, publisherText, signatureText, stateVersions } from './model';
 
 const rel = (version: string, available = true, channel: 'stable' | 'experimental' = 'stable'): ReleaseView => ({
-  version, channel, published: '2026-12-01T00:00:00Z', notes: '', size: 1, kind: 'zip', sha256: 'a'.repeat(64), available,
+  version, channel, published: '2026-12-01T00:00:00Z', notes: '', size: 1, kind: 'zip', sha256: 'a'.repeat(64), publisher: null, available,
 });
 
 const app = (over: Partial<AppView>): AppView => ({
@@ -79,5 +80,37 @@ describe('formatting', () => {
     expect(daysUntil('2026-12-19T12:00:00Z', now)).toBe(10);
     expect(daysUntil('2026-12-08T12:00:00Z', now)).toBe(-1);
     expect(daysUntil(null, now)).toBeNull();
+  });
+});
+
+describe('trust texts', () => {
+  const en = (k: Parameters<typeof translate>[1], v?: Record<string, string | number>) => translate('en', k, v);
+  const de = (k: Parameters<typeof translate>[1], v?: Record<string, string | number>) => translate('de', k, v);
+  const role = (version: number) => ({ version, expires: '2026-12-10T00:00:00Z', keys: ['a', 'b'], threshold: 1 });
+
+  it('lists TUF metadata versions', () => {
+    const st = { root: role(2), timestamp: role(7), snapshot: role(5), targets: role(3) } as unknown as TufState;
+    expect(formatVersions(stateVersions(st))).toBe('root 2 · timestamp 7 · snapshot 5 · targets 3');
+  });
+
+  it('keeps executable signature and publisher apart', () => {
+    expect(signatureText(en, null)).toBe('not checked (no .exe file)');
+    expect(signatureText(en, { state: 'valid', signer: 'Example AG' })).toBe('valid, signed by Example AG');
+    expect(signatureText(de, { state: 'unsigned' })).toBe('keine Signatur');
+    expect(signatureText(en, { state: 'unavailable', reason: 'not Windows' })).toBe('not checked: not Windows');
+    expect(publisherText(en, { state: 'trusted', name: 'Example AG' })).toBe('trusted: Example AG');
+    expect(publisherText(de, { state: 'mismatch', expected: 'Example AG', reason: 'signed by Other' })).toBe('abgelehnt: Example AG erwartet, signed by Other');
+    expect(publisherText(en, { state: 'unconfigured' })).toBe('none named in the catalogue');
+  });
+
+  it('reads version, expiry and SHA-256 of a root file', async () => {
+    const text = JSON.stringify({ signed: { _type: 'root', version: 3, expires: '2027-12-01T00:00:00Z' }, signatures: [] });
+    const r = await inspectRoot(text);
+    expect(r.version).toBe(3);
+    expect(r.expires).toBe('2027-12-01T00:00:00Z');
+    expect(r.sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect((await inspectRoot(text)).sha256).toBe(r.sha256);
+    await expect(inspectRoot('{"signed": {"_type": "targets"}}')).rejects.toThrow();
+    await expect(inspectRoot('not json')).rejects.toThrow();
   });
 });

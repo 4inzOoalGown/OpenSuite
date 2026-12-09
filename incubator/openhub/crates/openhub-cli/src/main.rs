@@ -33,12 +33,19 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    #[command(about = "Create a data folder that trusts the given keys and sources")]
+    #[command(
+        about = "Create a data folder that trusts the given keys (signed catalogue) or root file (TUF repository)"
+    )]
     Init {
         #[arg(long, required = true)]
         source: Vec<String>,
-        #[arg(long = "trust", required = true)]
+        #[arg(long = "trust", required_unless_present = "root_file")]
         trust: Vec<PathBuf>,
+        #[arg(
+            long,
+            help = "Trusted TUF root.json; the sources are then TUF repositories"
+        )]
+        root_file: Option<PathBuf>,
         #[arg(long, default_value = "stable")]
         channel: String,
         #[arg(long, default_value_t = 1)]
@@ -147,6 +154,11 @@ enum Cmd {
         start_menu: Option<bool>,
     },
     #[command(hide = true)]
+    Dev {
+        #[command(subcommand)]
+        cmd: DevCmd,
+    },
+    #[command(hide = true)]
     Ipc {
         cmd: String,
         #[arg(default_value = "{}")]
@@ -166,6 +178,66 @@ enum TrustCmd {
     },
     #[command(about = "Signatures from distinct trusted keys required per catalogue")]
     Threshold { n: usize },
+    #[command(
+        about = "Take update metadata from a TUF repository: switch from the signed catalogue, or trust a root file explicitly"
+    )]
+    Tuf {
+        #[arg(
+            long,
+            help = "Repository folder or https:// address (holds metadata/ and targets/)"
+        )]
+        source: Option<String>,
+        #[arg(
+            long,
+            help = "Trust this root.json explicitly instead of accepting 1.root.json signed by the current catalogue keys"
+        )]
+        root_file: Option<PathBuf>,
+        #[arg(long, short)]
+        yes: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum DevCmd {
+    #[command(about = "Create a TUF test repository with freshly generated test keys")]
+    #[command(name = "tuf-init")]
+    Init {
+        dir: PathBuf,
+        #[arg(long, help = "Without consistent snapshots")]
+        plain: bool,
+        #[arg(
+            long = "root-key",
+            help = "Secret key file from openhub keygen used as a root key"
+        )]
+        root_key: Vec<PathBuf>,
+        #[arg(long)]
+        root_threshold: Option<u64>,
+    },
+    #[command(about = "Add targets and publish new targets, snapshot and timestamp metadata")]
+    #[command(name = "tuf-publish")]
+    Publish {
+        dir: PathBuf,
+        #[arg(long, help = "Catalogue document (schema 2) published as catalog.json")]
+        catalog: Option<PathBuf>,
+        #[arg(long = "target")]
+        target: Vec<PathBuf>,
+    },
+    #[command(
+        about = "Replace the keys of a role with new test keys in a new root version, then publish"
+    )]
+    #[command(name = "tuf-rotate")]
+    Rotate {
+        dir: PathBuf,
+        #[arg(long)]
+        role: String,
+        #[arg(long, default_value_t = 1)]
+        keys: usize,
+        #[arg(long, default_value_t = 1)]
+        threshold: u64,
+    },
+    #[command(about = "Sign a new timestamp")]
+    #[command(name = "tuf-timestamp")]
+    Timestamp { dir: PathBuf },
 }
 
 fn main() {
@@ -252,15 +324,35 @@ fn install(hub: &mut Hub, id: &str, version: Option<&str>, yes: bool) -> Result<
         println!("  {}", plan.release.notes);
     }
     confirm("Proceed?", yes)?;
+    let meta = match &verified.metadata {
+        Some(v) => format!("update metadata verified (TUF {v})"),
+        None => format!(
+            "update metadata verified (signed catalogue, sequence {})",
+            verified.catalog.sequence
+        ),
+    };
     match hub.execute(&plan, &verified, &AtomicBool::new(false), progress_bar())? {
-        Outcome::Installed { path, notes } => {
-            println!("installed and verified: {}", path.display());
+        Outcome::Installed {
+            path,
+            notes,
+            signature,
+            publisher,
+        } => {
+            println!("installed: {}", path.display());
+            println!("package checksum verified (size and SHA-256)\n{meta}");
+            if let Some(sig) = signature {
+                println!("entry program: {sig}; {publisher}");
+            }
             for n in notes {
                 println!("note: {n}");
             }
         }
-        Outcome::InstallerReady { path, signature } => println!(
-            "verified installer saved to {}\n{signature}\nThe catalogue signature covers this file's SHA-256; Authenticode is the publisher's own signature and is shown for information.\nOpenHub does not run installers by itself; start it yourself if you want to continue.",
+        Outcome::InstallerReady {
+            path,
+            signature,
+            publisher,
+        } => println!(
+            "verified installer saved to {}\npackage checksum verified (size and SHA-256)\n{meta}\n{signature}\n{publisher}\nOpenHub does not run installers by itself; start it yourself if you want to continue.",
             path.display()
         ),
     }
@@ -328,6 +420,7 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Init {
             source,
             trust,
+            root_file,
             channel,
             threshold,
         } => {
@@ -336,16 +429,22 @@ fn run(cli: Cli) -> Result<()> {
                 .map(|p| read_trusted(p))
                 .collect::<Result<Vec<_>>>()?;
             let channel: Channel = channel.parse()?;
-            let hub = Hub::init(
-                &cli.root,
-                Config::new(source, trusted_keys, threshold, channel),
-            )?;
+            let config = Config::new(source, trusted_keys, threshold, channel);
+            let hub = match root_file {
+                Some(r) => {
+                    let bytes =
+                        std::fs::read(&r).with_context(|| format!("reading {}", r.display()))?;
+                    Hub::init_tuf(&cli.root, config, &bytes)?
+                }
+                None => Hub::init(&cli.root, config)?,
+            };
             println!(
                 "initialised {} for {}",
                 hub.root().display(),
                 hub.config.platform
             );
         }
+        Cmd::Dev { cmd } => dev(cmd)?,
         Cmd::Ipc { cmd, args } => {
             let args: serde_json::Value =
                 serde_json::from_str(&args).context("ipc arguments must be JSON")?;
@@ -375,12 +474,25 @@ fn run(cli: Cli) -> Result<()> {
             match cmd {
                 Cmd::Refresh => {
                     let cat = hub.refresh(Utc::now())?;
-                    println!(
-                        "catalogue verified: sequence {}, {} apps, expires {}",
-                        cat.sequence,
-                        cat.apps.len(),
-                        cat.expires
-                    );
+                    match (&hub.config.format, &hub.state.tuf) {
+                        (openhub_core::Format::Tuf, Some(t)) => println!(
+                            "update metadata verified: TUF {}, {} apps, expires {}{}",
+                            t.versions(),
+                            cat.apps.len(),
+                            cat.expires,
+                            if t.test_repository {
+                                " (test repository)"
+                            } else {
+                                ""
+                            }
+                        ),
+                        _ => println!(
+                            "catalogue verified: sequence {}, {} apps, expires {}",
+                            cat.sequence,
+                            cat.apps.len(),
+                            cat.expires
+                        ),
+                    }
                 }
                 Cmd::List { json } => {
                     let cat = catalog(&mut hub)?.catalog;
@@ -525,9 +637,55 @@ fn run(cli: Cli) -> Result<()> {
                     }
                     println!("{}", format!("{:?}", hub.config.channel).to_lowercase());
                 }
+                Cmd::Trust {
+                    action:
+                        Some(TrustCmd::Tuf {
+                            source,
+                            root_file,
+                            yes,
+                        }),
+                } => {
+                    let bytes = root_file
+                        .as_ref()
+                        .map(|r| {
+                            std::fs::read(r).with_context(|| format!("reading {}", r.display()))
+                        })
+                        .transpose()?;
+                    let question = match &bytes {
+                        Some(b) => {
+                            let r = openhub_core::tuf::parse_root(b)?;
+                            format!(
+                                "Trust root version {} (SHA-256 {}, expires {}) as the root of trust for update metadata? This replaces any trusted TUF metadata.",
+                                r.signed.version,
+                                sha256_hex(b),
+                                r.signed.expires
+                            )
+                        }
+                        None => format!(
+                            "Switch to the TUF repository {}? Its first root must be signed by {} of the trusted catalogue keys.",
+                            source.as_deref().unwrap_or("-"),
+                            hub.config.threshold
+                        ),
+                    };
+                    confirm(&question, yes)?;
+                    let out = hub.use_tuf(source.as_deref(), bytes.as_deref(), Utc::now())?;
+                    println!(
+                        "update metadata now from {}\nroot version {} (SHA-256 {})\n{}\nverified {}",
+                        out.source,
+                        out.root_version,
+                        out.root_sha256,
+                        if out.explicit {
+                            "root trusted explicitly".to_string()
+                        } else {
+                            format!("root accepted by catalogue keys {}", out.accepted_by.join(", "))
+                        },
+                        out.versions
+                    );
+                }
                 Cmd::Trust { action } => {
                     let settings = match action {
                         None => Settings::default(),
+                        Some(TrustCmd::Tuf { .. }) => unreachable!(),
                         Some(TrustCmd::Add { file }) => Settings {
                             add_key: Some(std::fs::read_to_string(&file)?),
                             ..Default::default()
@@ -546,14 +704,49 @@ fn run(cli: Cli) -> Result<()> {
                     };
                     service::configure(&cli.root, settings)?;
                     hub.reload()?;
+                    if hub.config.format == openhub_core::Format::Tuf {
+                        println!("update metadata: TUF repository");
+                        match &hub.state.tuf {
+                            Some(t) => {
+                                for (name, r) in [
+                                    ("root", &t.root),
+                                    ("targets", &t.targets),
+                                    ("snapshot", &t.snapshot),
+                                    ("timestamp", &t.timestamp),
+                                ] {
+                                    println!(
+                                        "{name:<10} version {:<6} expires {}  keys {} of {}",
+                                        r.version,
+                                        r.expires.format("%Y-%m-%d %H:%M UTC"),
+                                        r.threshold,
+                                        r.keys.len()
+                                    );
+                                }
+                                println!(
+                                    "verified {} from {}",
+                                    t.verified_at.format("%Y-%m-%d %H:%M UTC"),
+                                    t.source
+                                );
+                                if t.test_repository {
+                                    println!("warning: this root is marked as a test repository with throw-away keys");
+                                }
+                            }
+                            None => println!("not verified yet, run refresh"),
+                        }
+                        if !hub.config.trusted_keys.is_empty() {
+                            println!("catalogue keys (used to accept the first root):");
+                        }
+                    }
                     for k in &hub.config.trusted_keys {
                         println!("{}", k.key_id);
                     }
-                    println!(
-                        "threshold {} of {}",
-                        hub.config.threshold,
-                        hub.config.trusted_keys.len()
-                    );
+                    if hub.config.format == openhub_core::Format::Signed {
+                        println!(
+                            "threshold {} of {}",
+                            hub.config.threshold,
+                            hub.config.trusted_keys.len()
+                        );
+                    }
                 }
                 Cmd::Config {
                     keep_installers,
@@ -618,6 +811,95 @@ fn run(cli: Cli) -> Result<()> {
                 }
                 _ => unreachable!(),
             }
+        }
+    }
+    Ok(())
+}
+
+fn dev(cmd: DevCmd) -> Result<()> {
+    use openhub_core::tuf::dev::{DevRepo, Options, Opts};
+    if std::env::var("OPENHUB_DEV_TOOLS").as_deref() != Ok("1") {
+        bail!("dev commands create test repositories with throw-away keys; set OPENHUB_DEV_TOOLS=1 to use them");
+    }
+    match cmd {
+        DevCmd::Init {
+            dir,
+            plain,
+            root_key,
+            root_threshold,
+        } => {
+            let root_keys = root_key
+                .iter()
+                .map(|p| Ok(decode_secret(&std::fs::read_to_string(p)?)?))
+                .collect::<Result<Vec<_>>>()?;
+            let generated = if root_keys.is_empty() { 3 } else { 0 };
+            let threshold = root_threshold.unwrap_or(if root_keys.is_empty() {
+                2
+            } else {
+                root_keys.len() as u64
+            });
+            std::fs::create_dir_all(&dir)?;
+            let r = DevRepo::create(
+                &dir,
+                Options {
+                    consistent: !plain,
+                    root_keys,
+                    root_threshold: threshold,
+                    generated_root_keys: generated,
+                    ..Options::default()
+                },
+            )?;
+            println!(
+                "test repository {}\nroot {}\n{}",
+                r.source(),
+                r.root_file(1).display(),
+                r.warning
+            );
+        }
+        DevCmd::Publish {
+            dir,
+            catalog,
+            target,
+        } => {
+            let mut r = DevRepo::open(&dir)?;
+            for t in &target {
+                let name = t
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .context("target file name")?;
+                r.add_target(name, &std::fs::read(t)?)?;
+            }
+            if let Some(c) = catalog {
+                let bytes = std::fs::read(&c)?;
+                serde_json::from_slice::<openhub_core::tuf::CatalogDocument>(&bytes)
+                    .context("catalogue document (schema 2)")?;
+                r.add_target(openhub_core::tuf::CATALOG_TARGET, &bytes)?;
+            }
+            r.publish()?;
+            println!(
+                "published targets {}, snapshot {}, timestamp {}",
+                r.written["targets"].version,
+                r.written["snapshot"].version,
+                r.written["timestamp"].version
+            );
+        }
+        DevCmd::Rotate {
+            dir,
+            role,
+            keys,
+            threshold,
+        } => {
+            let mut r = DevRepo::open(&dir)?;
+            r.rotate(&role, keys, threshold, None)?;
+            if r.written.contains_key("targets") {
+                r.publish()?;
+            }
+            println!("root version {}", r.root_version);
+        }
+        DevCmd::Timestamp { dir } => {
+            let mut r = DevRepo::open(&dir)?;
+            r.write_timestamp(Opts::default())?;
+            println!("timestamp {}", r.written["timestamp"].version);
         }
     }
     Ok(())

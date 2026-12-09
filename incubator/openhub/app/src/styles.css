@@ -75,3 +75,18 @@ main.ou-panel > .ou-panel-body { container-type: inline-size; }
 }
 .hub-main .ou-toasts { position: absolute; right: 12px; bottom: 12px; width: min(340px, calc(100% - 24px)); }
 .hub-proxy { display: flex; gap: 6px; align-items: center; }
+.hub-sources, .hub-roles { margin: 4px 0 8px; }
+.hub-sources td { vertical-align: top; }
+.hub-sources { table-layout: fixed; }
+.hub-sources th:nth-child(1) { width: 28%; }
+.hub-sources th:nth-child(2), .hub-sources th:nth-child(3) { width: 20%; }
+.hub-sources td { white-space: normal; }
+.hub-sources td.hub-src { white-space: nowrap; }
+.hub-src-result { white-space: normal; }
+.hub-src-err { color: var(--ou-error); overflow-wrap: anywhere; }
+.hub-root-sha { max-width: 420px; text-align: right; }
+.hub-trust-msg { margin: 6px 0; }
+.hub-switch { display: grid; gap: 8px; margin-top: 8px; }
+.hub-switch-row { display: flex; align-items: center; gap: 8px; }
+.hub-switch-row .ou-grow { flex: 1; }
+.hub-st-test { color: var(--ou-warn); font-weight: 600; }

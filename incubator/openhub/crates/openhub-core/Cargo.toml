@@ -20,6 +20,12 @@ zip.workspace = true
 chrono.workspace = true
 ureq.workspace = true
 rustls.workspace = true
+tough.workspace = true
+tokio.workspace = true
+url.workspace = true
+jiff.workspace = true
+aws-lc-rs.workspace = true
+futures.workspace = true
 
 [features]
 fault-injection = []

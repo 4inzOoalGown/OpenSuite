@@ -133,6 +133,15 @@ impl Network {
     }
 
     pub fn get(&self, url: &str, from: u64) -> Result<Response> {
+        self.request(url, from, false)?
+            .ok_or_else(|| Error::Network(format!("{url}: the server answered HTTP 404")))
+    }
+
+    pub fn get_file(&self, url: &str) -> Result<Option<Response>> {
+        self.request(url, 0, true)
+    }
+
+    fn request(&self, url: &str, from: u64, missing_ok: bool) -> Result<Option<Response>> {
         let agent = self.agent()?;
         let mut req = agent.get(url);
         if from > 0 {
@@ -165,6 +174,7 @@ impl Network {
                     "{url}: the server cannot resume at byte {from} (HTTP 416)"
                 )))
             }
+            404 if missing_ok => return Ok(None),
             407 => {
                 return Err(Error::Network(format!(
                     "the proxy {} asks for authentication (HTTP 407)",
@@ -179,11 +189,11 @@ impl Network {
         };
         let length = header("content-length").and_then(|v| v.parse().ok());
         let reader = resp.into_body().into_reader();
-        Ok(Response {
+        Ok(Some(Response {
             reader: Box::new(reader),
             length,
             offset,
-        })
+        }))
     }
 }
 

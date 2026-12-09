@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AppView, Overview } from '../api';
 import { useT, type Key } from '../i18n';
-import { appState, formatDate, formatSize } from '../model';
+import { appState, formatDate, formatSize, formatVersions, publisherText, signatureText, stateVersions } from '../model';
 import { Icon } from '../ui';
 
 export interface Actions {
@@ -209,11 +209,17 @@ export function Integrity({ app, overview }: { app: AppView; overview: Overview 
     [t('platform'), rec?.platform ?? '–', avail ? overview.platform : '–'],
     [t('size'), rec ? formatSize(rec.size, t.locale) : '–', formatSize(avail?.size, t.locale)],
     [t('checksum'), mono(rec?.sha256), mono(avail?.sha256)],
-    [t('signedBy'), mono(rec?.key_ids.join(', ')), mono(overview.signed_by.join(', '))],
-    [t('catSeq'), rec ? String(rec.sequence) : '–', overview.sequence !== null ? String(overview.sequence) : '–'],
-    [t('status2'),
+    [t('pkgCheck'),
       !inst ? t('notInstalled') : rec ? `${t('verifiedOk')}${listed ? '' : ` · ${t('notInCatalog2')}`}` : t('noRecord'),
-      avail ? (overview.error ? t('catalogError') : t('verifiedOk')) : t('noBuild')],
+      avail ? t('checkedOnDownload') : t('noBuild')],
+    [t('metaCheck'),
+      rec ? (rec.metadata ? t('meta.tuf', { v: formatVersions(rec.metadata) }) : t('meta.signed', { n: rec.sequence })) : '–',
+      overview.error ? t('catalogError') : overview.format === 'tuf' && overview.tuf ? t('meta.tuf', { v: formatVersions(stateVersions(overview.tuf)) }) : overview.sequence !== null ? t('meta.signed', { n: overview.sequence }) : '–'],
+    [t('signedBy'), mono(rec?.key_ids.join(', ')), mono(overview.signed_by.join(', '))],
+    [t('exeSig'), rec ? (rec.authenticode ? signatureText(t, rec.authenticode) : rec.publisher ? t('exe.none') : t('notRecorded')) : '–', avail ? t('checkedOnDownload') : '–'],
+    [t('publisherRow'),
+      rec ? (rec.publisher ? publisherText(t, rec.publisher) : t('notRecorded')) : '–',
+      avail ? (avail.publisher ? t('pub.expected', { name: avail.publisher }) : t('pub.unconfigured')) : '–'],
     [t('verifiedAt'), rec ? formatDate(rec.verified_at, t.locale, true) : '–', avail ? `${t('published')} ${formatDate(avail.published, t.locale)}` : '–'],
   ];
   return (
@@ -222,12 +228,12 @@ export function Integrity({ app, overview }: { app: AppView; overview: Overview 
         <thead><tr><th /><th>{t('installed')}</th><th>{t('available')}</th></tr></thead>
         <tbody>
           {rows.map(([k, a, b]) => {
-            const differs = k !== t('verifiedAt') && inst && avail && typeof a === 'string' && typeof b === 'string' && a !== b && a !== '–' && b !== '–';
+            const differs = [t('version'), t('artifact'), t('platform'), t('size'), t('checksum'), t('metaCheck')].includes(k) && inst && avail && typeof a === 'string' && typeof b === 'string' && a !== b && a !== '–' && b !== '–';
             return <tr key={k} className={differs ? 'hub-diff' : undefined}><th scope="row">{k}</th><td>{a}</td><td>{b}</td></tr>;
           })}
         </tbody>
       </table>
-      <p className="ou-muted hub-integrity-note">{t('validUntil', { d: formatDate(overview.expires, t.locale) })} · {t('threshold')}: {overview.threshold}</p>
+      <p className="ou-muted hub-integrity-note">{t('validUntil', { d: formatDate(overview.expires, t.locale) })}{overview.format === 'tuf' && overview.tuf ? ` · ${t('keysOf', { k: overview.tuf.targets.threshold, n: overview.tuf.targets.keys.length })} ${t('role.targets')}` : ` · ${t('threshold')}: ${overview.threshold}`}</p>
       <div className="ou-inline-msg" style={{ margin: 12 }}><Icon name="shield" /><div>{t('verifyNote')}</div></div>
     </>
   );

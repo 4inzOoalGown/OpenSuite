@@ -10,6 +10,8 @@ pub enum Error {
     Expired(DateTime<Utc>),
     #[error("catalogue sequence {got} is older than the last accepted {seen} (rollback refused)")]
     Rollback { got: u64, seen: u64 },
+    #[error("update metadata refused: {0}")]
+    Metadata(String),
     #[error("download does not match the catalogue: {0}")]
     Integrity(String),
     #[error("not found: {0}")]

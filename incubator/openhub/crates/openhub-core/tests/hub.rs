@@ -60,6 +60,7 @@ impl Fixture {
             size: data.len() as u64,
             sha256: sha256_hex(data),
             entry: entry.map(Into::into),
+            publisher: None,
         }
     }
 
@@ -284,7 +285,7 @@ fn install_update_rollback_uninstall() {
     f.publish(&f.catalog(1, vec![f.release("1.0.0", Channel::Stable)]));
     let mut hub = f.hub();
     let out = f.install(&mut hub, None).unwrap();
-    let Outcome::Installed { path, notes } = out else {
+    let Outcome::Installed { path, notes, .. } = out else {
         panic!()
     };
     assert!(path.join("bin/app.sh").is_file());
@@ -453,7 +454,10 @@ fn installer_artifacts_are_only_downloaded() {
     f.publish(&f.catalog(1, vec![rel]));
     let mut hub = f.hub();
     let out = f.install(&mut hub, None).unwrap();
-    let Outcome::InstallerReady { path, signature } = out else {
+    let Outcome::InstallerReady {
+        path, signature, ..
+    } = out
+    else {
         panic!("{out:?}")
     };
     assert_eq!(std::fs::read(path).unwrap(), b"not really an msi");
@@ -1036,6 +1040,7 @@ fn removing_a_key_never_lowers_the_threshold_silently() {
                 serde_json::to_string(&k1).unwrap(),
                 serde_json::to_string(&k2).unwrap(),
             ],
+            root: None,
             threshold: 2,
             channel: Channel::Stable,
         },

@@ -4,10 +4,11 @@
 
 | Threat | Measure |
 |---|---|
-| Tampered or forged catalogue | Ed25519 signatures (ed25519-dalek), threshold of distinct trusted keys |
+| Tampered or forged catalogue | Ed25519 signatures (ed25519-dalek), threshold of distinct trusted keys; with TUF: threshold signatures on root, targets, snapshot and timestamp (`tough`) |
 | Replay of an old catalogue with vulnerable versions | Monotonic `sequence`, stored per client; lower sequences are refused |
 | Two different catalogues with the same sequence | SHA-256 of the accepted payload is stored; a different payload with the same sequence is refused |
-| Indefinite freeze (attacker keeps serving a stale catalogue) | `expires` date; expired catalogues are refused |
+| Indefinite freeze (attacker keeps serving a stale catalogue) | `expires` date; expired catalogues are refused; with TUF a timestamp that expires after one day |
+| Mix-and-match, fast-forward, key rotation (TUF) | snapshot and timestamp pinning, root rotation chain, rotation of a compromised role's keys; see TRUST.md |
 | Tampered download | Exact size and SHA-256 from the signed catalogue, checked while streaming, file discarded on mismatch |
 | Downgrade via plain HTTP | Only `https://` or relative sources; HTTPS-only redirects |
 | Forged TLS certificate | Certificate validation is always on (Mozilla roots, the system store, or a CA file); there is no option to disable it |
@@ -21,11 +22,12 @@
 ## What it does not protect against (yet)
 
 - **Compromise of the signing key.** With threshold 1, whoever holds the key can publish anything. Use threshold 2 with keys held by different people for real releases.
-- **Fast-forward**: a key holder who publishes a very high sequence blocks later catalogues until the user resets `state.json`. See TRUST.md.
-- **Key rotation and revocation** are local: `openhub trust add <file>`, `openhub trust remove <key_id>` and `openhub trust threshold <n>` (or Settings in the desktop app) change the trusted keys on one machine. There is no signed root document that reaches clients automatically; the plan is TUF via `tough` (ADR 0005).
-- **Code signing of the applications themselves** (Authenticode) is checked on Windows after download and shown (valid with signer, unsigned, not trusted), but it does not decide anything: the catalogue signature does. Online revocation is not checked. Installers are never started by OpenHub.
+- **Fast-forward with the signed catalogue (format 1)**: a key holder who publishes a very high sequence blocks later catalogues until the user resets `state.json`. With TUF (format 2) this is recovered by rotating the role's keys. See TRUST.md.
+- **Key rotation and revocation with the signed catalogue** are local: `openhub trust add <file>`, `openhub trust remove <key_id>` and `openhub trust threshold <n>` change the trusted keys on one machine. With TUF, rotations reach clients through the signed root chain; `openhub trust tuf` switches a data folder (TRUST.md, Migration).
+- **Code signing of the applications themselves** (Authenticode) is checked on Windows after download and shown. It decides only when the verified metadata names the expected `publisher` of an artifact; then a missing, invalid or different signature refuses the install. Online revocation is not checked. Installers are never started by OpenHub. Plan: WINDOWS-CODE-SIGNING.md.
+- **Production TUF keys and publishing** do not exist yet. The `openhub dev tuf-*` commands make test repositories with throw-away keys only, and refuse to run unless `OPENHUB_DEV_TOOLS=1` is set.
 - **Malicious but correctly signed software.** Signatures prove origin, not safety.
-- The desktop application binary itself is not yet code-signed. This is **unverified** for production use.
+- The desktop application binary itself is not yet code-signed (plan: WINDOWS-CODE-SIGNING.md). This is **unverified** for production use.
 
 ## Signing key ceremony
 

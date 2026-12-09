@@ -47,6 +47,7 @@ impl Fixture {
             size: data.len() as u64,
             sha256: sha256_hex(data),
             entry: entry.map(Into::into),
+            publisher: None,
         }
     }
 

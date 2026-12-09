@@ -1,5 +1,5 @@
 use openhub_core::hub::Launched;
-use openhub_core::service::{self, InstallResult, Settings, SetupArgs, Status};
+use openhub_core::service::{self, InstallResult, Settings, SetupArgs, Status, UseTufArgs};
 use openhub_core::HistoryEntry;
 use serde::Serialize;
 use std::path::PathBuf;
@@ -98,6 +98,11 @@ async fn launch(ctx: State<'_, Ctx>, id: String) -> Result<Launched, String> {
 }
 
 #[tauri::command]
+async fn use_tuf(ctx: State<'_, Ctx>, args: UseTufArgs) -> Result<Status, String> {
+    service::use_tuf(&ctx.root, args).map_err(err)
+}
+
+#[tauri::command]
 fn history(ctx: State<Ctx>) -> Result<Vec<HistoryEntry>, String> {
     service::history(&ctx.root).map_err(err)
 }
@@ -110,7 +115,7 @@ fn configure(ctx: State<Ctx>, settings: Settings) -> Result<Status, String> {
 pub fn with_commands<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
     b.invoke_handler(tauri::generate_handler![
         get_status, setup_hub, refresh, install, cancel, rollback, uninstall, launch, history,
-        configure
+        configure, use_tuf
     ])
 }
 

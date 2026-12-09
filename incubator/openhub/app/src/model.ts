@@ -1,4 +1,7 @@
-import type { AppView } from './api';
+import type { AppView, Publisher, Signature, TufState, Versions } from './api';
+import type { Key } from './i18n';
+
+type T = (k: Key, v?: Record<string, string | number>) => string;
 
 export const CATEGORIES = ['system', 'security', 'engineering', 'network', 'professional', 'gaming', 'ai', 'automotive', 'infrastructure'] as const;
 
@@ -65,4 +68,47 @@ export function formatDate(iso: string | null | undefined, locale: string, withT
 export function daysUntil(iso: string | null | undefined, now = new Date()): number | null {
   if (!iso) return null;
   return Math.floor((new Date(iso).getTime() - now.getTime()) / 86_400_000);
+}
+
+export function stateVersions(s: TufState): Versions {
+  return { root: s.root.version, timestamp: s.timestamp.version, snapshot: s.snapshot.version, targets: s.targets.version };
+}
+
+export function formatVersions(v: Versions): string {
+  return `root ${v.root} · timestamp ${v.timestamp} · snapshot ${v.snapshot} · targets ${v.targets}`;
+}
+
+export function signatureText(t: T, s: Signature | null | undefined): string {
+  if (!s) return t('exe.none');
+  switch (s.state) {
+    case 'valid': return s.signer ? t('sigS.valid', { who: s.signer }) : t('sigS.validAnon');
+    case 'unsigned': return t('sigS.unsigned');
+    case 'invalid': return t('sigS.invalid', { reason: s.reason });
+    default: return t('sigS.unavailable', { reason: s.reason });
+  }
+}
+
+export function publisherText(t: T, p: Publisher): string {
+  switch (p.state) {
+    case 'trusted': return t('pub.trusted', { name: p.name });
+    case 'mismatch': return t('pub.mismatch', { expected: p.expected, reason: p.reason });
+    case 'unchecked': return t('pub.unchecked', { expected: p.expected, reason: p.reason });
+    default: return t('pub.unconfigured');
+  }
+}
+
+export interface RootInfo {
+  version: number;
+  expires: string;
+  sha256: string;
+}
+
+export async function inspectRoot(text: string): Promise<RootInfo> {
+  const j = JSON.parse(text);
+  const s = j?.signed;
+  if (!s || s._type !== 'root' || typeof s.version !== 'number' || typeof s.expires !== 'string' || !Array.isArray(j.signatures))
+    throw new Error('no signed root metadata');
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  const sha256 = [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return { version: s.version, expires: s.expires, sha256 };
 }

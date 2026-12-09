@@ -111,10 +111,12 @@ await check('integrity tab separates installed and available package', async () 
   assert(iv === '0.3.0' && av === '0.4.0', `versions ${iv} / ${av}`);
   const [ih, ah] = await cells('Checksum');
   assert(/^[0-9a-f]{64}$/.test(ih) && /^[0-9a-f]{64}$/.test(ah) && ih !== ah, `checksums ${ih} / ${ah}`);
-  const [is, as] = await cells("Catalogue");
-  assert(is === '1' && as === '2', `installed from sequence 1, catalogue at 2: ${is} / ${as}`);
-  const [ist] = await cells('Verification');
+  const [is, as] = await cells('Update metadata');
+  assert(is === 'signed catalogue, sequence 1' && as === 'signed catalogue, sequence 2', `installed from sequence 1, catalogue at 2: ${is} / ${as}`);
+  const [ist] = await cells('Package checksum');
   assert(ist === 'verified', ist);
+  const [ix] = await cells('Executable signature (Authenticode)');
+  assert(ix === 'not checked (no .exe file)', ix);
   assert((await page.locator('.hub-integrity tr.hub-diff').count()) >= 2, 'differences are marked');
   if (shots) await page.screenshot({ path: join(shots, 'openhub-integrity-1280.png') });
   await page.locator('.hub-details [role=tab]:has-text("Overview")').click();
@@ -233,13 +235,93 @@ await check('a running download can be stopped', async () => {
   assert(!existsSync(join(dir, 'hub/pending.json')), 'no pending operation');
 });
 
+let tuf;
+await check('switch to a TUF repository accepted by the catalogue key', async () => {
+  tuf = fx.tuf();
+  await page.locator('nav button:has-text("Settings")').click();
+  assert((await page.locator('.ou-setting:has-text("Update metadata")').first().innerText()).includes('Signed catalogue'), 'signed format shown');
+  await page.fill('#tuf-src', tuf.source);
+  await page.click('.hub-switch button.ou-primary');
+  await page.locator('dialog[open]:has-text("Take update metadata from")').waitFor();
+  await page.locator('dialog[open] button:has-text("Switch")').click();
+  await page.locator('.ou-toast:has-text("Update metadata now comes from the TUF repository")').waitFor();
+  assert(JSON.parse(readFileSync(join(dir, 'hub/config.json'), 'utf8')).format === 'tuf', 'format stored');
+  const roles = await page.locator('.hub-roles tbody tr').allInnerTexts();
+  assert(roles.length === 4 && roles[0].startsWith('Root') && roles[1].includes('2 of 3'), roles.join(' | '));
+  assert(await page.locator('.ou-inline-msg.ou-warn:has-text("Test repository")').count() === 1, 'test repository warning');
+  const src = await page.locator('.hub-sources tbody tr').allInnerTexts();
+  assert(src.length === 1 && src[0].includes('OK') && src[0].includes('root 1 · timestamp 1 · snapshot 1 · targets 1'), src.join(' | '));
+  const bar = await page.locator('.ou-statusbar').innerText();
+  assert(bar.includes('Update metadata verified') && bar.includes('TUF root 1 · targets 1') && bar.includes('test repository'), bar);
+  while (await page.locator('.ou-toast button').count()) await page.locator('.ou-toast button').first().click();
+  if (shots) await page.screenshot({ path: join(shots, 'openhub-settings-tuf-1280.png') });
+});
+
+await check('install from TUF metadata keeps the four checks apart', async () => {
+  await page.locator('nav button:has-text("All applications")').click();
+  await row('OpenSearch').click();
+  await page.locator('.hub-details [role=tab]:has-text("Overview")').click();
+  await page.locator('.hub-details .hub-actions button.ou-primary').click();
+  await page.locator('.ou-toast:has-text("OpenSearch 0.5.0 installed")').waitFor();
+  await page.locator('.hub-details [role=tab]:has-text("Integrity")').click();
+  const cells = async (label) => page.locator(`.hub-integrity tr:has(th:text-is("${label}")) td`).allInnerTexts();
+  await page.locator('.hub-integrity tr:has(th:text-is("Update metadata")) td').first().filter({ hasText: 'TUF verified' }).waitFor();
+  const [im, am] = await cells('Update metadata');
+  assert(im === 'TUF verified (root 1 · timestamp 1 · snapshot 1 · targets 1)' && am === im, `${im} / ${am}`);
+  assert((await cells('Package checksum'))[0] === 'verified', 'checksum');
+  assert((await cells('Executable signature (Authenticode)'))[0] === 'not checked (no .exe file)', 'authenticode');
+  assert((await cells('Trusted publisher'))[0] === 'none named in the catalogue', 'publisher');
+  if (shots) await page.screenshot({ path: join(shots, 'openhub-integrity-tuf-1280.png') });
+});
+
+await check('broken metadata is reported per source and the last verified state stays', async () => {
+  tuf.breakTimestamp();
+  await page.click('button:has-text("Refresh")');
+  await page.locator('.ou-toast.ou-error').waitFor();
+  assert((await toastText()).includes('update metadata refused'), await toastText());
+  assert(await page.locator('.hub-st-ok:has-text("TUF root 1")').count() === 1, 'last verified metadata still used');
+  await page.locator('nav button:has-text("Settings")').click();
+  await page.locator('.hub-sources tbody tr:has(.ou-badge.ou-error)').waitFor();
+  const src = await page.locator('.hub-sources tbody tr').innerText();
+  assert(src.includes('Error') && src.includes('timestamp'), src);
+  while (await page.locator('.ou-toast button').count()) await page.locator('.ou-toast button').first().click();
+  const fit = await page.locator('.ou-settings').evaluate((e) => ({ s: e.scrollWidth, c: e.clientWidth }));
+  assert(fit.s <= fit.c, `settings wider than the panel: ${JSON.stringify(fit)}`);
+  await page.locator('.hub-sources').scrollIntoViewIfNeeded();
+  if (shots) await page.screenshot({ path: join(shots, 'openhub-settings-tuf-error-1280.png') });
+  tuf.newTimestamp();
+  await page.click('button:has-text("Refresh")');
+  await page.locator('.ou-toast:has-text("Catalogue refreshed")').waitFor();
+  await page.locator('.hub-sources tbody tr:has-text("timestamp 2")').waitFor();
+  const ok = await page.locator('.hub-sources tbody tr').innerText();
+  assert(ok.includes('OK') && ok.includes('timestamp 2'), ok);
+});
+
+await check('trusting a root file explicitly shows its SHA-256 first', async () => {
+  await page.setInputFiles('input[aria-label="Trust another root file…"]', tuf.rootFile);
+  const dlg = page.locator('dialog[open]:has-text("Trust root version 1 explicitly?")');
+  await dlg.waitFor();
+  assert(/SHA-256 [0-9a-f]{64}/.test(await dlg.innerText()), await dlg.innerText());
+  await page.locator('dialog[open] button:has-text("Cancel")').click();
+  await page.locator('nav button:has-text("History")').click();
+  await page.locator('.ou-table tbody tr:has-text("Trust changed")').waitFor();
+});
+
 await check('German translation and dark theme', async () => {
   await page.locator('nav button:has-text("Settings")').click();
   await page.selectOption('select[aria-label="Language"]', 'de');
   await page.selectOption('select[aria-label="Darstellung"]', 'dark');
   await page.locator('nav button:has-text("Alle Programme")').click();
   assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'dark');
-  assert((await page.locator('.ou-statusbar').innerText()).includes('Katalog geprüft'), 'german status');
+  assert((await page.locator('.ou-statusbar').innerText()).includes('Update-Metadaten geprüft'), 'german status');
+  await page.locator('nav button:has-text("Einstellungen")').click();
+  assert((await page.locator('.hub-roles thead').innerText()).includes('Läuft ab'), 'german trust table');
+  const exp = await page.locator('.hub-roles tbody tr').first().locator('td').nth(2).innerText();
+  assert(/^\d{2}\.\d{2}\.\d{4}/.test(exp), `Swiss date: ${exp}`);
+  while (await page.locator('.ou-toast button').count()) await page.locator('.ou-toast button').first().click();
+  await page.locator('.hub-sources').scrollIntoViewIfNeeded();
+  if (shots) await page.screenshot({ path: join(shots, 'openhub-settings-tuf-dark-de-1280.png') });
+  await page.locator('nav button:has-text("Alle Programme")').click();
 });
 
 for (const [w, h] of [[1280, 720], [1920, 1080], [2560, 1440], [3440, 1440], [3840, 2160]]) {
