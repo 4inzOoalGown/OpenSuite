@@ -47,10 +47,17 @@ fn sampling_starts_delivers_and_stops() {
         json!([])
     );
     assert_eq!(call(&w, "start", json!({"interval_ms": 10})).unwrap(), 250);
-    std::thread::sleep(std::time::Duration::from_millis(1200));
-    let s = call(&w, "samples", json!({"since": -1})).unwrap();
+    let started = std::time::Instant::now();
+    let s = loop {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let s = call(&w, "samples", json!({"since": -1})).unwrap();
+        if s.as_array().unwrap().len() >= 2 || started.elapsed().as_secs() >= 15 {
+            break s;
+        }
+    };
     let n = s.as_array().unwrap().len();
-    assert!((2..=6).contains(&n), "{n} samples");
+    let most = started.elapsed().as_millis() as usize / 250 + 2;
+    assert!((2..=most).contains(&n), "{n} samples, at most {most}");
     assert!(s[0]["mem_total"].as_u64().unwrap() > 0);
     assert!(["available", "unavailable"].contains(&s[0]["gpu"]["state"].as_str().unwrap()));
     let last = s[n - 1]["at_ms"].as_i64().unwrap();
