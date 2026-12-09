@@ -29,6 +29,7 @@ const waitFor = async (script, timeout = 30000) => {
 };
 const text = (css) => s.exec(`return document.querySelector(${JSON.stringify(css)})?.innerText ?? ''`);
 const button = (scope, label) => s.findText(`${scope} button`, label);
+const pasteValue = (css, value) => s.exec(`const e = document.querySelector(${JSON.stringify(css)}); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(e, ${JSON.stringify(value)}); e.dispatchEvent(new Event('input', { bubbles: true })); return e.value`);
 const fill = async (css, value) => {
   const want = value.replace(/[\uE000-\uF8FF]/g, '');
   for (let i = 1; ; i++) {
@@ -39,7 +40,12 @@ const fill = async (css, value) => {
     const got = await s.exec(`return document.querySelector(${JSON.stringify(css)})?.value ?? null`);
     if (got === null || got === want) return;
     console.log(`     typing into ${css} gave ${JSON.stringify(got)} (attempt ${i})`);
-    if (i === 3) throw new Error(`could not type ${JSON.stringify(want)} into ${css}`);
+    if (i === 2) {
+      const pasted = await pasteValue(css, want);
+      if (pasted !== want) throw new Error(`could not enter ${JSON.stringify(want)} into ${css}`);
+      console.log(`     entered the value as a paste (input event) instead`);
+      return;
+    }
   }
 };
 
