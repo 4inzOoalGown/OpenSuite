@@ -63,7 +63,7 @@
         "NTFS attribute lists: code present, not tested",
         "Real damaged media"
       ],
-      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408674 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not with a standard user, not at 125-200 % scaling.",
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408674 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138.",
       "tests": "Linux: rust 44, vitest 17, browser e2e 21, native GUI 6; Windows runner: rust 44, vitest 17, native GUI 6 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408674 on bf8edd7 (success).",
       "knownBugs": [],
       "securityIssues": [],
@@ -107,7 +107,7 @@
         "smartctl path not run against a real drive (smartmontools not installed in the build VM)",
         "Health on physical SATA/NVMe/USB drives"
       ],
-      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408532 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not with a standard user, not at 125-200 % scaling.",
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408532 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138.",
       "tests": "Linux: rust 44, vitest 17, browser e2e 26, native GUI 5; Windows runner: rust 42, vitest 17, native GUI 2 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408532 on bf8edd7 (success).",
       "knownBugs": [],
       "securityIssues": [],
@@ -152,7 +152,7 @@
         "Manual test on a real Windows desktop with real antivirus and locked files",
         "Human or external security review"
       ],
-      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408698 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not with a standard user, not at 125-200 % scaling.",
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408698 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138.",
       "tests": "Linux: rust 72, vitest 10, browser e2e 21, native GUI 5; Windows runner: rust 66, vitest 10, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408698 on bf8edd7 (success).",
       "knownBugs": [],
       "securityIssues": [
@@ -196,9 +196,9 @@
         "Windows sensor coverage without drivers is limited",
         "Web process grows from 43.5 to 146.9 MB anonymous RSS in the processes view over 10 min (cause not found)",
         "Measurements on Windows",
-        "Manual test on a physical Windows desktop, standard-user and high-DPI tests"
+        "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)"
       ],
-      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408593 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not with a standard user, not at 125-200 % scaling.",
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408593 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138.",
       "tests": "Linux: rust 45, vitest 12, browser e2e 28, native GUI 3; Windows runner: rust 43, vitest 12, native GUI 3 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408593 on bf8edd7 (success).",
       "knownBugs": [],
       "securityIssues": [],
@@ -239,9 +239,9 @@
         "Multi-thread memory and queue-depth storage tests",
         "Real temperature sensor test",
         "Physical hardware results",
-        "Manual test on a physical Windows desktop, standard-user and high-DPI tests"
+        "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)"
       ],
-      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408570 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not with a standard user, not at 125-200 % scaling.",
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408570 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138.",
       "tests": "Linux: rust 42, vitest 13, browser e2e 19, native GUI 5; Windows runner: rust 41, vitest 13, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408570 on bf8edd7 (success).",
       "knownBugs": [
         "Cross-run spread up to 31 % on the shared CI VM; the comparison noise rule is too permissive"
@@ -283,9 +283,9 @@
         "Driver update suggestions from trusted sources",
         "Driver backup",
         "Tests on hardware with real problem devices",
-        "Manual test on a physical Windows desktop, standard-user and high-DPI tests"
+        "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)"
       ],
-      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48407678717 on ed5adf4 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not with a standard user, not at 125-200 % scaling.",
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48407678717 on ed5adf4 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138.",
       "tests": "Linux: rust 13, vitest 8, browser e2e 11, native GUI 5; Windows runner: rust 12, vitest 8, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48407678717 on ed5adf4 (success).",
       "knownBugs": [
         "WMI class names that differ only in case (Net/NET) are listed as two classes"
@@ -329,9 +329,9 @@
         "NTFS MFT reader",
         "Previews",
         "Rename (name conflict)",
-        "Manual test on a physical Windows desktop, standard-user and high-DPI tests"
+        "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)"
       ],
-      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408645 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not with a standard user, not at 125-200 % scaling.",
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408645 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138.",
       "tests": "Linux: rust 38, vitest 10, browser e2e 25, native GUI 3; Windows runner: rust 35, vitest 10, native GUI 3 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408645 on bf8edd7 (success).",
       "knownBugs": [],
       "securityIssues": [],
@@ -371,9 +371,9 @@
         "Scheduling and notifications",
         "Network and cloud destinations",
         "Power-loss testing",
-        "Manual test on a physical Windows desktop, standard-user and high-DPI tests"
+        "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)"
       ],
-      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408608 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not with a standard user, not at 125-200 % scaling.",
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408608 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138.",
       "tests": "Linux: rust 40, vitest 11, browser e2e 20, native GUI 6; Windows runner: rust 38, vitest 11, native GUI 6 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408608 on bf8edd7 (success).",
       "knownBugs": [],
       "securityIssues": [
@@ -783,9 +783,9 @@
         "Cable sizing and protective device coordination (needs licensed standards data)",
         "Review of formulas by a qualified electrician",
         "Physical Windows test",
-        "Manual test on a physical Windows desktop, standard-user and high-DPI tests"
+        "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)"
       ],
-      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408491 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not with a standard user, not at 125-200 % scaling.",
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408491 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138.",
       "tests": "Linux: rust 64, vitest 16, browser e2e 27, native GUI 6; Windows runner: rust 64, vitest 16, native GUI 6 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408491 on bf8edd7 (success).",
       "knownBugs": [
         "A calculation continued on a new PDF page has no heading"
@@ -1188,9 +1188,9 @@
         "Whether DiagTrack is running now",
         "Task triggers/actions and .lnk targets",
         "Any change function (by design for now)",
-        "Manual test on a physical Windows desktop, standard-user and high-DPI tests"
+        "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)"
       ],
-      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408636 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not with a standard user, not at 125-200 % scaling.",
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408636 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138.",
       "tests": "Linux: rust 24, vitest 8, browser e2e 11, native GUI 5; Windows runner: rust 25, vitest 8, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408636 on bf8edd7 (success).",
       "knownBugs": [],
       "securityIssues": [],
@@ -1295,9 +1295,9 @@
         "Binary Steam VDF, GOG Galaxy and Lutris databases",
         "Play time for store-launched games",
         "Tests with real store installs",
-        "Manual test on a physical Windows desktop, standard-user and high-DPI tests"
+        "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)"
       ],
-      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408550 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not with a standard user, not at 125-200 % scaling.",
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408550 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138.",
       "tests": "Linux: rust 32, vitest 10, browser e2e 15, native GUI 5; Windows runner: rust 32, vitest 10, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408550 on bf8edd7 (success).",
       "knownBugs": [
         "A session has no end record if the app is closed while the game runs"
@@ -1695,9 +1695,9 @@
         "Images and formulas in questions",
         "Sync",
         "Real study material",
-        "Manual test on a physical Windows desktop, standard-user and high-DPI tests"
+        "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)"
       ],
-      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408477 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not with a standard user, not at 125-200 % scaling.",
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408477 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138.",
       "tests": "Linux: rust 24, vitest 15, browser e2e 17, native GUI 4; Windows runner: rust 24, vitest 15, native GUI 4 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408477 on bf8edd7 (success).",
       "knownBugs": [
         "Answers of an exam still open are lost when the app is closed (the exam can be resumed)"
@@ -1869,9 +1869,9 @@
         "Import from other apps",
         "PDF export of its own",
         "Encryption of the data folder",
-        "Manual test on a physical Windows desktop, standard-user and high-DPI tests"
+        "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)"
       ],
-      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408469 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not with a standard user, not at 125-200 % scaling.",
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408469 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138.",
       "tests": "Linux: rust 34, vitest 18, browser e2e 18, native GUI 7; Windows runner: rust 34, vitest 18, native GUI 7 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408469 on bf8edd7 (success).",
       "knownBugs": [],
       "securityIssues": [],
@@ -2042,9 +2042,9 @@
         "Purchase orders",
         "Users and permissions",
         "Tests with real scanners and label printers",
-        "Manual test on a physical Windows desktop, standard-user and high-DPI tests"
+        "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)"
       ],
-      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408531 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not with a standard user, not at 125-200 % scaling.",
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408531 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138.",
       "tests": "Linux: rust 30, vitest 11, browser e2e 22, native GUI 5; Windows runner: rust 30, vitest 11, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408531 on bf8edd7 (success).",
       "knownBugs": [],
       "securityIssues": [],
@@ -2093,7 +2093,7 @@
         "Real TUF repository with offline root keys",
         "cargo audit warning: chrono (unmaintained) through a dependency"
       ],
-      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408433 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not with a standard user, not at 125-200 % scaling.",
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408433 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138.",
       "tests": "Linux: rust 143, vitest 13, browser e2e 29, native GUI 5; Windows runner: rust 149, vitest 13, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408433 on bf8edd7 (success).",
       "knownBugs": [],
       "securityIssues": [

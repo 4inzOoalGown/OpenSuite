@@ -171,7 +171,7 @@ Last verified run before this section was written: [48395454270](https://github.
 - Linux (ubuntu-latest): 34 Rust tests, 18 vitest tests, 18 browser end-to-end tests, 7 native GUI tests (tauri-driver, Xvfb)
 - Windows (windows-latest runner): 34 Rust tests, 18 vitest tests, 7 native GUI tests (msedgedriver, WebView2); NSIS and MSI installers installed, started and uninstalled by the installer smoke test
 - Rust counts include Tauri mock-runtime tests; those are not GUI tests.
-- Windows was verified only on the GitHub runner (Windows Server, virtual hardware, administrator account). Not verified: physical Windows 10/11 PCs, a standard (non-administrator) user, display scaling of 125-200 %. See ecosystem/WINDOWS-MANUAL-TEST.md.
+- Windows was verified only on the GitHub runner (Windows Server, virtual hardware). Standard user: in full regression run [48407692138](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48407692138) a new local account in the Users group only installed the NSIS build per user (no administrator rights), the app ran for 20 s as that user with its WebView2 process, and the same user uninstalled it. Not verified: physical Windows 10/11 PCs, an interactive desktop session of a standard user, display scaling of 125-200 % (the runner display is 1024x768). See ecosystem/WINDOWS-MANUAL-TEST.md.
 - Builds are unsigned development builds.
 
 ## Licence
