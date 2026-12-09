@@ -3,9 +3,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeFixture } from './fixture.mjs';
-import { startDriver, openSession, screenGrab, harness } from '../../../openui/tools/webdriver.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
+const { startDriver, openSession, screenGrab, harness } = await import(new URL(existsSync(join(here, '../../vendor/openui')) ? '../../vendor/openui/tools/webdriver.mjs' : '../../../openui/tools/webdriver.mjs', import.meta.url));
 const target = resolve(here, '../../target/debug');
 const exe = (n) => join(target, n + (process.platform === 'win32' ? '.exe' : ''));
 const appBin = process.env.NATIVE_APP ?? process.env.OPENHUB_APP ?? exe('openhub-app');

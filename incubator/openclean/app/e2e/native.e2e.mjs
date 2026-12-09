@@ -2,9 +2,9 @@ import { mkdtempSync, existsSync, mkdirSync, writeFileSync, utimesSync } from 'n
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startDriver, openSession, screenGrab, harness } from '../../../openui/tools/webdriver.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
+const { startDriver, openSession, screenGrab, harness } = await import(new URL(existsSync(join(here, '../../vendor/openui')) ? '../../vendor/openui/tools/webdriver.mjs' : '../../../openui/tools/webdriver.mjs', import.meta.url));
 const appBin = process.env.NATIVE_APP ?? process.env.OPENCLEAN_APP ?? resolve(here, '../../target/debug/openclean-app' + (process.platform === 'win32' ? '.exe' : ''));
 if (!existsSync(appBin)) throw new Error(`missing ${appBin}: run "npx tauri build --debug --no-bundle"`);
 const shots = process.env.SHOTS;

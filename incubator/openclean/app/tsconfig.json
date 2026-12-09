@@ -25,6 +25,7 @@
         "./node_modules/@types/react/*"
       ],
       "@openui/react": [
+        "../vendor/openui/react/index.tsx",
         "../../openui/react/index.tsx"
       ]
     }
