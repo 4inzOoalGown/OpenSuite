@@ -48,4 +48,23 @@ Run CI on GitHub, fix what the Windows job reports, create the OpenHub and OpenU
 ### Not verified
 - Any installer on a real Windows desktop; native windows of the new apps; real hardware beyond the cloud VM; cold-cache performance.
 
+Details: `ecosystem/handover/SESSION-2.md`.
+
+## 2026-12-09: Session 3
+
+### Done
+- OpenClean: atomic quarantine journal with crash recovery, verified cross-volume copy, conservative selection; nine findings of an independent agent review fixed with tests.
+- OpenHub: proxies, CA settings, resumable downloads, Start-menu entries, Authenticode status, TRUST.md; review fixes.
+- OpenDisk desktop app and Windows storage queries; OpenSearch watcher, trigram and content index; OpenMonitor processes, GPU, alerts, recording.
+- New: OpenRecover (A01), image-based file carving.
+- Native GUI tests (tauri-driver + WebKitWebDriver under Xvfb) for all six apps; window check at five sizes; OpenUI visual regression tests.
+- One CI workflow per app, weekly dependency audit; six private repositories filled with history on `claude/import-from-opensuite`.
+
+### Verified
+- Linux CI: all six apps, including native GUI tests and browser e2e (run IDs in `HANDOVER.md`, section F).
+- Local: about 490 tests and checks pass on Linux.
+
+### Not verified
+- Windows native GUI (the WebDriver session does not start on CI); any installer on a real Windows desktop; real hardware.
+
 Details: `HANDOVER.md`.
