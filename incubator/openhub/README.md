@@ -40,6 +40,8 @@ cargo build
 ./target/debug/openhub --root ./hub install opensearch -y
 ```
 
+Network settings: `openhub --root ./hub config --proxy http://proxy:3128` (or `system`, `off`), `--roots system` to use the operating system's certificate store, `--ca-file mirror-ca.pem` to trust only a private CA, `--start-menu true` on Windows.
+
 `openhub --help` lists all commands. Destructive commands (`install`, `update`, `rollback`, `uninstall`) ask for confirmation and refuse to run non-interactively without `--yes`.
 
 ## Desktop application
@@ -56,6 +58,7 @@ On first start it asks for the catalogue address and the publisher's public key.
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): data layout, catalogue format, install flow
 - [SECURITY.md](SECURITY.md): threat model, signing key ceremony, reporting
+- [TRUST.md](TRUST.md): trust model, TUF comparison, roles, rotation, revocation and recovery
 - [TESTING.md](TESTING.md): what is tested and how to run it
 - [BUILD.md](BUILD.md): building for Linux and Windows
 - [ROADMAP.md](ROADMAP.md), [CHANGELOG.md](CHANGELOG.md)

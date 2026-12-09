@@ -129,6 +129,22 @@ enum Cmd {
     Config {
         #[arg(long)]
         keep_installers: Option<usize>,
+        #[arg(
+            long,
+            help = "system, off, or a proxy address such as http://proxy:3128"
+        )]
+        proxy: Option<String>,
+        #[arg(
+            long,
+            help = "mozilla (bundled roots) or system (the operating system's store)"
+        )]
+        roots: Option<String>,
+        #[arg(long, help = "Trust only the CA certificates in this PEM file")]
+        ca_file: Option<PathBuf>,
+        #[arg(long, conflicts_with = "ca_file", help = "Stop using a CA file")]
+        no_ca_file: bool,
+        #[arg(long, help = "Create Start menu entries on Windows (true or false)")]
+        start_menu: Option<bool>,
     },
     #[command(hide = true)]
     Ipc {
@@ -237,9 +253,14 @@ fn install(hub: &mut Hub, id: &str, version: Option<&str>, yes: bool) -> Result<
     }
     confirm("Proceed?", yes)?;
     match hub.execute(&plan, &verified, &AtomicBool::new(false), progress_bar())? {
-        Outcome::Installed { path } => println!("installed and verified: {}", path.display()),
-        Outcome::InstallerReady { path } => println!(
-            "verified installer saved to {}\nOpenHub does not run installers by itself; start it yourself if you want to continue.",
+        Outcome::Installed { path, notes } => {
+            println!("installed and verified: {}", path.display());
+            for n in notes {
+                println!("note: {n}");
+            }
+        }
+        Outcome::InstallerReady { path, signature } => println!(
+            "verified installer saved to {}\n{signature}\nThe catalogue signature covers this file's SHA-256; Authenticode is the publisher's own signature and is shown for information.\nOpenHub does not run installers by itself; start it yourself if you want to continue.",
             path.display()
         ),
     }
@@ -484,11 +505,12 @@ fn run(cli: Cli) -> Result<()> {
                     }
                 }
                 Cmd::Launch { id } => {
-                    let p = hub.entry_path(&id)?;
-                    std::process::Command::new(&p)
-                        .current_dir(p.parent().unwrap_or(Path::new(".")))
-                        .spawn()?;
-                    println!("started {}", p.display());
+                    let l = service::launch(&cli.root, &id)?;
+                    if l.running {
+                        println!("started {} (process {})", l.path.display(), l.pid);
+                    } else {
+                        println!("{} ran and ended with code 0", l.path.display());
+                    }
                 }
                 Cmd::Channel { channel } => {
                     if let Some(c) = channel {
@@ -533,18 +555,57 @@ fn run(cli: Cli) -> Result<()> {
                         hub.config.trusted_keys.len()
                     );
                 }
-                Cmd::Config { keep_installers } => {
-                    if keep_installers.is_some() {
-                        service::configure(
-                            &cli.root,
-                            Settings {
-                                keep_installers,
-                                ..Default::default()
-                            },
-                        )?;
+                Cmd::Config {
+                    keep_installers,
+                    proxy,
+                    roots,
+                    ca_file,
+                    no_ca_file,
+                    start_menu,
+                } => {
+                    let roots = roots
+                        .map(|r| match r.as_str() {
+                            "mozilla" => Ok(openhub_core::Roots::Mozilla),
+                            "system" => Ok(openhub_core::Roots::System),
+                            o => Err(anyhow::anyhow!("roots must be mozilla or system, got {o}")),
+                        })
+                        .transpose()?;
+                    let ca_file = if no_ca_file {
+                        Some(None)
+                    } else {
+                        ca_file
+                            .map(|f| Some(std::path::absolute(f)).transpose())
+                            .transpose()?
+                    };
+                    let s = Settings {
+                        keep_installers,
+                        proxy,
+                        roots,
+                        ca_file,
+                        start_menu,
+                        ..Default::default()
+                    };
+                    if s.keep_installers.is_some()
+                        || s.proxy.is_some()
+                        || s.roots.is_some()
+                        || s.ca_file.is_some()
+                        || s.start_menu.is_some()
+                    {
+                        service::configure(&cli.root, s)?;
                         hub.reload()?;
                     }
+                    let n = &hub.config.network;
                     println!("keep_installers {}", hub.config.keep_installers);
+                    println!("proxy {} ({})", n.proxy, n.proxy_label());
+                    println!("roots {}", format!("{:?}", n.roots).to_lowercase());
+                    println!(
+                        "ca_file {}",
+                        n.ca_file
+                            .as_ref()
+                            .map(|p| p.display().to_string())
+                            .unwrap_or_else(|| "none".into())
+                    );
+                    println!("start_menu {}", hub.config.start_menu);
                 }
                 Cmd::Overview => {
                     println!(

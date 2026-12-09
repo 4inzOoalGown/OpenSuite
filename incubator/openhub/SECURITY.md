@@ -6,9 +6,12 @@
 |---|---|
 | Tampered or forged catalogue | Ed25519 signatures (ed25519-dalek), threshold of distinct trusted keys |
 | Replay of an old catalogue with vulnerable versions | Monotonic `sequence`, stored per client; lower sequences are refused |
+| Two different catalogues with the same sequence | SHA-256 of the accepted payload is stored; a different payload with the same sequence is refused |
 | Indefinite freeze (attacker keeps serving a stale catalogue) | `expires` date; expired catalogues are refused |
 | Tampered download | Exact size and SHA-256 from the signed catalogue, checked while streaming, file discarded on mismatch |
 | Downgrade via plain HTTP | Only `https://` or relative sources; HTTPS-only redirects |
+| Forged TLS certificate | Certificate validation is always on (Mozilla roots, the system store, or a CA file); there is no option to disable it |
+| Resumed download mixing old and new bytes | The partial file is hashed again before resuming; the final SHA-256 covers the whole file; a mismatch discards it and downloads again |
 | Malicious archive paths (zip slip) | Entries resolved with `enclosed_name`, no absolute paths or `..` |
 | Archive bombs | Entry count and total unpacked size limits |
 | Silent installer execution | MSI/NSIS artifacts are only downloaded and verified, never run |
@@ -18,8 +21,9 @@
 ## What it does not protect against (yet)
 
 - **Compromise of the signing key.** With threshold 1, whoever holds the key can publish anything. Use threshold 2 with keys held by different people for real releases.
+- **Fast-forward**: a key holder who publishes a very high sequence blocks later catalogues until the user resets `state.json`. See TRUST.md.
 - **Key rotation and revocation** are local: `openhub trust add <file>`, `openhub trust remove <key_id>` and `openhub trust threshold <n>` (or Settings in the desktop app) change the trusted keys on one machine. There is no signed root document that reaches clients automatically; the plan is TUF via `tough` (ADR 0005).
-- **Code signing of the applications themselves** (Authenticode) is not checked by OpenHub. Windows SmartScreen and the user decide for installers.
+- **Code signing of the applications themselves** (Authenticode) is checked on Windows after download and shown (valid with signer, unsigned, not trusted), but it does not decide anything: the catalogue signature does. Online revocation is not checked. Installers are never started by OpenHub.
 - **Malicious but correctly signed software.** Signatures prove origin, not safety.
 - The desktop application binary itself is not yet code-signed. This is **unverified** for production use.
 

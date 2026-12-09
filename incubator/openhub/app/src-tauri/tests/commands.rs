@@ -154,7 +154,7 @@ fn setup_refresh_install_update_rollback_uninstall() {
     let r = call(w, "install", json!({"id": "demo", "version": "1.0.0"})).unwrap();
     assert_eq!(
         r,
-        json!({"kind": "installed", "id": "demo", "version": "1.0.0", "path": r["path"]})
+        json!({"kind": "installed", "id": "demo", "version": "1.0.0", "path": r["path"], "notes": []})
     );
     let r = call(w, "install", json!({"id": "demo"})).unwrap();
     assert_eq!(r["version"], "1.1.0");
@@ -219,8 +219,9 @@ fn settings_and_launch() {
     assert!(e.as_str().unwrap().contains("not installed"));
     call(w, "install", json!({"id": "demo", "version": "1.0.0"})).unwrap();
     if cfg!(unix) {
-        let p = call(w, "launch", json!({"id": "demo"})).unwrap();
-        let p = std::path::PathBuf::from(p.as_str().unwrap());
+        let l = call(w, "launch", json!({"id": "demo"})).unwrap();
+        assert!(l["pid"].as_u64().unwrap() > 0);
+        let p = std::path::PathBuf::from(l["path"].as_str().unwrap());
         assert!(p.ends_with("run.sh"));
         let marker = p.parent().unwrap().join("launched");
         let t = std::time::Instant::now();

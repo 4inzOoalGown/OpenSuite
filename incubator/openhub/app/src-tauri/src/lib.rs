@@ -1,3 +1,4 @@
+use openhub_core::hub::Launched;
 use openhub_core::service::{self, InstallResult, Settings, SetupArgs, Status};
 use openhub_core::HistoryEntry;
 use serde::Serialize;
@@ -92,10 +93,8 @@ async fn uninstall(ctx: State<'_, Ctx>, id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn launch(ctx: State<Ctx>, id: String) -> Result<String, String> {
-    service::launch(&ctx.root, &id)
-        .map(|p| p.display().to_string())
-        .map_err(err)
+async fn launch(ctx: State<'_, Ctx>, id: String) -> Result<Launched, String> {
+    service::launch(&ctx.root, &id).map_err(err)
 }
 
 #[tauri::command]

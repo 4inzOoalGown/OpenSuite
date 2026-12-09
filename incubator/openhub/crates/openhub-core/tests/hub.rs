@@ -284,10 +284,11 @@ fn install_update_rollback_uninstall() {
     f.publish(&f.catalog(1, vec![f.release("1.0.0", Channel::Stable)]));
     let mut hub = f.hub();
     let out = f.install(&mut hub, None).unwrap();
-    let Outcome::Installed { path } = out else {
+    let Outcome::Installed { path, notes } = out else {
         panic!()
     };
     assert!(path.join("bin/app.sh").is_file());
+    assert!(notes.is_empty(), "{notes:?}");
     assert_eq!(
         hub.state.installed["opensearch"].version,
         Version::new(1, 0, 0)
@@ -452,10 +453,24 @@ fn installer_artifacts_are_only_downloaded() {
     f.publish(&f.catalog(1, vec![rel]));
     let mut hub = f.hub();
     let out = f.install(&mut hub, None).unwrap();
-    let Outcome::InstallerReady { path } = out else {
+    let Outcome::InstallerReady { path, signature } = out else {
         panic!("{out:?}")
     };
     assert_eq!(std::fs::read(path).unwrap(), b"not really an msi");
+    if cfg!(windows) {
+        assert!(
+            !matches!(
+                signature,
+                openhub_core::authenticode::Signature::Valid { .. }
+            ),
+            "{signature:?}"
+        );
+    } else {
+        assert!(matches!(
+            signature,
+            openhub_core::authenticode::Signature::Unavailable { .. }
+        ));
+    }
     assert!(
         hub.state.installed.is_empty(),
         "an installer that was not run is not recorded as installed"
@@ -929,5 +944,129 @@ fn installer_retention_keeps_the_newest() {
     assert_eq!(
         files,
         vec!["opensearch-1.2.0.msi", "opensearch-tools-1.0.0.msi"]
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn start_menu_entry_follows_install_rollback_and_uninstall() {
+    let f = Fixture::new();
+    f.publish(&f.catalog(
+        1,
+        vec![
+            f.release("1.0.0", Channel::Stable),
+            f.release("1.1.0", Channel::Stable),
+        ],
+    ));
+    let menu = f.root.parent().unwrap().join("menu");
+    let mut hub = f.hub();
+    hub.update_config("test", |c| {
+        c.start_menu = true;
+        c.shortcut_dir = Some(menu.clone());
+        Ok(())
+    })
+    .unwrap();
+    let out = f.install(&mut hub, Some("1.0.0")).unwrap();
+    let Outcome::Installed { notes, .. } = out else {
+        panic!()
+    };
+    assert!(notes.is_empty(), "{notes:?}");
+    let lnk = menu.join("OpenSearch.lnk");
+    let target = |hub: &Hub| {
+        openhub_core::shortcut::target_of(&lnk)
+            .unwrap()
+            .to_string_lossy()
+            .to_lowercase()
+            .replace("\\\\?\\", "")
+            == hub
+                .entry_path("opensearch")
+                .unwrap()
+                .to_string_lossy()
+                .to_lowercase()
+                .replace("\\\\?\\", "")
+    };
+    assert!(target(&hub));
+    f.install(&mut hub, Some("1.1.0")).unwrap();
+    assert!(target(&hub));
+    hub.rollback("opensearch").unwrap();
+    assert!(target(&hub));
+    hub.uninstall("opensearch").unwrap();
+    assert!(!lnk.exists());
+}
+
+#[test]
+fn a_different_catalogue_with_the_same_sequence_is_refused() {
+    let f = Fixture::new();
+    let first = f.catalog(3, vec![f.release("1.0.0", Channel::Stable)]);
+    f.publish(&first);
+    let mut hub = f.hub();
+    hub.refresh(Utc::now()).unwrap();
+    f.publish(&first);
+    hub.refresh(Utc::now()).unwrap();
+    let mut other = f.catalog(3, vec![f.release("1.0.0", Channel::Stable)]);
+    other.apps[0].summary = "changed".into();
+    f.publish(&other);
+    let e = hub.refresh(Utc::now()).unwrap_err();
+    assert!(
+        matches!(&e, Error::Signature(m) if m.contains("already accepted with different content")),
+        "{e:?}"
+    );
+    assert_eq!(
+        hub.catalog(Utc::now()).unwrap().catalog.apps[0].summary,
+        "Local file search"
+    );
+    let mut next = other.clone();
+    next.sequence = 4;
+    f.publish(&next);
+    hub.refresh(Utc::now()).unwrap();
+}
+
+#[test]
+fn removing_a_key_never_lowers_the_threshold_silently() {
+    use openhub_core::service::{configure, setup, Settings, SetupArgs};
+    let f = Fixture::new();
+    let second = generate_key();
+    let k1 = encode_public(&f.key.verifying_key());
+    let k2 = encode_public(&second.verifying_key());
+    setup(
+        &f.root,
+        SetupArgs {
+            source: f.repo.join("catalog.json").to_string_lossy().into(),
+            keys: vec![
+                serde_json::to_string(&k1).unwrap(),
+                serde_json::to_string(&k2).unwrap(),
+            ],
+            threshold: 2,
+            channel: Channel::Stable,
+        },
+    )
+    .unwrap();
+    let remove = || Settings {
+        remove_key: Some(k2.key_id.clone()),
+        ..Default::default()
+    };
+    let e = configure(&f.root, remove()).unwrap_err();
+    assert!(
+        matches!(&e, Error::Refused(m) if m.contains("lower the threshold first")),
+        "{e:?}"
+    );
+    let hub = Hub::open(&f.root).unwrap();
+    assert_eq!(
+        (hub.config.trusted_keys.len(), hub.config.threshold),
+        (2, 2)
+    );
+    configure(
+        &f.root,
+        Settings {
+            threshold: Some(1),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    configure(&f.root, remove()).unwrap();
+    let hub = Hub::open(&f.root).unwrap();
+    assert_eq!(
+        (hub.config.trusted_keys.len(), hub.config.threshold),
+        (1, 1)
     );
 }

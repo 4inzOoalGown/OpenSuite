@@ -9,16 +9,52 @@ pub fn sha256_hex(data: &[u8]) -> String {
 }
 
 pub fn copy_verified<R: Read, W: Write>(
+    src: R,
+    dst: W,
+    expected_size: u64,
+    expected_sha256: &str,
+    cancel: &AtomicBool,
+    progress: impl FnMut(u64, u64),
+) -> Result<()> {
+    copy_verified_from(
+        src,
+        dst,
+        Sha256::new(),
+        0,
+        expected_size,
+        expected_sha256,
+        cancel,
+        progress,
+    )
+}
+
+pub fn hash_prefix<R: Read>(mut src: R) -> Result<(Sha256, u64)> {
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut total = 0u64;
+    loop {
+        let n = src.read(&mut buf)?;
+        if n == 0 {
+            return Ok((hasher, total));
+        }
+        hasher.update(&buf[..n]);
+        total += n as u64;
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn copy_verified_from<R: Read, W: Write>(
     mut src: R,
     mut dst: W,
+    mut hasher: Sha256,
+    start: u64,
     expected_size: u64,
     expected_sha256: &str,
     cancel: &AtomicBool,
     mut progress: impl FnMut(u64, u64),
 ) -> Result<()> {
-    let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 64 * 1024];
-    let mut total = 0u64;
+    let mut total = start;
     loop {
         if cancel.load(Ordering::Relaxed) {
             return Err(Error::Cancelled);

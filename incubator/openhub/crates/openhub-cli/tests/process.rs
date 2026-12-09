@@ -202,10 +202,15 @@ fn killed_install_is_recovered_by_the_next_process() {
             vec!["0.1.0".into()]
         };
         assert_eq!(dirs, want, "{point}");
-        assert_eq!(
-            std::fs::read_dir(e.root.join("staging")).unwrap().count(),
-            0,
-            "{point}"
+        let left: Vec<String> = std::fs::read_dir(e.root.join("staging"))
+            .unwrap()
+            .flatten()
+            .map(|d| d.file_name().to_string_lossy().into())
+            .collect();
+        assert!(
+            left.iter()
+                .all(|n| n.starts_with("demo-0.2.0-") && n.ends_with(".part")),
+            "{point}: only a resumable download may stay: {left:?}"
         );
         let h = ok(&run(&e.root, &["history"], &[]));
         assert!(h.contains("recover"), "{point}: {h}");

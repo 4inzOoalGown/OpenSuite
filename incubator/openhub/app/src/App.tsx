@@ -86,8 +86,12 @@ export function App() {
 
   const doInstall = useCallback((a: AppView, version?: string) => run(a.id, async () => {
     const out = await api.install(a.id, version);
-    if (out.kind === 'installer') toast({ kind: 'warn', title: t('doneInstaller', { name: a.name }), text: t('doneInstallerBody', { path: out.path }) });
-    else toast({ kind: 'ok', title: t('done', { name: a.name, v: out.version }) });
+    if (out.kind === 'installer') {
+      const sg = out.signature;
+      const sig = sg.state === 'valid' ? (sg.signer ? t('sig.valid', { who: sg.signer }) : t('sig.validAnon'))
+        : sg.state === 'invalid' ? t('sig.invalid', { reason: sg.reason }) : t(`sig.${sg.state}`);
+      toast({ kind: 'warn', title: t('doneInstaller', { name: a.name }), text: `${t('doneInstallerBody', { path: out.path })} ${sig}` });
+    } else toast({ kind: out.notes.length ? 'warn' : 'ok', title: t('done', { name: a.name, v: out.version }), text: out.notes.join(' ') || undefined });
   }), [run, t, toast]);
 
   const actions: Actions = {
@@ -111,8 +115,9 @@ export function App() {
       });
     },
     launch: async (a) => {
-      try { await api.launch(a.id); toast({ kind: 'info', title: t('started', { name: a.name }) }); }
-      catch (e) { toast({ kind: 'error', title: t('failed'), text: String((e as Error).message ?? e) }); }
+      try { const l = await api.launch(a.id); toast({ kind: 'info', title: t(l.running ? 'started' : 'startedEnded', { name: a.name }) }); }
+      catch (e) { toast({ kind: 'error', title: t('launchFailed', { name: a.name }), text: String((e as Error).message ?? e) }); }
+      finally { setStamp((s) => s + 1); }
     },
   };
 

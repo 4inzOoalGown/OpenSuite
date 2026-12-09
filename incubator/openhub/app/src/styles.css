@@ -74,3 +74,4 @@ main.ou-panel > .ou-panel-body { container-type: inline-size; }
   .hub-table td:nth-child(6) .ou-badge { white-space: normal; height: auto; min-height: 18px; }
 }
 .hub-main .ou-toasts { position: absolute; right: 12px; bottom: 12px; width: min(340px, calc(100% - 24px)); }
+.hub-proxy { display: flex; gap: 6px; align-items: center; }

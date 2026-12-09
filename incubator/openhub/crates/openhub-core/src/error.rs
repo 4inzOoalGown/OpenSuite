@@ -20,6 +20,8 @@ pub enum Error {
     Busy(String),
     #[error("cancelled")]
     Cancelled,
+    #[error("could not start: {0}")]
+    Launch(String),
     #[error("network: {0}")]
     Network(String),
     #[error("i/o: {0}")]

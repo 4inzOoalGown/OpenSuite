@@ -5,9 +5,10 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
+use crate::authenticode::Signature;
 use crate::catalog::{decode_public, Channel, TrustedKey};
 use crate::error::{Error, Result};
-use crate::hub::{Config, HistoryEntry, Hub, Outcome};
+use crate::hub::{Config, HistoryEntry, Hub, Launched, Outcome};
 use crate::view::{overview, Overview};
 
 #[derive(Debug, Serialize)]
@@ -42,11 +43,13 @@ pub enum InstallResult {
         id: String,
         version: String,
         path: String,
+        notes: Vec<String>,
     },
     Installer {
         id: String,
         version: String,
         path: String,
+        signature: Signature,
     },
 }
 
@@ -109,15 +112,17 @@ pub fn install(
     let plan = hub.plan(&v.catalog, id, want.as_ref())?;
     let version = plan.release.version.to_string();
     Ok(match hub.execute(&plan, &v, cancel, progress)? {
-        Outcome::Installed { path } => InstallResult::Installed {
+        Outcome::Installed { path, notes } => InstallResult::Installed {
             id: id.into(),
             version,
             path: path.display().to_string(),
+            notes,
         },
-        Outcome::InstallerReady { path } => InstallResult::Installer {
+        Outcome::InstallerReady { path, signature } => InstallResult::Installer {
             id: id.into(),
             version,
             path: path.display().to_string(),
+            signature,
         },
     })
 }
@@ -130,12 +135,8 @@ pub fn uninstall(root: &Path, id: &str) -> Result<()> {
     Hub::open(root)?.uninstall(id)
 }
 
-pub fn launch(root: &Path, id: &str) -> Result<PathBuf> {
-    let p = Hub::open(root)?.entry_path(id)?;
-    std::process::Command::new(&p)
-        .current_dir(p.parent().unwrap_or(Path::new(".")))
-        .spawn()?;
-    Ok(p)
+pub fn launch(root: &Path, id: &str) -> Result<Launched> {
+    Hub::open(root)?.launch(id, std::time::Duration::from_millis(1500))
 }
 
 pub fn history(root: &Path) -> Result<Vec<HistoryEntry>> {
@@ -149,6 +150,10 @@ pub struct Settings {
     pub threshold: Option<usize>,
     pub add_key: Option<String>,
     pub remove_key: Option<String>,
+    pub proxy: Option<String>,
+    pub roots: Option<crate::net::Roots>,
+    pub ca_file: Option<Option<PathBuf>>,
+    pub start_menu: Option<bool>,
 }
 
 pub fn configure(root: &Path, s: Settings) -> Result<Status> {
@@ -175,10 +180,28 @@ pub fn configure(root: &Path, s: Settings) -> Result<Status> {
             if c.trusted_keys.len() == before {
                 return Err(Error::NotFound(format!("key {id} is not trusted")));
             }
-            c.threshold = c.threshold.min(c.trusted_keys.len().max(1));
+            let want = s.threshold.unwrap_or(c.threshold);
+            if c.trusted_keys.len() < want {
+                return Err(Error::Refused(format!(
+                    "removing key {id} would leave {} trusted key(s) for a threshold of {want}; lower the threshold first",
+                    c.trusted_keys.len()
+                )));
+            }
         }
         if let Some(t) = s.threshold {
             c.threshold = t;
+        }
+        if let Some(p) = &s.proxy {
+            c.network.proxy = p.trim().to_string();
+        }
+        if let Some(r) = &s.roots {
+            c.network.roots = r.clone();
+        }
+        if let Some(f) = &s.ca_file {
+            c.network.ca_file = f.clone();
+        }
+        if let Some(b) = s.start_menu {
+            c.start_menu = b;
         }
         Ok(())
     })?;
@@ -213,9 +236,7 @@ pub fn dispatch(
             uninstall(root, &arg::<String>(args, "id")?)?;
             Value::Null
         }
-        "launch" => json!(launch(root, &arg::<String>(args, "id")?)?
-            .display()
-            .to_string()),
+        "launch" => json!(launch(root, &arg::<String>(args, "id")?)?),
         "history" => json!(history(root)?),
         "configure" => json!(configure(root, arg(args, "settings")?)?),
         other => return Err(Error::NotFound(format!("unknown command {other}"))),

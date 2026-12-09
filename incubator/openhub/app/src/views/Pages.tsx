@@ -43,6 +43,7 @@ export function Settings({ overview, root, lang, setLang, theme, setTheme, scale
   configure: (s: HubSettings) => void;
   removeKey: (id: string) => void;
 }) {
+  const [customProxy, setCustomProxy] = useState(false);
   const t = useT();
   const nKeys = overview.key_ids.length;
   return (
@@ -72,6 +73,27 @@ export function Settings({ overview, root, lang, setLang, theme, setTheme, scale
         <div className="ou-setting"><div>{t('keepInstallers')}<p>{t('keepHint')}</p></div>
           <input className="ou-input ou-num" type="number" min={1} max={50} style={{ width: 80 }} defaultValue={overview.keep_installers} key={overview.keep_installers} aria-label={t('keepInstallers')}
             onBlur={(e) => { const n = Number(e.target.value); if (n !== overview.keep_installers) configure({ keep_installers: n }); }} /></div>
+        {overview.start_menu_supported && <div className="ou-setting"><div>{t('startMenu')}<p>{t('startMenuHint')}</p></div>
+          <input type="checkbox" checked={overview.start_menu} onChange={(e) => configure({ start_menu: e.target.checked })} aria-label={t('startMenu')} /></div>}
+      </section>
+      <section>
+        <h3>{t('network')}</h3>
+        <div className="ou-setting"><div>{t('proxy')}<p>{t('proxyHint', { p: overview.proxy_in_use })}</p></div>
+          <div className="hub-proxy">
+            <select className="ou-select" aria-label={t('proxy')} value={overview.proxy === 'system' || overview.proxy === 'off' ? overview.proxy : 'custom'}
+              onChange={(e) => { const v = e.target.value; setCustomProxy(v === 'custom'); if (v !== 'custom') configure({ proxy: v }); }}>
+              <option value="system">{t('proxy.system')}</option><option value="off">{t('proxy.off')}</option><option value="custom">{t('proxy.custom')}</option>
+            </select>
+            {(customProxy || !['system', 'off'].includes(overview.proxy)) &&
+              <input className="ou-input ou-mono" style={{ width: 220 }} placeholder="http://proxy:3128" aria-label={t('proxy.custom')}
+                defaultValue={['system', 'off'].includes(overview.proxy) ? '' : overview.proxy} key={overview.proxy}
+                onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== overview.proxy) configure({ proxy: v }); }} />}
+          </div></div>
+        <div className="ou-setting"><div>{t('roots')}<p>{t('rootsHint')}</p></div>
+          <select className="ou-select" value={overview.roots} onChange={(e) => configure({ roots: e.target.value as 'mozilla' | 'system' })} aria-label={t('roots')} disabled={!!overview.ca_file}>
+            <option value="mozilla">{t('roots.mozilla')}</option><option value="system">{t('roots.system')}</option>
+          </select></div>
+        {overview.ca_file && <div className="ou-setting"><div>{t('caFile')}<p>{t('caFileHint')}</p></div><div className="ou-mono">{overview.ca_file}</div></div>}
       </section>
       <section>
         <h3>{t('trusted')}</h3>

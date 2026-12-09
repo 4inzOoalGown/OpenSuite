@@ -46,6 +46,12 @@ pub struct Overview {
     pub signed_by: Vec<String>,
     pub threshold: usize,
     pub keep_installers: usize,
+    pub proxy: String,
+    pub proxy_in_use: String,
+    pub roots: crate::net::Roots,
+    pub ca_file: Option<String>,
+    pub start_menu: bool,
+    pub start_menu_supported: bool,
     pub apps: Vec<AppView>,
     pub orphans: Vec<String>,
 }
@@ -113,6 +119,17 @@ pub fn overview(hub: &Hub, now: DateTime<Utc>) -> Overview {
         signed_by: vec![],
         threshold: hub.config.threshold,
         keep_installers: hub.config.keep_installers,
+        proxy: hub.config.network.proxy.clone(),
+        proxy_in_use: hub.config.network.proxy_label(),
+        roots: hub.config.network.roots.clone(),
+        ca_file: hub
+            .config
+            .network
+            .ca_file
+            .as_ref()
+            .map(|p| p.display().to_string()),
+        start_menu: hub.config.start_menu,
+        start_menu_supported: cfg!(windows),
         apps: vec![],
         orphans: vec![],
     };

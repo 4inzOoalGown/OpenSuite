@@ -76,10 +76,11 @@ This is a reduced form of the TUF ideas (threshold, expiry, monotonic version). 
 ## Install flow
 
 1. `plan()` picks the release for the configured channel (`experimental` includes `stable`) and platform.
-2. The artifact is streamed into `staging/`, counting bytes and hashing. If the size exceeds the declared size or the hash differs, the file is deleted and the action fails.
+2. The artifact is streamed into `staging/<id>-<ver>-<sha256 prefix>.part`, counting bytes and hashing. If the size exceeds the declared size or the hash differs, the file is deleted and the action fails. After a network failure the partial file is kept: the next attempt (up to `network.attempts`, default 3, in the same run, or a later run within 7 days) hashes the partial file again and asks the server for the rest with a `Range` request. A server that ignores the range sends the whole file again. A partial file that turns out wrong at the end is discarded and downloaded once more from the start. Cancelling deletes the partial file.
 3. `zip`: unpacked into `staging/<id>-<ver>/` with path checks (`enclosed_name`), an entry limit (200 000) and a total size limit (16 GiB). The folder is then renamed to `apps/<id>/<ver>/` and `state.json` is written. Older versions beyond two are removed.
 4. `msi`/`nsis`: the verified file is moved to `downloads/` and reported as ready. OpenHub does not run it.
-5. Every action is appended to `history.jsonl`.
+5. On Windows with `start_menu` enabled, a Start menu entry `OpenHub\<name>.lnk` points to the entry program; it follows updates and rollbacks and is removed on uninstall.
+6. Every action is appended to `history.jsonl`, including starts of applications: a program that exits with an error within 1.5 seconds is reported as failed with its exit code (and the meaning of common Windows codes such as a missing DLL).
 
 Rollback switches `state.json` back to the most recent kept version. Uninstall removes `apps/<id>/` after confirmation.
 

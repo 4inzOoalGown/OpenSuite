@@ -1,7 +1,8 @@
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Result};
+use crate::net::{Network, Response};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
@@ -44,33 +45,26 @@ impl Source {
         }
     }
 
-    pub fn open(&self) -> Result<(Box<dyn Read + Send>, Option<u64>)> {
+    pub fn open(&self, net: &Network, from: u64) -> Result<Response> {
         match self {
             Source::Local(p) => {
-                let f = std::fs::File::open(p)
+                let mut f = std::fs::File::open(p)
                     .map_err(|e| Error::NotFound(format!("{}: {e}", p.display())))?;
                 let len = f.metadata()?.len();
-                Ok((Box::new(f), Some(len)))
+                let from = from.min(len);
+                f.seek(SeekFrom::Start(from))?;
+                Ok(Response {
+                    reader: Box::new(f),
+                    length: Some(len - from),
+                    offset: from,
+                })
             }
-            Source::Https(url) => {
-                let resp = ureq::AgentBuilder::new()
-                    .redirects(5)
-                    .https_only(true)
-                    .timeout_connect(std::time::Duration::from_secs(20))
-                    .timeout_read(std::time::Duration::from_secs(60))
-                    .user_agent(concat!("OpenHub/", env!("CARGO_PKG_VERSION")))
-                    .build()
-                    .get(url)
-                    .call()
-                    .map_err(|e| Error::Network(e.to_string()))?;
-                let len = resp.header("content-length").and_then(|v| v.parse().ok());
-                Ok((Box::new(resp.into_reader()), len))
-            }
+            Source::Https(url) => net.get(url, from),
         }
     }
 
-    pub fn read_small(&self) -> Result<Vec<u8>> {
-        let (r, _) = self.open()?;
+    pub fn read_small(&self, net: &Network) -> Result<Vec<u8>> {
+        let r = self.open(net, 0)?.reader;
         let mut out = Vec::new();
         r.take(MAX_CATALOG + 1).read_to_end(&mut out)?;
         if out.len() as u64 > MAX_CATALOG {

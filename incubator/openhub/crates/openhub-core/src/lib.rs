@@ -1,8 +1,11 @@
+pub mod authenticode;
 pub mod catalog;
 pub mod digest;
 pub mod error;
 pub mod hub;
+pub mod net;
 pub mod service;
+pub mod shortcut;
 pub mod source;
 pub mod view;
 
@@ -14,4 +17,5 @@ pub use hub::{
     acquire_lock, current_platform, Action, Config, HistoryEntry, Hub, HubLock, Installed,
     InstalledArtifact, Outcome, Plan, UpdateInfo, Verified,
 };
+pub use net::{Network, Roots};
 pub use source::Source;

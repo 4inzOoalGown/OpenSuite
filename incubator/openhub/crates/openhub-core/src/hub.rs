@@ -10,13 +10,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crate::catalog::{
     App, Artifact, ArtifactKind, Catalog, Channel, Release, SignedCatalog, TrustedKey, VerifyPolicy,
 };
-use crate::digest::copy_verified;
 use crate::error::{Error, Result};
+use crate::net::Network;
 use crate::source::Source;
 
 const KEEP_PREVIOUS: usize = 2;
 const MAX_UNPACKED: u64 = 16 * 1024 * 1024 * 1024;
 const MAX_ENTRIES: usize = 200_000;
+const KEEP_PARTIAL: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 3600);
 
 pub fn current_platform() -> String {
     format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH)
@@ -34,6 +35,12 @@ pub struct Config {
     pub platform: String,
     #[serde(default = "three")]
     pub keep_installers: usize,
+    #[serde(default)]
+    pub network: Network,
+    #[serde(default)]
+    pub start_menu: bool,
+    #[serde(default)]
+    pub shortcut_dir: Option<PathBuf>,
 }
 
 impl Config {
@@ -50,6 +57,9 @@ impl Config {
             channel,
             platform: current_platform(),
             keep_installers: 3,
+            network: Network::default(),
+            start_menu: false,
+            shortcut_dir: None,
         }
     }
 
@@ -84,7 +94,16 @@ impl Config {
         if self.keep_installers == 0 {
             return Err(Error::Invalid("keep_installers must be at least 1".into()));
         }
-        Ok(())
+        self.network.validate()
+    }
+
+    pub fn shortcut_folder(&self) -> Option<PathBuf> {
+        if !self.start_menu || !cfg!(windows) {
+            return None;
+        }
+        self.shortcut_dir
+            .clone()
+            .or_else(crate::shortcut::start_menu_folder)
     }
 }
 
@@ -109,6 +128,8 @@ pub struct Installed {
     pub previous: Vec<Version>,
     #[serde(default)]
     pub artifacts: BTreeMap<String, InstalledArtifact>,
+    #[serde(default)]
+    pub shortcut: Option<PathBuf>,
 }
 
 impl Installed {
@@ -171,7 +192,17 @@ pub fn acquire_lock(root: &Path, op: &str) -> Result<HubLock> {
         .truncate(false)
         .open(root.join("openhub.lock"))?;
     let owner = root.join("lock-owner.json");
-    match file.try_lock() {
+    let mut tries = 0;
+    let got = loop {
+        match file.try_lock() {
+            Err(fs::TryLockError::WouldBlock) if tries < 5 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            other => break other,
+        }
+    };
+    match got {
         Ok(()) => {}
         Err(fs::TryLockError::WouldBlock) => {
             let who: Option<LockOwner> = fs::read(&owner)
@@ -213,6 +244,8 @@ fn fault(_: &str) {}
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct State {
     pub seen_sequence: u64,
+    #[serde(default)]
+    pub seen_payload: Option<String>,
     pub installed: BTreeMap<String, Installed>,
 }
 
@@ -248,8 +281,14 @@ pub struct Plan {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
-    Installed { path: PathBuf },
-    InstallerReady { path: PathBuf },
+    Installed {
+        path: PathBuf,
+        notes: Vec<String>,
+    },
+    InstallerReady {
+        path: PathBuf,
+        signature: crate::authenticode::Signature,
+    },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -308,6 +347,16 @@ impl Hub {
         if staging.is_dir() {
             for e in fs::read_dir(&staging)?.flatten() {
                 let p = e.path();
+                let fresh = e.metadata().ok().filter(|m| m.is_file()).and_then(|m| {
+                    m.modified()
+                        .ok()?
+                        .elapsed()
+                        .ok()
+                        .map(|age| age < KEEP_PARTIAL)
+                });
+                if fresh == Some(true) && resumable(&p) {
+                    continue;
+                }
                 let _ = if p.is_dir() {
                     fs::remove_dir_all(&p)
                 } else {
@@ -456,9 +505,22 @@ impl Hub {
 
     fn refresh_from(&mut self, src: &str, now: DateTime<Utc>) -> Result<Catalog> {
         let source = Source::parse(src)?;
-        let raw = source.read_small()?;
+        let raw = source.read_small(&self.config.network)?;
         let signed: SignedCatalog = serde_json::from_slice(&raw)?;
         let cat = signed.verify(&self.policy(now, self.state.seen_sequence))?;
+        let digest = crate::digest::sha256_hex(signed.payload.as_bytes());
+        if cat.sequence == self.state.seen_sequence
+            && self
+                .state
+                .seen_payload
+                .as_ref()
+                .is_some_and(|d| *d != digest)
+        {
+            return Err(Error::Signature(format!(
+                "catalogue sequence {} was already accepted with different content; a new catalogue needs a higher sequence (refused)",
+                cat.sequence
+            )));
+        }
         write_json_atomic(
             &self.root.join("catalog.json"),
             &CachedCatalog {
@@ -467,6 +529,7 @@ impl Hub {
             },
         )?;
         self.state.seen_sequence = cat.sequence;
+        self.state.seen_payload = Some(digest);
         self.save_state()?;
         Ok(cat)
     }
@@ -541,10 +604,13 @@ impl Hub {
         }
         self.end_pending()?;
         let (ok, detail) = match &res {
-            Ok(Outcome::Installed { .. }) => (true, String::new()),
-            Ok(Outcome::InstallerReady { path }) => (
+            Ok(Outcome::Installed { notes, .. }) => (true, notes.join("; ")),
+            Ok(Outcome::InstallerReady { path, signature }) => (
                 true,
-                format!("verified installer saved to {}", path.display()),
+                format!(
+                    "verified installer saved to {} ({signature}); not started",
+                    path.display()
+                ),
             ),
             Err(e) => (false, e.to_string()),
         };
@@ -572,18 +638,62 @@ impl Hub {
         cancel: &AtomicBool,
         progress: &mut impl FnMut(u64, u64),
     ) -> Result<()> {
-        let (reader, len) = src.open()?;
-        if let Some(len) = len {
-            if len != a.size {
+        let mut have = match fs::metadata(part) {
+            Ok(m) if m.is_file() && m.len() <= a.size => m.len(),
+            Ok(_) => {
+                fs::remove_file(part)?;
+                0
+            }
+            Err(_) => 0,
+        };
+        if have == a.size {
+            let (h, _) = crate::digest::hash_prefix(fs::File::open(part)?)?;
+            use sha2::Digest;
+            if hex::encode(h.finalize()) == a.sha256 {
+                progress(have, a.size);
+                return Ok(());
+            }
+            fs::remove_file(part)?;
+            have = 0;
+        }
+        let resp = src.open(&self.config.network, have)?;
+        if resp.offset != have {
+            have = 0;
+        }
+        if let Some(len) = resp.length {
+            if len != a.size - have {
                 return Err(Error::Integrity(format!(
-                    "server reports {len} bytes, catalogue says {}",
+                    "server reports {} bytes, catalogue says {}",
+                    len + have,
                     a.size
                 )));
             }
         }
-        let file = fs::File::create(part)?;
+        let mut file = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(part)?;
+        file.set_len(have)?;
+        let (hasher, n) = crate::digest::hash_prefix((&mut file).take(have))?;
+        if n != have {
+            return Err(Error::Integrity("the partial download changed".into()));
+        }
+        use std::io::{Seek, SeekFrom};
+        file.seek(SeekFrom::Start(have))?;
         let mut w = BufWriter::new(file);
-        copy_verified(reader, &mut w, a.size, &a.sha256, cancel, &mut *progress)?;
+        progress(have, a.size);
+        crate::digest::copy_verified_from(
+            resp.reader,
+            &mut w,
+            hasher,
+            have,
+            a.size,
+            &a.sha256,
+            cancel,
+            &mut *progress,
+        )?;
         w.into_inner().map_err(|e| e.into_error())?.sync_all()?;
         Ok(())
     }
@@ -599,17 +709,27 @@ impl Hub {
         let ver = plan.release.version.to_string();
         let staging = self.root.join("staging");
         fs::create_dir_all(&staging)?;
-        let part = staging.join(format!("{id}-{ver}.part"));
+        let part = staging.join(format!(
+            "{id}-{ver}-{}.part",
+            &plan.artifact.sha256[..plan.artifact.sha256.len().min(16)]
+        ));
         let src = v.source.resolve(&plan.artifact.url)?;
+        let attempts = self.config.network.attempts.max(1) as u64;
         let mut attempt = 0u64;
         loop {
             attempt += 1;
+            let resumed = part.exists();
             match self.download(&src, &plan.artifact, &part, cancel, progress) {
                 Ok(()) => break,
                 Err(e) => {
-                    let _ = fs::remove_file(&part);
-                    if attempt < 3 && retryable(&e, &src) && !cancel.load(Ordering::Relaxed) {
-                        std::thread::sleep(std::time::Duration::from_secs(attempt * 2));
+                    let keep = matches!(e, Error::Network(_) | Error::Io(_));
+                    if !keep {
+                        let _ = fs::remove_file(&part);
+                    }
+                    let again =
+                        retryable(&e, &src) || (resumed && matches!(e, Error::Integrity(_)));
+                    if attempt < attempts && again && !cancel.load(Ordering::Relaxed) {
+                        std::thread::sleep(std::time::Duration::from_millis(attempt.min(3) * 1000));
                         continue;
                     }
                     return Err(e);
@@ -628,7 +748,8 @@ impl Hub {
             let path = dir.join(format!("{id}-{ver}.{ext}"));
             fs::rename(&part, &path)?;
             self.prune_installers(id, &path)?;
-            return Ok(Outcome::InstallerReady { path });
+            let signature = crate::authenticode::check(&path);
+            return Ok(Outcome::InstallerReady { path, signature });
         }
         let app_dir = self.root.join("apps").join(id);
         fs::create_dir_all(&app_dir)?;
@@ -660,6 +781,7 @@ impl Hub {
         fault("after-move");
 
         let old = self.state.installed.get(id).cloned();
+        let old_shortcut = old.as_ref().and_then(|i| i.shortcut.clone());
         let mut previous = old.as_ref().map(|i| i.previous.clone()).unwrap_or_default();
         if let Some(from) = &plan.from {
             if from != &plan.release.version {
@@ -696,6 +818,7 @@ impl Hub {
                 entry: plan.artifact.entry.clone(),
                 previous,
                 artifacts,
+                shortcut: old_shortcut,
             },
         );
         self.save_state()?;
@@ -706,7 +829,57 @@ impl Hub {
         for gone in dropped {
             let _ = fs::remove_dir_all(app_dir.join(gone.to_string()));
         }
-        Ok(Outcome::Installed { path: target })
+        let mut notes = vec![];
+        if let Err(e) = self.update_shortcut(id, &plan.app.name) {
+            notes.push(format!("Start menu entry not updated: {e}"));
+        }
+        Ok(Outcome::Installed {
+            path: target,
+            notes,
+        })
+    }
+
+    fn update_shortcut(&mut self, id: &str, name: &str) -> Result<()> {
+        let Some(dir) = self.config.shortcut_folder() else {
+            return Ok(());
+        };
+        let Some(inst) = self.state.installed.get(id) else {
+            return Ok(());
+        };
+        if inst.entry.is_none() {
+            return Ok(());
+        }
+        let target = self.entry_path(id)?;
+        fs::create_dir_all(&dir)?;
+        let lnk = dir.join(crate::shortcut::file_name(name));
+        if let Some(old) = &inst.shortcut {
+            if old != &lnk && old.starts_with(&dir) {
+                let _ = fs::remove_file(old);
+            }
+        }
+        let workdir = target.parent().unwrap_or(Path::new(".")).to_path_buf();
+        crate::shortcut::create(&lnk, &target, &workdir, name)?;
+        if let Some(i) = self.state.installed.get_mut(id) {
+            i.shortcut = Some(lnk);
+        }
+        self.save_state()
+    }
+
+    fn remove_shortcut(&self, inst: &Installed) -> Option<String> {
+        let lnk = inst.shortcut.as_ref()?;
+        let dir = self
+            .config
+            .shortcut_dir
+            .clone()
+            .or_else(crate::shortcut::start_menu_folder)?;
+        if !lnk.starts_with(&dir) || lnk.extension().is_none_or(|x| x != "lnk") {
+            return Some(format!("Start menu entry {} left in place", lnk.display()));
+        }
+        match fs::remove_file(lnk) {
+            Ok(()) => None,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => Some(format!("Start menu entry not removed: {e}")),
+        }
     }
 
     fn prune_installers(&self, id: &str, keep: &Path) -> Result<()> {
@@ -783,6 +956,18 @@ impl Hub {
         self.start_pending("rollback", id, Some(&prev))?;
         self.save_state()?;
         self.end_pending()?;
+        let name = inst
+            .shortcut
+            .as_ref()
+            .and_then(|p| p.file_stem())
+            .map(|s| s.to_string_lossy().to_string());
+        let note = match name {
+            Some(n) => self
+                .update_shortcut(id, &n)
+                .err()
+                .map(|e| format!("Start menu entry not updated: {e}")),
+            None => None,
+        };
         self.log(HistoryEntry {
             at: Utc::now(),
             app: id.to_string(),
@@ -790,7 +975,7 @@ impl Hub {
             version: Some(prev.clone()),
             from: Some(inst.version),
             ok: true,
-            detail: String::new(),
+            detail: note.unwrap_or_default(),
         })?;
         Ok(prev)
     }
@@ -809,6 +994,7 @@ impl Hub {
         if dir.exists() {
             fs::remove_dir_all(&dir)?;
         }
+        let note = self.remove_shortcut(&inst);
         self.end_pending()?;
         self.log(HistoryEntry {
             at: Utc::now(),
@@ -817,7 +1003,7 @@ impl Hub {
             version: None,
             from: Some(inst.version),
             ok: true,
-            detail: String::new(),
+            detail: note.unwrap_or_default(),
         })
     }
 
@@ -846,6 +1032,71 @@ impl Hub {
         Ok(p)
     }
 
+    pub fn launch(&self, id: &str, watch: std::time::Duration) -> Result<Launched> {
+        let version = self.state.installed.get(id).map(|i| i.version.clone());
+        let res = self.launch_inner(id, watch);
+        let (ok, detail) = match &res {
+            Ok(l) if l.running => (true, format!("started, process {}", l.pid)),
+            Ok(l) => (
+                true,
+                format!("process {} ended right away with code 0", l.pid),
+            ),
+            Err(e) => (false, e.to_string()),
+        };
+        self.log(HistoryEntry {
+            at: Utc::now(),
+            app: id.to_string(),
+            action: "launch".into(),
+            version,
+            from: None,
+            ok,
+            detail,
+        })?;
+        res
+    }
+
+    fn launch_inner(&self, id: &str, watch: std::time::Duration) -> Result<Launched> {
+        use std::process::{Command, Stdio};
+        let path = self.entry_path(id)?;
+        let mut child = Command::new(&path)
+            .current_dir(path.parent().unwrap_or(Path::new(".")))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| Error::Launch(format!("{}: {}", path.display(), spawn_reason(&e))))?;
+        let pid = child.id();
+        let until = std::time::Instant::now() + watch;
+        loop {
+            if let Some(st) = child.try_wait()? {
+                if st.success() {
+                    return Ok(Launched {
+                        path,
+                        pid,
+                        running: false,
+                    });
+                }
+                return Err(Error::Launch(format!(
+                    "{} {}",
+                    path.display(),
+                    exit_reason(&st)
+                )));
+            }
+            if std::time::Instant::now() >= until {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        Ok(Launched {
+            path,
+            pid,
+            running: true,
+        })
+    }
+
     pub fn history(&self) -> Result<Vec<HistoryEntry>> {
         let p = self.root.join("history.jsonl");
         if !p.exists() {
@@ -868,6 +1119,67 @@ impl Hub {
 
     fn save_state(&self) -> Result<()> {
         write_json_atomic(&self.root.join("state.json"), &self.state)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Launched {
+    pub path: PathBuf,
+    pub pid: u32,
+    pub running: bool,
+}
+
+fn resumable(p: &Path) -> bool {
+    p.extension().is_some_and(|x| x == "part")
+        && p.file_stem()
+            .and_then(|s| s.to_str())
+            .and_then(|s| s.rsplit_once('-'))
+            .is_some_and(|(_, h)| h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+fn spawn_reason(e: &std::io::Error) -> String {
+    match (e.kind(), e.raw_os_error()) {
+        (_, Some(740)) if cfg!(windows) => {
+            "the program asks for administrator rights; OpenHub does not elevate".into()
+        }
+        (_, Some(193)) | (_, Some(216)) if cfg!(windows) => {
+            "the program is not valid for this version of Windows".into()
+        }
+        (_, Some(225)) if cfg!(windows) => "the program was blocked by antivirus software".into(),
+        (std::io::ErrorKind::PermissionDenied, _) => {
+            "permission denied (not executable or blocked)".into()
+        }
+        (std::io::ErrorKind::NotFound, _) => "the program file is missing".into(),
+        _ => e.to_string(),
+    }
+}
+
+fn exit_reason(st: &std::process::ExitStatus) -> String {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(sig) = st.signal() {
+            return format!("stopped right after starting (signal {sig})");
+        }
+    }
+    let Some(code) = st.code() else {
+        return "stopped right after starting".into();
+    };
+    let hint = match code as u32 {
+        0xC000_0135 => " (a required DLL is missing)",
+        0xC000_007B => " (the program is for another architecture or damaged)",
+        0xC000_0142 => " (a DLL failed to initialise)",
+        0xC000_0005 => " (it crashed: access violation)",
+        0xC000_0409 => " (it crashed: stack buffer overrun)",
+        _ => "",
+    };
+    if cfg!(windows) && code < 0 {
+        format!(
+            "exited right after starting with code 0x{:08X}{hint}",
+            code as u32
+        )
+    } else {
+        format!("exited right after starting with code {code}{hint}")
     }
 }
 

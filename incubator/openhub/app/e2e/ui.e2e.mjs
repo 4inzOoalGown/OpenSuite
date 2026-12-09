@@ -78,6 +78,7 @@ await check('installer package is only downloaded', async () => {
   await page.locator('.hub-details button:has-text("Install")').click();
   await page.waitForSelector('.ou-toast.ou-warn');
   assert((await toastText()).includes('Start it yourself'), await toastText());
+  assert(/Publisher signature not checked|no publisher signature/.test(await toastText()), await toastText());
   assert(await row('OpenDisk').locator('.ou-badge.ou-ok').count() === 0, 'not marked installed');
 });
 
@@ -192,6 +193,31 @@ await check('settings: retention, trust keys and threshold', async () => {
   await page.locator(`.ou-toast:has-text("Key ${fx.secondKeyId} removed")`).waitFor();
   assert(await page.locator('.hub-keys tbody tr').count() === 1, 'one key left');
   assert(await page.locator('.hub-keys button').isDisabled(), 'the last key cannot be removed');
+  const proxy = page.locator('select[aria-label="Proxy"]');
+  assert(await proxy.inputValue() === 'system', 'proxy defaults to system');
+  await proxy.selectOption('custom');
+  const addr = page.locator('input[aria-label="Address"]');
+  await addr.fill('ftp://nope');
+  await addr.blur();
+  await page.locator('.ou-toast.ou-error:has-text("proxy must be")').waitFor();
+  await addr.fill('http://127.0.0.1:3128');
+  await addr.blur();
+  await page.locator('.ou-toast:has-text("Settings saved")').last().waitFor();
+  const net = () => JSON.parse(readFileSync(join(dir, 'hub/config.json'), 'utf8')).network;
+  assert(net().proxy === 'http://127.0.0.1:3128', JSON.stringify(net()));
+  assert((await page.locator('.ou-setting:has-text("In use: http://127.0.0.1:3128")').count()) === 1, 'proxy in use shown');
+  await proxy.selectOption('off');
+  for (let i = 0; i < 50 && net().proxy !== 'off'; i++) await page.waitForTimeout(50);
+  assert(net().proxy === 'off', JSON.stringify(net()));
+  await addr.waitFor({ state: 'detached', timeout: 3000 });
+  await page.locator('select[aria-label="Certificate authorities"]').selectOption('system');
+  for (let i = 0; i < 50 && net().roots !== 'system'; i++) await page.waitForTimeout(50);
+  assert(net().roots === 'system', JSON.stringify(net()));
+  await page.locator('select[aria-label="Certificate authorities"]').selectOption('mozilla');
+  for (let i = 0; i < 50 && net().roots !== 'mozilla'; i++) await page.waitForTimeout(50);
+  assert(await page.locator('input[aria-label="Start menu entries"]').count() === 0, 'no Start menu option off Windows');
+  while (await page.locator('.ou-toast button').count()) await page.locator('.ou-toast button').first().click();
+  if (shots) await page.screenshot({ path: join(shots, 'openhub-settings-1280.png') });
 });
 
 await check('a running download can be stopped', async () => {

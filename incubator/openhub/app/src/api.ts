@@ -58,6 +58,12 @@ export interface Overview {
   signed_by: string[];
   threshold: number;
   keep_installers: number;
+  proxy: string;
+  proxy_in_use: string;
+  roots: 'mozilla' | 'system';
+  ca_file: string | null;
+  start_menu: boolean;
+  start_menu_supported: boolean;
   apps: AppView[];
   orphans: string[];
 }
@@ -80,9 +86,21 @@ export interface Progress {
   total: number;
 }
 
+export type Signature =
+  | { state: 'valid'; signer: string | null }
+  | { state: 'unsigned' }
+  | { state: 'invalid'; reason: string }
+  | { state: 'unavailable'; reason: string };
+
 export type InstallResult =
-  | { kind: 'installed'; id: string; version: string; path: string }
-  | { kind: 'installer'; id: string; version: string; path: string };
+  | { kind: 'installed'; id: string; version: string; path: string; notes: string[] }
+  | { kind: 'installer'; id: string; version: string; path: string; signature: Signature };
+
+export interface Launched {
+  path: string;
+  pid: number;
+  running: boolean;
+}
 
 export interface SetupArgs {
   source: string;
@@ -97,6 +115,10 @@ export interface Settings {
   threshold?: number;
   add_key?: string;
   remove_key?: string;
+  proxy?: string;
+  roots?: 'mozilla' | 'system';
+  ca_file?: string | null;
+  start_menu?: boolean;
 }
 
 const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -121,7 +143,7 @@ export const api = {
   cancel: () => call<void>('cancel'),
   rollback: (id: string) => call<string>('rollback', { id }),
   uninstall: (id: string) => call<void>('uninstall', { id }),
-  launch: (id: string) => call<string>('launch', { id }),
+  launch: (id: string) => call<Launched>('launch', { id }),
   history: () => call<HistoryEntry[]>('history'),
   configure: (settings: Settings) => call<Status>('configure', { settings }),
 };
