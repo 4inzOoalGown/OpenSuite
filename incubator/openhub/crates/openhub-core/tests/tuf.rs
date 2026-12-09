@@ -360,7 +360,10 @@ fn plain_snapshots_work(m: Mode) {
         .unwrap()
         .url
         .clone();
-    assert!(url.ends_with("/targets/demo-1.0.0.zip"), "{url}");
+    assert!(
+        url.replace('\\', "/").ends_with("/targets/demo-1.0.0.zip"),
+        "{url}"
+    );
     env.publish(&["1.0.0", "1.1.0"]);
     installed(install(&mut hub, None).unwrap());
     assert_eq!(versions(&hub), v(1, 2, 2, 2));
