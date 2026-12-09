@@ -1,0 +1,25 @@
+[package]
+name = "opencalc-app"
+description = "OpenCalc desktop application"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "opencalc_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde_json.workspace = true
+opencalc-core.workspace = true
+
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
+tempfile.workspace = true
+serde_json.workspace = true
+lopdf.workspace = true

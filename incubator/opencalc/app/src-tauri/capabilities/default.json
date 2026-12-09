@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "OpenCalc main window",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

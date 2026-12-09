@@ -1,0 +1,160 @@
+# OpenCalc (working name)
+
+Electrical engineering calculations that show their working. You enter the given values, and OpenCalc shows them in a table, says what is being calculated, converts units, and lists each step with the formula, the formula with the values put in, and the result. Final results are rounded to a stated precision, and the assumptions are listed. Calculations can be saved in projects and exported as PDF. It is incubating inside OpenSuite and has not been released. It has a command line and a desktop app (Tauri 2 + React).
+
+## Status and scope
+
+**MVP. For checking and learning, not for design approval.** Every calculation is a general physical formula with reference examples (see `TESTS.md`). OpenCalc does **not** check compliance with NIN (SN 411000), EN/IEC standards or other regulations, and it is not certified. The app, the CLI and every PDF page show this fixed disclaimer:
+
+> OpenCalc shows general physical calculations for checking and learning. It does not check compliance with NIN (SN 411000), EN/IEC standards or other regulations and is not certified. Cable sizing and protective device coordination are not part of this version. Results must be checked by a qualified person before they are used for design or installation.
+
+**Not implemented:** cable sizing (current-carrying capacity, installation methods, grouping and ambient factors) and protective device coordination (tripping characteristics, selectivity, disconnection times). The catalogue and `opencalc list` show both under "Not available in this version". They cannot be opened, and no values are given for them. OpenCalc contains no tables or limits from NIN or other standards, such as permitted voltage drop, minimum cross-sections or disconnection times.
+
+## Calculations
+
+| Group | Calculation | Modes / formula |
+|---|---|---|
+| Basics | Ohm's law | I = U/R, U = R·I, R = U/I |
+| | Electrical power | P = U·I, P = I²·R, P = U²/R |
+| | Series and parallel resistors | R = ΣRᵢ; 1/R = Σ1/Rᵢ (2 to 20 values) |
+| | Frequency and period | T = 1/f, f = 1/T, ω = 2πf |
+| AC circuits | Single-phase AC power | from U, I, cos φ: S, P, Q, φ; or I from P, U, cos φ |
+| | Three-phase AC power | S = √3·U·I, P = S·cos φ, Q = S·sin φ; or I from P; phase voltage and current for star (U/√3, I) or delta (U, I/√3) |
+| | Impedance | Z = √(R² + X²), φ = atan2(X, R), cos φ (X may be negative = capacitive) |
+| | Capacitive and inductive reactance | X_C = 1/(2πfC), X_L = 2πfL |
+| | Power factor correction | Q_C = P·(tan φ₁ − tan φ₂) in kvar and the capacitance per capacitor for delta (Q_C/(3ωU²)), star (Q_C/(ωU²) with U the line voltage) or single-phase (Q_C/(ωU²)) |
+| Installation | Conductor resistance | R₂₀ = ρ·ℓ/A, R_θ = R₂₀·(1 + α(θ − 20 °C)); copper, aluminium or own ρ and α; −50 to 200 °C |
+| | Voltage drop | ΔU = k·ℓ·I·(R′·cos φ + X′·sin φ), k = 2 single-phase, √3 three-phase; in V and in % of U_n |
+| | Short-circuit current (simplified) | I_k = U₀/Z_s (fault loop) or I_k3 = c·U_n/(√3·Z_k); the voltage factor c is an input with no default |
+| Energy and cost | Energy consumption | E = P·t in kWh |
+| | Electricity cost | K = E·tariff in CHF (Rp./kWh, CHF/kWh) or EUR (ct/kWh, EUR/kWh) |
+
+Material constants are reference values (ρ at 20 °C: Cu 0.017241, Al 0.028264 Ω·mm²/m; α: Cu 0.00393, Al 0.00403 1/K, after IEC 60028 / IEC 60889); the assumptions say that manufacturer data takes precedence. The short-circuit calculation states that it is a simplified estimate, not a calculation to IEC 60909. Each calculation lists its own assumptions (for example RMS values, sinusoidal quantities, symmetrical load, small voltage drops, ℓ is the one-way length).
+
+## How a result is built
+
+The core (`crates/opencalc-core`) returns a structured outcome for each calculation, and the UI, CLI and PDF only display it:
+
+- `given`: symbol, quantity, value with unit; `wanted`: the required quantities.
+- `conversions`: each input entered in another unit, for example `R = 4.7 kΩ = 4,700 Ω`.
+- `steps`: label, formula, formula with values, and result with unit. The texts come from templates in `src/text.rs` (English and German), so they are not written in the UI.
+- `results`: value in a suitable SI prefix (mA, kW, kvar, µF, kA…), `=` or `≈`, and the precision used.
+- `assumptions`, `errors` (per field and per list item), the precision note and the disclaimer.
+
+**Units.** Each input has a quantity with its allowed units and prefixes (V, mV, kV; Ω, mΩ, kΩ, MΩ; µF, nF; mm²; Ω/km; Rp./kWh; …). Aliases such as `kOhm`, `uF`, `mm2` and `kVAr` are accepted. A unit of another quantity (for example `A` for a voltage) is refused with the list of allowed units.
+
+**Numbers.** Calculations use 64-bit floating point. Final results are rounded half-up to 4 significant digits by default (2 to 8 in the settings; money to 0.01). Values in the steps show up to 6 significant digits. Very small or very large values use powers of ten. German uses the de-CH format (`1’234.56`, `03.12.2026`), English uses en-GB (`1,234.56`, `03/12/2026`). German input also accepts a decimal comma. Zero or negative values are refused wherever the quantity must be positive, and so are cos φ outside (0, 1] and temperatures outside −50 to 200 °C.
+
+## Projects and PDF
+
+A project is one JSON file `<data>/projects/<id>.json` with a name, notes and named calculations (calculation, mode, inputs with units, notes, created and modified times). Writes are atomic: the data goes to a new temporary file, which is fsynced and renamed over the old file, and then the folder is fsynced on Unix. Damaged files are listed as unreadable and do not stop the app. IDs are checked, so paths cannot leave the folder. Projects can be created, renamed, duplicated and deleted. Calculations can be saved, saved as new, reopened, duplicated and deleted.
+
+The PDF export (`printpdf` 0.13, with DejaVu Sans embedded and subset) writes either a whole project, as a cover page with the list of contents and then one section per calculation, or a single calculation. Each section has the given values, the required quantities, conversions, all steps, results with precision, assumptions and notes. Every page has the header, the disclaimer and "Page n of m". The PDF can be in English or German. The file is written atomically, and an existing file is replaced only after confirmation. Tests extract the text again with `lopdf` and check the values.
+
+Data folder: the app's local data folder (`OPENCALC_DATA` overrides it); PDFs go to the Documents folder by default (`OPENCALC_EXPORT_DIR` overrides it).
+
+## Desktop app
+
+The window has a toolbar, a grouped and searchable catalogue on the left, the input form, the step-by-step result, a project panel with saved calculations and notes, and a status bar. Panes can be resized, and the project panel can be hidden. The app has English and German, light and dark themes, and context menus on saved calculations. Shortcuts: Ctrl+K or `/` search, Alt+↑/↓ previous or next calculation, Ctrl+S save, Ctrl+Shift+S save as new, Ctrl+D duplicate, Ctrl+E export PDF, Ctrl+Shift+E example values, Ctrl+Alt+N new project, Ctrl+Shift+B project panel, Ctrl+, settings, F1 shortcut list.
+
+## Command line
+
+```bash
+opencalc list
+opencalc calc ohm U=230V R=4.7kOhm
+opencalc --lang de calc vdrop system=three l=50m I=20A Rp=1.83 Xp=0.08 cosphi=0,9 Un=400V
+opencalc calc resistors --mode parallel R=100 R=220 R=330 --json
+opencalc project new "Workshop"
+opencalc project add <project-id> ohm --name "Heater" U=230V R=4.7kOhm
+opencalc project export <project-id> --out workshop.pdf [--entry <id>] [--force]
+```
+
+Invalid input exits with code 2 and prints the field messages. `opencalc ipc <cmd> <json>` (hidden) runs one service command and is used by the browser test bridge.
+
+## Verification
+
+Results on 2026-12-09 (cloud VM, Linux 6.18, 4 vCPU Intel Xeon 2.30 GHz, rustc 1.97.0, Node 22.23.5, Playwright 1.63.0, `CARGO_TARGET_DIR=/home/user/cargo-target-new`):
+
+| Kind | Command | Result |
+|---|---|---|
+| Unit (core) | `cargo test --workspace` | 17 passed (units, number formatting, text keys and glyph coverage, PDF markup, dates) |
+| Reference examples | same | 27 passed (`tests/reference.rs`, table in `TESTS.md`) |
+| Integration: projects and PDF | same | 11 passed (`tests/projects.rs`: store, atomic write, damaged files, ID checks, dispatch, PDF text extracted with lopdf, overwrite refusal, page breaks) |
+| CLI | same | 6 passed (`crates/opencalc-cli/tests/cli.rs`) |
+| Tauri commands on the mock runtime (not a GUI test) | same | 3 passed (`app/src-tauri/tests/commands.rs`) |
+| Lint and format | `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check` | no warnings, clean |
+| Windows | `cargo check --target x86_64-pc-windows-msvc -p opencalc-core -p opencalc-cli`, and `-p opencalc-app` | passed (type check only, not run) |
+| Frontend unit | `npm run typecheck`, `npm test` (vitest), `npm run build` | passed; 16 vitest tests |
+| Browser e2e (Chromium, through the CLI bridge) | `node e2e/ui.e2e.mjs` | 27 passed, 0 failed |
+| Native GUI (WebKitGTK through tauri-driver, Xvfb) | `npx tauri build --debug --no-bundle`, then `xvfb-run -a -s "-screen 0 1280x800x24" node e2e/native.e2e.mjs` | 6 passed, 0 failed |
+
+The browser test covers the catalogue and search, example values with every section, unit changes, rejected zero, negative and malformed values, modes, list values, three-phase values, saving into a new project (with the JSON file checked on disk), unsaved-change state and the discard guard, reopening, duplicating (context menu and Ctrl+D), deleting, PDF export of a project and of one calculation (text checked with `pdftotext` when it is installed), the overwrite confirmation, shortcuts, reload, project notes, rename and duplicate, German formatting and decimal comma, the dark theme, and no overflow at 1280×720, 1920×1080, 2560×1440, 3440×1440 and 3840×2160. It also checks that there are no console errors. The native test runs the debug app with Tauri IPC and covers the calculation, rejection, saving to `OPENCALC_DATA`, PDF export to `OPENCALC_EXPORT_DIR`, German and the dark theme.
+
+### Measured
+
+Debug build of the CLI, same VM:
+
+| What | Result |
+|---|---|
+| `opencalc calc vdrop …` (one three-phase voltage drop, process start to exit) | 4.3 to 4.8 ms (3 runs) |
+| `opencalc project export` of a project with 30 calculations (6 kinds × 5) | 46 pages, 189,980 bytes, 0.27 to 0.35 s (3 runs) |
+| PDF of 3 calculations (German) | 5 pages, 47,171 bytes |
+| Frontend production bundle | JS 270.82 kB (83.29 kB gzip), CSS 27.49 kB (6.04 kB gzip) |
+
+Release builds, Windows, macOS and slower machines were not measured.
+
+## Not verified
+
+- Windows and macOS: not run. The core, CLI and app crate were only type-checked for Windows. `native.e2e.mjs` is written to run there, but it has not been run on Windows.
+- The native file dialog for "Browse…" (`pick_pdf`) was not exercised by any test. The tests type the path.
+- The text of the browser-exported PDF is checked only when `pdftotext` is installed. The Rust integration and mock runtime tests always check the text.
+- No independent review of the formulas by a qualified electrician or engineer. The reference values were worked out by hand from the same formulas.
+- Screenshots at sizes other than 1280×720 were taken by resizing one browser window, so pane widths are the ones chosen at 1280 px.
+
+## Limitations
+
+- No standards data (NIN, IEC 60364, IEC 60909 factors, cable tables). The voltage factor c and all material and line constants are inputs or reference values.
+- Voltage drop is the usual approximation for small drops. The short-circuit current ignores source impedance unless it is included in Z_s or Z_k, motor contribution and DC components.
+- When a calculation continues on a new PDF page, that page has no heading naming the calculation.
+- Only English and German.
+
+## Layout
+
+| Path | |
+|---|---|
+| `crates/opencalc-core` | `units` (quantities, prefixes, conversion), `num` (rounding, formatting, parsing), `calc` (definitions, evaluation, outcome), `calcs` (the 14 calculations), `text` (EN/DE texts), `project` (store, atomic write), `pdf` (layout and export), `service` with `dispatch` |
+| `crates/opencalc-cli` | `opencalc` binary |
+| `app/` | Tauri 2 + React 19 + Vite with OpenUI (`incubator/openui`) |
+| `TESTS.md` | reference examples and edge cases |
+
+## Build and test
+
+```bash
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --all --check
+cargo check --target x86_64-pc-windows-msvc -p opencalc-core -p opencalc-cli
+cd app && npm ci && npm run typecheck && npm test && npm run build
+node e2e/ui.e2e.mjs            # needs target/debug/opencalc (OPENCALC_BIN overrides); SHOTS=<dir> saves screenshots
+npx tauri build --debug --no-bundle
+xvfb-run -a -s "-screen 0 1280x800x24" node e2e/native.e2e.mjs   # NATIVE_APP=<binary> optional
+npm run tauri dev              # desktop app, Vite port 5184
+```
+
+The browser test starts Vite on port 5204 with a dev-only bridge (`/__bridge/<cmd>`, active only when `OPENCALC_BRIDGE_DATA` is set) that runs `opencalc ipc` for every call. The native test uses tauri-driver on port 4508. All tests use synthetic data in temporary folders and delete it afterwards (`KEEP=1` keeps it).
+
+## Screenshots
+
+These are browser screenshots (Chromium, through the CLI bridge, synthetic data) in `docs/screenshots/`:
+
+- `opencalc-light-1280.png`: English, light, 1280×720.
+- `opencalc-dark-{1280,1920,2560,3440,3840}.png`: German, dark, at 1280×720, 1920×1080, 2560×1440, 3440×1440 and 3840×2160.
+
+These come from the native app on Linux (WebKitGTK, Xvfb):
+
+- `opencalc-native-linux-webdriver.png`: WebDriver screenshot.
+- `opencalc-native-linux-xvfb.png`: screen grab.
+
+## Licence
+
+Apache-2.0, see `LICENSE`. DejaVu fonts: see `crates/opencalc-core/fonts/LICENSE-DejaVu.txt`.
