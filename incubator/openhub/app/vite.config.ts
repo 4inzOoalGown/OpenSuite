@@ -31,7 +31,7 @@ function bridge(): Plugin {
 export default defineConfig({
   plugins: [react(), bridge()],
   clearScreen: false,
-  resolve: { alias: { '@registry': `${repoRoot}ecosystem/registry.json`, '@openui': `${repoRoot}incubator/openui` } },
+  resolve: { alias: { '@registry': `${repoRoot}ecosystem/registry.json`, '@openui': `${repoRoot}incubator/openui` }, dedupe: ['react', 'react-dom'] },
   server: { port: 5174, strictPort: true, fs: { allow: [repoRoot] } },
   build: { target: 'es2022', chunkSizeWarningLimit: 800 },
 });

@@ -1,0 +1,69 @@
+import { createContext, useContext } from 'react';
+
+const en = {
+  search: 'Search file and folder names', regex: 'Regular expression', matchPath: 'Match full path', indexNow: 'Update index', stop: 'Stop',
+  folders: 'Indexed folders', addFolder: 'Add folder', browse: 'Browse…', folderPath: 'Folder path', add: 'Add', remove: 'Remove',
+  exclusions: 'Exclusions', excludeHint: 'A name such as node_modules or *.tmp, or a full path', saved: 'Saved searches', recent: 'Recent searches', clear: 'Clear',
+  saveSearch: 'Save search', saveName: 'Name of the saved search', save: 'Save', cancel: 'Cancel',
+  name: 'Name', folder: 'Folder', size: 'Size', modified: 'Modified', type: 'Type',
+  'kind.any': 'Files and folders', 'kind.file': 'Files', 'kind.dir': 'Folders', 'kind.link': 'Links',
+  'size.any': 'Any size', 'size.tiny': 'Under 16 KB', 'size.small': '16 KB – 1 MB', 'size.medium': '1 – 128 MB', 'size.large': '128 MB – 1 GB', 'size.huge': 'Over 1 GB',
+  'date.any': 'Any time', 'date.today': 'Today', 'date.week': 'Last 7 days', 'date.month': 'Last 30 days', 'date.year': 'This year', 'date.older': 'Before this year',
+  extensions: 'Extensions', extHint: 'pdf, docx', allFolders: 'All folders',
+  results: '{n} results', resultsMs: '{n} results · {ms} ms', indexed: '{files} files, {dirs} folders indexed', indexSize: 'index {size}',
+  open: 'Open', reveal: 'Open containing folder', copyPath: 'Copy path', copyName: 'Copy name', copied: 'Copied to clipboard',
+  indexing: 'Indexing {root}: {n} entries', indexDone: 'Index updated: {n} entries, +{a} ~{u} −{r}', indexStopped: 'Indexing stopped; entries found so far are kept',
+  indexErrors: '{n} items could not be read', neverIndexed: 'not indexed yet', partial: 'incomplete', lastIndexed: 'indexed {d}',
+  noFolders: 'No folder is indexed yet', noFoldersHint: 'Add a folder to index its file and folder names. Contents of files are not read.',
+  noResults: 'Nothing matches', noResultsHint: 'Change the search text or the filters.', failed: 'Action failed',
+  'confirm.remove.title': 'Stop indexing {path}?', 'confirm.remove.body': 'The folder and its {n} entries are removed from the index. No files are deleted.',
+  settings: 'Settings', language: 'Language', theme: 'Theme', 'theme.system': 'Follow system', 'theme.light': 'Light', 'theme.dark': 'Dark', scale: 'Interface size',
+  dataFolder: 'Index location', desktopOnly: 'Only available in the desktop app', saveDone: 'Search saved', filters: 'Filters', resetFilters: 'Reset filters', folderType: 'Folder', linkType: 'Link',
+} as const;
+
+export type Key = keyof typeof en;
+
+const de: Record<Key, string> = {
+  search: 'Datei- und Ordnernamen suchen', regex: 'Regulärer Ausdruck', matchPath: 'Ganzen Pfad durchsuchen', indexNow: 'Index aktualisieren', stop: 'Stoppen',
+  folders: 'Indexierte Ordner', addFolder: 'Ordner hinzufügen', browse: 'Durchsuchen…', folderPath: 'Ordnerpfad', add: 'Hinzufügen', remove: 'Entfernen',
+  exclusions: 'Ausnahmen', excludeHint: 'Ein Name wie node_modules oder *.tmp, oder ein vollständiger Pfad', saved: 'Gespeicherte Suchen', recent: 'Letzte Suchen', clear: 'Leeren',
+  saveSearch: 'Suche speichern', saveName: 'Name der gespeicherten Suche', save: 'Speichern', cancel: 'Abbrechen',
+  name: 'Name', folder: 'Ordner', size: 'Grösse', modified: 'Geändert', type: 'Typ',
+  'kind.any': 'Dateien und Ordner', 'kind.file': 'Dateien', 'kind.dir': 'Ordner', 'kind.link': 'Verknüpfungen',
+  'size.any': 'Jede Grösse', 'size.tiny': 'Unter 16 KB', 'size.small': '16 KB – 1 MB', 'size.medium': '1 – 128 MB', 'size.large': '128 MB – 1 GB', 'size.huge': 'Über 1 GB',
+  'date.any': 'Jederzeit', 'date.today': 'Heute', 'date.week': 'Letzte 7 Tage', 'date.month': 'Letzte 30 Tage', 'date.year': 'Dieses Jahr', 'date.older': 'Vor diesem Jahr',
+  extensions: 'Endungen', extHint: 'pdf, docx', allFolders: 'Alle Ordner',
+  results: '{n} Treffer', resultsMs: '{n} Treffer · {ms} ms', indexed: '{files} Dateien, {dirs} Ordner im Index', indexSize: 'Index {size}',
+  open: 'Öffnen', reveal: 'Ordner öffnen', copyPath: 'Pfad kopieren', copyName: 'Namen kopieren', copied: 'In die Zwischenablage kopiert',
+  indexing: '{root} wird indexiert: {n} Einträge', indexDone: 'Index aktualisiert: {n} Einträge, +{a} ~{u} −{r}', indexStopped: 'Indexierung gestoppt; bisher gefundene Einträge bleiben erhalten',
+  indexErrors: '{n} Elemente konnten nicht gelesen werden', neverIndexed: 'noch nicht indexiert', partial: 'unvollständig', lastIndexed: 'indexiert {d}',
+  noFolders: 'Noch kein Ordner im Index', noFoldersHint: 'Fügen Sie einen Ordner hinzu, um seine Datei- und Ordnernamen zu indexieren. Dateiinhalte werden nicht gelesen.',
+  noResults: 'Keine Treffer', noResultsHint: 'Suchtext oder Filter ändern.', failed: 'Aktion fehlgeschlagen',
+  'confirm.remove.title': '{path} nicht mehr indexieren?', 'confirm.remove.body': 'Der Ordner und seine {n} Einträge werden aus dem Index entfernt. Es werden keine Dateien gelöscht.',
+  settings: 'Einstellungen', language: 'Sprache', theme: 'Darstellung', 'theme.system': 'Wie System', 'theme.light': 'Hell', 'theme.dark': 'Dunkel', scale: 'Grösse der Oberfläche',
+  dataFolder: 'Speicherort des Index', desktopOnly: 'Nur in der Desktop-App verfügbar', saveDone: 'Suche gespeichert', filters: 'Filter', resetFilters: 'Filter zurücksetzen', folderType: 'Ordner', linkType: 'Verknüpfung',
+};
+
+export const dicts = { en, de };
+export type Lang = keyof typeof dicts;
+
+export function translate(lang: Lang, k: Key, v?: Record<string, string | number>): string {
+  let s: string = dicts[lang][k] ?? en[k] ?? k;
+  if (v) for (const [a, b] of Object.entries(v)) s = s.replaceAll(`{${a}}`, String(b));
+  return s;
+}
+
+export const initialLang = (): Lang => {
+  const saved = localStorage.getItem('opensearch.lang');
+  if (saved === 'de' || saved === 'en') return saved;
+  return navigator.language.toLowerCase().startsWith('de') ? 'de' : 'en';
+};
+
+export const LangCtx = createContext<Lang>('en');
+
+export function useT() {
+  const lang = useContext(LangCtx);
+  const t = (k: Key, v?: Record<string, string | number>) => translate(lang, k, v);
+  t.locale = lang === 'de' ? 'de-CH' : 'en-GB';
+  return t;
+}

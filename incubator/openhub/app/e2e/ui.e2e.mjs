@@ -225,6 +225,7 @@ for (const [w, h] of [[1280, 720], [1920, 1080], [2560, 1440], [3440, 1440], [38
     const cols = await page.locator('.hub-table thead th').evaluateAll((l) => l.map((e) => Math.round(e.getBoundingClientRect().width)));
     assert(cols[0] >= 150, `name column too narrow: ${cols}`);
     const pane = await page.locator('.hub-table').evaluate((e) => ({ t: e.scrollWidth, p: e.parentElement.clientWidth }));
+    if (process.env.SLACK) console.log(`     slack at ${w}: ${await page.locator('.hub-table').evaluate((e) => { const old = e.style.width; e.style.width = 'min-content'; const m = e.getBoundingClientRect().width; e.style.width = old; return e.parentElement.clientWidth - m; })}px`);
     assert(pane.t <= pane.p, `table wider than its pane: ${JSON.stringify(pane)}`);
     const cut = await page.locator('.hub-summary').evaluateAll((l) => l.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
     assert(cut.length === 0, `summaries truncated: ${cut}`);
