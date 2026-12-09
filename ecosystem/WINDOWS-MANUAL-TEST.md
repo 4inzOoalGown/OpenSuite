@@ -29,7 +29,16 @@ Record for each run: Windows edition and build (`winver`), display resolution an
 - [ ] OpenMonitor: processor, memory and process list update; note the app's own memory in Task Manager after 1 minute and after 10 minutes.
 - [ ] OpenSearch: index a test folder, search for a known file name and content.
 - [ ] OpenRecover: open a disk image file (not a physical drive) and recover into a different folder.
-- [ ] Newer apps (OpenBackup, OpenBench, OpenGarage, OpenCalc and others): follow the "Use" section of each app's README.
+- [ ] OpenBackup: back up a test folder into a new repository with a password, change a file, back up again, verify, restore into an empty folder and compare; restore into the original folder and check that nothing is overwritten without asking.
+- [ ] OpenBench: Quick profile; storage test only in a test folder; note the results with CPU, RAM and drive model, and whether the PC got hot or loud.
+- [ ] OpenGarage: add a vehicle, two fuel entries and a service with a document; export CSV and open it in Excel; backup and restore.
+- [ ] OpenParts: add articles and locations, book a receipt, an issue and a transfer, try to issue more than in stock (must be refused); CSV import with one wrong row; export a QR label as PNG and print it; if you have a USB barcode scanner, scan a label into the search field.
+- [ ] OpenCalc: run a voltage-drop example and compare it with your own calculation; export a PDF and check that the disclaimer is on every page. Results are not checked against NIN/IEC.
+- [ ] OpenLearn: practise a few example questions, start and finish an exam, check the grade.
+- [ ] OpenPrivacy: compare at least five listed values with Windows Settings (telemetry level, advertising ID, location, camera, microphone); the app must not change anything.
+- [ ] OpenDriver: compare the device count and one problem device (if any) with Device Manager; the app must not install or change drivers.
+- [ ] OpenLauncher: with Steam, Epic or GOG installed, check that the games are found; start one game and check that the exact command was shown before it started.
+- [ ] Type a long path (more than 60 characters) into a path field of OpenBackup and OpenParts and check that every character arrives (on the CI runner, WebDriver typing dropped one character; see the app READMEs).
 
 ## Settings and data
 
