@@ -40,7 +40,7 @@ await check('native window starts with Tauri IPC and the read-only statement', a
   await s.find('.ou-statusbar', 30000);
   await s.exec("localStorage.clear(); location.reload(); return null");
   await sleep(500);
-  await waitFor("return document.querySelector('.ou-statusbar')?.innerText.includes(' devices')", 60000);
+  await waitFor("const p = document.querySelector('[data-sb=\"platform\"]')?.innerText ?? ''; return document.querySelector('.ou-statusbar')?.innerText.includes(' devices') && !document.querySelector('.od-sb-spin') && !/: (none|keine)$/.test(p.trim())", 60000);
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');
   const ro = await text('[data-banner="read-only"]');
   assert(ro.includes('does not install, update, replace or download drivers'), ro);
