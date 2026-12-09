@@ -1,0 +1,83 @@
+=== none
+openmonitor measure, 2026-12-09T19:05:40.109Z
+app /home/user/opensuite/incubator/openmonitor/target/measure-before/openmonitor-app, 7.4 MB, built 2026-12-09T16:37:26.430Z
+system: Intel(R) Xeon(R) Processor @ 2.30GHz × 4, 16.9 GB RAM, Linux version 6.18.44-fc-v1422, Ubuntu 24.04.5 LTS
+WebKitGTK 2.52.6-0ubuntu0.24.04.2; Xvfb :53 1920x1080x24, no window manager, software rendering; driven through tauri-driver/WebKitWebDriver on port 4530
+marks 3 min after the UI was ready; CPU is utime+stime from /proc/<pid>/stat at 100 Hz, in % of one core; RSS from /proc/<pid>/status, PSS from /proc/<pid>/smaps_rollup
+
+scenario: overview view, load average before start 1.67 0.91 0.38
+  startup: process start → toolbar rendered 19.34 s, → first sample shown 21.40 s (polled every 50 ms through WebDriver)
+  at start  (206 DOM elements, 0 process rows rendered, visibility visible)
+       4437 app      RSS   164.8 MB  PSS    93.4 MB  anon RSS    37.1 MB  file RSS   116.0 MB  peak RSS   164.8 MB  CPU       –
+       4569 network  RSS    45.6 MB  PSS    19.6 MB  anon RSS     7.4 MB  file RSS    38.2 MB  peak RSS    45.6 MB  CPU       –
+       4615 web      RSS   334.6 MB  PSS   264.8 MB  anon RSS   167.9 MB  file RSS   158.8 MB  peak RSS   334.6 MB  CPU       –
+    total            RSS   545.0 MB  PSS   377.9 MB  anon RSS   212.4 MB  file RSS   313.1 MB
+  after 3 min  (211 DOM elements, 0 process rows rendered, visibility visible)
+       4437 app      RSS   165.3 MB  PSS    93.5 MB  anon RSS    37.5 MB  file RSS   116.0 MB  peak RSS   165.3 MB  CPU   0.91 %
+       4569 network  RSS    45.9 MB  PSS    19.6 MB  anon RSS     7.4 MB  file RSS    38.4 MB  peak RSS    45.9 MB  CPU   0.02 %
+       4615 web      RSS   433.9 MB  PSS   363.6 MB  anon RSS   264.2 MB  file RSS   161.9 MB  peak RSS   439.7 MB  CPU   9.99 %
+    total            RSS   645.1 MB  PSS   476.7 MB  anon RSS   309.2 MB  file RSS   316.4 MB  CPU 10.92 % of one core over 180 s
+
+=== WEBKIT_DISABLE_COMPOSITING_MODE=1
+openmonitor measure, 2026-12-09T19:09:03.220Z
+app /home/user/opensuite/incubator/openmonitor/target/measure-before/openmonitor-app, 7.4 MB, built 2026-12-09T16:37:26.430Z
+system: Intel(R) Xeon(R) Processor @ 2.30GHz × 4, 16.9 GB RAM, Linux version 6.18.44-fc-v1422, Ubuntu 24.04.5 LTS
+WebKitGTK 2.52.6-0ubuntu0.24.04.2; Xvfb :53 1920x1080x24, no window manager, software rendering; driven through tauri-driver/WebKitWebDriver on port 4530
+extra environment for the app: {"WEBKIT_DISABLE_COMPOSITING_MODE":"1"}
+marks 3 min after the UI was ready; CPU is utime+stime from /proc/<pid>/stat at 100 Hz, in % of one core; RSS from /proc/<pid>/status, PSS from /proc/<pid>/smaps_rollup
+
+scenario: overview view, load average before start 6.43 3.20 1.37
+  startup: process start → toolbar rendered 1.46 s, → first sample shown 3.02 s (polled every 50 ms through WebDriver)
+  at start  (206 DOM elements, 0 process rows rendered, visibility visible)
+      11916 app      RSS   162.0 MB  PSS    99.2 MB  anon RSS    36.4 MB  file RSS   121.6 MB  peak RSS   165.6 MB  CPU       –
+      11933 network  RSS    47.2 MB  PSS    20.0 MB  anon RSS     7.4 MB  file RSS    39.7 MB  peak RSS    47.2 MB  CPU       –
+      11945 web      RSS   168.5 MB  PSS   107.7 MB  anon RSS    33.7 MB  file RSS   134.8 MB  peak RSS   172.0 MB  CPU       –
+    total            RSS   377.7 MB  PSS   227.0 MB  anon RSS    77.6 MB  file RSS   296.2 MB
+  after 3 min  (211 DOM elements, 0 process rows rendered, visibility visible)
+      11916 app      RSS   166.3 MB  PSS   103.1 MB  anon RSS    36.9 MB  file RSS   121.6 MB  peak RSS   170.0 MB  CPU   0.94 %
+      11933 network  RSS    47.4 MB  PSS    20.9 MB  anon RSS     7.5 MB  file RSS    39.9 MB  peak RSS    47.4 MB  CPU   0.02 %
+      11945 web      RSS   191.9 MB  PSS   132.5 MB  anon RSS    54.8 MB  file RSS   137.1 MB  peak RSS   196.0 MB  CPU   2.48 %
+    total            RSS   405.6 MB  PSS   256.5 MB  anon RSS    99.1 MB  file RSS   298.7 MB  CPU 3.44 % of one core over 180 s
+
+=== MALLOC_ARENA_MAX=2
+openmonitor measure, 2026-12-09T19:12:06.116Z
+app /home/user/opensuite/incubator/openmonitor/target/measure-before/openmonitor-app, 7.4 MB, built 2026-12-09T16:37:26.430Z
+system: Intel(R) Xeon(R) Processor @ 2.30GHz × 4, 16.9 GB RAM, Linux version 6.18.44-fc-v1422, Ubuntu 24.04.5 LTS
+WebKitGTK 2.52.6-0ubuntu0.24.04.2; Xvfb :53 1920x1080x24, no window manager, software rendering; driven through tauri-driver/WebKitWebDriver on port 4530
+extra environment for the app: {"MALLOC_ARENA_MAX":"2"}
+marks 3 min after the UI was ready; CPU is utime+stime from /proc/<pid>/stat at 100 Hz, in % of one core; RSS from /proc/<pid>/status, PSS from /proc/<pid>/smaps_rollup
+
+scenario: overview view, load average before start 3.16 3.52 1.85
+  startup: process start → toolbar rendered 1.31 s, → first sample shown 3.01 s (polled every 50 ms through WebDriver)
+  at start  (206 DOM elements, 0 process rows rendered, visibility visible)
+      19414 app      RSS   169.3 MB  PSS    95.8 MB  anon RSS    36.7 MB  file RSS   120.9 MB  peak RSS   169.3 MB  CPU       –
+      19428 network  RSS    47.3 MB  PSS    20.9 MB  anon RSS     7.4 MB  file RSS    39.9 MB  peak RSS    47.3 MB  CPU       –
+      19461 web      RSS   339.3 MB  PSS   267.8 MB  anon RSS   169.2 MB  file RSS   162.3 MB  peak RSS   339.3 MB  CPU       –
+    total            RSS   555.8 MB  PSS   384.5 MB  anon RSS   213.2 MB  file RSS   323.1 MB
+  after 3 min  (211 DOM elements, 0 process rows rendered, visibility visible)
+      19414 app      RSS   169.5 MB  PSS    95.9 MB  anon RSS    36.8 MB  file RSS   120.9 MB  peak RSS   169.5 MB  CPU   1.02 %
+      19428 network  RSS    47.5 MB  PSS    21.0 MB  anon RSS     7.4 MB  file RSS    40.1 MB  peak RSS    47.5 MB  CPU   0.03 %
+      19461 web      RSS   420.8 MB  PSS   349.1 MB  anon RSS   248.1 MB  file RSS   164.8 MB  peak RSS   428.8 MB  CPU  10.87 %
+    total            RSS   637.7 MB  PSS   466.0 MB  anon RSS   292.3 MB  file RSS   325.9 MB  CPU 11.91 % of one core over 180 s
+
+=== WEBKIT_DISABLE_COMPOSITING_MODE=1,MALLOC_ARENA_MAX=2
+openmonitor measure, 2026-12-09T19:15:09.000Z
+app /home/user/opensuite/incubator/openmonitor/target/measure-before/openmonitor-app, 7.4 MB, built 2026-12-09T16:37:26.430Z
+system: Intel(R) Xeon(R) Processor @ 2.30GHz × 4, 16.9 GB RAM, Linux version 6.18.44-fc-v1422, Ubuntu 24.04.5 LTS
+WebKitGTK 2.52.6-0ubuntu0.24.04.2; Xvfb :53 1920x1080x24, no window manager, software rendering; driven through tauri-driver/WebKitWebDriver on port 4530
+extra environment for the app: {"WEBKIT_DISABLE_COMPOSITING_MODE":"1","MALLOC_ARENA_MAX":"2"}
+marks 3 min after the UI was ready; CPU is utime+stime from /proc/<pid>/stat at 100 Hz, in % of one core; RSS from /proc/<pid>/status, PSS from /proc/<pid>/smaps_rollup
+
+scenario: overview view, load average before start 0.66 2.21 1.64
+  startup: process start → toolbar rendered 1.19 s, → first sample shown 2.73 s (polled every 50 ms through WebDriver)
+  at start  (206 DOM elements, 0 process rows rendered, visibility visible)
+      21984 app      RSS   160.9 MB  PSS    99.5 MB  anon RSS    35.0 MB  file RSS   122.0 MB  peak RSS   164.6 MB  CPU       –
+      21998 network  RSS    47.3 MB  PSS    20.9 MB  anon RSS     7.4 MB  file RSS    40.0 MB  peak RSS    47.3 MB  CPU       –
+      22009 web      RSS   172.1 MB  PSS   112.6 MB  anon RSS    36.2 MB  file RSS   136.0 MB  peak RSS   176.6 MB  CPU       –
+    total            RSS   380.4 MB  PSS   232.9 MB  anon RSS    78.6 MB  file RSS   297.9 MB
+  after 3 min  (211 DOM elements, 0 process rows rendered, visibility visible)
+      21984 app      RSS   165.3 MB  PSS   100.7 MB  anon RSS    35.5 MB  file RSS   122.0 MB  peak RSS   168.9 MB  CPU   1.08 %
+      21998 network  RSS    47.6 MB  PSS    20.4 MB  anon RSS     7.4 MB  file RSS    40.2 MB  peak RSS    47.6 MB  CPU   0.03 %
+      22009 web      RSS   189.0 MB  PSS   128.3 MB  anon RSS    50.8 MB  file RSS   138.2 MB  peak RSS   197.1 MB  CPU   2.43 %
+    total            RSS   401.8 MB  PSS   249.3 MB  anon RSS    93.7 MB  file RSS   300.4 MB  CPU 3.54 % of one core over 180 s
+

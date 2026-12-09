@@ -4,17 +4,30 @@ use crate::gpu::ProviderStatus;
 use crate::procs::{sort_rows, ProcMonitor, ProcRow, ProcSort};
 use crate::record::{RecordStatus, Recorder, DEFAULT_MAX_BYTES};
 use crate::stats::{history_stats, Stat};
+use crate::throttle::{
+    processes_active, sample_interval, Hidden, ThrottleStatus, Visibility, Wake,
+};
 use crate::{to_csv_full, unix_ms, History, Monitor, MonitorOptions, Sample};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 pub const HISTORY: usize = 3600;
+pub const HISTORY_MIN: usize = 60;
+pub const HISTORY_MAX: usize = 36_000;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HistoryInfo {
+    pub cap: usize,
+    pub len: usize,
+    pub approx_bytes: usize,
+    pub bytes_per_sample: usize,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Info {
@@ -53,6 +66,21 @@ struct Shared {
     record: Mutex<RecState>,
     procs: Mutex<ProcState>,
     info: Mutex<Option<Info>>,
+    history_cap: AtomicUsize,
+    base_ms: AtomicU64,
+    recording: AtomicBool,
+    vis: Visibility,
+    wake: Wake,
+}
+
+impl Shared {
+    fn sample_ms(&self) -> u64 {
+        sample_interval(
+            self.base_ms.load(Ordering::SeqCst),
+            self.vis.background(),
+            self.recording.load(Ordering::SeqCst),
+        )
+    }
 }
 
 struct Worker {
@@ -61,23 +89,11 @@ struct Worker {
 }
 
 impl Worker {
-    fn halt(self) {
-        self.stop.store(true, Ordering::Relaxed);
+    fn halt(self, wake: &Wake) {
+        self.stop.store(true, Ordering::SeqCst);
+        wake.notify();
         let _ = self.handle.join();
     }
-}
-
-fn wait(stop: &AtomicBool, ms: u64) -> bool {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        if stop.load(Ordering::Relaxed) {
-            return false;
-        }
-        std::thread::sleep(
-            Duration::from_millis(25).min(end.saturating_duration_since(Instant::now())),
-        );
-    }
-    !stop.load(Ordering::Relaxed)
 }
 
 pub struct Service {
@@ -150,6 +166,11 @@ impl Service {
                     rows: vec![],
                 }),
                 info: Mutex::new(None),
+                history_cap: AtomicUsize::new(HISTORY),
+                base_ms: AtomicU64::new(1000),
+                recording: AtomicBool::new(false),
+                vis: Visibility::default(),
+                wake: Wake::default(),
             }),
             data,
             sampler: Mutex::new(None),
@@ -164,7 +185,9 @@ impl Service {
     pub fn start(&self, interval_ms: u64, gpu: bool) -> u64 {
         self.stop();
         let interval = interval_ms.clamp(250, 60_000);
-        *self.shared.history.lock().unwrap() = History::new(HISTORY);
+        self.shared.base_ms.store(interval, Ordering::SeqCst);
+        *self.shared.history.lock().unwrap() =
+            History::new(self.shared.history_cap.load(Ordering::SeqCst));
         let stop = Arc::new(AtomicBool::new(false));
         let (flag, shared, data) = (stop.clone(), self.shared.clone(), self.data.clone());
         let handle = std::thread::spawn(move || {
@@ -175,7 +198,12 @@ impl Service {
                 data_dir: data.map(|d| d.display().to_string()),
                 version: env!("CARGO_PKG_VERSION").into(),
             });
-            while wait(&flag, interval) {
+            let mut last = Instant::now();
+            while shared
+                .wake
+                .wait_until(&flag, || last + Duration::from_millis(shared.sample_ms()))
+            {
+                last = Instant::now();
                 let s = m.sample();
                 shared.alerts.lock().unwrap().evaluate(&s);
                 {
@@ -187,6 +215,7 @@ impl Service {
                             st.error = Some(e.to_string());
                             r.last = Some(st);
                             r.rec = None;
+                            shared.recording.store(false, Ordering::SeqCst);
                         }
                     }
                 }
@@ -199,7 +228,7 @@ impl Service {
 
     pub fn stop(&self) {
         if let Some(w) = self.sampler.lock().unwrap().take() {
-            w.halt();
+            w.halt(&self.shared.wake);
         }
     }
 
@@ -248,17 +277,24 @@ impl Service {
         };
         let mut slot = self.procs.lock().unwrap();
         if let Some(w) = slot.take() {
-            w.halt();
+            w.halt(&self.shared.wake);
         }
         if enabled {
             let stop = Arc::new(AtomicBool::new(false));
             let (flag, shared) = (stop.clone(), self.shared.clone());
             let handle = std::thread::spawn(move || {
                 let mut pm = ProcMonitor::new();
-                let mut pause = interval.min(500);
-                while wait(&flag, pause) {
-                    pause = interval;
+                let first = Instant::now() + Duration::from_millis(interval.min(500));
+                let mut last: Option<Instant> = None;
+                while shared.wake.wait_until(&flag, || {
+                    if !processes_active(true, shared.vis.background()) {
+                        Instant::now() + Duration::from_secs(3600)
+                    } else {
+                        last.map_or(first, |l| l + Duration::from_millis(interval))
+                    }
+                }) {
                     let t0 = Instant::now();
+                    last = Some(t0);
                     let mut rows = pm.refresh();
                     sort_rows(&mut rows, ProcSort::Cpu, true);
                     let mut p = shared.procs.lock().unwrap();
@@ -290,6 +326,48 @@ impl Service {
             refresh_ms: p.refresh_ms,
             count,
             rows,
+        }
+    }
+
+    pub fn set_hidden(&self, who: Hidden, hidden: bool) -> ThrottleStatus {
+        self.shared.vis.set(who, hidden);
+        self.shared.wake.notify();
+        self.throttle()
+    }
+
+    pub fn throttle(&self) -> ThrottleStatus {
+        let background = self.shared.vis.background();
+        let enabled = self.shared.procs.lock().unwrap().enabled;
+        ThrottleStatus {
+            background,
+            hidden: self.shared.vis.hidden(),
+            base_ms: self.shared.base_ms.load(Ordering::SeqCst),
+            sample_ms: self.shared.sample_ms(),
+            recording: self.shared.recording.load(Ordering::SeqCst),
+            processes_enabled: enabled,
+            processes_active: processes_active(enabled, background),
+        }
+    }
+
+    pub fn set_history(&self, samples: usize) -> HistoryInfo {
+        let cap = samples.clamp(HISTORY_MIN, HISTORY_MAX);
+        self.shared.history_cap.store(cap, Ordering::SeqCst);
+        self.shared.history.lock().unwrap().set_cap(cap);
+        self.history_info()
+    }
+
+    pub fn history_info(&self) -> HistoryInfo {
+        let h = self.shared.history.lock().unwrap();
+        let approx_bytes = h.approx_bytes();
+        HistoryInfo {
+            cap: h.cap,
+            len: h.samples.len(),
+            approx_bytes,
+            bytes_per_sample: if h.samples.is_empty() {
+                0
+            } else {
+                approx_bytes / h.samples.len()
+            },
         }
     }
 
@@ -343,6 +421,9 @@ impl Service {
         let mut r = self.shared.record.lock().unwrap();
         r.rec = Some(rec);
         r.last = None;
+        drop(r);
+        self.shared.recording.store(true, Ordering::SeqCst);
+        self.shared.wake.notify();
         Ok(st)
     }
 
@@ -354,6 +435,8 @@ impl Service {
             r.last = Some(st);
         }
         drop(r);
+        self.shared.recording.store(false, Ordering::SeqCst);
+        self.shared.wake.notify();
         self.record_status()
     }
 
@@ -408,6 +491,13 @@ impl Service {
                 arg(args, "interval_ms")?
             )),
             "stats" => json!(self.stats(arg(args, "window_ms")?)),
+            "set_hidden" => json!(self.set_hidden(
+                arg(args, "source")?.unwrap_or(Hidden::Page),
+                arg(args, "hidden")?.unwrap_or(false)
+            )),
+            "throttle" => json!(self.throttle()),
+            "set_history" => json!(self.set_history(arg(args, "samples")?.unwrap_or(HISTORY))),
+            "history_info" => json!(self.history_info()),
             "alerts_get" => json!(self.alert_rules()),
             "alerts_set" => json!(self.set_alert_rules(arg(args, "rules")?.unwrap_or_default())?),
             "alert_events" => json!(self.alert_events(arg(args, "since")?.unwrap_or(0))),
@@ -443,5 +533,75 @@ mod tests {
         assert_eq!(days_to_civil(20_796), (2026, 12, 9));
         assert_eq!(file_stamp(1_796_826_645_000), "20261209-143045Z");
         assert_eq!(days_to_civil(-1), (1969, 12, 31));
+    }
+
+    fn wait_for(ms: u64, f: impl Fn() -> bool) -> bool {
+        let end = Instant::now() + Duration::from_millis(ms);
+        while Instant::now() < end {
+            if f() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        f()
+    }
+
+    #[test]
+    fn hidden_window_samples_slower_and_stops_the_process_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let svc = Service::new(Some(dir.path().to_path_buf()));
+        svc.start(250, false);
+        assert!(wait_for(5000, || svc.samples(-1).len() >= 2));
+        let t = svc.set_hidden(Hidden::Page, true);
+        assert!(t.background);
+        assert_eq!(t.sample_ms, crate::throttle::BACKGROUND_MS);
+        std::thread::sleep(Duration::from_millis(300));
+        let n = svc.samples(-1).len();
+        std::thread::sleep(Duration::from_millis(1500));
+        assert!(svc.samples(-1).len() <= n + 1, "sampling did not slow down");
+
+        svc.set_processes(true, Some(500));
+        std::thread::sleep(Duration::from_millis(1200));
+        let p = svc.processes(ProcSort::Cpu, true, Some(1));
+        assert_eq!(p.unix_ms, 0, "process list refreshed while hidden");
+        assert!(!svc.throttle().processes_active);
+
+        svc.record_start(None, None).unwrap();
+        assert_eq!(svc.throttle().sample_ms, 250);
+        let n = svc.samples(-1).len();
+        assert!(wait_for(3000, || svc.samples(-1).len() >= n + 3));
+        svc.record_stop();
+        assert_eq!(svc.throttle().sample_ms, crate::throttle::BACKGROUND_MS);
+
+        let t = svc.set_hidden(Hidden::Page, false);
+        assert!(!t.background && t.processes_active);
+        assert_eq!(t.sample_ms, 250);
+        let n = svc.samples(-1).len();
+        assert!(wait_for(2000, || svc.samples(-1).len() >= n + 2));
+        assert!(wait_for(3000, || svc
+            .processes(ProcSort::Cpu, true, Some(1))
+            .unix_ms
+            > 0));
+        svc.stop();
+        svc.set_processes(false, None);
+    }
+
+    #[test]
+    fn history_size_is_clamped_and_trims_old_samples() {
+        let svc = Service::new(None);
+        assert_eq!(svc.history_info().cap, HISTORY);
+        assert_eq!(svc.set_history(1).cap, HISTORY_MIN);
+        assert_eq!(svc.set_history(usize::MAX).cap, HISTORY_MAX);
+        assert_eq!(
+            svc.dispatch("set_history", &json!({"samples": 600}))
+                .unwrap()["cap"],
+            600
+        );
+        svc.start(250, false);
+        assert!(wait_for(5000, || svc.samples(-1).len() >= 2));
+        let i = svc.history_info();
+        assert_eq!(i.cap, 600);
+        assert!(i.len >= 2 && i.bytes_per_sample > std::mem::size_of::<Sample>());
+        svc.stop();
     }
 }

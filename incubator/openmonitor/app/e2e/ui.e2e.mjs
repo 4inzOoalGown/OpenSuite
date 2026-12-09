@@ -139,6 +139,34 @@ await check('graph visibility is a setting', async () => {
   assert(await page.locator('section[data-chart="net"]').count() === 1, 'network chart shown again');
 });
 
+const bridge = (cmd, args = {}) => page.evaluate(async ([c, a]) => (await (await fetch(`/__bridge/${c}`, { method: 'POST', body: JSON.stringify(a) })).json()).ok, [cmd, args]);
+
+await check('history length is a setting with its memory cost', async () => {
+  await page.click('button[aria-label="Settings"]');
+  await page.selectOption('dialog[open] select[aria-label="History length"]', '600');
+  await page.locator('dialog[open] [data-testid="history-hint"]').filter({ hasText: /10 min\b.*about [\d.]+ (kB|MB)/ }).waitFor({ timeout: 5000 });
+  assert((await bridge('history_info')).cap === 600, 'service history cap');
+  assert(await page.evaluate(() => localStorage.getItem('openmonitor.history')) === '600', 'stored');
+  await page.selectOption('dialog[open] select[aria-label="History length"]', '3600');
+  await page.keyboard.press('Escape');
+  assert((await bridge('history_info')).cap === 3600, 'service history cap restored');
+});
+
+await check('a hidden page stops polling and the service samples slower', async () => {
+  const setVis = (v) => page.evaluate((state) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state }); document.dispatchEvent(new Event('visibilitychange')); }, v);
+  await setVis('hidden');
+  let t;
+  for (let i = 0; i < 50 && !(t = await bridge('throttle')).background; i++) await page.waitForTimeout(100);
+  assert(t.background && t.sample_ms === 5000, JSON.stringify(t));
+  const n = await count();
+  await page.waitForTimeout(2500);
+  assert((await count()) === n, 'samples were polled while hidden');
+  await setVis('visible');
+  for (let i = 0; i < 50 && (t = await bridge('throttle')).background; i++) await page.waitForTimeout(100);
+  assert(!t.background && t.sample_ms === 1000, JSON.stringify(t));
+  await waitCount(n + 2);
+});
+
 await page.selectOption('select[aria-label="Refresh interval"]', '500');
 const burn2 = spawn(process.execPath, ['-e', 'const e=Date.now()+9000; while(Date.now()<e){}']);
 await page.waitForTimeout(4000);

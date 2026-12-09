@@ -13,7 +13,7 @@ if (shots) mkdirSync(shots, { recursive: true });
 const { check, assert, done } = harness();
 
 const dir = mkdtempSync(join(tmpdir(), 'openmonitor-native-'));
-const driver = await startDriver({ env: { OPENMONITOR_DATA: dir } });
+const driver = await startDriver({ port: Number(process.env.WEBDRIVER_PORT ?? 4530), env: { OPENMONITOR_DATA: dir } });
 const s = await openSession(driver, appBin);
 const samples = () => s.exec("return Number((document.querySelector('.ou-statusbar').innerText.match(/([\\d,'’]+) samples/) || [0, '0'])[1].replace(/\\D/g, ''))");
 
@@ -39,6 +39,21 @@ await check('processes view lists real processes', async () => {
   await s.findText('table[aria-label="Processes"] tbody tr:not(.om-spacer)', 'openmonitor', 15000).catch(() => undefined);
   const names = await s.exec("return [...document.querySelectorAll('table[aria-label=\"Processes\"] tbody tr:not(.om-spacer)')].map(e => e.innerText.replace(/\\s+/g, ' '))");
   assert(names.some((n) => /openmonitor/i.test(n)), `own process missing: ${names.slice(0, 15).join(', ')}`);
+});
+
+await check('history size, background throttling and tray reach the service through Tauri IPC', async () => {
+  const invoke = (cmd, args = {}) => s.exec('return window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1])', [cmd, args]);
+  assert((await invoke('set_history', { samples: 600 })).cap === 600, 'history cap');
+  let t = await invoke('set_hidden', { hidden: true });
+  assert(t.background && t.sample_ms === 5000 && !t.processes_active, JSON.stringify(t));
+  t = await invoke('set_hidden', { hidden: false });
+  assert(!t.background && t.sample_ms === 1000, JSON.stringify(t));
+  const on = await invoke('set_tray', { enabled: true, close_to_tray: true, labels: { show: 'Show', hide: 'Hide', quit: 'Quit' } });
+  assert(on.tray ? on.close_to_tray : !!on.error, JSON.stringify(on));
+  console.log(`     tray: ${on.tray ? 'created' : `not available (${on.error})`}`);
+  const off = await invoke('set_tray', { enabled: false, close_to_tray: false });
+  assert(!off.tray && !off.close_to_tray, JSON.stringify(off));
+  assert((await invoke('set_history', { samples: 3600 })).cap === 3600, 'history cap restored');
 });
 
 if (shots && process.env.DISPLAY) screenGrab(join(shots, 'openmonitor-native-linux-xvfb.png'));

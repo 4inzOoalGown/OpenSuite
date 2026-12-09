@@ -398,3 +398,24 @@ fn long_process_names_are_not_cut_at_fifteen_characters() {
         .expect("child listed");
     assert_eq!(row.name, "openmonitor-long-name-check");
 }
+
+#[test]
+fn history_never_grows_past_its_cap() {
+    let mut h = History::new(50);
+    for i in 1..=500 {
+        h.push(fake(i * 1000, None));
+        assert!(h.samples.len() <= 50);
+    }
+    let full = h.approx_bytes();
+    assert!(full >= 50 * std::mem::size_of::<openmonitor_core::Sample>());
+    h.set_cap(10);
+    let at: Vec<u64> = h.samples.iter().map(|s| s.at_ms).collect();
+    assert_eq!(at, (491..=500).map(|i| i * 1000).collect::<Vec<_>>());
+    assert!(h.approx_bytes() < full / 2);
+    h.push(fake(501_000, None));
+    assert_eq!(h.samples.len(), 10);
+    assert_eq!(h.samples.front().unwrap().at_ms, 492_000);
+    h.set_cap(0);
+    assert_eq!(h.cap, 1);
+    assert_eq!(h.samples.len(), 1);
+}

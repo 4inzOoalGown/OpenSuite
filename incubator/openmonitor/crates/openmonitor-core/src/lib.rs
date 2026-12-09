@@ -7,6 +7,7 @@ pub mod record;
 pub mod selfstat;
 pub mod service;
 pub mod stats;
+pub mod throttle;
 
 pub use csv::{csv_row, to_csv, to_csv_full, CsvLayout, CSV_HEADER};
 pub use gpu::GpuReading;
@@ -111,6 +112,41 @@ pub struct Sample {
     pub self_cpu: f32,
     pub self_rss: u64,
     pub sample_ms: f64,
+}
+
+pub(crate) fn avail_heap<T>(a: &Avail<T>, inner: impl Fn(&T) -> usize) -> usize {
+    match a {
+        Avail::Available { value } => inner(value),
+        Avail::Unavailable { code, reason } => code.capacity() + reason.capacity(),
+    }
+}
+
+fn temps_heap(v: &[Temp], cap: usize) -> usize {
+    cap * std::mem::size_of::<Temp>() + v.iter().map(|t| t.label.capacity()).sum::<usize>()
+}
+
+impl Sample {
+    pub fn heap_bytes(&self) -> usize {
+        use std::mem::size_of;
+        self.cores.capacity() * size_of::<f32>()
+            + self.core_mhz.capacity() * size_of::<u64>()
+            + avail_heap(&self.cpu_mhz, |_| 0)
+            + avail_heap(&self.cpu_temp, |t| t.label.capacity())
+            + avail_heap(&self.cpu_power_w, |_| 0)
+            + self.disks.capacity() * size_of::<DiskSample>()
+            + self
+                .disks
+                .iter()
+                .map(|d| d.name.capacity() + d.mount.capacity() + d.fs.capacity())
+                .sum::<usize>()
+            + self.nets.capacity() * size_of::<NetSample>()
+            + self.nets.iter().map(|n| n.name.capacity()).sum::<usize>()
+            + avail_heap(&self.temps, |v| temps_heap(v, v.capacity()))
+            + avail_heap(&self.gpu, |v| {
+                v.capacity() * size_of::<GpuReading>()
+                    + v.iter().map(GpuReading::heap_bytes).sum::<usize>()
+            })
+    }
 }
 
 pub fn rate(bytes: u64, secs: f64) -> f64 {
@@ -318,10 +354,22 @@ impl History {
     }
 
     pub fn push(&mut self, s: Sample) {
-        if self.samples.len() == self.cap {
+        while self.samples.len() >= self.cap {
             self.samples.pop_front();
         }
         self.samples.push_back(s);
+    }
+
+    pub fn set_cap(&mut self, cap: usize) {
+        self.cap = cap.max(1);
+        let extra = self.samples.len().saturating_sub(self.cap);
+        self.samples.drain(..extra);
+        self.samples.shrink_to(self.cap);
+    }
+
+    pub fn approx_bytes(&self) -> usize {
+        self.samples.capacity() * std::mem::size_of::<Sample>()
+            + self.samples.iter().map(Sample::heap_bytes).sum::<usize>()
     }
 
     pub fn since(&self, at_ms: u64) -> Vec<Sample> {

@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, isDesktop, type AlertEvent, type Info, type RecordStatus, type Rule, type Sample } from './api';
+import { api, isDesktop, type AlertEvent, type HistoryInfo, type Info, type RecordStatus, type Rule, type Sample, type TrayState } from './api';
 import { initialLang, translate, type Key, type Lang } from './i18n';
-import { CHARTS, formatCount, formatPct, formatRate, formatSize, formatTemp, formatUnit, METRICS, parseCharts, val, type ChartId } from './model';
+import { appendBounded, CHARTS, formatCount, formatDuration, formatPct, formatRate, formatSize, formatTemp, formatUnit, HISTORY_OPTIONS, METRICS, parseCharts, pollPlan, val, type ChartId } from './model';
 import { MIcon, SLOTS, type T } from './parts';
 import { Icon, Toasts, useSplitter, type Toast } from './ui';
 import { Alerts, Disks, Gpu, Memory, Network, Overview, Processes, Processor, Sensors, Statistics, type Ctx } from './views';
 
-const KEEP = 3600;
 const VIEWS = ['overview', 'cpu', 'memory', 'disks', 'network', 'gpu', 'processes', 'sensors', 'stats', 'alerts'] as const;
 type View = (typeof VIEWS)[number];
 const VIEW_LABEL: Record<View, Key> = { overview: 'overview', cpu: 'cpu', memory: 'memory', disks: 'disks', network: 'network', gpu: 'gpu', processes: 'processes', sensors: 'sensors', stats: 'statistics', alerts: 'alerts' };
@@ -29,10 +28,17 @@ export function App() {
   const [charts, setCharts] = useState(() => parseCharts(localStorage.getItem('openmonitor.charts')));
   const [gpuOn, setGpuOn] = useState(() => localStorage.getItem('openmonitor.gpu') !== 'off');
   const [recMax, setRecMax] = useState(() => stored('openmonitor.recordMb', 50));
+  const [histCap, setHistCap] = useState(() => stored('openmonitor.history', 3600));
+  const [trayOn, setTrayOn] = useState(() => localStorage.getItem('openmonitor.tray') === 'on');
+  const [closeToTray, setCloseToTray] = useState(() => localStorage.getItem('openmonitor.closeToTray') === 'on');
   const [view, setView] = useState<View>(() => (VIEWS as readonly string[]).includes(localStorage.getItem('openmonitor.view') ?? '') ? localStorage.getItem('openmonitor.view') as View : 'overview');
   const t = useCallback<T>((k, v) => translate(lang, k, v), [lang]);
   const locale = lang === 'de' ? 'de-CH' : 'en-GB';
   const [samples, setSamples] = useState<Sample[]>([]);
+  const [count, setCount] = useState(0);
+  const [histInfo, setHistInfo] = useState<HistoryInfo | null>(null);
+  const [tray, setTray] = useState<TrayState | null>(null);
+  const [hidden, setHidden] = useState(() => document.visibilityState === 'hidden');
   const [info, setInfo] = useState<Info | null>(null);
   const [paused, setPaused] = useState(false);
   const [settings, setSettings] = useState(false);
@@ -45,6 +51,11 @@ export function App() {
   const last = useRef(-1);
   const lastSeq = useRef(0);
   const viewRef = useRef(view);
+  const gen = useRef(0);
+  const capRef = useRef(histCap);
+  const own = useRef({ cpu: 0, ms: 0, n: 0 });
+  const trayRef = useRef<TrayState | null>(null);
+  const plan = pollPlan(hidden, paused, interval);
 
   const toast = useCallback((x: Omit<Toast, 'id'>) => {
     const id = Date.now() + Math.random();
@@ -75,22 +86,60 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    const on = () => setHidden(document.visibilityState === 'hidden');
+    document.addEventListener('visibilitychange', on);
+    return () => document.removeEventListener('visibilitychange', on);
+  }, []);
+  useEffect(() => { void api.setHidden(hidden).catch(() => undefined); }, [hidden]);
+
+  useEffect(() => {
+    localStorage.setItem('openmonitor.history', String(histCap));
+    capRef.current = histCap;
+    setCount((n) => Math.min(n, histCap));
+    void api.setHistory(histCap).then(setHistInfo, () => undefined);
+  }, [histCap]);
+  useEffect(() => { if (settings) void api.historyInfo().then(setHistInfo, () => undefined); }, [settings]);
+
+  useEffect(() => {
+    localStorage.setItem('openmonitor.tray', trayOn ? 'on' : 'off');
+    localStorage.setItem('openmonitor.closeToTray', closeToTray ? 'on' : 'off');
+    if (!isDesktop() || (!trayOn && !trayRef.current?.tray)) return;
+    api.setTray(trayOn, closeToTray, { show: t('trayShow'), hide: t('trayHide'), quit: t('trayQuit') }).then((st) => {
+      trayRef.current = st;
+      setTray(st);
+      if (st.error) toast({ kind: 'error', title: t('trayError', { reason: st.error }) });
+    }, fail);
+  }, [trayOn, closeToTray, lang]);
+
+  useEffect(() => {
     if (paused) { void api.stop(); return; }
     localStorage.setItem('openmonitor.interval', String(interval));
     let alive = true;
+    gen.current++;
     last.current = -1;
+    own.current = { cpu: 0, ms: 0, n: 0 };
     setSamples([]);
+    setCount(0);
     void api.start(interval, gpuOn).then(() => api.info()).then((i) => { if (alive) setInfo(i); }).catch(fail);
+    return () => { alive = false; };
+  }, [interval, paused, gpuOn]);
+
+  useEffect(() => {
+    if (plan.samplesMs === null) return;
+    let alive = true;
     const id = setInterval(async () => {
+      const g = gen.current;
       try {
         const fresh = await api.samples(last.current);
-        if (!alive || !fresh.length) return;
+        if (!alive || g !== gen.current || !fresh.length) return;
         last.current = fresh[fresh.length - 1].at_ms;
-        setSamples((l) => [...l, ...fresh].slice(-KEEP));
+        for (const x of fresh) { own.current.cpu += x.self_cpu; own.current.ms += x.sample_ms; own.current.n++; }
+        setCount((n) => Math.min(n + fresh.length, capRef.current));
+        setSamples((l) => appendBounded(l, fresh, SLOTS));
       } catch { return; }
-    }, Math.min(interval, 500));
+    }, plan.samplesMs);
     return () => { alive = false; clearInterval(id); };
-  }, [interval, paused, gpuOn]);
+  }, [plan.samplesMs]);
 
   useEffect(() => {
     const id = setInterval(async () => {
@@ -104,9 +153,9 @@ export function App() {
         const unit = METRICS[e.metric].unit;
         toast({ kind: 'warn', title: t('alert'), text: t('alertText', { metric: t(`metric.${e.metric}` as Key) + (e.subject ? ` (${e.subject})` : ''), value: formatUnit(e.value, unit, locale), cond: METRICS[e.metric].below ? t('below') : t('above'), threshold: formatUnit(e.threshold, unit, locale) }) });
       } catch { return; }
-    }, 1000);
+    }, plan.alertsMs);
     return () => clearInterval(id);
-  }, [t, locale, toast]);
+  }, [t, locale, toast, plan.alertsMs]);
 
   useEffect(() => {
     if (!rec?.active) return;
@@ -158,7 +207,7 @@ export function App() {
   };
 
   const cur = samples[samples.length - 1];
-  const mean = (f: (s: Sample) => number) => (samples.length ? samples.reduce((n, s) => n + f(s), 0) / samples.length : 0);
+  const mean = (k: 'cpu' | 'ms') => (own.current.n ? own.current[k] / own.current.n : 0);
   const ctx: Ctx | null = cur ? { t, locale, samples, cur, info } : null;
   const dir = info?.data_dir ?? '–';
 
@@ -176,7 +225,7 @@ export function App() {
   };
 
   const body = () => {
-    if (view === 'processes') return <Processes t={t} locale={locale} onError={fail} />;
+    if (view === 'processes') return <Processes t={t} locale={locale} onError={fail} active={plan.processesMs !== null} />;
     if (view === 'alerts') return <div className="om-view"><Alerts t={t} locale={locale} rules={rules} setRules={setRules} events={events} clear={clearEvents} dir={dir} /></div>;
     if (!ctx) return <div className="ou-empty"><span className="ou-spinner" /><span>{paused ? t('paused') : t('waiting')}</span></div>;
     const inner = {
@@ -227,12 +276,12 @@ export function App() {
         </main>
       </div>
       <footer className="ou-statusbar">
-        <span>{paused ? t('paused') : t('samples', { n: samples.length.toLocaleString(locale) })}</span>
+        <span>{paused ? t('paused') : t('samples', { n: count.toLocaleString(locale) })}</span>
         <span>{t('history', { s: Math.round((Math.min(samples.length, SLOTS) * interval) / 1000) })}</span>
         {rec?.active && <span className="om-recstat" title={rec.file}><i className="om-recdot" />{t('recording', { file: fileName(rec.file), size: formatSize(rec.total_bytes, locale) })}</span>}
         {events.length > 0 && <button className="om-statbtn" onClick={() => setView('alerts')}><Icon name="alert" />{t('events')}: {formatCount(events.length, locale)}</button>}
         <span className="ou-grow" />
-        {cur && <span className="om-overhead">{t('overhead', { cpu: formatPct(mean((s) => s.self_cpu), locale), ms: mean((s) => s.sample_ms).toLocaleString(locale, { maximumFractionDigits: 2 }), mb: (cur.self_rss / 1e6).toLocaleString(locale, { maximumFractionDigits: 1 }) })}</span>}
+        {cur && <span className="om-overhead">{t('overhead', { cpu: formatPct(mean('cpu'), locale), ms: mean('ms').toLocaleString(locale, { maximumFractionDigits: 2 }), mb: (cur.self_rss / 1e6).toLocaleString(locale, { maximumFractionDigits: 1 }) })}</span>}
       </footer>
       {settings && (
         <dialog className="ou-dialog om-settings" ref={(d) => { if (d && !d.open) d.showModal(); }} onClose={() => setSettings(false)} aria-labelledby="set-title">
@@ -249,6 +298,16 @@ export function App() {
             </fieldset>
             <label className="ou-check om-setcheck"><input type="checkbox" checked={gpuOn} onChange={(e) => setGpuOn(e.target.checked)} />{t('gpuMonitoring')}</label>
             <div className="ou-setting"><div>{t('recordMax')}</div><select className="ou-select" aria-label={t('recordMax')} value={recMax} onChange={(e) => setRecMax(Number(e.target.value))}>{[10, 50, 100, 500].map((n) => <option key={n} value={n}>{n} MB</option>)}</select></div>
+            <div className="ou-setting"><div>{t('historyLen')}</div><select className="ou-select" aria-label={t('historyLen')} value={histCap} onChange={(e) => setHistCap(Number(e.target.value))}>{HISTORY_OPTIONS.map((n) => <option key={n} value={n}>{t('historySamples', { n: formatCount(n, locale) })}</option>)}</select></div>
+            <p className="om-note" data-testid="history-hint">{t('historyHint', { time: formatDuration(histCap * interval, locale), size: histInfo?.bytes_per_sample ? formatSize(histInfo.bytes_per_sample * histCap, locale) : '–', keep: SLOTS })}</p>
+            {isDesktop() && (
+              <fieldset className="om-fieldset">
+                <legend>{t('trayTitle')}</legend>
+                <label className="ou-check"><input type="checkbox" checked={trayOn} onChange={(e) => setTrayOn(e.target.checked)} />{t('tray')}</label>
+                <label className="ou-check"><input type="checkbox" checked={closeToTray} disabled={!trayOn} onChange={(e) => setCloseToTray(e.target.checked)} />{t('closeToTray')}</label>
+                {tray?.error && <p className="om-note">{t('trayError', { reason: tray.error })}</p>}
+              </fieldset>
+            )}
             <p className="om-note">{t('recordHint', { dir: info?.data_dir ? `${info.data_dir}${info.data_dir.includes('\\') ? '\\' : '/'}recordings` : '–' })}</p>
           </div>
           <footer><button className="ou-btn ou-primary" autoFocus onClick={() => setSettings(false)}>OK</button></footer>

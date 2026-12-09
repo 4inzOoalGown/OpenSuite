@@ -271,7 +271,7 @@ export function Gpu({ c }: { c: Ctx }) {
 
 const ROW = 28;
 
-export function Processes({ t, locale, onError }: { t: T; locale: string; onError: (e: unknown) => void }) {
+export function Processes({ t, locale, onError, active = true }: { t: T; locale: string; onError: (e: unknown) => void; active?: boolean }) {
   const [sort, setSort] = useState<ProcSort>('cpu');
   const [desc, setDesc] = useState(true);
   const [every, setEvery] = useState(() => Number(localStorage.getItem('openmonitor.procInterval')) || 2000);
@@ -289,12 +289,13 @@ export function Processes({ t, locale, onError }: { t: T; locale: string; onErro
   }, [every]);
 
   useEffect(() => {
+    if (!active) return;
     let alive = true;
     const load = () => api.processes(sort, desc).then((s) => { if (alive) setSnap(s); }, () => undefined);
     void load();
     const id = setInterval(load, 1000);
     return () => { alive = false; clearInterval(id); };
-  }, [sort, desc]);
+  }, [sort, desc, active]);
 
   useEffect(() => {
     const el = box.current;

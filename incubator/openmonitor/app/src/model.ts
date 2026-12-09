@@ -68,6 +68,11 @@ export function formatTime(ms: number, locale: string): string {
   return new Date(ms).toLocaleString(locale, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
+export function formatDuration(ms: number, locale: string): string {
+  if (ms < 3_600_000) return `${nf(ms / 60_000, locale, ms % 60_000 ? 1 : 0)} min`;
+  return `${nf(ms / 3_600_000, locale, ms % 3_600_000 ? 1 : 0)} h`;
+}
+
 export function formatUnit(v: number, unit: string, locale: string): string {
   switch (unit) {
     case '%': return formatPct(v, locale);
@@ -107,4 +112,21 @@ export type ChartId = (typeof CHARTS)[number];
 export function parseCharts(s: string | null): Set<ChartId> {
   if (s === null) return new Set(CHARTS);
   return new Set(s.split(',').filter((x): x is ChartId => (CHARTS as readonly string[]).includes(x)));
+}
+
+export function appendBounded<T>(list: T[], fresh: T[], max: number): T[] {
+  if (!fresh.length) return list;
+  const keep = Math.max(0, max - fresh.length);
+  const head = keep === 0 ? [] : list.slice(-keep);
+  return head.concat(fresh.length > max ? fresh.slice(-max) : fresh);
+}
+
+export const HISTORY_OPTIONS = [600, 1800, 3600, 7200, 14400] as const;
+export const BACKGROUND_MS = 5000;
+
+export interface PollPlan { samplesMs: number | null; alertsMs: number; processesMs: number | null }
+
+export function pollPlan(hidden: boolean, paused: boolean, interval: number): PollPlan {
+  if (hidden) return { samplesMs: null, alertsMs: BACKGROUND_MS, processesMs: null };
+  return { samplesMs: paused ? null : Math.min(interval, 500), alertsMs: 1000, processesMs: 1000 };
 }

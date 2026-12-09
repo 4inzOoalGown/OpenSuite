@@ -5,7 +5,7 @@ use openmonitor_core::procs::ProcMonitor;
 use openmonitor_core::record::{Recorder, DEFAULT_MAX_BYTES};
 use openmonitor_core::selfstat::{cpu_time_ns, current_rss, peak_rss, percentile};
 use openmonitor_core::service::Service;
-use openmonitor_core::{Avail, CsvLayout, Monitor, MonitorOptions};
+use openmonitor_core::{Avail, CsvLayout, History, Monitor, MonitorOptions, Sample};
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
@@ -56,6 +56,14 @@ enum Cmd {
         /// Parts to measure: core, processes, gpu
         #[arg(long, value_delimiter = ',', default_value = "core,processes,gpu")]
         parts: Vec<String>,
+    },
+    /// Measure the memory cost of the sample history
+    History {
+        /// History sizes in samples
+        #[arg(long, value_delimiter = ',', default_value = "600,3600,14400")]
+        samples: Vec<usize>,
+        #[arg(long, hide = true)]
+        child: bool,
     },
     /// Show processor, graphics and sensor information
     Info,
@@ -198,6 +206,50 @@ fn bench(seconds: u64, intervals: &[u64], parts: &[String]) -> anyhow::Result<()
     Ok(())
 }
 
+fn fill(s: &Sample, n: usize) -> (usize, f64) {
+    let before = current_rss().unwrap_or(0);
+    let mut h = History::new(n);
+    for _ in 0..n {
+        h.push(s.clone());
+    }
+    let grown = current_rss().unwrap_or(0).saturating_sub(before);
+    (h.approx_bytes(), grown as f64 / 1e6)
+}
+
+fn history_cost(sizes: &[usize], child: bool) -> anyhow::Result<()> {
+    let mut m = Monitor::new();
+    std::thread::sleep(Duration::from_millis(300));
+    let s = m.sample();
+    if child {
+        let (est, grown) = fill(&s, sizes.first().copied().unwrap_or(0));
+        println!("{est} {grown}");
+        return Ok(());
+    }
+    println!(
+        "one sample on this system: {} bytes struct + {} bytes heap (estimate), {} bytes as JSON for the UI",
+        std::mem::size_of::<Sample>(),
+        s.heap_bytes(),
+        serde_json::to_string(&s)?.len()
+    );
+    println!(
+        "{:>8} {:>14} {:>15}",
+        "samples", "estimate MB", "RSS growth MB"
+    );
+    let exe = std::env::current_exe()?;
+    for &n in sizes {
+        let out = std::process::Command::new(&exe)
+            .args(["history", "--child", "--samples", &n.to_string()])
+            .output()?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        let mut f = text.split_whitespace();
+        let est: f64 = f.next().context("no estimate")?.parse()?;
+        let grown: f64 = f.next().context("no RSS")?.parse()?;
+        println!("{:>8} {:>14.2} {:>15.2}", n, est / 1e6, grown);
+    }
+    println!("rows are clones of one real sample, each filled in a new process; RSS growth includes allocator overhead");
+    Ok(())
+}
+
 fn serve(svc: &Service) -> anyhow::Result<()> {
     let stdin = std::io::stdin();
     let mut out = std::io::stdout().lock();
@@ -235,6 +287,7 @@ fn main() -> anyhow::Result<()> {
             intervals,
             parts,
         }) => return bench(*seconds, intervals, parts),
+        Some(Cmd::History { samples, child }) => return history_cost(samples, *child),
         Some(Cmd::Serve) => return serve(&Service::new(cli.data.clone())),
         Some(Cmd::Ipc { cmd, args }) => {
             let args: Value = serde_json::from_str(args).context("ipc arguments must be JSON")?;

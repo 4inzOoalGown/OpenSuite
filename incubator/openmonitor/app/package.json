@@ -11,7 +11,8 @@
     "tauri": "tauri",
     "e2e": "node e2e/ui.e2e.mjs",
     "perf": "node e2e/perf.mjs",
-    "desktop-memory": "node e2e/desktop-memory.mjs"
+    "desktop-memory": "node e2e/desktop-memory.mjs",
+    "measure": "node ../tools/measure.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",

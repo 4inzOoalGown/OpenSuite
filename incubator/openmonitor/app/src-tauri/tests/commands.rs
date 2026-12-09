@@ -132,3 +132,35 @@ fn alerts_processes_recording_and_export() {
         json!([])
     );
 }
+
+#[test]
+fn history_size_hidden_window_and_tray_settings() {
+    let (_app, w) = app(Ctx::default());
+    let h = call(&w, "set_history", json!({"samples": 600})).unwrap();
+    assert_eq!(h["cap"], 600);
+    assert_eq!(
+        call(&w, "set_history", json!({"samples": 5})).unwrap()["cap"],
+        60
+    );
+    assert_eq!(call(&w, "history_info", json!({})).unwrap()["cap"], 60);
+    call(&w, "start", json!({"interval_ms": 1000, "gpu": false})).unwrap();
+    let t = call(&w, "set_hidden", json!({"hidden": true})).unwrap();
+    assert_eq!(t["background"], true);
+    assert_eq!(t["sample_ms"], 5000);
+    assert_eq!(t["hidden"], json!(["page"]));
+    let t = call(&w, "set_hidden", json!({"hidden": false})).unwrap();
+    assert_eq!(t["background"], false);
+    assert_eq!(t["sample_ms"], 1000);
+    assert_eq!(call(&w, "throttle", json!({})).unwrap(), t);
+    let tray = call(
+        &w,
+        "set_tray",
+        json!({"enabled": false, "close_to_tray": true}),
+    )
+    .unwrap();
+    assert_eq!(
+        tray,
+        json!({"tray": false, "close_to_tray": false, "error": null})
+    );
+    call(&w, "stop", json!({})).unwrap();
+}

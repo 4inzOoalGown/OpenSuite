@@ -44,6 +44,21 @@ impl GpuReading {
             fan_pct: un(),
         }
     }
+
+    pub fn heap_bytes(&self) -> usize {
+        use crate::avail_heap as h;
+        self.id.capacity()
+            + self.name.capacity()
+            + self.vendor.capacity()
+            + self.source.capacity()
+            + h(&self.util, |_| 0)
+            + h(&self.temp_c, |_| 0)
+            + h(&self.vram_used, |_| 0)
+            + h(&self.vram_total, |_| 0)
+            + h(&self.clock_mhz, |_| 0)
+            + h(&self.power_w, |_| 0)
+            + h(&self.fan_pct, |_| 0)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

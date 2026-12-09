@@ -19,14 +19,14 @@ Shows processor, memory, disk, network, graphics and temperature readings as liv
     - These counters are readable by normal users.
     - Temperature, clock, power and fan are unavailable there with a reason.
 - **Processes:** PID, name, processor share (of the whole processor), resident memory, and disk read and write rates. The table is sortable and filterable, and only visible rows are rendered.
-  - The list is read on a separate thread at its own rate (1, 2, 5 or 10 s), and only while the Processes view is open.
+  - The list is read on a separate thread at its own rate (1, 2, 5 or 10 s), and only while the Processes view is open and the window is visible.
   - On Linux, the disk rates of other users' processes are shown as "–", because `/proc/<pid>/io` is not readable for them.
-- **Alerts:** rules are kept and checked in the core on every sample, also while the window is hidden.
+- **Alerts:** rules are kept and checked in the core on every sample, also while the window is hidden (then every 5 s, see "Memory and background use").
   - Each rule has a measurement (processor load, memory load, swap, any temperature sensor, processor temperature, free disk space, graphics load, graphics temperature), a threshold and a minimum duration.
   - A rule fires once when its condition has held for the duration, and re-arms when the condition clears.
   - Triggered alerts are listed in the app with time, measurement, sensor or device, value and threshold. They also appear as in-app notices. There are no operating-system notifications.
   - Rules are saved as `alerts.json` in the app data folder.
-- **Statistics:** minimum, average, maximum and current value per measurement over the last 2 minutes, the last 10 minutes or the whole history of 3,600 samples. The Temperatures view shows the same figures per sensor.
+- **Statistics:** minimum, average, maximum and current value per measurement over the last 2 minutes, the last 10 minutes or the whole history (3,600 samples by default; see "Memory and background use"). The Temperatures view shows the same figures per sensor.
 - **Recording:** Record or Stop recording in the toolbar, or `--record <file>` in the CLI.
   - Samples are written to a CSV file in `<app data>/recordings/`. A new numbered file (`name-2.csv`, `name-3.csv`, …) starts when the size limit is reached (10, 50, 100 or 500 MB; default 50 MB).
   - An existing file is never overwritten, and each row is written as soon as it is sampled.
@@ -36,6 +36,27 @@ Shows processor, memory, disk, network, graphics and temperature readings as liv
 - **Rights:** no kernel drivers, no services, no elevated rights.
 
 Unavailable values are shown as unavailable with a translated reason; nothing is estimated. Examples: processor power on Windows (it needs a kernel driver), RAPL when the counters are readable only by root (the default since Linux 5.10), temperatures in most virtual machines, and Intel GPU load.
+
+## Memory and background use
+
+- **History length** (Settings): 600, 1,800, 3,600 (default), 7,200 or 14,400 samples. The service clamps it to 60–36,000. The history lives in the app process (Rust); statistics, CSV export and the CPU, memory and other charts read from it. Lowering it drops the oldest samples at once. The settings dialog shows the time it covers at the current interval and its estimated memory (bytes per sample of the current history × length).
+- **The window keeps only the last 120 samples** (what the charts draw). Before, the web view kept up to 3,600 parsed samples as JavaScript objects, which grew the web process for the first hour.
+- **Hidden or minimised window:** when the page is hidden (WebKitGTK and WebView2 report `document.visibilityState`), the window is minimised, or it was hidden from the tray:
+  - the service samples every 5 s instead of the chosen interval, unless a recording is running (then the interval is kept, so the CSV keeps its rate);
+  - the process list is not read at all, and the web view stops asking for samples and processes; alert events are fetched every 5 s;
+  - on return, the process list is read at once and the missed samples are fetched.
+  The worker threads now sleep on a condition variable instead of waking every 25 ms.
+- **Tray icon** (Settings → System tray, off by default): Show OpenMonitor, Hide window, Quit OpenMonitor; a left click on the icon shows the window on Windows (not verified). "Closing the window keeps OpenMonitor running in the tray" is off by default and only takes effect while the tray icon exists. On Linux the icon needs `libayatana-appindicator3` (or `libappindicator3`) and a desktop with a StatusNotifier host; if the library is missing, the setting reports this instead of crashing.
+- **Linux web view:** OpenMonitor sets `WEBKIT_DISABLE_COMPOSITING_MODE=1` for WebKitGTK unless it is already set or `OPENMONITOR_WEBKIT_COMPOSITING=1` is set. With accelerated compositing on a machine without a usable GPU (this VM), WebKitGTK loads Mesa llvmpipe and LLVM into the web process; that was the largest part of the 563 MB. The UI has no animations that need compositing. On a desktop with a real GPU the effect has not been measured.
+
+Memory cost of the history (`openmonitor history`, on this VM: 4 logical cores, no GPU, no temperature sensors). A machine with more cores, disks, interfaces or GPUs has larger samples:
+
+    one sample on this system: 448 bytes struct + 1149 bytes heap (estimate), 1661 bytes as JSON for the UI
+     samples    estimate MB   RSS growth MB
+         600           1.05            1.13
+        3600           5.40            6.94
+       14400          21.58           27.85
+    rows are clones of one real sample, each filled in a new process; RSS growth includes allocator overhead
 
 ## Not done or not verified
 
@@ -47,7 +68,8 @@ Unavailable values are shown as unavailable with a translated reason; nothing is
   The NVML and PDH/DXGI code is compile-checked for Windows (`cargo check --target x86_64-pc-windows-msvc`) but has not run on Windows.
 - RAPL power was tested only on a fixture directory. This VM exposes no `/sys/class/powercap`.
 - No operating-system notifications. The process list has no per-process details or kill action.
-- Windows and macOS have not been measured.
+- Windows and macOS have not been measured. WebView2 on Windows has its own process model and memory behaviour; none of the desktop numbers below apply to it, and the WebKitGTK compositing switch does not exist there.
+- The tray icon was created under Xvfb without a StatusNotifier host, so it was not seen or clicked; the menu actions are not covered by an automated test.
 
 ## CSV format
 
@@ -92,7 +114,8 @@ cargo build -p openmonitor-cli                       # the e2e test drives this 
 cd app && npm ci && npm run typecheck && npm test && npm run build && node e2e/ui.e2e.mjs
 SHOTS=../docs/screenshots node e2e/ui.e2e.mjs        # browser screenshots of the UI
 npm run perf                                         # rendering cost in Chromium (release CLI)
-npx tauri build --no-bundle && npm run desktop-memory   # desktop app memory under Xvfb (Linux)
+npx tauri build --no-bundle && node ../tools/measure.mjs   # desktop app memory and CPU under Xvfb (Linux, about 25 min)
+../target/release/openmonitor history                 # memory cost of the sample history
 ```
 
 The screenshots in `docs/screenshots/` are browser screenshots of the UI (Chromium, served by Vite, with data from the real CLI), not of the desktop window:
@@ -161,31 +184,48 @@ Headless Chromium 158 with software rendering, 1920×1080, 1 s interval, 60 s pe
       long tasks over 50 ms             0 (0 ms total)
       JS heap used at end               13.8 MB, DOM nodes 708
 
-### Desktop application (`npm run desktop-memory`, release build)
+### Desktop application before and after (`tools/measure.mjs`, release build)
 
-This measures the complete Tauri app (`openmonitor-app`, 7.4 MB binary): the WebKitGTK web and network processes plus the app process, which also does the sampling. It is measured separately from the CLI. Setup:
+A user reported about 563 MB. `tools/measure.mjs` (Linux only) starts the release app under Xvfb through tauri-driver/WebKitWebDriver (port 4530, override with `WEBDRIVER_PORT`) and reads the app process and its WebKit network and web processes separately: `VmRSS`, `RssAnon`, `RssFile` and `VmHWM` from `/proc/<pid>/status`, `Pss` from `/proc/<pid>/smaps_rollup`, and CPU as `utime+stime` from `/proc/<pid>/stat` over each interval. Each scenario uses a new process and new empty XDG folders. Points are taken when the UI first shows a sample ("at start"), then 1, 5 and 10 minutes later, then after 120 s with the window unmapped through python-xlib (there is no window manager to minimise it). Startup is the time from the process start time in `/proc/<pid>/stat` to the first sample shown in the status bar, polled every 50 ms through WebDriver, so it includes WebDriver latency.
 
-- Xvfb at 1920×1080 with no window manager and no GPU, so WebKitGTK renders in software;
-- default settings: Overview, 1 s interval;
-- 60 s with the window shown, then 60 s with the window hidden.
+    cd incubator/openmonitor
+    python3 -m pip install python-xlib            # for the hidden-window phase; PYTHON=<python with it>
+    OPENMONITOR_APP=target/release/openmonitor-app node tools/measure.mjs > out.txt
+    # MEASURE_AT=1,5,10  MEASURE_HIDDEN=120  MEASURE_VIEWS=overview,processes  MEASURE_ENV=KEY=VALUE,...
 
-The window is hidden by unmapping it through python-xlib, because there is no window manager to minimise it.
+Environment for all three runs: the same cloud VM (4 vCPU Intel Xeon at 2.30 GHz, 16.9 GB RAM, Linux 6.18, Ubuntu 24.04.5), WebKitGTK 2.52.6, Xvfb 1920×1080×24 without GPU or window manager, default settings (1 s interval, 3,600-sample history), the same script. Other agents were building on the same VM; the 1-minute load average before each scenario is in the raw files (4.29 and 0.05 for the first baseline, 1.16 and 0.10 for the new build, 0.57 and 0.17 for the second baseline). Memory is not sensitive to that load; CPU figures are. Raw output, unedited:
 
-RSS counts shared libraries once per process; PSS divides them. Unedited output:
+- `docs/measurements/before-raw.txt`: build of the unchanged code, 16:37 UTC;
+- `docs/measurements/after-raw.txt`: this version, 19:23 UTC;
+- `docs/measurements/before-rerun-raw.txt`: the same unchanged build again, 19:47 UTC, right after the new build, to check that the baseline repeats.
 
-    desktop app /home/user/opensuite/incubator/openmonitor/target/release/openmonitor-app
-    Xvfb 1920x1080, no window manager, default settings (overview, 1 s interval)
-    window shown, 60 s
-        26583 openmonitor-app  RSS   155.7 MB  PSS    85.7 MB
-        26597 WebKitNetworkPr  RSS    47.3 MB  PSS    20.6 MB
-        26627 WebKitWebProces  RSS   360.5 MB  PSS   292.3 MB
-      total                    RSS   563.5 MB  PSS   398.6 MB
-      CPU of these processes   7.20 % of one core (100 Hz clock ticks)
-    window hidden (unmapped through Xlib), 60 s
-        26583 openmonitor-app  RSS   152.1 MB  PSS    84.0 MB
-        26597 WebKitNetworkPr  RSS    47.3 MB  PSS    20.7 MB
-        26627 WebKitWebProces  RSS   366.7 MB  PSS   300.4 MB
-      total                    RSS   566.0 MB  PSS   405.1 MB
-      CPU of these processes   1.42 % of one core (100 Hz clock ticks)
+Totals of the three processes (app + WebKit network + WebKit web), RSS / PSS in MB, CPU in % of one core over the interval before the point:
 
-Most of the desktop app's memory and processor time is the WebKitGTK web view with software rendering, not the sampling: the CLI stays near 4 MB. A Windows build with WebView2 on real hardware has not been measured.
+| Overview view | before | before, again | after |
+|---|---|---|---|
+| startup to first sample | 3.26 s | 2.79 s | 2.75 s |
+| at start | 556.5 / 382.5 | 554.5 / 383.1 | 383.7 / 236.4 |
+| after 1 min | 609.5 / 435.1, 16.96 % | 607.1 / 435.3, 17.59 % | 403.0 / 253.4, 3.72 % |
+| after 5 min | 657.5 / 487.2, 7.91 % | 654.8 / 483.0, 8.38 % | 401.4 / 251.8, 3.35 % |
+| after 10 min | 651.6 / 484.3, 8.02 % | 645.3 / 473.5, 8.24 % | 401.6 / 252.0, 3.32 % |
+| hidden 120 s | 627.5 / 464.2, 1.53 % | 625.7 / 457.8, 1.48 % | 396.9 / 247.1, 0.18 % |
+
+| Processes view | before | before, again | after |
+|---|---|---|---|
+| startup to first sample | 3.25 s | 2.88 s | 2.74 s |
+| at start | 593.3 / 421.7 | 596.0 / 424.4 | 398.0 / 248.4 |
+| after 1 min | 608.0 / 436.2, 8.90 % | 648.6 / 476.7, 18.68 % | 417.0 / 264.6, 5.50 % |
+| after 5 min | 668.7 / 496.8, 8.15 % | 702.8 / 530.9, 9.60 % | 483.3 / 333.3, 4.56 % |
+| after 10 min | 706.5 / 534.6, 7.61 % | 707.8 / 535.9, 9.33 % | 505.8 / 355.7, 4.55 % |
+| hidden 120 s | 684.8 / 516.9, 1.62 % | 700.4 / 528.6, 1.82 % | 502.0 / 352.0, 0.09 % |
+
+What the numbers show:
+
+- The WebKit web process was the bulk: 338.6 MB RSS at start and 437.0 MB after 10 minutes on the Overview (first baseline), against 173.4 MB and 185.8 MB after. A 3-minute test with only `WEBKIT_DISABLE_COMPOSITING_MODE=1` set on the unchanged build gave 191.9 MB instead of 433.9 MB for the web process (3 minutes each, Overview only, raw output in `docs/measurements/compositing-experiment-raw.txt`; indicative only, because a build was running at the same time, which also explains the 21 s startup of its first run). `MALLOC_ARENA_MAX=2` made no clear difference (420.8 MB) and is not used. With compositing the web process had `libLLVM` (57.6 MB resident) and Mesa `libgallium` mapped, that is, software OpenGL.
+- In the baseline the web process grew by about 100 MB in the first 10 minutes in both views. On the Overview this growth is gone (anon RSS 37.5 → 47.7 MB); the window now keeps 120 samples instead of 3,600.
+- In the Processes view the web process still grows: anon RSS 43.5 → 146.9 MB in 10 minutes in the new build, more slowly in the second half. In headless Chromium the JavaScript heap of the same view after a forced garbage collection grew only from 4.71 to 5.21 MB in 2 minutes, so the growth is most likely WebKit/JavaScriptCore keeping freed memory, not data the UI holds. Not solved; not measured beyond 10 minutes.
+- The app process (Tauri, GTK and the sampler) stays at about 163–172 MB RSS, most of it shared libraries (file RSS about 120 MB); the sample history is a few MB of it (table above).
+- Hidden: the baseline went on reading the process list and sampling every second. Now the app process used 0.12 % (Overview) and 0.04 % (Processes) of one core while hidden.
+- `npm run desktop-memory` (`app/e2e/desktop-memory.mjs`) is the older 60 s measurement that gave the reported 563 MB; it is kept but superseded.
+
+WebView2 on Windows is a different engine with a different process model. None of these numbers apply to it, and Windows memory was not measured.

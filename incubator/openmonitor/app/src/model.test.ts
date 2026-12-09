@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHARTS, formatMHz, formatRate, formatSize, formatTime, formatUnit, nextRuleId, niceMax, parseCharts, path, val, visibleRange } from './model';
+import { appendBounded, BACKGROUND_MS, CHARTS, formatMHz, formatRate, formatSize, formatTime, formatUnit, HISTORY_OPTIONS, nextRuleId, niceMax, parseCharts, path, pollPlan, val, visibleRange } from './model';
 
 describe('model', () => {
   it('rounds axis maxima up', () => {
@@ -43,5 +43,31 @@ describe('model', () => {
     expect(nextRuleId([])).toBe(1);
     expect(val({ state: 'available', value: 3 })).toBe(3);
     expect(val({ state: 'unavailable', code: 'x', reason: 'y' })).toBeNull();
+  });
+});
+
+describe('bounded buffers and background polling', () => {
+  it('keeps at most the newest samples', () => {
+    let l: number[] = [];
+    for (let i = 0; i < 1000; i++) {
+      l = appendBounded(l, [i, i + 0.5], 120);
+      expect(l.length).toBeLessThanOrEqual(120);
+    }
+    expect(l[0]).toBe(940);
+    expect(l[119]).toBe(999.5);
+    expect(appendBounded([1, 2], [], 120)).toEqual([1, 2]);
+    expect(appendBounded([1, 2], [3, 4, 5, 6], 3)).toEqual([4, 5, 6]);
+    expect(appendBounded([1, 2, 3], [4], 3)).toEqual([2, 3, 4]);
+  });
+  it('stops sample and process polling while hidden and slows alert polling', () => {
+    expect(pollPlan(false, false, 1000)).toEqual({ samplesMs: 500, alertsMs: 1000, processesMs: 1000 });
+    expect(pollPlan(false, false, 250).samplesMs).toBe(250);
+    expect(pollPlan(false, true, 1000).samplesMs).toBeNull();
+    expect(pollPlan(true, false, 1000)).toEqual({ samplesMs: null, alertsMs: BACKGROUND_MS, processesMs: null });
+  });
+  it('offers history sizes within the service limits', () => {
+    expect(Math.min(...HISTORY_OPTIONS)).toBeGreaterThanOrEqual(60);
+    expect(Math.max(...HISTORY_OPTIONS)).toBeLessThanOrEqual(36000);
+    expect(HISTORY_OPTIONS).toContain(3600);
   });
 });

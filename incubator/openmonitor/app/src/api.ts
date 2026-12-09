@@ -63,6 +63,10 @@ export interface AlertEvent { seq: number; unix_ms: number; at_ms: number; rule:
 
 export interface RecordStatus { active: boolean; path: string; file: string; part: number; rows: number; bytes: number; total_bytes: number; max_bytes: number; error: string | null }
 
+export interface ThrottleStatus { background: boolean; hidden: string[]; base_ms: number; sample_ms: number; recording: boolean; processes_enabled: boolean; processes_active: boolean }
+export interface HistoryInfo { cap: number; len: number; approx_bytes: number; bytes_per_sample: number }
+export interface TrayState { tray: boolean; close_to_tray: boolean; error: string | null }
+
 export const isDesktop = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
 async function call<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -92,6 +96,11 @@ export const api = {
   processes: (sort: ProcSort, desc: boolean) => call<ProcSnapshot>('processes', { sort, desc }),
   setProcesses: (enabled: boolean, interval_ms?: number) => inOrder(() => call<ProcSnapshot>('set_processes', { enabled, interval_ms })),
   stats: (window_ms?: number) => call<Stat[]>('stats', { window_ms }),
+  setHidden: (hidden: boolean) => call<ThrottleStatus>('set_hidden', { hidden }),
+  throttle: () => call<ThrottleStatus>('throttle'),
+  setHistory: (samples: number) => call<HistoryInfo>('set_history', { samples }),
+  historyInfo: () => call<HistoryInfo>('history_info'),
+  setTray: (enabled: boolean, close_to_tray: boolean, labels: { show: string; hide: string; quit: string }) => call<TrayState>('set_tray', { enabled, close_to_tray, labels }),
   alertsGet: () => call<Rule[]>('alerts_get'),
   alertsSet: (rules: Rule[]) => call<Rule[]>('alerts_set', { rules }),
   alertEvents: (since: number) => call<AlertEvent[]>('alert_events', { since }),
