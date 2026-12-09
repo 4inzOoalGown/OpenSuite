@@ -5,8 +5,7 @@ Generated from [registry.json](registry.json) by `node ecosystem/tools/registry.
 | Stage | Projects |
 |---|---|
 | Not started | 56 |
-| Architecture defined | 2 |
-| Functional prototype | 5 |
+| Functional prototype | 7 |
 | Alpha | 1 |
 | Beta | 1 |
 | **Total** | **65** |
@@ -119,8 +118,8 @@ Repositories that exist: 7. Names with a potential conflict to resolve before pu
 
 | ID | Project | Phase | Stage | Version | Stack | Licence | Build | Tests | Repository | Next milestone |
 |---|---|---|---|---|---|---|---|---|---|---|
-| H01 | OpenHub ⚠ | 1 | Architecture defined | – | Rust core (signed manifests, Ed25519, SHA-256) + Tauri 2 UI | Apache-2.0 (proposed) | none | none | `OpenSuite/incubator/openhub` | Signed manifest core + CLI with tests, then desktop UI |
-| H02 | OpenUI ⚠ | 1 | Architecture defined | – | Stack-agnostic design tokens (JSON to CSS variables) + plain CSS components + docs page | MIT (proposed) | none | none | `OpenSuite/incubator/openui` | Tokens, base CSS components and docs page |
+| H01 | OpenHub ⚠ | 1 | Functional prototype | 0.1.0 | Rust core (signed manifests, Ed25519, SHA-256) + Tauri 2 UI | Apache-2.0 (proposed) | Linux: cargo build of core, CLI and desktop app passes (Rust 1.97); vite build passes. Windows: not built. | 16 core + 1 CLI integration tests, 10 UI unit tests, 20 UI end-to-end checks (Chromium via CLI bridge): all pass locally. Native window smoke-launched under Xvfb on Linux. | `OpenSuite/incubator/openhub` | Run CI incl. Windows build, publish first signed catalogue for released Open apps |
+| H02 | OpenUI ⚠ | 1 | Functional prototype | 0.1.0 | Stack-agnostic design tokens (JSON to CSS variables) + plain CSS components + docs page | MIT (proposed) | node tools/build.mjs passes | 6 node:test tests pass; docs page checked in Chromium | `OpenSuite/incubator/openui` | Package as versioned release and adopt in the first Phase 2 application |
 | X01 | OpenSuite | 0 | Beta | 0.9.0 | Electron 45 + React 19 + TypeScript + Vite | GPL-3.0-or-later | local electron-builder; Pages workflow on main | selftest (electron . --selftest) | [repo](https://github.com/4inzOoalGown/OpenSuite) | Host the ecosystem registry, OpenUI and OpenHub incubators |
 
 ## Name checks
@@ -166,6 +165,22 @@ Repositories that exist: 7. Names with a potential conflict to resolve before pu
 | OpenMesh | OpenMesh (RWTH Aachen mesh library) |
 | OpenVM | openvm (Axiom zkVM framework) |
 | OpenDesk | openDesk (German public-sector office suite by ZenDiS) |
+
+## Repositories to create
+
+Not yet on GitHub. Create each empty (no README, licence or .gitignore) so incubated code can be pushed into it with its history.
+
+| Phase | Repositories |
+|---|---|
+| 1 | `4inzOoalGown/OpenHub.git`, `4inzOoalGown/OpenUI.git` |
+| 2 | `4inzOoalGown/OpenDisk.git`, `4inzOoalGown/OpenClean.git`, `4inzOoalGown/OpenSearch.git`, `4inzOoalGown/OpenCalc.git`, `4inzOoalGown/OpenPrivacy.git`, `4inzOoalGown/OpenAsset.git`, `4inzOoalGown/OpenOCR.git`, `4inzOoalGown/OpenLearn.git`, `4inzOoalGown/OpenGarage.git`, `4inzOoalGown/OpenParts.git` |
+| 3 | `4inzOoalGown/OpenRecover.git`, `4inzOoalGown/OpenMonitor.git`, `4inzOoalGown/OpenBench.git`, `4inzOoalGown/OpenDriver.git`, `4inzOoalGown/OpenBackup.git`, `4inzOoalGown/OpenBoot.git`, `4inzOoalGown/OpenDeploy.git`, `4inzOoalGown/OpenSandbox.git` |
+| 4 | `4inzOoalGown/OpenDNS.git`, `4inzOoalGown/OpenVault.git`, `4inzOoalGown/OpenWall.git`, `4inzOoalGown/OpenSync.git`, `4inzOoalGown/OpenTransfer.git`, `4inzOoalGown/OpenNet.git`, `4inzOoalGown/OpenAudit.git` |
+| 5 | `4inzOoalGown/OpenElec.git`, `4inzOoalGown/OpenBIM.git`, `4inzOoalGown/OpenSchema.git`, `4inzOoalGown/OpenCable.git`, `4inzOoalGown/OpenPanel.git`, `4inzOoalGown/OpenKNX.git`, `4inzOoalGown/OpenTender.git`, `4inzOoalGown/OpenPCB.git` |
+| 6 | `4inzOoalGown/OpenLauncher.git`, `4inzOoalGown/OpenFPS.git`, `4inzOoalGown/OpenReplay.git`, `4inzOoalGown/OpenHost.git`, `4inzOoalGown/OpenMod.git`, `4inzOoalGown/OpenEngine.git`, `4inzOoalGown/OpenVoice.git` |
+| 7 | `4inzOoalGown/OpenAIHub.git`, `4inzOoalGown/OpenAgent.git`, `4inzOoalGown/OpenCode.git`, `4inzOoalGown/OpenTranslate.git`, `4inzOoalGown/OpenVoiceAI.git`, `4inzOoalGown/OpenIndex.git` |
+| 8 | `4inzOoalGown/OpenOBD.git`, `4inzOoalGown/OpenPrint.git`, `4inzOoalGown/OpenSlicer.git`, `4inzOoalGown/OpenMesh3D.git`, `4inzOoalGown/OpenECU.git` |
+| 9 | `4inzOoalGown/OpenCAD.git`, `4inzOoalGown/OpenServer.git`, `4inzOoalGown/OpenPhoto.git`, `4inzOoalGown/OpenStudio.git`, `4inzOoalGown/OpenScan.git` |
 
 ## Existing code that seeds a planned project
 

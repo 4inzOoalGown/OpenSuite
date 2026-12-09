@@ -340,6 +340,7 @@ kbd, .ou-kbd {
 .ou-props > .ou-val .ou-input, .ou-props > .ou-val .ou-select { height: 22px; border-color: transparent; background: none; width: 100%; padding: 0 var(--ou-space-3); }
 .ou-props > .ou-val .ou-input:hover, .ou-props > .ou-val .ou-select:hover { border-color: var(--ou-line-strong); }
 .ou-props > .ou-val .ou-unit { color: var(--ou-text-3); font-size: var(--ou-fs-sm); flex: none; }
+.ou-trunc { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* status bar */
 .ou-statusbar { height: var(--ou-statusbar); display: flex; align-items: center; gap: var(--ou-space-6); padding: 0 var(--ou-space-5); background: var(--ou-chrome); border-top: 1px solid var(--ou-line); color: var(--ou-text-2); font-size: var(--ou-fs-sm); font-variant-numeric: tabular-nums; }

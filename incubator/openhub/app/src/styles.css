@@ -1,0 +1,57 @@
+html, body, #root { height: 100%; margin: 0; }
+body { background: var(--ou-bg); }
+.hub-app { grid-template-rows: auto minmax(0, 1fr) auto; }
+.hub-brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: var(--ou-fs-title); padding: 0 6px 0 2px; }
+.hub-brand svg { width: 20px; height: 20px; }
+.hub-cat { width: 8px; height: 8px; border-radius: 2px; display: inline-block; flex: none; }
+.hub-table td { vertical-align: middle; }
+.hub-namecell { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.hub-table th, .hub-table td { width: 1%; }
+.hub-table th:first-child, .hub-table td:first-child { width: 100%; max-width: 0; min-width: 160px; }
+.hub-table td:last-child { text-align: right; }
+.hub-name { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; flex: none; }
+.hub-summary { color: var(--ou-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+tr[aria-selected="true"] .hub-summary { color: inherit; opacity: .8; }
+.hub-table tbody:focus { outline: none; }
+.hub-table tbody:focus-visible tr[aria-selected="true"] td { box-shadow: inset 0 1px 0 var(--ou-focus), inset 0 -1px 0 var(--ou-focus); }
+.hub-act { text-align: right; }
+.hub-row-btn { height: 22px; padding: 0 10px; font-size: var(--ou-fs-sm); }
+.hub-banner { margin: 8px 12px 0; }
+.hub-details { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.hub-dhead { padding: 14px 16px 12px; border-bottom: 1px solid var(--ou-line); }
+.hub-dtitle { display: flex; align-items: center; gap: 10px; }
+.hub-dtitle h2 { margin: 0; font: 600 var(--ou-fs-heading)/1.2 var(--ou-font-display); }
+.hub-dhead > p { margin: 4px 0 12px; color: var(--ou-text-2); }
+.hub-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.hub-progress { margin-top: 12px; display: grid; gap: 4px; }
+.hub-progress small { color: var(--ou-text-3); font-variant-numeric: tabular-nums; }
+.hub-dbody { flex: 1; overflow: auto; min-height: 0; }
+.hub-notes { padding: 12px 16px; }
+.hub-notes h3 { margin: 0 0 4px; font-size: var(--ou-fs-sm); color: var(--ou-text-2); font-weight: 600; }
+.hub-notes p { margin: 0; white-space: pre-wrap; }
+.hub-st-ok, .hub-st-bad { display: inline-flex; align-items: center; gap: 6px; }
+.hub-st-ok svg { color: var(--ou-ok); }
+.hub-st-bad { color: var(--ou-error); }
+.hub-setup-wrap { display: grid; place-items: center; grid-template-rows: 1fr; }
+.hub-setup { width: min(560px, calc(100vw - 48px)); display: grid; gap: 14px; padding: 24px; background: var(--ou-surface); border: 1px solid var(--ou-line); border-radius: var(--ou-radius-lg); }
+.hub-setup h2 { margin: 0; display: flex; align-items: center; gap: 8px; font: 600 var(--ou-fs-heading)/1.2 var(--ou-font-display); }
+.hub-setup p { margin: 0; }
+.hub-eco { display: grid; grid-template-columns: minmax(0, 1fr) 340px; height: 100%; min-height: 0; }
+.hub-eco-tree { overflow: auto; padding: 0 12px 16px; }
+.hub-lead { color: var(--ou-text-2); margin: 10px 4px 8px; max-width: 90ch; }
+.hub-eco-tree > .ou-tree > li > .ou-row { height: 30px; position: sticky; top: 0; background: var(--ou-surface); z-index: 1; border-bottom: 1px solid var(--ou-line); border-radius: 0; }
+.hub-eco-grid { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 0 12px; padding: 4px 0 10px 22px !important; }
+.hub-eco-item { gap: 8px !important; }
+.hub-eco-id { font: var(--ou-fs-xs) var(--ou-font-mono); color: var(--ou-text-3); width: 26px; flex: none; }
+.hub-eco-name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.hub-eco-detail { border-left: 1px solid var(--ou-line); background: var(--ou-surface-2); overflow: auto; }
+.hub-eco-text { margin: 0; padding: 10px 14px; display: grid; gap: 2px; font-size: var(--ou-fs-sm); }
+.hub-eco-text dt { color: var(--ou-text-3); margin-top: 8px; }
+.hub-eco-text dd { margin: 0; }
+.hub-warn-text { color: var(--ou-warn); display: inline-flex; gap: 6px; align-items: flex-start; }
+.hub-warn-text svg { flex: none; margin-top: 1px; }
+.ou-empty > svg { width: 28px; height: 28px; color: var(--ou-text-3); }
+.ou-inline-msg > svg { flex: none; margin-top: 1px; }
+main.ou-panel > .ou-panel-body { container-type: inline-size; }
+@container (max-width: 760px) { .hub-table th:nth-child(2), .hub-table td:nth-child(2) { display: none; } }
+@container (max-width: 600px) { .hub-table th:nth-child(5), .hub-table td:nth-child(5) { display: none; } }

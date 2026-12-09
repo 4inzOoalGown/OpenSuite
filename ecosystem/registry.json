@@ -1920,15 +1920,28 @@
       "dependencies": [
         "OpenUI"
       ],
-      "version": null,
-      "stage": "Architecture defined",
-      "implemented": [],
-      "missing": [],
-      "build": "none",
-      "tests": "none",
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Signed catalogue (Ed25519, threshold, expiry, sequence rollback protection)",
+        "Streaming SHA-256 verification with size limit, HTTPS-only sources",
+        "Zip install with zip-slip and size limits, update, rollback (2 kept versions), uninstall, history",
+        "MSI/NSIS download and verification without execution",
+        "openhub CLI with 17 commands incl. keygen/sign/verify/hash for publishers",
+        "Desktop UI (Tauri 2 + React + OpenUI): library, details, versions, integrity, ecosystem view, history, settings, setup; de/en; light/dark"
+      ],
+      "missing": [
+        "Verified Windows build and installer (CI job prepared, not run)",
+        "Code signing of the OpenHub binary",
+        "Key rotation via root-of-trust document",
+        "Real HTTPS release hosting and a first published catalogue",
+        "Start-menu shortcuts, resumable downloads, self-update"
+      ],
+      "build": "Linux: cargo build of core, CLI and desktop app passes (Rust 1.97); vite build passes. Windows: not built.",
+      "tests": "16 core + 1 CLI integration tests, 10 UI unit tests, 20 UI end-to-end checks (Chromium via CLI bridge): all pass locally. Native window smoke-launched under Xvfb on Linux.",
       "knownBugs": [],
       "securityIssues": [],
-      "nextMilestone": "Signed manifest core + CLI with tests, then desktop UI",
+      "nextMilestone": "Run CI incl. Windows build, publish first signed catalogue for released Open apps",
       "existingSeed": null,
       "nameCheck": {
         "status": "potential-conflict",
@@ -1948,15 +1961,26 @@
       "license": "MIT",
       "licenseStatus": "proposed",
       "dependencies": [],
-      "version": null,
-      "stage": "Architecture defined",
-      "implemented": [],
-      "missing": [],
-      "build": "none",
-      "tests": "none",
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Design tokens JSON to CSS variables, light and dark",
+        "Build-time WCAG contrast check (54 pairs)",
+        "ou- CSS components for desktop layouts",
+        "Dependency-free JS behaviours (theme, splitter, tabs, tree, table sort, menu bar, toasts, shortcuts)",
+        "Interactive docs page"
+      ],
+      "missing": [
+        "npm package / versioned distribution",
+        "Adoption in OpenSuite and the other existing apps",
+        "High-contrast theme",
+        "Visual regression tests"
+      ],
+      "build": "node tools/build.mjs passes",
+      "tests": "6 node:test tests pass; docs page checked in Chromium",
       "knownBugs": [],
       "securityIssues": [],
-      "nextMilestone": "Tokens, base CSS components and docs page",
+      "nextMilestone": "Package as versioned release and adopt in the first Phase 2 application",
       "existingSeed": null,
       "nameCheck": {
         "status": "potential-conflict",

@@ -60,6 +60,12 @@ export function render(reg) {
   out.push('## Name checks', '', '⚠ marks names that collide with an existing project or trademark known from general knowledge. None of these were checked against trademark registers in this session.', '');
   out.push('| Project | Possible conflict |', '|---|---|');
   for (const p of ps.filter((x) => x.nameCheck.status === 'potential-conflict')) out.push(`| ${p.name} | ${esc(p.nameCheck.note)} |`);
+  out.push('', '## Repositories to create', '', 'Not yet on GitHub. Create each empty (no README, licence or .gitignore) so incubated code can be pushed into it with its history.', '');
+  out.push('| Phase | Repositories |', '|---|---|');
+  const missing = ps.filter((x) => x.repositoryStatus === 'not-found');
+  for (const ph of [...new Set(missing.map((x) => x.phase))].sort((a, b) => a - b)) {
+    out.push(`| ${ph} | ${missing.filter((x) => x.phase === ph).sort((a, b) => a.id.localeCompare(b.id)).map((x) => `\`${x.repository.replace('https://github.com/', '')}\``).join(', ')} |`);
+  }
   out.push('', '## Existing code that seeds a planned project', '', '| Project | Seed |', '|---|---|');
   for (const p of ps.filter((x) => x.existingSeed)) out.push(`| ${p.name} | ${esc(p.existingSeed)} |`);
   out.push('');

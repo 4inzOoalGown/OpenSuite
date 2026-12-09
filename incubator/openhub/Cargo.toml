@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["crates/openhub-core", "crates/openhub-cli"]
+members = ["crates/openhub-core", "crates/openhub-cli", "app/src-tauri"]
+default-members = ["crates/openhub-core", "crates/openhub-cli"]
 
 [workspace.package]
 version = "0.1.0"

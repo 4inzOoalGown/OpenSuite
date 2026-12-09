@@ -18,6 +18,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    #[command(about = "Create a data folder that trusts the given keys and sources")]
     Init {
         #[arg(long, required = true)]
         source: Vec<String>,
@@ -28,12 +29,14 @@ enum Cmd {
         #[arg(long, default_value_t = 1)]
         threshold: usize,
     },
+    #[command(about = "Create a new Ed25519 signing key pair")]
     Keygen {
         #[arg(long)]
         secret: PathBuf,
         #[arg(long)]
         public: PathBuf,
     },
+    #[command(about = "Sign a catalogue JSON file")]
     Sign {
         #[arg(long)]
         key: PathBuf,
@@ -41,22 +44,28 @@ enum Cmd {
         #[arg(long)]
         out: PathBuf,
     },
+    #[command(about = "Check a signed catalogue against trusted keys")]
     Verify {
         signed: PathBuf,
         #[arg(long = "trust", required = true)]
         trust: Vec<PathBuf>,
     },
+    #[command(about = "Print the size and SHA-256 of a file")]
     Hash {
         file: PathBuf,
     },
+    #[command(about = "Download and verify the catalogue")]
     Refresh,
+    #[command(about = "List applications in the catalogue")]
     List {
         #[arg(long)]
         json: bool,
     },
+    #[command(about = "Show details of one application")]
     Info {
         id: String,
     },
+    #[command(about = "Download, verify and install an application")]
     Install {
         id: String,
         #[arg(long)]
@@ -64,10 +73,12 @@ enum Cmd {
         #[arg(long, short)]
         yes: bool,
     },
+    #[command(about = "List installed applications with a newer release")]
     Updates {
         #[arg(long)]
         json: bool,
     },
+    #[command(about = "Update one or all installed applications")]
     Update {
         id: Option<String>,
         #[arg(long)]
@@ -75,26 +86,33 @@ enum Cmd {
         #[arg(long, short)]
         yes: bool,
     },
+    #[command(about = "Switch back to the previously installed version")]
     Rollback {
         id: String,
         #[arg(long, short)]
         yes: bool,
     },
+    #[command(about = "Remove an installed application")]
     Uninstall {
         id: String,
         #[arg(long, short)]
         yes: bool,
     },
+    #[command(about = "Show the action log")]
     History {
         #[arg(long)]
         json: bool,
     },
+    #[command(about = "Start an installed application")]
     Launch {
         id: String,
     },
+    #[command(about = "Show or set the release channel")]
     Channel {
         channel: Option<String>,
     },
+    #[command(about = "Print the full state as JSON")]
+    Overview,
 }
 
 fn main() {
@@ -315,6 +333,9 @@ fn run(cli: Cli) -> Result<()> {
                         std::fs::write(hub.root().join("config.json"), serde_json::to_vec_pretty(&hub.config)?)?;
                     }
                     println!("{}", format!("{:?}", hub.config.channel).to_lowercase());
+                }
+                Cmd::Overview => {
+                    println!("{}", serde_json::to_string_pretty(&openhub_core::view::overview(&hub, Utc::now()))?);
                 }
                 _ => unreachable!(),
             }
