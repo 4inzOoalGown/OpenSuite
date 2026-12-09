@@ -21,7 +21,13 @@ if ($Kind -eq 'nsis') {
   $p = Start-Process msiexec.exe -ArgumentList '/i', "`"$($setup.FullName)`"", '/qn', '/norestart', "INSTALLDIR=`"$dir`"", '/l*v', "`"$log`"" -Wait -PassThru
 }
 if ($p.ExitCode -ne 0) { throw "installer exited with $($p.ExitCode)" }
-$exe = Get-ChildItem $dir -Filter *.exe -Recurse | Where-Object { $_.Name -notmatch '^uninstall' } | Select-Object -First 1
+if ($Kind -eq 'msi' -and -not (Get-ChildItem $dir -Filter *.exe -Recurse -ErrorAction SilentlyContinue)) {
+  $prop = Select-String -Path $log -Pattern 'Property\(S\): INSTALLDIR = (.+)$' | Select-Object -Last 1
+  if (-not $prop) { Get-Content $log -Tail 60; throw "MSI log has no INSTALLDIR" }
+  Write-Output "MSI ignored the requested folder and installed into $($prop.Matches[0].Groups[1].Value)"
+  $dir = $prop.Matches[0].Groups[1].Value.Trim()
+}
+$exe = Get-ChildItem $dir -Filter *.exe -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch '^uninstall' } | Select-Object -First 1
 if (-not $exe) { throw "nothing installed in $dir" }
 Write-Output "installed: $($exe.FullName) ($([math]::Round($exe.Length / 1MB, 1)) MB)"
 $links = Find-Links

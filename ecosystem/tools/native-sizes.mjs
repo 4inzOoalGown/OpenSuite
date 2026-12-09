@@ -11,6 +11,7 @@ const argv = process.argv.slice(2);
 const si = argv.indexOf('--scale');
 const scale = si >= 0 ? Number(argv.splice(si, 2)[1]) : 1;
 const out = resolve(argv.shift() ?? 'native-sizes');
+const explicit = argv.length > 0;
 const apps = argv.length ? argv : ['openhub', 'openclean', 'opendisk', 'openmonitor', 'opensearch', 'openrecover'];
 const sizes = (process.env.NATIVE_SIZES ?? '1280x720,1920x1080,2560x1440,3440x1440,3840x2160').split(',').map((s) => s.split('x').map(Number));
 const win = process.platform === 'win32';
@@ -37,7 +38,7 @@ const report = [`platform ${process.platform}, scale ${scale}${scale !== 1 ? ' (
 let failed = 0;
 for (const [n, app] of apps.entries()) {
   const bin = binary(app);
-  if (!bin) { report.push(`skip ${app}: no built binary`); console.log(report.at(-1)); continue; }
+  if (!bin) { report.push(`${explicit ? 'FAIL' : 'skip'} ${app}: no built binary`); console.log(report.at(-1)); failed += explicit; continue; }
   const dir = mkdtempSync(join(tmpdir(), `${app}-sizes-`));
   const driver = await startDriver({ port: 4460 + 2 * n, env: { [dataVar(app)]: dir } });
   const s = await openSession(driver, bin, scale !== 1 ? [`--force-device-scale-factor=${scale}`] : []);

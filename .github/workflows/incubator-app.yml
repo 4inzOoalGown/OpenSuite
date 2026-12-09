@@ -78,7 +78,7 @@ jobs:
           name: ${{ inputs.app }}-ui-screenshots
           path: ${{ runner.temp }}/shots
           if-no-files-found: ignore
-      - if: inputs.native
+      - if: inputs.native && runner.os == 'Linux'
         uses: taiki-e/install-action@v2
         with:
           tool: tauri-driver@2.2.0
@@ -95,21 +95,22 @@ jobs:
         env:
           SHOTS: ${{ runner.temp }}/native-shots
       - if: runner.os == 'Windows'
+        id: winbuild
         run: npx tauri build
         working-directory: incubator/${{ inputs.app }}/app
-      - if: inputs.native && runner.os == 'Windows'
+      - if: ${{ !cancelled() && steps.winbuild.outcome == 'success' && inputs.native && runner.os == 'Windows' }}
         shell: pwsh
         run: ./.github/scripts/windows-installer-smoke.ps1 -App ${{ inputs.app }} -Kind nsis
         working-directory: .
-      - if: ${{ !cancelled() && inputs.native && runner.os == 'Windows' }}
+      - if: ${{ !cancelled() && steps.winbuild.outcome == 'success' && inputs.native && runner.os == 'Windows' }}
         shell: pwsh
         run: ./.github/scripts/windows-installer-smoke.ps1 -App ${{ inputs.app }} -Kind msi
         working-directory: .
-      - if: ${{ !cancelled() && inputs.native && runner.os == 'Windows' }}
+      - if: ${{ !cancelled() && steps.winbuild.outcome == 'success' && inputs.native && runner.os == 'Windows' }}
         shell: pwsh
         run: ./.github/scripts/windows-edgedriver.ps1
         working-directory: .
-      - if: ${{ !cancelled() && inputs.native && runner.os == 'Windows' }}
+      - if: ${{ !cancelled() && steps.winbuild.outcome == 'success' && inputs.native && runner.os == 'Windows' }}
         shell: pwsh
         run: |
           $env:NATIVE_APP = (Get-ChildItem ../target/release -Filter '*-app.exe' | Select-Object -First 1).FullName
@@ -123,11 +124,11 @@ jobs:
       - if: ${{ !cancelled() && inputs.native && inputs.extended && runner.os == 'Linux' }}
         run: xvfb-run -a -s "-screen 0 3900x2200x24" node ecosystem/tools/native-sizes.mjs ${{ runner.temp }}/native-shots/sizes ${{ inputs.app }}
         working-directory: .
-      - if: ${{ !cancelled() && inputs.native && inputs.extended && runner.os == 'Windows' }}
+      - if: ${{ !cancelled() && steps.winbuild.outcome == 'success' && inputs.native && inputs.extended && runner.os == 'Windows' }}
         shell: pwsh
         run: ./.github/scripts/windows-scale.ps1 ${{ runner.temp }}/native-shots/scale ${{ inputs.app }}
         working-directory: .
-      - if: ${{ !cancelled() && inputs.native && inputs.extended && runner.os == 'Windows' }}
+      - if: ${{ !cancelled() && steps.winbuild.outcome == 'success' && inputs.native && inputs.extended && runner.os == 'Windows' }}
         shell: pwsh
         run: ./.github/scripts/windows-standard-user.ps1 -App ${{ inputs.app }}
         working-directory: .
@@ -144,4 +145,5 @@ jobs:
           path: |
             incubator/${{ inputs.app }}/target/release/bundle/msi/*.msi
             incubator/${{ inputs.app }}/target/release/bundle/nsis/*.exe
+            incubator/${{ inputs.app }}/target/release/*-app.exe
           if-no-files-found: error

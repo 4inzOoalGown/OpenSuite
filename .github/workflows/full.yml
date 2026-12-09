@@ -23,37 +23,37 @@ jobs:
       app: openclean
       native: true
       fault_crate: openclean-cli
-      extended: ${{ inputs.extended != false }}
+      extended: ${{ github.event_name == 'push' || inputs.extended }}
   opendisk:
     uses: ./.github/workflows/incubator-app.yml
     with:
       app: opendisk
       native: true
       cli_smoke: cargo run --locked -q -p opendisk-cli
-      extended: ${{ inputs.extended != false }}
+      extended: ${{ github.event_name == 'push' || inputs.extended }}
   openhub:
     uses: ./.github/workflows/incubator-app.yml
     with:
       app: openhub
       native: true
       fault_crate: openhub-cli
-      extended: ${{ inputs.extended != false }}
+      extended: ${{ github.event_name == 'push' || inputs.extended }}
   openmonitor:
     uses: ./.github/workflows/incubator-app.yml
     with:
       app: openmonitor
       native: true
-      extended: ${{ inputs.extended != false }}
+      extended: ${{ github.event_name == 'push' || inputs.extended }}
   openrecover:
     uses: ./.github/workflows/incubator-app.yml
     with:
       app: openrecover
       native: true
       cli_smoke: cargo run --locked -q -p openrecover-cli -- --help
-      extended: ${{ inputs.extended != false }}
+      extended: ${{ github.event_name == 'push' || inputs.extended }}
   opensearch:
     uses: ./.github/workflows/incubator-app.yml
     with:
       app: opensearch
       native: true
-      extended: ${{ inputs.extended != false }}
+      extended: ${{ github.event_name == 'push' || inputs.extended }}

@@ -13,5 +13,5 @@ for w in apps:
     for k, v in w.items():
         out.append(f"      {k}: {str(v).lower() if isinstance(v, bool) else v}")
     if w.get('native'):
-        out.append("      extended: ${{ inputs.extended != false }}")
+        out.append("      extended: ${{ github.event_name == 'push' || inputs.extended }}")
 open('.github/workflows/full.yml', 'w').write('\n'.join(out) + '\n')
