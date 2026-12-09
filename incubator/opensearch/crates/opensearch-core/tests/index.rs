@@ -75,6 +75,7 @@ fn index_then_search_with_filters_and_sorting() {
         vec!["lib.rs", "main.rs"]
     );
     assert_eq!(names(&ix.search(&q("photos/2026")).unwrap()).len(), 3);
+    assert_eq!(names(&ix.search(&q("photos\\2026")).unwrap()).len(), 3);
 
     let jpg = Query {
         exts: vec![".JPG".into()],

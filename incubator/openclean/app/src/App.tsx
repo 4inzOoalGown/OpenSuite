@@ -1,0 +1,389 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { api, isDesktop, onProgress, type Analysis, type Category, type Options, type Progress, type Status } from './api';
+import { initialLang, translate, type Key, type Lang } from './i18n';
+import { baseName, defaultOptions, formatCount, formatSize, formatTime, MiB, recommended, selectDuplicatesKeepingOldest, selectionInfo, sortItems, type SortKey } from './model';
+import { Confirm, Icon, Toasts, useSplitter, type ConfirmSpec, type Toast } from './ui';
+
+type View = 'all' | Category | 'quarantine' | 'history';
+type T = (k: Key, v?: Record<string, string | number>) => string;
+const CATS: Category[] = ['temp', 'cache', 'large', 'duplicate'];
+
+function applyTheme(theme: string) {
+  if (theme === 'system') document.documentElement.removeAttribute('data-theme');
+  else document.documentElement.setAttribute('data-theme', theme);
+}
+
+function loadOptions(st: Status): Options {
+  const base = defaultOptions(st.temp_dirs, st.cache_dirs);
+  try { return { ...base, ...JSON.parse(localStorage.getItem('openclean.options') ?? '{}') }; } catch { return base; }
+}
+
+function PathList({ label, items, onChange, t, placeholder }: { label: string; items: string[]; onChange: (v: string[]) => void; t: T; placeholder?: string }) {
+  const [v, setV] = useState('');
+  const add = (p: string) => { const s = p.trim(); if (s && !items.includes(s)) onChange([...items, s]); setV(''); };
+  return (
+    <div className="oc-list" role="group" aria-label={label}>
+      <ul>
+        {items.map((p) => (
+          <li key={p}><span className="ou-mono" title={p}><bdi>{p}</bdi></span><button className="ou-icon-btn" aria-label={`${t('remove')} ${p}`} onClick={() => onChange(items.filter((x) => x !== p))}><Icon name="x" /></button></li>
+        ))}
+      </ul>
+      <form className="oc-add" onSubmit={(e) => { e.preventDefault(); add(v); }}>
+        <input className="ou-input" aria-label={label} placeholder={placeholder ?? t('folderPath')} value={v} onChange={(e) => setV(e.target.value)} />
+        {isDesktop() && <button type="button" className="ou-btn" title={t('browse')} aria-label={t('browse')} onClick={() => api.pickFolder().then((p) => p && add(p), () => {})}><Icon name="folder" /></button>}
+        <button className="ou-btn" disabled={!v.trim()}>{t('add')}</button>
+      </form>
+    </div>
+  );
+}
+
+export function App() {
+  const [lang, setLang] = useState<Lang>(initialLang);
+  const [theme, setTheme] = useState(() => localStorage.getItem('openclean.theme') ?? 'system');
+  const [scale, setScale] = useState(() => Number(localStorage.getItem('openclean.scale')) || 100);
+  const t = useCallback<T>((k, v) => translate(lang, k, v), [lang]);
+  const locale = lang === 'de' ? 'de-CH' : 'en-GB';
+  const [status, setStatus] = useState<Status | null>(null);
+  const [loadErr, setLoadErr] = useState<string | null>(null);
+  const [opts, setOpts] = useState<Options | null>(null);
+  const [view, setView] = useState<View>('all');
+  const [sel, setSel] = useState<Set<number>>(new Set());
+  const [focus, setFocus] = useState<number | null>(null);
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'size', desc: true });
+  const [busy, setBusy] = useState<'analyse' | 'clean' | null>(null);
+  const [progress, setProgress] = useState<Progress | null>(null);
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const [confirm, setConfirm] = useState<ConfirmSpec | null>(null);
+  const [cleaning, setCleaning] = useState(false);
+  const [settings, setSettings] = useState(false);
+  const [sideW, sideHandle] = useSplitter(300, 220, 480, 'before', 'openclean.sideWidth');
+  const [detW, detHandle] = useSplitter(320, 240, 560, 'after', 'openclean.detailsWidth');
+
+  const toast = useCallback((x: Omit<Toast, 'id'>) => {
+    const id = Date.now() + Math.random();
+    setToasts((l) => [...l.slice(-2), { ...x, id }]);
+    setTimeout(() => setToasts((l) => l.filter((y) => y.id !== id)), x.kind === 'error' ? 9000 : 5000);
+  }, []);
+  const fail = useCallback((e: unknown) => toast({ kind: 'error', title: t('failed2'), text: String((e as Error).message ?? e) }), [t, toast]);
+
+  const load = useCallback(async () => {
+    try {
+      const st = await api.status();
+      setStatus(st);
+      setOpts((o) => o ?? loadOptions(st));
+      setLoadErr(null);
+      return st;
+    } catch (e) { setLoadErr(String((e as Error).message ?? e)); return null; }
+  }, []);
+  useEffect(() => { void load().then((st) => { if (st?.analysis) setSel(recommended(st.analysis)); }); }, [load]);
+  useEffect(() => { applyTheme(theme); localStorage.setItem('openclean.theme', theme); }, [theme]);
+  useEffect(() => { document.documentElement.lang = lang; localStorage.setItem('openclean.lang', lang); }, [lang]);
+  useEffect(() => {
+    document.documentElement.style.zoom = scale === 100 ? '' : String(scale / 100);
+    localStorage.setItem('openclean.scale', String(scale));
+  }, [scale]);
+  useEffect(() => { if (opts) localStorage.setItem('openclean.options', JSON.stringify(opts)); }, [opts]);
+  useEffect(() => {
+    let off = () => {};
+    onProgress(setProgress).then((f) => (off = f));
+    return () => off();
+  }, []);
+
+  const a: Analysis | null = status?.analysis ?? null;
+  const byId = useMemo(() => new Map((a?.items ?? []).map((i) => [i.id, i])), [a]);
+  const info = useMemo(() => selectionInfo(a, sel), [a, sel]);
+  const rows = useMemo(() => {
+    if (!a || view === 'quarantine' || view === 'history') return [];
+    const of = view === 'all' ? a.items : a.items.filter((i) => i.category === view);
+    return sortItems(of, sort.key, sort.desc);
+  }, [a, view, sort]);
+  const focused = focus !== null ? byId.get(focus) ?? null : null;
+  const setO = (patch: Partial<Options>) => setOpts((o) => (o ? { ...o, ...patch } : o));
+
+  const analyse = async () => {
+    if (!opts) return;
+    setBusy('analyse');
+    setProgress(null);
+    try {
+      const res = await api.analyze(opts);
+      setStatus((s) => (s ? { ...s, analysis: res } : s));
+      setSel(recommended(res));
+      setFocus(null);
+      if (view === 'quarantine' || view === 'history') setView('all');
+    } catch (e) {
+      if (String((e as Error).message) === 'cancelled') toast({ kind: 'warn', title: t('analysisStopped') });
+      else fail(e);
+    } finally { setBusy(null); setProgress(null); }
+  };
+
+  const clean = async () => {
+    if (!a) return;
+    setCleaning(false);
+    setBusy('clean');
+    try {
+      const r = await api.clean(a.id, [...sel]);
+      if (r.cancelled) toast({ kind: 'warn', title: t('cleanStopped') });
+      toast({ kind: r.failed.length ? 'warn' : 'ok', title: t('cleanDone', { n: r.moved, size: formatSize(r.bytes, locale) }), text: r.failed.length ? t('cleanSkipped', { n: r.failed.length }) : undefined });
+      const st = await load();
+      if (st?.analysis) {
+        const gone = new Set(st.batches.flatMap((b) => b.entries.filter((e) => !e.restored).map((e) => e.original)));
+        const left = { ...st.analysis, items: st.analysis.items.filter((i) => !gone.has(i.path)) };
+        setStatus({ ...st, analysis: left });
+        setSel(new Set());
+      }
+    } catch (e) { fail(e); } finally { setBusy(null); setProgress(null); }
+  };
+
+  const restore = (id: string) => api.restore(id).then((r) => {
+    toast({ kind: r.failed.length ? 'warn' : 'ok', title: t('restored', { n: r.moved }), text: r.failed.length ? `${t('restoreFailed', { n: r.failed.length })}: ${r.failed[0].reason}` : undefined });
+    return load();
+  }, fail);
+
+  const toggle = (id: number, on?: boolean) => setSel((s) => { const n = new Set(s); if (on ?? !n.has(id)) n.add(id); else n.delete(id); return n; });
+  const allOn = rows.length > 0 && rows.every((r) => sel.has(r.id));
+  const someOn = rows.some((r) => sel.has(r.id));
+  const onSort = (key: SortKey) => setSort((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: key === 'size' || key === 'mtime' }));
+  const ariaSort = (key: SortKey) => (sort.key === key ? (sort.desc ? 'descending' : 'ascending') : 'none');
+  const copy = async (s: string) => { try { await navigator.clipboard.writeText(s); toast({ kind: 'info', title: t('copied'), text: s }); } catch (e) { fail(e); } };
+  const sumOf = (c: Category) => a?.summary.find((s) => s.category === c);
+  const reclaimable = (a?.summary ?? []).reduce((n, s) => n + s.reclaimable, 0);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'F5' && !busy) { e.preventDefault(); void analyse(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  if (loadErr && !status)
+    return <div className="ou-empty" style={{ height: '100vh' }}><Icon name="alert" /><b>OpenClean</b><span>{loadErr}</span><button className="ou-btn" onClick={() => void load()}>OK</button></div>;
+  if (!status || !opts) return <div className="ou-empty" style={{ height: '100vh' }}><span className="ou-spinner" /></div>;
+
+  const nav = (v: View, label: string, count?: string, icon = 'file') => (
+    <button key={v} aria-current={view === v ? 'page' : undefined} onClick={() => setView(v)}><Icon name={icon} />{label}{count !== undefined && <span className="ou-count">{count}</span>}</button>
+  );
+  const quarantined = status.batches.reduce((n, b) => n + b.entries.filter((e) => !e.restored).reduce((m, e) => m + e.size, 0), 0);
+
+  return (
+    <div className="ou-app oc-app">
+      <div className="ou-toolbar" role="toolbar" aria-label="OpenClean">
+        <div className="oc-brand"><svg viewBox="0 0 18 18" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="15" rx="3" fill="var(--ou-accent)" /><path d="M5 12.5h8M6 12.5l1-6h4l1 6M8 6.5V4.5h2v2" fill="none" stroke="var(--ou-accent-text)" strokeWidth="1.5" strokeLinejoin="round" /></svg>OpenClean</div>
+        <span className="ou-sep" />
+        {busy === 'analyse'
+          ? <button className="ou-btn" onClick={() => void api.cancel()}><Icon name="stop" />{t('stop')}</button>
+          : <button className="ou-btn" disabled={busy !== null} onClick={() => void analyse()} title="F5"><Icon name="search" />{t('analyse')}</button>}
+        <span className="ou-grow" />
+        {a && <span className="oc-selinfo">{t('selected', { n: formatCount(info.count, locale), size: formatSize(info.bytes, locale) })}</span>}
+        <button className="ou-btn ou-primary" disabled={!a || info.count === 0 || busy !== null || info.wholeGroups.length > 0} onClick={() => setCleaning(true)}><Icon name="trash" />{t('toQuarantine')}</button>
+        <button className="ou-icon-btn" aria-label={t('settings')} title={t('settings')} onClick={() => setSettings(true)}><Icon name="gear" /></button>
+      </div>
+      <div className="ou-workspace">
+        <aside className="ou-panel ou-side" style={{ flex: `0 0 ${sideW}px` }}>
+          <div className="ou-panel-body oc-side">
+            <nav className="ou-nav oc-nav" aria-label={t('category')}>
+              {nav('all', t('all'), a ? formatCount(a.items.length, locale) : undefined, 'apps')}
+              {CATS.map((c) => nav(c, t(`cat.${c}` as Key), a ? formatSize(sumOf(c)?.bytes ?? 0, locale) : undefined, c === 'duplicate' ? 'copy' : c === 'large' ? 'box' : 'file'))}
+              <h4>OpenClean</h4>
+              {nav('quarantine', t('quarantine'), status.batches.length ? formatSize(quarantined, locale) : undefined, 'shield')}
+              {nav('history', t('history'), undefined, 'clock')}
+            </nav>
+            <section className="oc-scope" aria-label={t('scope')}>
+              <h4>{t('scope')}</h4>
+              <label className="ou-check"><input type="checkbox" checked={opts.temp} onChange={(e) => setO({ temp: e.target.checked })} />{t('tempLocs')}</label>
+              {opts.temp && <>
+                <PathList label={t('tempLocs')} items={opts.temp_dirs} onChange={(temp_dirs) => setO({ temp_dirs })} t={t} />
+                <div className="oc-num"><span>{t('olderThan')}</span><input className="ou-input" type="number" min={0} max={365} aria-label={t('olderThan')} value={opts.temp_min_age_days} onChange={(e) => setO({ temp_min_age_days: Math.max(0, Number(e.target.value) || 0) })} /><span>{t('days')}</span></div>
+              </>}
+              <label className="ou-check"><input type="checkbox" checked={opts.cache} onChange={(e) => setO({ cache: e.target.checked })} />{t('cacheLocs')}</label>
+              {opts.cache && <PathList label={t('cacheLocs')} items={opts.cache_dirs} onChange={(cache_dirs) => setO({ cache_dirs })} t={t} />}
+              <div className="oc-label">{t('largeFolders')}</div>
+              <PathList label={t('largeFolders')} items={opts.large_roots} onChange={(large_roots) => setO({ large_roots })} t={t} />
+              <div className="oc-num"><span>{t('largeMin')}</span><input className="ou-input" type="number" min={1} aria-label={t('largeMin')} value={Math.round(opts.large_min / MiB)} onChange={(e) => setO({ large_min: Math.max(1, Number(e.target.value) || 1) * MiB })} /><span>MB</span></div>
+              <div className="oc-label">{t('dupeFolders')}</div>
+              <PathList label={t('dupeFolders')} items={opts.dupe_roots} onChange={(dupe_roots) => setO({ dupe_roots })} t={t} />
+              <div className="oc-num"><span>{t('dupeMin')}</span><input className="ou-input" type="number" min={0} aria-label={t('dupeMin')} value={Math.round(opts.dupe_min / 1024)} onChange={(e) => setO({ dupe_min: Math.max(0, Number(e.target.value) || 0) * 1024 })} /><span>KB</span></div>
+              <div className="oc-label">{t('exclusions')}</div>
+              <PathList label={t('exclusions')} items={opts.excludes} onChange={(excludes) => setO({ excludes })} t={t} placeholder="*.iso" />
+              <button className="ou-btn ou-ghost oc-defaults" onClick={() => setOpts(defaultOptions(status.temp_dirs, status.cache_dirs))}>{t('defaults')}</button>
+              <p className="oc-note">{t('protectedNote')} {t('registryNote')}</p>
+            </section>
+          </div>
+        </aside>
+        <div {...sideHandle} aria-label="Resize sidebar" />
+        <main className="ou-panel oc-main" style={{ flex: 1 }}>
+          {view === 'quarantine' ? (
+            status.batches.length === 0 ? <div className="ou-empty"><Icon name="shield" /><b>{t('noBatches')}</b><span>{t('noBatchesHint')}</span></div> : (
+              <div className="ou-panel-body">
+                <table className="ou-table oc-batches">
+                  <thead><tr><th>{t('created')}</th><th className="ou-num">{t('items')}</th><th className="ou-num">{t('size')}</th><th>{t('path')}</th><th /></tr></thead>
+                  <tbody>
+                    {status.batches.map((b) => {
+                      const live = b.entries.filter((e) => !e.restored);
+                      const bytes = live.reduce((n, e) => n + e.size, 0);
+                      return (
+                        <tr key={b.id}>
+                          <td>{formatTime(b.created, locale)}</td>
+                          <td className="ou-num">{formatCount(live.length, locale)}</td>
+                          <td className="ou-num">{formatSize(bytes, locale)}</td>
+                          <td className="ou-mono oc-trunc" title={live.map((e) => e.original).join('\n')}><bdi>{live.map((e) => baseName(e.original)).join(', ')}</bdi></td>
+                          <td className="oc-actions">
+                            <button className="ou-btn oc-mini" disabled={busy !== null} onClick={() => void restore(b.id)}><Icon name="undo" />{t('restore')}</button>
+                            <button className="ou-btn ou-ghost oc-mini" disabled={busy !== null} onClick={() => setConfirm({
+                              title: t('confirm.purge.title'), body: t('confirm.purge.body', { n: live.length, size: formatSize(bytes, locale) }), action: t('purge'), danger: true,
+                              run: () => { api.purge(b.id).then((n) => { toast({ kind: 'ok', title: t('purged', { size: formatSize(n, locale) }) }); return load(); }, fail); },
+                            })}>{t('purge')}</button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )
+          ) : view === 'history' ? (
+            status.history.length === 0 ? <div className="ou-empty"><Icon name="clock" /><b>{t('noHistory')}</b></div> : (
+              <div className="ou-panel-body">
+                <table className="ou-table oc-history">
+                  <thead><tr><th>{t('when')}</th><th>{t('action')}</th><th className="ou-num">{t('items')}</th><th className="ou-num">{t('size')}</th><th className="ou-num">{t('failed')}</th></tr></thead>
+                  <tbody>
+                    {[...status.history].reverse().map((h, i) => (
+                      <tr key={i}><td>{formatTime(h.at, locale)}</td><td>{t(`action.${h.action}` as Key)}</td><td className="ou-num">{formatCount(h.items, locale)}</td><td className="ou-num">{formatSize(h.bytes, locale)}</td><td className="ou-num">{h.failed || ''}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          ) : !a ? (
+            <div className="ou-empty"><Icon name="search" /><b>{t('noAnalysis')}</b><span>{t('noAnalysisHint')}</span>{busy !== 'analyse' && <button className="ou-btn ou-primary" onClick={() => void analyse()}>{t('analyse')}</button>}</div>
+          ) : (
+            <>
+              <div className="oc-head">
+                <div className="oc-head-text">
+                  <b>{view === 'all' ? t('all') : t(`cat.${view}` as Key)}</b>
+                  <span>{view === 'all' ? t('savings', { size: formatSize(reclaimable, locale) }) : t(`desc.${view}` as Key)}</span>
+                </div>
+                <div className="oc-head-actions">
+                  <button className="ou-btn ou-ghost oc-mini" onClick={() => setSel(recommended(a))}>{t('selectRecommended')}</button>
+                  {(view === 'all' || view === 'duplicate') && a.groups.length > 0 && <button className="ou-btn ou-ghost oc-mini" onClick={() => setSel((s) => selectDuplicatesKeepingOldest(a, s))}>{t('keepOldest')}</button>}
+                  <button className="ou-btn ou-ghost oc-mini" onClick={() => setSel(new Set())}>{t('selectNone')}</button>
+                </div>
+              </div>
+              {info.wholeGroups.length > 0 && <div className="ou-inline-msg ou-warn oc-banner"><Icon name="alert" /><div>{t('wholeGroup')}</div></div>}
+              {rows.length === 0 ? <div className="ou-empty"><Icon name="check" /><b>{t('nothing')}</b><span>{t('nothingHint')}</span></div> : (
+                <div className="ou-panel-body oc-tablewrap">
+                  <table className="ou-table ou-dense oc-items" aria-label={t('items')}>
+                    <colgroup><col className="oc-c-check" /><col /><col className="oc-c-cat" /><col className="oc-c-size" /><col className="oc-c-files" /><col className="oc-c-date" /><col className="oc-c-notes" /></colgroup>
+                    <thead>
+                      <tr>
+                        <th><input type="checkbox" aria-label={t('selectRecommended')} checked={allOn} ref={(el) => { if (el) el.indeterminate = !allOn && someOn; }} onChange={() => setSel((s) => { const n = new Set(s); rows.forEach((r) => (allOn ? n.delete(r.id) : n.add(r.id))); return n; })} /></th>
+                        <th aria-sort={ariaSort('path')} onClick={() => onSort('path')}>{t('name')}</th>
+                        <th aria-sort={ariaSort('category')} onClick={() => onSort('category')}>{t('category')}</th>
+                        <th className="ou-num" aria-sort={ariaSort('size')} onClick={() => onSort('size')}>{t('size')}</th>
+                        <th className="ou-num">{t('files')}</th>
+                        <th aria-sort={ariaSort('mtime')} onClick={() => onSort('mtime')}>{t('modified')}</th>
+                        <th>{t('notes')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((i) => (
+                        <tr key={i.id} aria-selected={focus === i.id} onClick={() => setFocus(i.id)} onDoubleClick={() => toggle(i.id)}>
+                          <td><input type="checkbox" aria-label={i.path} checked={sel.has(i.id)} onChange={(e) => toggle(i.id, e.target.checked)} onClick={(e) => e.stopPropagation()} /></td>
+                          <td className="oc-name" title={i.path}><Icon name={i.folder ? 'folder' : 'file'} /><span className="oc-base">{baseName(i.path)}</span><span className="oc-dir ou-mono"><bdi>{i.path.slice(0, i.path.length - baseName(i.path).length)}</bdi></span></td>
+                          <td>{t(`cat.${i.category}` as Key)}{i.group !== null && <span className="oc-gid" title={t('groupOf', { g: i.group })}> #{i.group}</span>}</td>
+                          <td className="ou-num">{formatSize(i.size, locale)}</td>
+                          <td className="ou-num">{formatCount(i.files, locale)}</td>
+                          <td>{formatTime(i.mtime, locale)}</td>
+                          <td className="oc-notes">
+                            {i.documents > 0 && <span className="ou-badge ou-warn">{t('docs', { n: i.documents })}</span>}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
+          )}
+          <Toasts items={toasts} dismiss={(id) => setToasts((l) => l.filter((x) => x.id !== id))} />
+        </main>
+        {a && view !== 'quarantine' && view !== 'history' && <>
+          <div {...detHandle} aria-label="Resize details" />
+          <aside className="ou-panel oc-details" style={{ flex: `0 0 ${detW}px` }} aria-label={t('details')}>
+            <div className="ou-panel-head">{t('details')}</div>
+            {!focused ? <div className="ou-empty"><span>{t('selectItem')}</span></div> : (
+              <div className="ou-panel-body">
+                <div className="oc-detail-name"><Icon name={focused.folder ? 'folder' : 'file'} /><b>{baseName(focused.path)}</b></div>
+                <div className="ou-props">
+                  <div className="ou-key">{t('category')}</div><div className="ou-val">{t(`cat.${focused.category}` as Key)}</div>
+                  <div className="ou-key">{t('size')}</div><div className="ou-val">{formatSize(focused.size, locale)}</div>
+                  <div className="ou-key">{t('files')}</div><div className="ou-val">{formatCount(focused.files, locale)}</div>
+                  <div className="ou-key">{t('modified')}</div><div className="ou-val">{formatTime(focused.mtime, locale)}</div>
+                  <div className="ou-key">{t('location')}</div><div className="ou-val ou-mono oc-trunc" title={focused.location}><bdi>{focused.location}</bdi></div>
+                </div>
+                <div className="oc-path ou-mono">{focused.path}</div>
+                <p className="oc-explain">{t(`desc.${focused.category}` as Key)}</p>
+                {focused.documents > 0 && <div className="ou-inline-msg ou-warn"><Icon name="alert" /><div>{t('confirm.clean.docs', { n: focused.documents })}</div></div>}
+                {focused.group !== null && (() => {
+                  const g = a.groups.find((x) => x.id === focused.group)!;
+                  return (
+                    <div className="oc-group">
+                      <div className="oc-label">{t('copies')} · {t('sha256')}</div>
+                      <div className="ou-mono oc-hash">{g.sha256}</div>
+                      <ul>
+                        {g.items.map((id) => { const m = byId.get(id); return m && (
+                          <li key={id}><label className="ou-check"><input type="checkbox" checked={sel.has(id)} onChange={(e) => toggle(id, e.target.checked)} /><span className="ou-mono" title={m.path}><bdi>{m.path}</bdi></span></label></li>
+                        ); })}
+                      </ul>
+                    </div>
+                  );
+                })()}
+                <div className="oc-detail-actions">
+                  {isDesktop() && <button className="ou-btn" onClick={() => api.reveal(focused.path).catch(fail)}><Icon name="folder" />{t('reveal')}</button>}
+                  <button className="ou-btn" onClick={() => void copy(focused.path)}><Icon name="copy" />{t('copyPath')}</button>
+                </div>
+              </div>
+            )}
+          </aside>
+        </>}
+      </div>
+      <footer className="ou-statusbar">
+        {busy === 'analyse'
+          ? <span><span className="ou-spinner oc-inline-spin" />{progress ? t('analysing', { phase: progress.phase, n: formatCount(progress.count, locale) }) : t('analyse')}</span>
+          : a && <span>{t('analysedIn', { d: formatTime(a.created, locale), ms: formatCount(a.duration_ms, locale) })}</span>}
+        {a && <span>{t('skipped', { p: formatCount(a.protected_skipped, locale), u: formatCount(a.unreadable, locale) })}</span>}
+        <span className="ou-grow" />
+        {a && <span>{t('savings', { size: formatSize(reclaimable, locale) })}</span>}
+      </footer>
+      <Confirm spec={confirm} cancelLabel={t('cancel')} onClose={() => setConfirm(null)} />
+      {cleaning && (
+        <dialog className="ou-dialog oc-confirm" ref={(d) => { if (d && !d.open) d.showModal(); }} onClose={() => setCleaning(false)} aria-labelledby="clean-title">
+          <header id="clean-title">{t('confirm.clean.title')}</header>
+          <div className="ou-dialog-body">
+            <p>{t('confirm.clean.body', { n: formatCount(info.count, locale), size: formatSize(info.bytes, locale) })}</p>
+            <table className="ou-table ou-dense oc-confirm-table">
+              <tbody>
+                {CATS.filter((c) => info.byCategory[c] > 0).map((c) => <tr key={c}><td>{t(`cat.${c}` as Key)}</td><td className="ou-num">{formatCount(info.byCategory[c], locale)}</td></tr>)}
+              </tbody>
+            </table>
+            {info.documents > 0 && <div className="ou-inline-msg ou-warn"><Icon name="alert" /><div>{t('confirm.clean.docs', { n: info.documents })}</div></div>}
+            {info.byCategory.large > 0 && <div className="ou-inline-msg ou-warn"><Icon name="alert" /><div>{t('confirm.clean.large', { n: info.byCategory.large })}</div></div>}
+          </div>
+          <footer><button className="ou-btn" autoFocus onClick={() => setCleaning(false)}>{t('cancel')}</button><button className="ou-btn ou-primary" onClick={() => void clean()}>{t('toQuarantine')}</button></footer>
+        </dialog>
+      )}
+      {settings && (
+        <dialog className="ou-dialog" ref={(d) => { if (d && !d.open) d.showModal(); }} onClose={() => setSettings(false)} aria-labelledby="set-title">
+          <header id="set-title">{t('settings')}</header>
+          <div className="ou-dialog-body ou-settings">
+            <div className="ou-setting"><div>{t('language')}</div><select className="ou-select" aria-label={t('language')} value={lang} onChange={(e) => setLang(e.target.value as Lang)}><option value="de">Deutsch (Schweiz)</option><option value="en">English</option></select></div>
+            <div className="ou-setting"><div>{t('theme')}</div><select className="ou-select" aria-label={t('theme')} value={theme} onChange={(e) => setTheme(e.target.value)}><option value="system">{t('theme.system')}</option><option value="light">{t('theme.light')}</option><option value="dark">{t('theme.dark')}</option></select></div>
+            <div className="ou-setting"><div>{t('scale')}</div><select className="ou-select" aria-label={t('scale')} value={scale} onChange={(e) => setScale(Number(e.target.value))}>{[90, 100, 110, 125, 150, 175, 200].map((n) => <option key={n} value={n}>{n} %</option>)}</select></div>
+            <div className="ou-setting"><div>{t('dataFolder')}</div><div className="ou-mono oc-datadir" title={status.data_dir}>{status.data_dir}</div></div>
+          </div>
+          <footer><button className="ou-btn ou-primary" autoFocus onClick={() => setSettings(false)}>OK</button></footer>
+        </dialog>
+      )}
+    </div>
+  );
+}

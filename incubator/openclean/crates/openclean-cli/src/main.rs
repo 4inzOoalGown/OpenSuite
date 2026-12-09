@@ -1,0 +1,254 @@
+use anyhow::{bail, Context};
+use clap::{Parser, Subcommand};
+use openclean_core::{service, Options};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+#[derive(Parser)]
+#[command(
+    name = "openclean",
+    version,
+    about = "Storage analysis and recoverable cleaning"
+)]
+struct Cli {
+    #[arg(long, env = "OPENCLEAN_DATA", global = true)]
+    data: Option<PathBuf>,
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Analyse temporary files, caches, large files and duplicates (read-only)
+    Analyze {
+        #[arg(long)]
+        no_temp: bool,
+        #[arg(long)]
+        no_cache: bool,
+        /// Temporary folders to inspect instead of the defaults
+        #[arg(long = "temp-dir")]
+        temp_dirs: Vec<String>,
+        /// Cache folders to inspect instead of the defaults
+        #[arg(long = "cache-dir")]
+        cache_dirs: Vec<String>,
+        #[arg(long, default_value_t = 2)]
+        temp_age_days: u32,
+        /// Folders to search for large files
+        #[arg(long = "large")]
+        large: Vec<String>,
+        #[arg(long, default_value_t = 256)]
+        large_min_mib: u64,
+        /// Folders to search for duplicate files
+        #[arg(long = "dupes")]
+        dupes: Vec<String>,
+        #[arg(long, default_value_t = 1024)]
+        dupe_min_kib: u64,
+        #[arg(long = "exclude")]
+        excludes: Vec<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show the items of the last analysis
+    Items {
+        #[arg(long)]
+        category: Option<String>,
+    },
+    /// Move selected items of the last analysis into the quarantine
+    Clean {
+        items: Vec<u64>,
+        #[arg(long)]
+        yes: bool,
+    },
+    /// List quarantine batches
+    Quarantine,
+    /// Move a quarantine batch back to its original locations
+    Restore {
+        batch: String,
+    },
+    /// Permanently delete a quarantine batch
+    Purge {
+        batch: String,
+        #[arg(long)]
+        yes: bool,
+    },
+    History,
+    #[command(hide = true)]
+    Ipc {
+        cmd: String,
+        #[arg(default_value = "{}")]
+        args: String,
+    },
+}
+
+fn main() {
+    if let Err(e) = run(Cli::parse()) {
+        eprintln!("error: {e:#}");
+        std::process::exit(1);
+    }
+}
+
+fn mib(b: u64) -> String {
+    format!("{:.1} MiB", b as f64 / 1048576.0)
+}
+
+fn default_data() -> PathBuf {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .or_else(|| std::env::var_os("XDG_DATA_HOME"))
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+        .unwrap_or_else(|| PathBuf::from("."));
+    base.join("OpenClean")
+}
+
+fn run(cli: Cli) -> anyhow::Result<()> {
+    let data = cli.data.unwrap_or_else(default_data);
+    let data = data.as_path();
+    let never = AtomicBool::new(false);
+    match cli.cmd {
+        Cmd::Analyze {
+            no_temp,
+            no_cache,
+            temp_dirs,
+            cache_dirs,
+            temp_age_days,
+            large,
+            large_min_mib,
+            dupes,
+            dupe_min_kib,
+            excludes,
+            json,
+        } => {
+            let mut o = Options {
+                temp: !no_temp,
+                cache: !no_cache,
+                temp_min_age_days: temp_age_days,
+                large_roots: large,
+                large_min: large_min_mib << 20,
+                dupe_roots: dupes,
+                dupe_min: dupe_min_kib << 10,
+                excludes,
+                ..Options::default()
+            };
+            if !temp_dirs.is_empty() {
+                o.temp_dirs = temp_dirs;
+            }
+            if !cache_dirs.is_empty() {
+                o.cache_dirs = cache_dirs;
+            }
+            let a = service::run_analysis(data, &o, &never, &mut |_, _| {})?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&a)?);
+                return Ok(());
+            }
+            println!("analysis {} in {} ms", a.id, a.duration_ms);
+            for s in &a.summary {
+                println!(
+                    "{:<10} {:>6} items {:>12}  reclaimable {:>12}",
+                    format!("{:?}", s.category),
+                    s.count,
+                    mib(s.bytes),
+                    mib(s.reclaimable)
+                );
+            }
+            println!(
+                "skipped: {} protected, {} unreadable",
+                a.protected_skipped, a.unreadable
+            );
+        }
+        Cmd::Items { category } => {
+            let a = service::status(data)?.analysis.context("no analysis yet")?;
+            for i in &a.items {
+                let c = format!("{:?}", i.category).to_lowercase();
+                if category.as_deref().is_some_and(|w| w.to_lowercase() != c) {
+                    continue;
+                }
+                let g = i.group.map(|g| format!(" group {g}")).unwrap_or_default();
+                println!("{:>5}  {:<9} {:>12}  {}{}", i.id, c, mib(i.size), i.path, g);
+            }
+        }
+        Cmd::Clean { items, yes } => {
+            let a = service::status(data)?.analysis.context("no analysis yet")?;
+            if items.is_empty() {
+                bail!("name the item numbers to clean (see `openclean items`)");
+            }
+            if !yes {
+                let bytes: u64 = a
+                    .items
+                    .iter()
+                    .filter(|i| items.contains(&i.id))
+                    .map(|i| i.size)
+                    .sum();
+                bail!(
+                    "this moves {} items ({}) into the quarantine; repeat with --yes to confirm",
+                    items.len(),
+                    mib(bytes)
+                );
+            }
+            let r = service::clean(data, &a.id, &items, &never, &mut |_, _| {})?;
+            println!(
+                "moved {} items ({}) into batch {}",
+                r.moved,
+                mib(r.bytes),
+                r.batch.unwrap_or_else(|| "-".into())
+            );
+            for f in r.failed {
+                println!("skipped {}: {}", f.path, f.reason);
+            }
+        }
+        Cmd::Quarantine => {
+            for b in service::status(data)?.batches {
+                println!(
+                    "{}  {:>4} items  {:>12}",
+                    b.id,
+                    b.entries.iter().filter(|e| !e.restored).count(),
+                    mib(b.bytes())
+                );
+            }
+        }
+        Cmd::Restore { batch } => {
+            let r = service::restore(data, &batch)?;
+            println!("restored {} items ({})", r.moved, mib(r.bytes));
+            for f in r.failed {
+                println!("not restored {}: {}", f.path, f.reason);
+            }
+        }
+        Cmd::Purge { batch, yes } => {
+            if !yes {
+                bail!("purging deletes batch {batch} permanently; repeat with --yes to confirm");
+            }
+            println!("deleted {}", mib(service::purge(data, &batch)?));
+        }
+        Cmd::History => {
+            for h in service::status(data)?.history {
+                println!(
+                    "{} {:<8} {} {:>4} items {:>12} {} failed",
+                    h.at,
+                    h.action,
+                    h.batch,
+                    h.items,
+                    mib(h.bytes),
+                    h.failed
+                );
+            }
+        }
+        Cmd::Ipc { cmd, args } => {
+            let args: serde_json::Value =
+                serde_json::from_str(&args).context("ipc arguments must be JSON")?;
+            static CANCEL: AtomicBool = AtomicBool::new(false);
+            std::thread::spawn(|| {
+                for line in std::io::stdin().lines().map_while(|l| l.ok()) {
+                    if line.trim() == "cancel" {
+                        CANCEL.store(true, Ordering::Relaxed);
+                    }
+                }
+            });
+            let out = match service::dispatch(data, &cmd, &args, &CANCEL, &mut |p| eprintln!("{p}"))
+            {
+                Ok(v) => serde_json::json!({ "ok": v }),
+                Err(e) => serde_json::json!({ "err": e.to_string() }),
+            };
+            println!("{out}");
+        }
+    }
+    Ok(())
+}

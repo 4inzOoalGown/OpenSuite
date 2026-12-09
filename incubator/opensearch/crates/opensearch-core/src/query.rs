@@ -132,7 +132,8 @@ impl Query {
                 let on_path = self.match_path || term.contains('/') || term.contains('\\');
                 if on_path {
                     w.push("path LIKE ? ESCAPE '\\'".into());
-                    v.push(Value::Text(term_pattern(term)));
+                    let native = term.replace(['/', '\\'], std::path::MAIN_SEPARATOR_STR);
+                    v.push(Value::Text(term_pattern(&native)));
                 } else {
                     w.push("lname LIKE ? ESCAPE '\\'".into());
                     v.push(Value::Text(term_pattern(&term.to_lowercase())));

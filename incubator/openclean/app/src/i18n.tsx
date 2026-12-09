@@ -1,0 +1,80 @@
+const en = {
+  analyse: 'Analyse', stop: 'Stop', analysing: 'Analysing ({phase}): {n} entries', toQuarantine: 'Move to quarantine', settings: 'Settings',
+  scope: 'What to analyse', tempLocs: 'Temporary folders', cacheLocs: 'Cache folders', largeFolders: 'Search for large files in', dupeFolders: 'Search for duplicates in',
+  exclusions: 'Exclusions', excludeHint: 'A name such as *.iso or a full path', add: 'Add', remove: 'Remove', folderPath: 'Folder path', browse: 'Browse…',
+  olderThan: 'Unused for at least', days: 'days', largeMin: 'Large from', dupeMin: 'Duplicates from', defaults: 'Restore defaults',
+  all: 'All findings', 'cat.temp': 'Temporary files', 'cat.cache': 'Caches', 'cat.large': 'Large files', 'cat.duplicate': 'Duplicates', quarantine: 'Quarantine', history: 'History',
+  'desc.temp': 'Entries in temporary folders that were not changed recently. Programs recreate them when needed.',
+  'desc.cache': 'Application caches. Programs rebuild them, which can make the next start slower.',
+  'desc.large': 'Large files in the folders you chose. These are personal data: OpenClean never selects them for you.',
+  'desc.duplicate': 'Files with identical content, compared by SHA-256. At least one copy of each group always stays.',
+  name: 'Name', location: 'Location', size: 'Size', files: 'Files', modified: 'Modified', category: 'Category', notes: 'Notes',
+  groupOf: 'group {g}', docs: 'personal files: {n}', folderItem: 'folder',
+  selected: '{n} selected · {size}', savings: 'Estimated savings {size}', selectRecommended: 'Select recommended', selectNone: 'Select none', keepOldest: 'Select copies, keep oldest',
+  noAnalysis: 'No analysis yet', noAnalysisHint: 'Choose what to analyse on the left, then start the analysis. Analysing reads file names, sizes and, for duplicates, file contents. Nothing is changed.',
+  nothing: 'Nothing found in this category', nothingHint: 'Add folders on the left or lower the thresholds.',
+  'confirm.clean.title': 'Move the selected items to the quarantine?',
+  'confirm.clean.body': 'Selected: {n} items, {size}. They are moved into the OpenClean quarantine. Nothing is deleted: you can restore every item until you empty the quarantine.',
+  'confirm.clean.docs': 'Personal files such as documents, pictures, media or keys: {n}. Check them before you continue.',
+  'confirm.clean.large': 'Large files selected: {n}. They are personal data; only move them if you no longer need them.',
+  wholeGroup: 'Every copy of a duplicate group is selected. Keep at least one copy.',
+  cleanDone: 'Moved to the quarantine: {n} ({size})', cleanSkipped: 'Skipped because they changed or are protected: {n}', cleanStopped: 'Stopped; items moved so far stay in the quarantine',
+  restore: 'Restore', purge: 'Delete permanently', 'confirm.purge.title': 'Delete this batch permanently?', 'confirm.purge.body': 'Items: {n} ({size}). They are deleted from the quarantine. This cannot be undone.',
+  restored: 'Restored: {n}', restoreFailed: 'Not restored: {n}', purged: '{size} deleted permanently',
+  noBatches: 'The quarantine is empty', noBatchesHint: 'Items you clean are kept here until you restore them or delete them permanently.', noHistory: 'Nothing has been cleaned yet',
+  batch: 'Batch', items: 'Items', created: 'Moved', action: 'Action', 'action.clean': 'Moved to quarantine', 'action.restore': 'Restored', 'action.purge': 'Deleted permanently', failed: 'Skipped', when: 'When',
+  path: 'Path', sha256: 'SHA-256', copies: 'Copies', details: 'Details', selectItem: 'Select an item to see its details',
+  protectedNote: 'Never listed: system folders, credentials, key stores and browser profiles.', registryNote: 'OpenClean does not touch the Windows registry.',
+  skipped: 'Skipped: {p} protected, {u} unreadable', analysedIn: 'Analysed {d} in {ms} ms', reveal: 'Open containing folder', copyPath: 'Copy path', copied: 'Copied to clipboard',
+  language: 'Language', theme: 'Theme', 'theme.system': 'Follow system', 'theme.light': 'Light', 'theme.dark': 'Dark', scale: 'Interface size',
+  dataFolder: 'Quarantine location', desktopOnly: 'Only available in the desktop app', failed2: 'Action failed', cancel: 'Cancel', analysisStopped: 'Analysis stopped', include: 'Include',
+} as const;
+
+export type Key = keyof typeof en;
+
+const de: Record<Key, string> = {
+  analyse: 'Analysieren', stop: 'Stoppen', analysing: 'Analyse ({phase}): {n} Einträge', toQuarantine: 'In Quarantäne verschieben', settings: 'Einstellungen',
+  scope: 'Was analysiert wird', tempLocs: 'Temporäre Ordner', cacheLocs: 'Cache-Ordner', largeFolders: 'Grosse Dateien suchen in', dupeFolders: 'Duplikate suchen in',
+  exclusions: 'Ausnahmen', excludeHint: 'Ein Name wie *.iso oder ein vollständiger Pfad', add: 'Hinzufügen', remove: 'Entfernen', folderPath: 'Ordnerpfad', browse: 'Durchsuchen…',
+  olderThan: 'Unbenutzt seit mindestens', days: 'Tagen', largeMin: 'Gross ab', dupeMin: 'Duplikate ab', defaults: 'Standard wiederherstellen',
+  all: 'Alle Funde', 'cat.temp': 'Temporäre Dateien', 'cat.cache': 'Caches', 'cat.large': 'Grosse Dateien', 'cat.duplicate': 'Duplikate', quarantine: 'Quarantäne', history: 'Verlauf',
+  'desc.temp': 'Einträge in temporären Ordnern, die länger nicht geändert wurden. Programme legen sie bei Bedarf neu an.',
+  'desc.cache': 'Zwischenspeicher von Programmen. Sie werden neu aufgebaut; der nächste Start kann dadurch länger dauern.',
+  'desc.large': 'Grosse Dateien in den gewählten Ordnern. Das sind persönliche Daten: OpenClean wählt sie nie selbst aus.',
+  'desc.duplicate': 'Dateien mit identischem Inhalt, verglichen per SHA-256. Mindestens eine Kopie jeder Gruppe bleibt immer erhalten.',
+  name: 'Name', location: 'Ort', size: 'Grösse', files: 'Dateien', modified: 'Geändert', category: 'Kategorie', notes: 'Hinweise',
+  groupOf: 'Gruppe {g}', docs: 'Persönliche Dateien: {n}', folderItem: 'Ordner',
+  selected: '{n} ausgewählt · {size}', savings: 'Geschätzte Einsparung {size}', selectRecommended: 'Empfohlene auswählen', selectNone: 'Keine auswählen', keepOldest: 'Kopien auswählen, älteste behalten',
+  noAnalysis: 'Noch keine Analyse', noAnalysisHint: 'Wählen Sie links aus, was analysiert werden soll, und starten Sie die Analyse. Gelesen werden Dateinamen, Grössen und für Duplikate die Inhalte. Es wird nichts verändert.',
+  nothing: 'In dieser Kategorie wurde nichts gefunden', nothingHint: 'Fügen Sie links Ordner hinzu oder senken Sie die Schwellenwerte.',
+  'confirm.clean.title': 'Ausgewählte Elemente in die Quarantäne verschieben?',
+  'confirm.clean.body': 'Ausgewählt: {n} Elemente, {size}. Sie werden in die Quarantäne von OpenClean verschoben. Es wird nichts gelöscht: Jedes Element lässt sich wiederherstellen, bis Sie die Quarantäne leeren.',
+  'confirm.clean.docs': 'Persönliche Dateien wie Dokumente, Bilder, Medien oder Schlüssel: {n}. Prüfen Sie sie, bevor Sie fortfahren.',
+  'confirm.clean.large': 'Ausgewählte grosse Dateien: {n}. Das sind persönliche Daten; verschieben Sie sie nur, wenn Sie sie nicht mehr brauchen.',
+  wholeGroup: 'Alle Kopien einer Duplikatgruppe sind ausgewählt. Behalten Sie mindestens eine Kopie.',
+  cleanDone: 'In die Quarantäne verschoben: {n} ({size})', cleanSkipped: 'Übersprungen, weil geändert oder geschützt: {n}', cleanStopped: 'Gestoppt; bereits verschobene Elemente bleiben in der Quarantäne',
+  restore: 'Wiederherstellen', purge: 'Endgültig löschen', 'confirm.purge.title': 'Diesen Stapel endgültig löschen?', 'confirm.purge.body': 'Elemente: {n} ({size}). Sie werden aus der Quarantäne gelöscht. Das lässt sich nicht rückgängig machen.',
+  restored: 'Wiederhergestellt: {n}', restoreFailed: 'Nicht wiederhergestellt: {n}', purged: '{size} endgültig gelöscht',
+  noBatches: 'Die Quarantäne ist leer', noBatchesHint: 'Bereinigte Elemente bleiben hier, bis Sie sie wiederherstellen oder endgültig löschen.', noHistory: 'Es wurde noch nichts bereinigt',
+  batch: 'Stapel', items: 'Elemente', created: 'Verschoben', action: 'Aktion', 'action.clean': 'In Quarantäne verschoben', 'action.restore': 'Wiederhergestellt', 'action.purge': 'Endgültig gelöscht', failed: 'Übersprungen', when: 'Zeitpunkt',
+  path: 'Pfad', sha256: 'SHA-256', copies: 'Kopien', details: 'Details', selectItem: 'Wählen Sie ein Element aus, um Details zu sehen',
+  protectedNote: 'Nie aufgeführt: Systemordner, Zugangsdaten, Schlüsselspeicher und Browserprofile.', registryNote: 'OpenClean verändert die Windows-Registrierung nicht.',
+  skipped: 'Übersprungen: {p} geschützt, {u} unlesbar', analysedIn: 'Analysiert {d} in {ms} ms', reveal: 'Ordner öffnen', copyPath: 'Pfad kopieren', copied: 'In die Zwischenablage kopiert',
+  language: 'Sprache', theme: 'Darstellung', 'theme.system': 'Wie System', 'theme.light': 'Hell', 'theme.dark': 'Dunkel', scale: 'Grösse der Oberfläche',
+  dataFolder: 'Speicherort der Quarantäne', desktopOnly: 'Nur in der Desktop-App verfügbar', failed2: 'Aktion fehlgeschlagen', cancel: 'Abbrechen', analysisStopped: 'Analyse gestoppt', include: 'Einbeziehen',
+};
+
+export const dicts = { en, de };
+export type Lang = keyof typeof dicts;
+
+export function translate(lang: Lang, k: Key, v?: Record<string, string | number>): string {
+  let s: string = dicts[lang][k] ?? en[k] ?? k;
+  if (v) for (const [a, b] of Object.entries(v)) s = s.replaceAll(`{${a}}`, String(b));
+  return s;
+}
+
+export const initialLang = (): Lang => {
+  const saved = localStorage.getItem('openclean.lang');
+  if (saved === 'de' || saved === 'en') return saved;
+  return navigator.language.toLowerCase().startsWith('de') ? 'de' : 'en';
+};

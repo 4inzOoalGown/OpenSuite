@@ -1,0 +1,244 @@
+import { createServer } from 'vite';
+import { mkdtempSync, existsSync, mkdirSync, writeFileSync, truncateSync, utimesSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { randomBytes } from 'node:crypto';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const here = fileURLToPath(new URL('.', import.meta.url));
+const app = resolve(here, '..');
+const bin = process.env.OPENCLEAN_BIN ?? resolve(app, '../target/debug/openclean' + (process.platform === 'win32' ? '.exe' : ''));
+if (!existsSync(bin)) throw new Error(`build the CLI first (cargo build), missing ${bin}`);
+const shots = process.env.SHOTS;
+if (shots) mkdirSync(shots, { recursive: true });
+
+const dir = mkdtempSync(join(tmpdir(), 'openclean-e2e-'));
+const put = (rel, data, age = 0) => {
+  const p = join(dir, rel);
+  mkdirSync(join(p, '..'), { recursive: true });
+  writeFileSync(p, typeof data === 'number' ? Buffer.alloc(data, 65) : data);
+  if (age) { const t = Date.now() / 1000 - age * 86400; utimesSync(p, t, t); }
+  return p;
+};
+const temp = join(dir, 'Temp');
+const cache = join(dir, 'Cache');
+const home = join(dir, 'Home');
+put('Temp/old.log', 4000, 10);
+put('Temp/session-1/a.tmp', 120_000, 5);
+put('Temp/session-1/b.tmp', 80_000, 5);
+put('Temp/export-1/report.docx', 30_000, 9);
+put('Temp/export-1/x.bin', 1000, 9);
+put('Temp/fresh.tmp', 500);
+put('Cache/thumbnails/t1.bin', 640_000, 1);
+put('Cache/thumbnails/t2.bin', 320_000, 1);
+put('Cache/shader/s.bin', 2_200_000, 3);
+put('Cache/.ssh/id_test', 'not a real key');
+put('Cache/google/chrome/User Data/Default/Cookies', 100);
+const setup = randomBytes(2 * 1024 * 1024);
+put('Home/Downloads/setup-a.exe', setup, 10);
+put('Home/Backup/setup-a.exe', setup, 50);
+put('Home/Old/setup-a.exe', setup, 100);
+const pdf = randomBytes(1_200_000);
+put('Home/Downloads/Invoice.pdf', pdf, 5);
+put('Home/Backup/Invoice.pdf', pdf, 30);
+const movie = put('Home/Videos/movie.mkv', 1, 200);
+truncateSync(movie, 300 * 1024 * 1024);
+const data = join(dir, 'data');
+
+process.env.OPENCLEAN_BIN = bin;
+process.env.OPENCLEAN_BRIDGE_DATA = data;
+
+const server = await createServer({ root: app, configFile: join(app, 'vite.config.ts'), server: { port: 5199, strictPort: true }, logLevel: 'error' });
+await server.listen();
+
+let passed = 0;
+const failures = [];
+async function check(name, fn) {
+  try { await fn(); passed++; console.log(`ok   ${name}`); } catch (e) { failures.push(name); console.log(`FAIL ${name}\n     ${e.message.split('\n')[0]}`); }
+}
+const assert = (c, m) => { if (!c) throw new Error(m); };
+
+const browser = await chromium.launch();
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-GB' });
+await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'http://localhost:5199' });
+const page = await ctx.newPage();
+const errors = [];
+page.on('pageerror', (e) => errors.push(String(e)));
+page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+await page.goto('http://localhost:5199/');
+
+const rows = () => page.locator('.oc-items tbody tr');
+const checked = () => page.$$eval('.oc-items tbody input:checked', (l) => l.map((i) => i.getAttribute('aria-label')));
+const view = (name) => page.locator(`.oc-nav button:has-text("${name}")`).click();
+const setList = async (label, paths) => {
+  const list = page.locator(`.oc-list[aria-label="${label}"]`);
+  while (await list.locator('li button').count()) await list.locator('li button').first().click();
+  for (const p of paths) { await list.locator('input').fill(p); await list.locator('input').press('Enter'); }
+};
+const analyse = async () => {
+  await page.locator('.ou-toolbar button:has-text("Analyse")').click();
+  await page.locator('.ou-toolbar button:has-text("Analyse"):not([disabled])').waitFor();
+  await page.locator('.oc-items').waitFor();
+};
+
+await check('starts empty and analyses nothing on its own', async () => {
+  await page.locator('.ou-empty:has-text("No analysis yet")').waitFor();
+  assert(!existsSync(join(data, 'analysis.json')), 'no analysis on start');
+});
+
+await check('scope is edited in the sidebar and kept', async () => {
+  await setList('Temporary folders', [temp]);
+  await setList('Cache folders', [cache]);
+  await setList('Search for large files in', [home]);
+  await setList('Search for duplicates in', [home]);
+  await page.reload();
+  await page.locator('.ou-empty:has-text("No analysis yet")').waitFor();
+  const items = await page.locator('.oc-list[aria-label="Cache folders"] li').allInnerTexts();
+  assert(items.length === 1 && items[0].includes('Cache'), items.join());
+});
+
+await check('analysis finds temp, cache, large files and verified duplicates', async () => {
+  await analyse();
+  assert(await rows().count() === 11, `rows ${await rows().count()}`);
+  const nav = await page.locator('.oc-nav').innerText();
+  assert(/All findings\s*11/.test(nav), nav);
+  await view('Duplicates');
+  assert(await rows().count() === 5, 'five duplicate files');
+  await view('Large files');
+  assert((await rows().allInnerTexts()).join().includes('movie.mkv'), 'large file listed');
+  await view('All findings');
+});
+
+await check('protected folders are never listed', async () => {
+  const text = await page.locator('.oc-items').innerText();
+  assert(!text.includes('.ssh') && !text.includes('Cookies') && !text.includes('chrome'), 'protected item listed');
+  assert(/Skipped: 2 protected/.test(await page.locator('.ou-statusbar').innerText()), await page.locator('.ou-statusbar').innerText());
+});
+
+await check('only safe temp and cache items are preselected', async () => {
+  const on = (await checked()).map((p) => p.split(/[\\/]/).pop()).sort();
+  assert(on.join() === 'old.log,session-1,shader,thumbnails', on.join());
+  const exp = page.locator('.oc-items tr:has-text("export-1")');
+  assert(await exp.locator('.ou-badge:has-text("personal files: 1")').count() === 1, 'document badge');
+});
+
+await check('details show the duplicate group with its hash', async () => {
+  await page.locator('.oc-items tr:has-text("setup-a.exe")').first().click();
+  const d = page.locator('.oc-details');
+  await d.locator('.oc-hash').waitFor();
+  assert((await d.locator('.oc-hash').innerText()).length === 64, 'sha-256');
+  assert(await d.locator('.oc-group li').count() === 3, 'three copies');
+});
+
+await check('selecting every copy of a group is blocked', async () => {
+  for (const cb of await page.locator('.oc-details .oc-group input').all()) await cb.check();
+  await page.locator('.oc-banner:has-text("Keep at least one copy")').waitFor();
+  assert(await page.locator('.ou-toolbar button:has-text("Move to quarantine")').isDisabled(), 'button disabled');
+});
+
+await check('keep oldest leaves one copy per group', async () => {
+  await page.click('button:has-text("Select copies, keep oldest")');
+  await page.locator('.oc-banner').waitFor({ state: 'detached' });
+  const on = await checked();
+  assert(!on.some((p) => p.includes('Old')), 'oldest setup kept');
+  assert(!on.some((p) => p.includes('Backup') && p.endsWith('Invoice.pdf')), 'oldest invoice kept');
+  assert(on.length === 7, `selected ${on.length}`);
+});
+
+await check('confirmation warns about documents and cancel changes nothing', async () => {
+  await page.click('.ou-toolbar button:has-text("Move to quarantine")');
+  const dlg = page.locator('dialog[open].oc-confirm');
+  await dlg.waitFor();
+  const text = await dlg.innerText();
+  assert(text.includes('Selected: 7 items') && text.includes('media or keys: 1') && text.includes('Nothing is deleted'), text);
+  await dlg.locator('button:has-text("Cancel")').click();
+  assert(existsSync(join(home, 'Downloads/setup-a.exe')) && existsSync(join(temp, 'old.log')), 'nothing moved');
+});
+
+await check('changed files are skipped, the rest moves to the quarantine', async () => {
+  writeFileSync(join(temp, 'old.log'), 'written after the analysis');
+  await page.click('.ou-toolbar button:has-text("Move to quarantine")');
+  await page.locator('dialog[open].oc-confirm button.ou-primary').click();
+  await page.locator('.ou-toast:has-text("quarantine: 6 (")').waitFor({ timeout: 15000 });
+  await page.locator('.ou-toast:has-text("protected: 1")').waitFor();
+  assert(!existsSync(join(temp, 'session-1')) && !existsSync(join(home, 'Downloads/setup-a.exe')), 'moved');
+  assert(existsSync(join(home, 'Old/setup-a.exe')) && existsSync(join(home, 'Backup/Invoice.pdf')), 'kept copies');
+  assert(existsSync(join(temp, 'old.log')) && existsSync(join(temp, 'export-1/report.docx')), 'skipped and unselected stay');
+  assert(await rows().count() === 5, `remaining rows ${await rows().count()}`);
+});
+
+await check('quarantine restores everything to its place', async () => {
+  await view('Quarantine');
+  assert(await page.locator('.oc-batches tbody tr').count() === 1, 'one batch');
+  await page.click('.oc-batches button:has-text("Restore")');
+  await page.locator('.ou-toast:has-text("Restored: 6")').waitFor();
+  assert(existsSync(join(temp, 'session-1/a.tmp')) && existsSync(join(home, 'Downloads/setup-a.exe')) && existsSync(join(home, 'Backup/setup-a.exe')), 'restored');
+  await page.locator('.ou-empty:has-text("The quarantine is empty")').waitFor();
+});
+
+await check('purging needs a second confirmation and is recorded', async () => {
+  await view('All findings');
+  await analyse();
+  await page.click('button:has-text("Select none")');
+  await page.locator(`.oc-items input[aria-label="${join(cache, 'thumbnails')}"]`).check();
+  await page.click('.ou-toolbar button:has-text("Move to quarantine")');
+  await page.locator('dialog[open].oc-confirm button.ou-primary').click();
+  await page.locator('.ou-toast:has-text("quarantine: 1 (")').waitFor();
+  await view('Quarantine');
+  await page.click('.oc-batches button:has-text("Delete permanently")');
+  await page.locator('dialog[open]:has-text("cannot be undone")').waitFor();
+  await page.locator('dialog[open] button.ou-danger').click();
+  await page.locator('.ou-toast:has-text("deleted permanently")').waitFor();
+  assert(!existsSync(join(cache, 'thumbnails')), 'gone');
+  assert(readdirSync(join(data, 'quarantine')).length === 0, 'quarantine empty');
+  await view('History');
+  const h = await page.locator('.oc-history tbody').innerText();
+  for (const s of ['Moved to quarantine', 'Restored', 'Deleted permanently']) assert(h.includes(s), h);
+  assert(await page.locator('.oc-history tbody tr').count() === 4, 'four history rows');
+});
+
+if (shots) {
+  await view('All findings');
+  await page.locator('.oc-items tr:has-text("setup-a.exe")').first().click();
+  await page.screenshot({ path: join(shots, 'openclean-light-1280.png') });
+}
+
+await check('settings: German, dark theme, Swiss numbers', async () => {
+  await page.click('button[aria-label="Settings"]');
+  await page.selectOption('dialog[open] select[aria-label="Language"]', 'de');
+  await page.selectOption('dialog[open] select[aria-label="Darstellung"]', 'dark');
+  await page.keyboard.press('Escape');
+  assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'dark');
+  await view('Alle Funde');
+  const t = await page.locator('.oc-items').innerText();
+  assert(/2\.0 MB/.test(t) && t.includes('Duplikate'), t.slice(0, 200));
+  assert(await page.locator('button:has-text("In Quarantäne verschieben")').count() === 1, 'German toolbar');
+});
+
+for (const [w, h] of [[1280, 720], [1920, 1080], [2560, 1440], [3440, 1440], [3840, 2160]]) {
+  await check(`layout fits at ${w}x${h}`, async () => {
+    await page.setViewportSize({ width: w, height: h });
+    await page.waitForTimeout(150);
+    const m = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight, iw: innerWidth, ih: innerHeight }));
+    assert(m.sw <= m.iw && m.sh <= m.ih, `page overflows: ${JSON.stringify(m)}`);
+    const tw = await page.locator('.oc-tablewrap').evaluate((e) => ({ s: e.scrollWidth, c: e.clientWidth }));
+    assert(tw.s <= tw.c, `table wider than its pane: ${JSON.stringify(tw)}`);
+    const nameW = await page.locator('.oc-items thead th').nth(1).evaluate((e) => e.getBoundingClientRect().width);
+    assert(nameW >= 180, `name column ${nameW}`);
+    const side = await page.locator('.oc-side').evaluate((e) => ({ s: e.scrollWidth, c: e.clientWidth }));
+    assert(side.s <= side.c, `sidebar overflows: ${JSON.stringify(side)}`);
+    const tb = await page.locator('.ou-toolbar').evaluate((e) => ({ s: e.scrollWidth, c: e.clientWidth }));
+    assert(tb.s <= tb.c, `toolbar overflows: ${JSON.stringify(tb)}`);
+    if (shots) await page.screenshot({ path: join(shots, `openclean-dark-${w}.png`) });
+  });
+}
+
+await check('no console or page errors', async () => assert(errors.length === 0, errors.join('\n')));
+
+await browser.close();
+await server.close();
+console.log(`\n${passed} passed, ${failures.length} failed`);
+process.exit(failures.length ? 1 : 0);

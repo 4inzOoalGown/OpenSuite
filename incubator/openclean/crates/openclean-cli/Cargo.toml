@@ -1,0 +1,19 @@
+[package]
+name = "openclean-cli"
+description = "Command line interface for OpenClean"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "openclean"
+path = "src/main.rs"
+
+[dependencies]
+openclean-core.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

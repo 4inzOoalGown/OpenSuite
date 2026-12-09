@@ -1,0 +1,131 @@
+export type Category = 'temp' | 'cache' | 'large' | 'duplicate';
+
+export interface Options {
+  temp: boolean;
+  cache: boolean;
+  temp_dirs: string[];
+  cache_dirs: string[];
+  temp_min_age_days: number;
+  large_roots: string[];
+  large_min: number;
+  dupe_roots: string[];
+  dupe_min: number;
+  excludes: string[];
+}
+
+export interface Item {
+  id: number;
+  category: Category;
+  path: string;
+  folder: boolean;
+  size: number;
+  files: number;
+  mtime: number;
+  group: number | null;
+  location: string;
+  documents: number;
+}
+
+export interface Group {
+  id: number;
+  size: number;
+  sha256: string;
+  items: number[];
+}
+
+export interface Summary {
+  category: Category;
+  count: number;
+  bytes: number;
+  reclaimable: number;
+}
+
+export interface Analysis {
+  id: string;
+  created: number;
+  options: Options;
+  items: Item[];
+  groups: Group[];
+  summary: Summary[];
+  unreadable: number;
+  protected_skipped: number;
+  duration_ms: number;
+}
+
+export interface Entry {
+  original: string;
+  stored: string;
+  size: number;
+  folder: boolean;
+  category: Category;
+  restored: boolean;
+}
+
+export interface Batch {
+  id: string;
+  created: number;
+  entries: Entry[];
+}
+
+export interface HistoryEntry {
+  at: number;
+  action: 'clean' | 'restore' | 'purge';
+  batch: string;
+  items: number;
+  bytes: number;
+  failed: number;
+}
+
+export interface Status {
+  data_dir: string;
+  temp_dirs: string[];
+  cache_dirs: string[];
+  analysis: Analysis | null;
+  batches: Batch[];
+  history: HistoryEntry[];
+}
+
+export interface CleanReport {
+  batch: string | null;
+  moved: number;
+  bytes: number;
+  failed: { path: string; reason: string }[];
+  cancelled: boolean;
+}
+
+export interface Progress {
+  phase: string;
+  count: number;
+  total?: number;
+}
+
+export const isDesktop = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+
+async function call<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
+  if (isDesktop()) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return invoke<T>(cmd, args);
+  }
+  const r = await fetch(`/__bridge/${cmd}`, { method: 'POST', body: JSON.stringify(args) });
+  if (!r.ok) throw new Error(`OpenClean service not reachable (${r.status})`);
+  const j = await r.json();
+  if ('err' in j) throw new Error(j.err);
+  return j.ok as T;
+}
+
+export const api = {
+  status: () => call<Status>('get_status'),
+  analyze: (options: Options) => call<Analysis>('analyze', { options }),
+  cancel: () => call<void>('cancel'),
+  clean: (analysis: string, items: number[]) => call<CleanReport>('clean', { analysis, items }),
+  restore: (batch: string) => call<CleanReport>('restore', { batch }),
+  purge: (batch: string) => call<number>('purge', { batch }),
+  reveal: (path: string) => call<void>('reveal_path', { path }),
+  pickFolder: () => call<string | null>('pick_folder'),
+};
+
+export async function onProgress(fn: (p: Progress) => void): Promise<() => void> {
+  if (!isDesktop()) return () => {};
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<Progress>('progress', (e) => fn(e.payload));
+}
