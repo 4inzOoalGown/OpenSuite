@@ -303,7 +303,7 @@ Desktop build on Linux needs `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev
 
 ### 8.2 Environment facts from this session
 - Work ran in a Linux x86_64 cloud container; no Windows machine was available.
-- The agent could push to `4inzOoalGown/opensuite` but could not create repositories (`4inzOoalGown/opensuite`, which GitHub now redirects to `OpenSuite`); the GitHub CLI token was invalid, so CI results and repository metadata could not be read.
+- The agent could push to `4inzOoalGown/OpenSuite` but could not create repositories; the GitHub CLI token was invalid, so CI results and repository metadata could not be read.
 - Repository existence was checked with `git ls-remote` against public URLs (private repositories would look absent).
 - The registry lists `updated: 2026-12-09`.
 
