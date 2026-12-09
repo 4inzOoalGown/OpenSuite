@@ -19,10 +19,11 @@ const data = process.env.OPENPARTS_DATA ?? join(dir, 'data');
 
 const driver = await startDriver({ port: 4506, env: { OPENPARTS_DATA: data } });
 const s = await openSession(driver, appBin);
+const diag = () => s.exec("return JSON.stringify({ msgs: [...document.querySelectorAll('.ou-toast, [role=alert], .ou-error, [class*=summary], [class*=error]')].map((e) => e.innerText.slice(0, 300)), inputs: [...document.querySelectorAll('input')].filter((i) => i.value).map((i) => `${i.getAttribute('aria-label') ?? i.id}=${i.value}`) })").catch((e) => String(e));
 const waitFor = async (script, timeout = 30000) => {
   const end = Date.now() + timeout;
   while (!(await s.exec(script))) {
-    if (Date.now() > end) throw new Error(`timed out: ${script}`);
+    if (Date.now() > end) throw new Error(`timed out: ${script}\n     ui: ${await diag()}`);
     await new Promise((r) => setTimeout(r, 200));
   }
 };
