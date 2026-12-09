@@ -4,8 +4,9 @@ Generated from [registry.json](registry.json) by `node ecosystem/tools/registry.
 
 | Stage | Projects |
 |---|---|
-| Not started | 56 |
-| Functional prototype | 7 |
+| Not started | 52 |
+| Implementation in progress | 1 |
+| Functional prototype | 10 |
 | Alpha | 1 |
 | Beta | 1 |
 | **Total** | **65** |
@@ -17,12 +18,12 @@ Repositories that exist: 7. Names with a potential conflict to resolve before pu
 | ID | Project | Phase | Stage | Version | Stack | Licence | Build | Tests | Repository | Next milestone |
 |---|---|---|---|---|---|---|---|---|---|---|
 | A01 | OpenRecover | 3 | Not started | – | Rust + Tauri 2 (React/TS UI); read-only raw device access, own NTFS/FAT/exFAT/ext4 parsers, signature carving | GPL-3.0-or-later (proposed) | none | none | not found | – |
-| A02 | OpenDisk | 2 | Not started | – | Rust + Tauri 2 (React/TS UI); SMART/NVMe via Windows IOCTL, smartctl as optional external tool | Apache-2.0 (proposed) | none | none | not found | – |
-| A03 | OpenClean ⚠ | 2 | Not started | – | Rust + Tauri 2 (React/TS UI) | Apache-2.0 (proposed) | none | none | not found | – |
-| A04 | OpenMonitor | 3 | Not started | – | C#/.NET 8 + Avalonia; LibreHardwareMonitorLib (MPL-2.0) for sensors | MPL-2.0 (proposed) | none | none | not found | – |
+| A02 | OpenDisk | 2 | Implementation in progress | 0.1.0 | Rust core + CLI (sysinfo for volumes, Linux sysfs for disks); Tauri UI planned | Apache-2.0 (proposed) | Linux: cargo build and test pass locally; CI job added in session 2 (result: see handover). | 5 core fixture tests, 2 CLI tests; pass locally. | `OpenSuite/incubator/opendisk` | Windows disk details via IOCTL; desktop UI; SMART with admin rights |
+| A03 | OpenClean ⚠ | 2 | Functional prototype | 0.1.0 | Rust + Tauri 2 (React/TS UI) | Apache-2.0 (proposed) | Linux and Windows: GitHub Actions run 48291711376 (commit 9bb61f6); Windows MSI/NSIS unsigned (artifact openclean-windows-unsigned). | 14 core fixture tests, 2 CLI, 3 native Tauri, 7 UI unit tests, 19 browser end-to-end checks on fixture folders; passed in GitHub Actions run 48291711376 (commit 9bb61f6). | `OpenSuite/incubator/openclean` | Windows desktop test; Recycle Bin option; per-application cache rules |
+| A04 | OpenMonitor | 3 | Functional prototype | 0.1.0 | Rust core + CLI (sysinfo) + Tauri 2 (React/TS UI); no kernel drivers | Apache-2.0 (proposed) | Linux: cargo, npm and e2e pass locally; CI job with Windows installer added in session 2 (result: see handover). | 4 core, 1 CLI, 1 native Tauri, 6 UI unit tests, 15 browser end-to-end checks against the real CLI; pass locally. | `OpenSuite/incubator/openmonitor` | Per-process view; Windows test; GPU via NVML where present |
 | A05 | OpenBench ⚠ | 3 | Not started | – | Rust + Tauri 2 (React/TS UI); wgpu for GPU workloads | Apache-2.0 (proposed) | none | none | not found | – |
 | A06 | OpenDriver | 3 | Not started | – | C#/.NET 8 + Avalonia; SetupAPI, pnputil, Windows Update Agent API | Apache-2.0 (proposed) | none | none | not found | – |
-| A07 | OpenSearch ⚠ | 2 | Not started | – | Rust + Tauri 2 (React/TS UI); NTFS MFT/USN journal on Windows, directory walk elsewhere, SQLite FTS5 for content | Apache-2.0 (proposed) | none | none | not found | – |
+| A07 | OpenSearch ⚠ | 2 | Functional prototype | 0.1.0 | Rust core (SQLite index, portable walker) + CLI + Tauri 2 (React/TS UI) | Apache-2.0 (proposed) | Linux and Windows: GitHub Actions run 48291711376 (commit 9bb61f6); Windows MSI/NSIS unsigned (artifact opensearch-windows-unsigned). | 13 core, 2 CLI, 3 native Tauri, 5+ UI unit tests, 21 browser end-to-end checks; passed in GitHub Actions run 48291711376 (commit 9bb61f6) (Windows path-search bug found by CI and fixed in 9bb61f6). | `OpenSuite/incubator/opensearch` | Filesystem watching and content search; rename |
 | A08 | OpenBackup | 3 | Not started | – | Rust + Tauri 2 (React/TS UI); evaluate rustic_core (restic-compatible repo format) | Apache-2.0 (proposed) | none | none | not found | – |
 | A09 | OpenBoot ⚠ | 3 | Not started | – | Rust (device prep) + GRUB2 bootloader; VM test harness (QEMU/OVMF) | GPL-3.0-or-later (proposed) | none | none | not found | – |
 | A10 | OpenDeploy | 3 | Not started | – | C#/.NET 8 + Avalonia; winget, DISM, unattend.xml | Apache-2.0 (proposed) | none | none | not found | – |
@@ -118,7 +119,7 @@ Repositories that exist: 7. Names with a potential conflict to resolve before pu
 
 | ID | Project | Phase | Stage | Version | Stack | Licence | Build | Tests | Repository | Next milestone |
 |---|---|---|---|---|---|---|---|---|---|---|
-| H01 | OpenHub ⚠ | 1 | Functional prototype | 0.1.0 | Rust core (signed manifests, Ed25519, SHA-256) + Tauri 2 UI | Apache-2.0 (proposed) | Linux: cargo build of core, CLI and desktop app passes (Rust 1.97); vite build passes. Windows: not built. | 18 core + 1 CLI integration tests, 10 UI unit tests, 20 UI end-to-end checks (Chromium via CLI bridge): all pass locally. Native window smoke-launched under Xvfb on Linux. | `OpenSuite/incubator/openhub` | Run CI incl. Windows build, publish first signed catalogue for released Open apps |
+| H01 | OpenHub ⚠ | 1 | Functional prototype | 0.2.0 | Rust core (signed manifests, Ed25519, SHA-256) + Tauri 2 UI | Apache-2.0 (proposed) | Linux and Windows: GitHub Actions run 48291711376 (commit 9bb61f6): core, CLI, desktop app built; Windows MSI/NSIS built unsigned (artifact openhub-windows-unsigned). | 27 core, 5 CLI process (fault injection), 3 native Tauri command tests, UI unit tests and 25 browser end-to-end checks; passed in GitHub Actions run 48291711376 (commit 9bb61f6) on Ubuntu and Windows (e2e on Ubuntu only). | `OpenSuite/incubator/openhub` | Publish a first signed catalogue for the incubated apps; TUF migration; Windows desktop test |
 | H02 | OpenUI ⚠ | 1 | Functional prototype | 0.1.0 | Stack-agnostic design tokens (JSON to CSS variables) + plain CSS components + docs page | MIT (proposed) | node tools/build.mjs passes | 6 node:test tests pass; docs page checked in Chromium | `OpenSuite/incubator/openui` | Package as versioned release and adopt in the first Phase 2 application |
 | X01 | OpenSuite | 0 | Beta | 0.9.0 | Electron 45 + React 19 + TypeScript + Vite | GPL-3.0-or-later | local electron-builder; Pages workflow on main | selftest (electron . --selftest) | [repo](https://github.com/4inzOoalGown/OpenSuite) | Host the ecosystem registry, OpenUI and OpenHub incubators |
 

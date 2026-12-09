@@ -1,0 +1,19 @@
+[package]
+name = "openmonitor-cli"
+description = "Command line interface for OpenMonitor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "openmonitor"
+path = "src/main.rs"
+
+[dependencies]
+openmonitor-core.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

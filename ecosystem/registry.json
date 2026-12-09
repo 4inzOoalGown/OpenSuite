@@ -67,25 +67,32 @@
       "phase": 2,
       "repository": "https://github.com/4inzOoalGown/OpenDisk.git",
       "repositoryStatus": "not-found",
-      "location": "planned-repository",
-      "stack": "Rust + Tauri 2 (React/TS UI); SMART/NVMe via Windows IOCTL, smartctl as optional external tool",
+      "location": "OpenSuite/incubator/opendisk",
+      "stack": "Rust core + CLI (sysinfo for volumes, Linux sysfs for disks); Tauri UI planned",
       "license": "Apache-2.0",
       "licenseStatus": "proposed",
       "dependencies": [
         "OpenUI",
         "OpenHub"
       ],
-      "version": null,
-      "stage": "Not started",
-      "implemented": [],
-      "missing": [
-        "Everything in the assignment feature list"
+      "version": "0.1.0",
+      "stage": "Implementation in progress",
+      "implemented": [
+        "Volumes on all platforms; physical disks, partitions, bus, rotational flag and hwmon temperature from Linux sysfs",
+        "Explicit available/unavailable values with reasons; health is always unavailable (no SMART reader yet)",
+        "CLI table and JSON output; fixture sysfs tests separated from a real run in the cloud VM"
       ],
-      "build": "none",
-      "tests": "none",
+      "missing": [
+        "SMART / NVMe health logs (needs administrator rights)",
+        "Physical disk details on Windows and macOS",
+        "Desktop UI",
+        "Tests on physical hardware"
+      ],
+      "build": "Linux: cargo build and test pass locally; CI job added in session 2 (result: see handover).",
+      "tests": "5 core fixture tests, 2 CLI tests; pass locally.",
       "knownBugs": [],
       "securityIssues": [],
-      "nextMilestone": "",
+      "nextMilestone": "Windows disk details via IOCTL; desktop UI; SMART with admin rights",
       "existingSeed": null,
       "nameCheck": {
         "status": "unchecked",
@@ -100,7 +107,7 @@
       "phase": 2,
       "repository": "https://github.com/4inzOoalGown/OpenClean.git",
       "repositoryStatus": "not-found",
-      "location": "planned-repository",
+      "location": "OpenSuite/incubator/openclean",
       "stack": "Rust + Tauri 2 (React/TS UI)",
       "license": "Apache-2.0",
       "licenseStatus": "proposed",
@@ -108,17 +115,26 @@
         "OpenUI",
         "OpenHub"
       ],
-      "version": null,
-      "stage": "Not started",
-      "implemented": [],
-      "missing": [
-        "Everything in the assignment feature list"
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Read-only analysis: temp (age threshold), caches, large files, content-verified duplicates (SHA-256, hard links excluded), exclusions, estimated savings",
+        "Protection rules: system locations, credential stores, browser and mail profiles; symlinks never followed",
+        "Recoverable cleaning into an own quarantine with manifest; re-validation of size and mtime; keep at least one copy per duplicate group (enforced in core)",
+        "Restore without overwriting, permanent purge with second confirmation, history.jsonl, operation lock",
+        "CLI with --yes confirmations; desktop UI with categories, details, keep-oldest selection, quarantine and history views, de/en, light/dark"
       ],
-      "build": "none",
-      "tests": "none",
+      "missing": [
+        "Windows Recycle Bin integration",
+        "Application-specific cleaners",
+        "Scheduled runs",
+        "Manual test on a real Windows desktop"
+      ],
+      "build": "Linux and Windows: GitHub Actions run 48291711376 (commit 9bb61f6); Windows MSI/NSIS unsigned (artifact openclean-windows-unsigned).",
+      "tests": "14 core fixture tests, 2 CLI, 3 native Tauri, 7 UI unit tests, 19 browser end-to-end checks on fixture folders; passed in GitHub Actions run 48291711376 (commit 9bb61f6).",
       "knownBugs": [],
       "securityIssues": [],
-      "nextMilestone": "",
+      "nextMilestone": "Windows desktop test; Recycle Bin option; per-application cache rules",
       "existingSeed": null,
       "nameCheck": {
         "status": "potential-conflict",
@@ -133,31 +149,40 @@
       "phase": 3,
       "repository": "https://github.com/4inzOoalGown/OpenMonitor.git",
       "repositoryStatus": "not-found",
-      "location": "planned-repository",
-      "stack": "C#/.NET 8 + Avalonia; LibreHardwareMonitorLib (MPL-2.0) for sensors",
-      "license": "MPL-2.0",
+      "location": "OpenSuite/incubator/openmonitor",
+      "stack": "Rust core + CLI (sysinfo) + Tauri 2 (React/TS UI); no kernel drivers",
+      "license": "Apache-2.0",
       "licenseStatus": "proposed",
       "dependencies": [
         "OpenUI",
         "OpenHub"
       ],
-      "version": null,
-      "stage": "Not started",
-      "implemented": [],
-      "missing": [
-        "Everything in the assignment feature list"
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "CPU total and per core, memory, swap, disk and network rates, temperatures where exposed",
+        "Graphs with 0.5–5 s interval, pause, CSV export (UI and CLI), 3,600-sample history",
+        "Own overhead measured and shown (about 0.6 ms per sample, 3 MB resident)",
+        "GPU and missing sensors reported as unavailable with reasons"
       ],
-      "build": "none",
-      "tests": "none",
+      "missing": [
+        "GPU load (vendor libraries)",
+        "Per-process list",
+        "Alerts",
+        "Windows sensor coverage without drivers is limited",
+        "Manual Windows test"
+      ],
+      "build": "Linux: cargo, npm and e2e pass locally; CI job with Windows installer added in session 2 (result: see handover).",
+      "tests": "4 core, 1 CLI, 1 native Tauri, 6 UI unit tests, 15 browser end-to-end checks against the real CLI; pass locally.",
       "knownBugs": [],
       "securityIssues": [],
-      "nextMilestone": "",
+      "nextMilestone": "Per-process view; Windows test; GPU via NVML where present",
       "existingSeed": "OpenSuite module 'PC-Analyse' (src/modules/system, electron/system.cjs)",
       "nameCheck": {
         "status": "unchecked",
         "note": "No conflict known; not verified against trademark databases"
       },
-      "notes": null
+      "notes": "Stack changed from the session 1 plan (C#/.NET + LibreHardwareMonitorLib, MPL-2.0) to Rust + sysinfo, because LibreHardwareMonitor needs a kernel driver for many sensors and session 2 forbids kernel drivers."
     },
     {
       "id": "A05",
@@ -233,25 +258,35 @@
       "phase": 2,
       "repository": "https://github.com/4inzOoalGown/OpenSearch.git",
       "repositoryStatus": "not-found",
-      "location": "planned-repository",
-      "stack": "Rust + Tauri 2 (React/TS UI); NTFS MFT/USN journal on Windows, directory walk elsewhere, SQLite FTS5 for content",
+      "location": "OpenSuite/incubator/opensearch",
+      "stack": "Rust core (SQLite index, portable walker) + CLI + Tauri 2 (React/TS UI)",
       "license": "Apache-2.0",
       "licenseStatus": "proposed",
       "dependencies": [
         "OpenUI",
         "OpenHub"
       ],
-      "version": null,
-      "stage": "Not started",
-      "implemented": [],
-      "missing": [
-        "Everything in the assignment feature list"
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Incremental name index in SQLite (WAL), exclusions, overlapping-root guard, scan lock, cancel",
+        "Search: words, wildcards, path terms, regex, filters (type, extension, size, date, folder), sorting, paging",
+        "Saved and recent searches; open/reveal only for indexed paths",
+        "Desktop UI with virtualised result list, context menu, de/en, light/dark",
+        "CLI with bench command; measured: 101,021 entries indexed in 0.95 s, searches 6–60 ms (BENCHMARK.md)"
       ],
-      "build": "none",
-      "tests": "none",
+      "missing": [
+        "File-system watching / NTFS USN journal",
+        "Content search (FTS5)",
+        "NTFS MFT reader",
+        "Previews",
+        "Rename (name conflict)"
+      ],
+      "build": "Linux and Windows: GitHub Actions run 48291711376 (commit 9bb61f6); Windows MSI/NSIS unsigned (artifact opensearch-windows-unsigned).",
+      "tests": "13 core, 2 CLI, 3 native Tauri, 5+ UI unit tests, 21 browser end-to-end checks; passed in GitHub Actions run 48291711376 (commit 9bb61f6) (Windows path-search bug found by CI and fixed in 9bb61f6).",
       "knownBugs": [],
       "securityIssues": [],
-      "nextMilestone": "",
+      "nextMilestone": "Filesystem watching and content search; rename",
       "existingSeed": null,
       "nameCheck": {
         "status": "potential-conflict",
@@ -594,7 +629,7 @@
         "status": "unchecked",
         "note": "No conflict known; not verified against trademark databases"
       },
-      "notes": "Exists as github.com/4inzOoalGown/OPENLUX (v0.6.0, GPL-3.0-or-later). Bundled in OpenSuite as external program 'Lichtplaner'. Not inspected in depth in this session."
+      "notes": "Exists as github.com/4inzOoalGown/OPENLUX (v0.6.0, GPL-3.0-or-later, head dfc979b inspected in session 2): indoor lighting calculation, DWG/DXF floor plans, LDT/IES/GLDF luminaires, EN 12464-1 values, UGR (CIE 117), 3D view, PDF report. Overlaps: OpenSuite bundles it as external program 'Lichtplaner' and also ships HTML tools 'Lichtberechnung' and 'Beleuchtungsplaner' from the same folder; DWG/DXF reading overlaps with B01 OpenCAD. No duplicate project was created; recommendation: OPENLUX stays the home of lighting calculation."
     },
     {
       "id": "C03",
@@ -1920,28 +1955,32 @@
       "dependencies": [
         "OpenUI"
       ],
-      "version": "0.1.0",
+      "version": "0.2.0",
       "stage": "Functional prototype",
       "implemented": [
-        "Signed catalogue (Ed25519, threshold, expiry, sequence rollback protection)",
-        "Streaming SHA-256 verification with size limit, HTTPS-only sources",
-        "Zip install with zip-slip and size limits, update, rollback (2 kept versions), uninstall, history",
+        "Signed catalogue (Ed25519, threshold, expiry, sequence rollback protection); key add/remove and threshold settings",
+        "Streaming SHA-256 verification with size limit, HTTPS-only sources; download cancel with clean staging",
+        "Exclusive state lock, crash recovery of interrupted installs (pending.json), atomic state writes",
+        "Zip install with zip-slip and size limits, update, rollback (2 kept versions), uninstall, history; installer retention",
         "MSI/NSIS download and verification without execution",
-        "openhub CLI with 17 commands incl. keygen/sign/verify/hash for publishers",
-        "Desktop UI (Tauri 2 + React + OpenUI): library, details, versions, integrity, ecosystem view, history, settings, setup; de/en; light/dark"
+        "Integrity records per installed artifact (hash, size, signer, catalogue sequence, verification time)",
+        "Shared service layer used by the CLI, the Tauri commands and the browser test bridge",
+        "Desktop UI (Tauri 2 + React + OpenUI): library, details, integrity comparison, versions, history, settings, setup with several keys; de/en; light/dark; interface size"
       ],
       "missing": [
-        "Verified Windows build and installer (CI job prepared, not run)",
-        "Code signing of the OpenHub binary",
-        "Key rotation via root-of-trust document",
+        "Code signing of the OpenHub binary and of the installers",
+        "TUF-style root-of-trust rotation (ADR 0005: migrate to tough before the first public release)",
         "Real HTTPS release hosting and a first published catalogue",
-        "Start-menu shortcuts, resumable downloads, self-update"
+        "Start-menu shortcuts, resumable downloads, self-update",
+        "Manual test on a real Windows desktop"
       ],
-      "build": "Linux: cargo build of core, CLI and desktop app passes (Rust 1.97); vite build passes. Windows: not built.",
-      "tests": "18 core + 1 CLI integration tests, 10 UI unit tests, 20 UI end-to-end checks (Chromium via CLI bridge): all pass locally. Native window smoke-launched under Xvfb on Linux.",
+      "build": "Linux and Windows: GitHub Actions run 48291711376 (commit 9bb61f6): core, CLI, desktop app built; Windows MSI/NSIS built unsigned (artifact openhub-windows-unsigned).",
+      "tests": "27 core, 5 CLI process (fault injection), 3 native Tauri command tests, UI unit tests and 25 browser end-to-end checks; passed in GitHub Actions run 48291711376 (commit 9bb61f6) on Ubuntu and Windows (e2e on Ubuntu only).",
       "knownBugs": [],
-      "securityIssues": [],
-      "nextMilestone": "Run CI incl. Windows build, publish first signed catalogue for released Open apps",
+      "securityIssues": [
+        "Fixed in session 2: zip 2.6.1 advisories (RUSTSEC-2026-0367/0368/0369/0429/0545/0548) by zip 9.9.0; curve25519-dalek 4.1.3 RUSTSEC-2026-0620 by ed25519-dalek 3.0.0 / curve25519-dalek 5.1.0. Remaining: chrono unmaintained (RUSTSEC-2026-0543), via Tauri."
+      ],
+      "nextMilestone": "Publish a first signed catalogue for the incubated apps; TUF migration; Windows desktop test",
       "existingSeed": null,
       "nameCheck": {
         "status": "potential-conflict",
@@ -1968,7 +2007,8 @@
         "Build-time WCAG contrast check (54 pairs)",
         "ou- CSS components for desktop layouts",
         "Dependency-free JS behaviours (theme, splitter, tabs, tree, table sort, menu bar, toasts, shortcuts)",
-        "Interactive docs page"
+        "Interactive docs page",
+        "Shared React helpers (react/index.tsx: icons, toasts, confirm dialog, persisted splitters) used by OpenHub, OpenSearch, OpenClean and OpenMonitor"
       ],
       "missing": [
         "npm package / versioned distribution",

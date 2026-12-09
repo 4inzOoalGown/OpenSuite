@@ -1,0 +1,32 @@
+html, body, #root { height: 100%; margin: 0; }
+body { background: var(--ou-bg); }
+.om-app { grid-template-rows: auto minmax(0, 1fr) auto; }
+.om-brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: var(--ou-fs-title); padding: 0 6px 0 2px; }
+.om-brand svg { width: 20px; height: 20px; }
+.om-interval { display: flex; align-items: center; gap: 6px; color: var(--ou-text-2); }
+.om-main { position: relative; min-height: 0; overflow: auto; }
+.om-main .ou-toasts { position: absolute; right: 12px; bottom: 12px; width: min(360px, calc(100% - 24px)); }
+.om-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 8px; padding: 8px; align-content: start; }
+.om-card { display: flex; flex-direction: column; min-width: 0; }
+.om-card-head { display: flex; align-items: center; gap: 12px; padding: 6px 10px; border-bottom: 1px solid var(--ou-line); min-height: 22px; flex-wrap: wrap; }
+.om-sub { border-top: 1px solid var(--ou-line); }
+.om-legend { display: inline-flex; align-items: center; gap: 6px; color: var(--ou-text-2); white-space: nowrap; font-size: var(--ou-fs-sm); }
+.om-legend i { width: 10px; height: 2px; border-radius: 1px; background: currentColor; }
+.om-legend.om-s1 i { background: var(--ou-accent); }
+.om-legend.om-s2 i { background: var(--ou-text-3); }
+.om-val { color: var(--ou-text); font-variant-numeric: tabular-nums; font-weight: 600; }
+.om-plot { position: relative; height: clamp(120px, 22vh, 320px); padding: 6px 10px 8px; }
+.om-plot svg { width: 100%; height: 100%; display: block; border-left: 1px solid var(--ou-line); border-bottom: 1px solid var(--ou-line); }
+.om-axis { position: absolute; top: 8px; left: 14px; font-size: var(--ou-fs-xs); color: var(--ou-text-3); }
+.om-grid line.om-grid, .om-grid { stroke: var(--ou-line); stroke-width: 1; }
+.om-line { fill: none; stroke-width: 1.6; }
+.om-line.om-s1 { stroke: var(--ou-accent); }
+.om-line.om-s2 { stroke: var(--ou-text-3); stroke-dasharray: 4 3; }
+.om-bars { display: flex; gap: 4px; align-items: stretch; padding: 10px; height: clamp(120px, 22vh, 320px); box-sizing: border-box; }
+.om-bar { flex: 1 1 0; min-width: 6px; display: flex; flex-direction: column; justify-content: flex-end; position: relative; background: var(--ou-surface-2); border-radius: 2px; padding-bottom: 16px; }
+.om-bar div { background: var(--ou-accent); border-radius: 2px 2px 0 0; min-height: 1px; }
+.om-bar span { position: absolute; bottom: 0; left: 0; right: 0; text-align: center; font-size: var(--ou-fs-xs); color: var(--ou-text-3); }
+.om-unavail { display: grid; gap: 4px; padding: 10px; color: var(--ou-text-2); line-height: 1.45; }
+.om-unavail b { color: var(--ou-text); }
+.om-muted { color: var(--ou-text-3); }
+.om-overhead { color: var(--ou-text-3); }

@@ -1,0 +1,23 @@
+[package]
+name = "openmonitor-app"
+description = "OpenMonitor desktop application"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "openmonitor_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+openmonitor-core.workspace = true
+
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
+serde_json.workspace = true
+tempfile.workspace = true

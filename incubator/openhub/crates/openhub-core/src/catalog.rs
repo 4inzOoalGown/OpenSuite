@@ -118,7 +118,9 @@ pub fn key_id(key: &VerifyingKey) -> String {
 }
 
 pub fn generate_key() -> SigningKey {
-    SigningKey::generate(&mut rand::rngs::OsRng)
+    let mut seed = [0u8; 32];
+    rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut seed);
+    SigningKey::from_bytes(&seed)
 }
 
 pub fn encode_public(key: &VerifyingKey) -> TrustedKey {

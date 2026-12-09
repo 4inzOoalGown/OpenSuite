@@ -1,0 +1,19 @@
+[package]
+name = "opendisk-cli"
+description = "Command line interface for OpenDisk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "opendisk"
+path = "src/main.rs"
+
+[dependencies]
+opendisk-core.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
