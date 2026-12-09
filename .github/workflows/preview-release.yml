@@ -1,0 +1,35 @@
+name: Preview releases
+
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['ecosystem/releases/preview.txt']
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: preview-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Publish unsigned preview builds from successful CI runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          grep -vE '^\s*(#|$)' ecosystem/releases/preview.txt | while read -r app run; do
+            sha=$(gh run view "$run" --json headSha --jq .headSha)
+            ver=$(jq -r .version "incubator/$app/app/src-tauri/tauri.conf.json")
+            tag="$app-v$ver-preview.${sha:0:7}"
+            if gh release view "$tag" >/dev/null 2>&1; then echo "$tag exists"; continue; fi
+            bash ecosystem/tools/prerelease.sh "$app" "$run" --publish
+          done
+      - name: List preview releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release list --limit 50
