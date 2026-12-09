@@ -67,4 +67,23 @@ Details: `ecosystem/handover/SESSION-2.md`.
 ### Not verified
 - Any app on a real Windows desktop used by a person; real hardware; CI in the private standalone repositories (GitHub stopped starting jobs: spending limit or payment).
 
-Details: `HANDOVER.md`.
+Details: `ecosystem/handover/SESSION-3.md`.
+
+## 2026-12-09: Session 4
+
+### Done
+- New functional prototypes: OpenBackup (A08), OpenBench (A05), OpenGarage (G02), OpenParts (G07), OpenCalc (C05), OpenLearn (F05), OpenPrivacy (D07), OpenDriver (A06), OpenLauncher (E01).
+- OpenClean: handle-based moves and removals, root and identity checks, file-by-file comparison after copies, safe partial-removal recovery, quarantine limits.
+- OpenHub: TUF metadata through tough with 75 attack tests; code-signing plan; Authenticode check with a throw-away certificate in Windows CI.
+- OpenRecover: MBR/GPT, FAT and NTFS listing and recovery from images. OpenDisk: drive health with sources. OpenMonitor: throttling, capped history, tray, measured memory and CPU.
+- CI: MSI and NSIS smoke for every app, native window sizes at five resolutions and 2x scale, standard-user and Windows scale checks in the full regression, weekly audit for all 15 apps.
+- Unsigned preview builds with SHA-256 collected as one CI artifact.
+
+### Verified
+- OpenSuite CI: all 15 apps pass on Linux and on the Windows runner (run IDs in `HANDOVER.md`, section F).
+- Linux window sizes 1280x720 to 3840x2160 and 2x scale pass for all 15 apps.
+
+### Not verified
+- Any app on a physical Windows PC; Windows display scaling (runner display too small); real drives, GPUs and game stores; CI in the private standalone repositories (billing).
+
+Details: `HANDOVER.md` and `ecosystem/handover/SESSION-4.md`.

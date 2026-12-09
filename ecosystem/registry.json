@@ -34,7 +34,7 @@
       "repository": "https://github.com/4inzOoalGown/OpenRecover.git",
       "repositoryStatus": "not-found",
       "location": "OpenSuite/incubator/openrecover",
-      "stack": "Rust + Tauri 2 (React/TS UI); signature carving from disk image files only (raw devices refused)",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI); works on disk image files only (raw devices refused): signature carving, MBR/GPT, FAT and NTFS listing",
       "license": "Apache-2.0",
       "licenseStatus": "proposed",
       "dependencies": [
@@ -49,17 +49,22 @@
         "Structural parsers: JPEG, PNG (CRC), GIF, PDF, ZIP (central directory), BMP, WAV",
         "Complete/truncated status with how the end was found; per-type size caps",
         "Output into a new run folder, no overwrite, free-space check, SHA-256, JSON/CSV manifest, history",
-        "CLI and desktop app (results, details with hex and image preview, EN/DE, light/dark)"
+        "CLI and desktop app (results, details with hex and image preview, EN/DE, light/dark)",
+        "Session 4: MBR/GPT partition tables, FAT12/16/32 and NTFS: list deleted and existing files with names, sizes and times; recover from authorised disk images only; cross-checked with images made by mkfs.fat/mkntfs and with ntfsundelete",
+        "exFAT and ext4 detected and reported as not supported for listing"
       ],
       "missing": [
         "Raw device access (by design for now)",
-        "File system parsers (NTFS, FAT, exFAT, ext4)",
         "ZIP64",
         "Live results during a scan",
-        "Real-image verification"
+        "Real-image verification",
+        "exFAT and ext4 listing",
+        "Fragmented FAT files (first cluster only, assumed contiguous)",
+        "NTFS attribute lists: code present, not tested",
+        "Real damaged media"
       ],
-      "build": "Linux and Windows in GitHub Actions (OpenRecover workflow); CI run 48329753842 on 8c5eb73 (success). Windows installer smoke (NSIS install, start, uninstall) passes.",
-      "tests": "Rust 30 (incl. 4 mock runtime), 14 vitest, 16 browser e2e, 5 native GUI on Linux; 5 native GUI on the Windows runner. CI run 48329753842 on 8c5eb73 (success).",
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408674 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not with a standard user, not at 125-200 % scaling.",
+      "tests": "Linux: rust 44, vitest 17, browser e2e 21, native GUI 6; Windows runner: rust 44, vitest 17, native GUI 6 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408674 on bf8edd7 (success).",
       "knownBugs": [],
       "securityIssues": [],
       "nextMilestone": "Test with real camera cards and disk images; Windows run",
@@ -78,7 +83,7 @@
       "repository": "https://github.com/4inzOoalGown/OpenDisk.git",
       "repositoryStatus": "exists",
       "location": "OpenSuite/incubator/opendisk",
-      "stack": "Rust core + CLI (sysinfo for volumes, Linux sysfs for disks); Tauri UI planned",
+      "stack": "Rust core + CLI (sysinfo, Linux sysfs, smartctl JSON, NVMe log, WMI storage classes) + Tauri 2 (React/TS UI, OpenUI)",
       "license": "Apache-2.0",
       "licenseStatus": "proposed",
       "dependencies": [
@@ -91,19 +96,22 @@
         "Volumes on all platforms; physical disks, partitions, bus, rotational flag and hwmon temperature from Linux sysfs",
         "Explicit available/unavailable values with reasons; health is always unavailable (no SMART reader yet)",
         "CLI table and JSON output; fixture sysfs tests separated from a real run in the cloud VM",
-        "Session 3: desktop app (drives, volumes, health from fixtures, history, reports); Windows IOCTL_STORAGE_QUERY_PROPERTY and geometry without write access"
+        "Session 3: desktop app (drives, volumes, health from fixtures, history, reports); Windows IOCTL_STORAGE_QUERY_PROPERTY and geometry without write access",
+        "Session 4: drive health from sysfs, /sys/class/nvme, hwmon, smartctl --json (when installed), NVMe health log page 0x02 and WMI MSFT_PhysicalDisk/MSFT_StorageReliabilityCounter; every value with its source; unavailable values with reasons, never invented",
+        "Health history (last 500), reports as JSON, CSV, text and printable HTML",
+        "On the GitHub Windows runner the NVMe health log and both WMI classes were read (virtual disks)"
       ],
       "missing": [
-        "SMART / NVMe health logs (needs administrator rights)",
         "Physical disk details on Windows and macOS",
-        "Desktop UI",
-        "Tests on physical hardware"
+        "Tests on physical hardware",
+        "smartctl path not run against a real drive (smartmontools not installed in the build VM)",
+        "Health on physical SATA/NVMe/USB drives"
       ],
-      "build": "Linux and Windows in GitHub Actions; Windows storage IOCTLs run on the GitHub Windows runner (virtual NVMe), never on physical hardware. CI run 48329753741 on 8c5eb73 (success). Windows installer smoke (NSIS install, start, uninstall) passes.",
-      "tests": "Rust 31, 2 mock runtime, 13 vitest, 18 browser e2e, 3 native GUI on Linux (fixture and real VM); 1 native GUI on the Windows runner. CI run 48329753741 on 8c5eb73 (success).",
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408532 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not with a standard user, not at 125-200 % scaling.",
+      "tests": "Linux: rust 44, vitest 17, browser e2e 26, native GUI 5; Windows runner: rust 42, vitest 17, native GUI 2 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408532 on bf8edd7 (success).",
       "knownBugs": [],
       "securityIssues": [],
-      "nextMilestone": "Run on real Windows and Linux hardware with SATA/NVMe/USB drives",
+      "nextMilestone": "Run on real Windows and Linux hardware with SATA/NVMe/USB drives and smartctl installed",
       "existingSeed": null,
       "nameCheck": {
         "status": "unchecked",
@@ -134,21 +142,23 @@
         "Recoverable cleaning into an own quarantine with manifest; re-validation of size and mtime; keep at least one copy per duplicate group (enforced in core)",
         "Restore without overwriting, permanent purge with second confirmation, history.jsonl, operation lock",
         "CLI with --yes confirmations; desktop UI with categories, details, keep-oldest selection, quarantine and history views, de/en, light/dark",
-        "Session 3: atomic quarantine journal with crash recovery, verified cross-volume copy, conservative preselection, junction tests; review fixes: link-safe removal, exact restore check, kept copies across categories, folders with links/special/foreign entries held back, size limits"
+        "Session 3: atomic quarantine journal with crash recovery, verified cross-volume copy, conservative preselection, junction tests; review fixes: link-safe removal, exact restore check, kept copies across categories, folders with links/special/foreign entries held back, size limits",
+        "Session 4: handle-based moves (openat/renameat2 RENAME_NOREPLACE on Linux, renameatx_np on macOS, handle-based removal on Windows), root and identity re-checks before every step, verified cross-volume copy with per-entry manifest, safe recovery of partial removals, retries for transient locks, quarantine size limit and free-space margin; 7 regression tests that failed on the earlier code"
       ],
       "missing": [
         "Windows Recycle Bin integration",
         "Application-specific cleaners",
         "Scheduled runs",
-        "Manual test on a real Windows desktop"
+        "Manual test on a real Windows desktop with real antivirus and locked files",
+        "Human or external security review"
       ],
-      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48329753840 on 8c5eb73 (success). Windows installer smoke (NSIS install, start, uninstall) passes.",
-      "tests": "Rust 41 (core safety 22, clean 14, unit 3, CLI 2) + 4 crash tests with fault-injection, 3 mock runtime, 7 vitest, 20 browser e2e, 4 native GUI on Linux; 4 native GUI on the Windows runner. CI run 48329753840 on 8c5eb73 (success).",
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408698 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not with a standard user, not at 125-200 % scaling.",
+      "tests": "Linux: rust 72, vitest 10, browser e2e 21, native GUI 5; Windows runner: rust 66, vitest 10, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408698 on bf8edd7 (success).",
       "knownBugs": [],
       "securityIssues": [
         "Not recommended for real personal files: one AI-agent review only, no human audit; remaining TOCTOU window between check and rename; folder contents compared by totals"
       ],
-      "nextMilestone": "Human safety review; handle-relative moves; Windows desktop test with a real profile",
+      "nextMilestone": "Human or external safety review; Windows desktop test with a real profile, real antivirus and locked files",
       "existingSeed": null,
       "nameCheck": {
         "status": "potential-conflict",
@@ -178,17 +188,18 @@
         "Graphs with 0.5–5 s interval, pause, CSV export (UI and CLI), 3,600-sample history",
         "Own overhead measured and shown (about 0.6 ms per sample, 3 MB resident)",
         "GPU and missing sensors reported as unavailable with reasons",
-        "Session 3: process list, per-disk and per-interface rates, graphics providers (NVML, amdgpu, i915/xe, PDH), RAPL, alerts, CSV recording, statistics, full process names"
+        "Session 3: process list, per-disk and per-interface rates, graphics providers (NVML, amdgpu, i915/xe, PDH), RAPL, alerts, CSV recording, statistics, full process names",
+        "Session 4: sampling throttled to what is visible (hidden window: no process refresh, longer interval), process table refreshed only when shown, history capped by memory, tray icon with show/hide, WebKit compositing off on Linux; before/after measurements on the same VM in docs/measurements (overview after 10 min: 651.6 to 401.6 MB RSS, 8.02 % to 3.32 % CPU; hidden: 1.53 % to 0.18 % CPU)"
       ],
       "missing": [
         "GPU load (vendor libraries)",
-        "Per-process list",
-        "Alerts",
         "Windows sensor coverage without drivers is limited",
-        "Manual Windows test"
+        "Web process grows from 43.5 to 146.9 MB anonymous RSS in the processes view over 10 min (cause not found)",
+        "Measurements on Windows",
+        "Manual test on a physical Windows desktop, standard-user and high-DPI tests"
       ],
-      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48329753874 on 8c5eb73 (success). Windows installer smoke (NSIS install, start, uninstall) passes.",
-      "tests": "Rust 37, 2 mock runtime, 9 vitest, 26 browser e2e, 2 native GUI on Linux; 2 native GUI on the Windows runner. CI run 48329753874 on 8c5eb73 (success).",
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408593 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not with a standard user, not at 125-200 % scaling.",
+      "tests": "Linux: rust 45, vitest 12, browser e2e 28, native GUI 3; Windows runner: rust 43, vitest 12, native GUI 3 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408593 on bf8edd7 (success).",
       "knownBugs": [],
       "securityIssues": [],
       "nextMilestone": "Measure on real hardware with a GPU and on Windows",
@@ -206,8 +217,8 @@
       "phase": 3,
       "repository": "https://github.com/4inzOoalGown/OpenBench.git",
       "repositoryStatus": "not-found",
-      "location": "planned-repository",
-      "stack": "Rust + Tauri 2 (React/TS UI); wgpu for GPU workloads",
+      "location": "OpenSuite/incubator/openbench",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI)",
       "license": "Apache-2.0",
       "licenseStatus": "proposed",
       "dependencies": [
@@ -215,17 +226,28 @@
         "OpenUI",
         "OpenHub"
       ],
-      "version": null,
-      "stage": "Not started",
-      "implemented": [],
-      "missing": [
-        "Everything in the assignment feature list"
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "CPU single- and multi-core (integer sort, f64 matrix multiply, DEFLATE, SHA-256, BLAKE3) with checksum validation, memory (sequential read/write/copy, latency by pointer chasing) and storage (sequential and random 4 KiB with p50/p95/p99, direct I/O with fallback)",
+        "Quick/Standard/Custom profiles, repetitions with mean, median and CV, history, comparison of two runs with methodology warnings, export",
+        "Thermal safeguard and bounded durations; storage tests only in a chosen folder with a size limit and cleanup",
+        "CLI and desktop app, EN/DE, light/dark"
       ],
-      "build": "none",
-      "tests": "none",
-      "knownBugs": [],
+      "missing": [
+        "GPU workloads (wgpu)",
+        "Multi-thread memory and queue-depth storage tests",
+        "Real temperature sensor test",
+        "Physical hardware results",
+        "Manual test on a physical Windows desktop, standard-user and high-DPI tests"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408570 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not with a standard user, not at 125-200 % scaling.",
+      "tests": "Linux: rust 42, vitest 13, browser e2e 19, native GUI 5; Windows runner: rust 41, vitest 13, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408570 on bf8edd7 (success).",
+      "knownBugs": [
+        "Cross-run spread up to 31 % on the shared CI VM; the comparison noise rule is too permissive"
+      ],
       "securityIssues": [],
-      "nextMilestone": "",
+      "nextMilestone": "Measure on physical Windows/Linux machines; tighten the comparison rule",
       "existingSeed": null,
       "nameCheck": {
         "status": "potential-conflict",
@@ -240,31 +262,42 @@
       "phase": 3,
       "repository": "https://github.com/4inzOoalGown/OpenDriver.git",
       "repositoryStatus": "not-found",
-      "location": "planned-repository",
-      "stack": "C#/.NET 8 + Avalonia; SetupAPI, pnputil, Windows Update Agent API",
+      "location": "OpenSuite/incubator/opendriver",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); read-only WMI/registry",
       "license": "Apache-2.0",
       "licenseStatus": "proposed",
       "dependencies": [
         "OpenUI",
         "OpenHub"
       ],
-      "version": null,
-      "stage": "Not started",
-      "implemented": [],
-      "missing": [
-        "Everything in the assignment feature list"
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Read-only Windows inventory from WMI Win32_PnPEntity and Win32_PnPSignedDriver: status, problem code with Device Manager meaning, provider, version, date, INF, signer",
+        "Flags problem devices, missing drivers, not-present devices and unsigned drivers",
+        "Linux: devices from /sys/bus with bound driver and module, names from pci.ids/usb.ids, loaded modules with taint flags",
+        "CSV (formula-safe) and JSON export without overwrite; never installs, updates, replaces or downloads drivers",
+        "Live WMI read verified on the GitHub Windows runner (67 devices)"
       ],
-      "build": "none",
-      "tests": "none",
-      "knownBugs": [],
+      "missing": [
+        "Driver update suggestions from trusted sources",
+        "Driver backup",
+        "Tests on hardware with real problem devices",
+        "Manual test on a physical Windows desktop, standard-user and high-DPI tests"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48407678717 on ed5adf4 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not with a standard user, not at 125-200 % scaling.",
+      "tests": "Linux: rust 13, vitest 8, browser e2e 11, native GUI 5; Windows runner: rust 12, vitest 8, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48407678717 on ed5adf4 (success).",
+      "knownBugs": [
+        "WMI class names that differ only in case (Net/NET) are listed as two classes"
+      ],
       "securityIssues": [],
-      "nextMilestone": "",
+      "nextMilestone": "Run on real PCs with problem devices; design a safe, signed update-suggestion flow",
       "existingSeed": null,
       "nameCheck": {
         "status": "unchecked",
         "note": "No conflict known; not verified against trademark databases"
       },
-      "notes": null
+      "notes": "Stack changed from the proposed C#/.NET + Avalonia to the shared Rust/Tauri stack of the other incubator apps."
     },
     {
       "id": "A07",
@@ -292,14 +325,14 @@
         "Session 3: notify watcher, FTS5 trigram name index with plan choice, optional plain-text content index, keyset paging, search cancellation; benchmark at 100k and 1M entries"
       ],
       "missing": [
-        "File-system watching / NTFS USN journal",
-        "Content search (FTS5)",
+        "NTFS USN journal",
         "NTFS MFT reader",
         "Previews",
-        "Rename (name conflict)"
+        "Rename (name conflict)",
+        "Manual test on a physical Windows desktop, standard-user and high-DPI tests"
       ],
-      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48329753725 on 8c5eb73 (success). Windows installer smoke (NSIS install, start, uninstall) passes.",
-      "tests": "Rust 38, 4 mock runtime, 10 vitest, 25 browser e2e, 3 native GUI on Linux; 3 native GUI on the Windows runner. CI run 48329753725 on 8c5eb73 (success).",
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408645 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not with a standard user, not at 125-200 % scaling.",
+      "tests": "Linux: rust 38, vitest 10, browser e2e 25, native GUI 3; Windows runner: rust 35, vitest 10, native GUI 3 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408645 on bf8edd7 (success).",
       "knownBugs": [],
       "securityIssues": [],
       "nextMilestone": "Watcher on Windows and macOS; NTFS MFT/USN reader; new name",
@@ -317,25 +350,36 @@
       "phase": 3,
       "repository": "https://github.com/4inzOoalGown/OpenBackup.git",
       "repositoryStatus": "not-found",
-      "location": "planned-repository",
-      "stack": "Rust + Tauri 2 (React/TS UI); evaluate rustic_core (restic-compatible repo format)",
+      "location": "OpenSuite/incubator/openbackup",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI)",
       "license": "Apache-2.0",
       "licenseStatus": "proposed",
       "dependencies": [
         "OpenUI",
         "OpenHub"
       ],
-      "version": null,
-      "stage": "Not started",
-      "implemented": [],
-      "missing": [
-        "Everything in the assignment feature list"
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Encrypted deduplicating repository: FastCDC chunking, BLAKE3 ids, XChaCha20-Poly1305, Argon2id key file (no custom crypto)",
+        "Profiles with sources and exclusions, backup, verify (re-reads every chunk), restore with plan, conflict handling (skip/rename/ask) and free-space check, prune and forget",
+        "forget refuses the last verified snapshot; restore never overwrites silently; .part files and no-overwrite rename",
+        "History and JSON reports, CLI with --password-file, desktop app (snapshots, restore browser, search, history), EN/DE, light/dark"
       ],
-      "build": "none",
-      "tests": "none",
+      "missing": [
+        "Repository format has had no independent review (FORMAT.md)",
+        "Scheduling and notifications",
+        "Network and cloud destinations",
+        "Power-loss testing",
+        "Manual test on a physical Windows desktop, standard-user and high-DPI tests"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408608 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not with a standard user, not at 125-200 % scaling.",
+      "tests": "Linux: rust 40, vitest 11, browser e2e 20, native GUI 6; Windows runner: rust 38, vitest 11, native GUI 6 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408608 on bf8edd7 (success).",
       "knownBugs": [],
-      "securityIssues": [],
-      "nextMilestone": "",
+      "securityIssues": [
+        "MVP: not recommended as the only backup; crypto composition reviewed by one AI agent only"
+      ],
+      "nextMilestone": "Independent review of FORMAT.md and the key handling; scheduled backups; Windows run on real hardware",
       "existingSeed": null,
       "nameCheck": {
         "status": "unchecked",
@@ -721,30 +765,39 @@
       "phase": 2,
       "repository": "https://github.com/4inzOoalGown/OpenCalc.git",
       "repositoryStatus": "not-found",
-      "location": "planned-repository",
-      "stack": "TypeScript calculation library (pure, unit-tested) + UI; reusable by OpenElec/OpenCable",
-      "license": "GPL-3.0-or-later",
+      "location": "OpenSuite/incubator/opencalc",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI)",
+      "license": "Apache-2.0",
       "licenseStatus": "proposed",
       "dependencies": [
         "OpenUI"
       ],
-      "version": null,
-      "stage": "Not started",
-      "implemented": [],
-      "missing": [
-        "Everything in the assignment feature list"
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "14 general electrical calculations in four groups (basics, AC circuits, installation: conductor resistance, voltage drop, simplified short-circuit current; energy and cost), each with formula, steps, assumptions and reference examples",
+        "Projects, PDF export with fixed disclaimer on every page, CLI and desktop app, EN/DE",
+        "Cable sizing and protective device coordination shown as not available; no NIN/IEC tables or limits"
       ],
-      "build": "none",
-      "tests": "none",
-      "knownBugs": [],
+      "missing": [
+        "Cable sizing and protective device coordination (needs licensed standards data)",
+        "Review of formulas by a qualified electrician",
+        "Physical Windows test",
+        "Manual test on a physical Windows desktop, standard-user and high-DPI tests"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408491 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not with a standard user, not at 125-200 % scaling.",
+      "tests": "Linux: rust 64, vitest 16, browser e2e 27, native GUI 6; Windows runner: rust 64, vitest 16, native GUI 6 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408491 on bf8edd7 (success).",
+      "knownBugs": [
+        "A calculation continued on a new PDF page has no heading"
+      ],
       "securityIssues": [],
-      "nextMilestone": "",
+      "nextMilestone": "Review by a qualified person; decide how standards tables can be licensed",
       "existingSeed": "OpenSuite module 'Berechnungen' (src/modules/calc, NIN 2020 cable sizing, voltage drop, short circuit)",
       "nameCheck": {
         "status": "potential-conflict",
         "note": "Generic name, several small 'OpenCalc' projects"
       },
-      "notes": null
+      "notes": "LICENSE file is Apache-2.0; the registry had proposed GPL-3.0-or-later. Owner to decide."
     },
     {
       "id": "C06",
@@ -1115,30 +1168,39 @@
       "phase": 2,
       "repository": "https://github.com/4inzOoalGown/OpenPrivacy.git",
       "repositoryStatus": "not-found",
-      "location": "planned-repository",
-      "stack": "C#/.NET 8 + Avalonia (registry/Group Policy via documented keys), change journal",
+      "location": "OpenSuite/incubator/openprivacy",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); read-only WMI/registry",
       "license": "Apache-2.0",
       "licenseStatus": "proposed",
       "dependencies": [
         "OpenUI"
       ],
-      "version": null,
-      "stage": "Not started",
-      "implemented": [],
-      "missing": [
-        "Everything in the assignment feature list"
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Read-only Windows inventory: telemetry policy, DiagTrack start type, advertising ID, tailored experiences, location/camera/microphone consent store with last use, activity history policies, startup apps, scheduled tasks summary, default browser",
+        "Each item with source path, raw value, meaning and how to change it in Windows Settings (EN/DE)",
+        "JSON and HTML export; no fix buttons and no writes; Linux shows XDG autostart and default browser only",
+        "Live registry read verified on the GitHub Windows runner (CI test live_windows_inventory_reads_the_registry)"
       ],
-      "build": "none",
-      "tests": "none",
+      "missing": [
+        "Per-user activity history switch",
+        "Whether DiagTrack is running now",
+        "Task triggers/actions and .lnk targets",
+        "Any change function (by design for now)",
+        "Manual test on a physical Windows desktop, standard-user and high-DPI tests"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408636 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not with a standard user, not at 125-200 % scaling.",
+      "tests": "Linux: rust 24, vitest 8, browser e2e 11, native GUI 5; Windows runner: rust 25, vitest 8, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408636 on bf8edd7 (success).",
       "knownBugs": [],
       "securityIssues": [],
-      "nextMilestone": "",
+      "nextMilestone": "Check against a real Windows 11 desktop with known settings",
       "existingSeed": null,
       "nameCheck": {
         "status": "potential-conflict",
         "note": "Open Privacy Research Society (Cwtch)"
       },
-      "notes": null
+      "notes": "Stack changed from the proposed C#/.NET + Avalonia to the shared Rust/Tauri stack of the other incubator apps."
     },
     {
       "id": "D08",
@@ -1213,25 +1275,35 @@
       "phase": 6,
       "repository": "https://github.com/4inzOoalGown/OpenLauncher.git",
       "repositoryStatus": "not-found",
-      "location": "planned-repository",
-      "stack": "Rust + Tauri 2 (React/TS UI)",
+      "location": "OpenSuite/incubator/openlauncher",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI)",
       "license": "Apache-2.0",
       "licenseStatus": "proposed",
       "dependencies": [
         "OpenUI",
         "OpenHub"
       ],
-      "version": null,
-      "stage": "Not started",
-      "implemented": [],
-      "missing": [
-        "Everything in the assignment feature list"
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Read-only detection of Steam, Epic, GOG, Heroic and Lutris libraries with every searched path shown",
+        "Own entries (program or shortcut), tags, favourites, recently played, play time for programs it starts",
+        "Launch only on explicit action; store games through validated store URLs; programs run without a shell after the exact command was confirmed",
+        "JSON export/import (check then commit, no overwrite), CLI and desktop app, EN/DE"
       ],
-      "build": "none",
-      "tests": "none",
-      "knownBugs": [],
+      "missing": [
+        "Binary Steam VDF, GOG Galaxy and Lutris databases",
+        "Play time for store-launched games",
+        "Tests with real store installs",
+        "Manual test on a physical Windows desktop, standard-user and high-DPI tests"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408550 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not with a standard user, not at 125-200 % scaling.",
+      "tests": "Linux: rust 32, vitest 10, browser e2e 15, native GUI 5; Windows runner: rust 32, vitest 10, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408550 on bf8edd7 (success).",
+      "knownBugs": [
+        "A session has no end record if the app is closed while the game runs"
+      ],
       "securityIssues": [],
-      "nextMilestone": "",
+      "nextMilestone": "Verify against real Steam/Epic/GOG installs on Windows",
       "existingSeed": null,
       "nameCheck": {
         "status": "unchecked",
@@ -1603,31 +1675,41 @@
       "phase": 2,
       "repository": "https://github.com/4inzOoalGown/OpenLearn.git",
       "repositoryStatus": "not-found",
-      "location": "planned-repository",
-      "stack": "React/TS + SQLite (Tauri); spaced repetition (FSRS)",
-      "license": "GPL-3.0-or-later",
+      "location": "OpenSuite/incubator/openlearn",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI) + SQLite",
+      "license": "Apache-2.0",
       "licenseStatus": "proposed",
       "dependencies": [
         "OpenOCR",
         "OpenUI"
       ],
-      "version": null,
-      "stage": "Not started",
-      "implemented": [],
-      "missing": [
-        "Everything in the assignment feature list"
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Question bank (subjects, topics with exam weights) with single choice, multiple choice, true/false, numeric with tolerance and short text; origin of every question (authored, imported, AI-generated with model and date) always shown",
+        "Leitner practice with 5 boxes, weighted exams of 25 questions, Swiss grade 1 + 5*P/M, weak topics, history and statistics, JSON import/export",
+        "SQLite storage, CLI and desktop app, EN/DE with de-CH formats; example set marked as AI-generated"
       ],
-      "build": "none",
-      "tests": "none",
-      "knownBugs": [],
+      "missing": [
+        "FSRS scheduling",
+        "Images and formulas in questions",
+        "Sync",
+        "Real study material",
+        "Manual test on a physical Windows desktop, standard-user and high-DPI tests"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408477 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not with a standard user, not at 125-200 % scaling.",
+      "tests": "Linux: rust 24, vitest 15, browser e2e 17, native GUI 4; Windows runner: rust 24, vitest 15, native GUI 4 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408477 on bf8edd7 (success).",
+      "knownBugs": [
+        "Answers of an exam still open are lost when the app is closed (the exam can be resumed)"
+      ],
       "securityIssues": [],
-      "nextMilestone": "",
+      "nextMilestone": "FSRS option and real question sets reviewed by a teacher",
       "existingSeed": "OpenSuite module 'Prüfungstrainer' (src/modules/trainer)",
       "nameCheck": {
         "status": "potential-conflict",
         "note": "OpenLearn (The Open University)"
       },
-      "notes": null
+      "notes": "LICENSE file is Apache-2.0; the registry had proposed GPL-3.0-or-later. Owner to decide."
     },
     {
       "id": "F06",
@@ -1767,31 +1849,39 @@
       "phase": 2,
       "repository": "https://github.com/4inzOoalGown/OpenGarage.git",
       "repositoryStatus": "not-found",
-      "location": "planned-repository",
-      "stack": "React/TS + SQLite (Tauri)",
-      "license": "GPL-3.0-or-later",
+      "location": "OpenSuite/incubator/opengarage",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI) + SQLite",
+      "license": "Apache-2.0",
       "licenseStatus": "proposed",
       "dependencies": [
         "OpenParts",
         "OpenUI"
       ],
-      "version": null,
-      "stage": "Not started",
-      "implemented": [],
-      "missing": [
-        "Everything in the assignment feature list"
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Vehicles with VIN check, odometer rules (never decreasing, replaced odometer), fuel and charging with full-to-full consumption, services, parts, maintenance intervals and reminders by date and km, costs per currency, documents stored by SHA-256",
+        "Cost per km, formula-safe CSV exports, printable HTML report, zip backup with manifest and SHA-256, SQLite storage",
+        "CLI and desktop app, EN/DE, CHF/EUR, light/dark"
       ],
-      "build": "none",
-      "tests": "none",
+      "missing": [
+        "Notifications outside the app",
+        "Import from other apps",
+        "PDF export of its own",
+        "Encryption of the data folder",
+        "Manual test on a physical Windows desktop, standard-user and high-DPI tests"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408469 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not with a standard user, not at 125-200 % scaling.",
+      "tests": "Linux: rust 34, vitest 18, browser e2e 18, native GUI 7; Windows runner: rust 34, vitest 18, native GUI 7 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408469 on bf8edd7 (success).",
       "knownBugs": [],
       "securityIssues": [],
-      "nextMilestone": "",
+      "nextMilestone": "Use with real vehicle records over several months; Windows run on real hardware",
       "existingSeed": null,
       "nameCheck": {
         "status": "potential-conflict",
         "note": "OpenGarage (OpenSprinkler garage door controller)"
       },
-      "notes": null
+      "notes": "LICENSE file is Apache-2.0; the registry had proposed GPL-3.0-or-later. Owner to decide."
     },
     {
       "id": "G03",
@@ -1932,30 +2022,39 @@
       "phase": 2,
       "repository": "https://github.com/4inzOoalGown/OpenParts.git",
       "repositoryStatus": "not-found",
-      "location": "planned-repository",
-      "stack": "React/TS + SQLite (Tauri); barcode via zxing-cpp/wasm",
-      "license": "GPL-3.0-or-later",
+      "location": "OpenSuite/incubator/openparts",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI) + SQLite",
+      "license": "Apache-2.0",
       "licenseStatus": "proposed",
       "dependencies": [
         "OpenUI"
       ],
-      "version": null,
-      "stage": "Not started",
-      "implemented": [],
-      "missing": [
-        "Everything in the assignment feature list"
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Articles, locations, stock bookings in transactions; negative stock refused in code and by a CHECK constraint",
+        "Receipts, issues, adjustments and transfers; journal of all movements with a check, low-stock list, per-article history, stock value in CHF/EUR",
+        "CSV import with preview and per-row errors (all rows or none) and export, QR labels as SVG/PNG, keyboard-wedge scanning",
+        "Backup and verified restore, CLI and desktop app, EN/DE"
       ],
-      "build": "none",
-      "tests": "none",
+      "missing": [
+        "Code128/EAN barcodes",
+        "Purchase orders",
+        "Users and permissions",
+        "Tests with real scanners and label printers",
+        "Manual test on a physical Windows desktop, standard-user and high-DPI tests"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408531 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not with a standard user, not at 125-200 % scaling.",
+      "tests": "Linux: rust 30, vitest 11, browser e2e 22, native GUI 5; Windows runner: rust 30, vitest 11, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408531 on bf8edd7 (success).",
       "knownBugs": [],
       "securityIssues": [],
-      "nextMilestone": "",
+      "nextMilestone": "Code128 labels; test with a real scanner and printer",
       "existingSeed": null,
       "nameCheck": {
         "status": "unchecked",
         "note": "No conflict known; not verified against trademark databases"
       },
-      "notes": null
+      "notes": "LICENSE file is Apache-2.0; the registry had proposed GPL-3.0-or-later. Owner to decide."
     },
     {
       "id": "H01",
@@ -1982,17 +2081,20 @@
         "Integrity records per installed artifact (hash, size, signer, catalogue sequence, verification time)",
         "Shared service layer used by the CLI, the Tauri commands and the browser test bridge",
         "Desktop UI (Tauri 2 + React + OpenUI): library, details, integrity comparison, versions, history, settings, setup with several keys; de/en; light/dark; interface size",
-        "Session 3: HTTP/HTTPS proxies, CA modes (bundled, system, private file), resumable downloads, Start-menu entries, Authenticode status, TRUST.md threat model, every source tried on refresh, stray-file safe recovery, stale plans refused"
+        "Session 3: HTTP/HTTPS proxies, CA modes (bundled, system, private file), resumable downloads, Start-menu entries, Authenticode status, TRUST.md threat model, every source tried on refresh, stray-file safe recovery, stale plans refused",
+        "Session 4: TUF update metadata through tough 0.24.1 (aws-lc-rs): root rotation, threshold, expiry, rollback and freeze protection, consistent snapshots; migration from the signed catalogue; 75 TUF tests",
+        "WINDOWS-CODE-SIGNING.md: plan for signing without keys in the repository"
       ],
       "missing": [
         "Code signing of the OpenHub binary and of the installers",
-        "TUF-style root-of-trust rotation (ADR 0005: migrate to tough before the first public release)",
         "Real HTTPS release hosting and a first published catalogue",
         "Start-menu shortcuts, resumable downloads, self-update",
-        "Manual test on a real Windows desktop"
+        "Manual test on a real Windows desktop",
+        "Real TUF repository with offline root keys",
+        "cargo audit warning: chrono (unmaintained) through a dependency"
       ],
-      "build": "Linux and Windows in GitHub Actions (OpenHub workflow and standalone repository CI); unsigned MSI/NSIS. CI run 48329753948 on 8c5eb73 (success). Windows installer smoke (NSIS install, start, uninstall) passes.",
-      "tests": "Rust 58 (core 32, HTTPS/proxy 17, Windows, process, CLI) + 5 fault-injection, 3 mock runtime, 10 vitest, 25 browser e2e, 4 native GUI on Linux (WebKitGTK under Xvfb); 4 native GUI on the Windows runner. CI run 48329753948 on 8c5eb73 (success).",
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408433 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not with a standard user, not at 125-200 % scaling.",
+      "tests": "Linux: rust 143, vitest 13, browser e2e 29, native GUI 5; Windows runner: rust 149, vitest 13, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408433 on bf8edd7 (success).",
       "knownBugs": [],
       "securityIssues": [
         "Fixed in session 2: zip 2.6.1 advisories (RUSTSEC-2026-0367/0368/0369/0429/0545/0548) by zip 9.9.0; curve25519-dalek 4.1.3 RUSTSEC-2026-0620 by ed25519-dalek 3.0.0 / curve25519-dalek 5.1.0. Remaining: chrono unmaintained (RUSTSEC-2026-0543), via Tauri."
@@ -2026,15 +2128,16 @@
         "Dependency-free JS behaviours (theme, splitter, tabs, tree, table sort, menu bar, toasts, shortcuts)",
         "Interactive docs page",
         "Shared React helpers (react/index.tsx: icons, toasts, confirm dialog, persisted splitters) used by OpenHub, OpenSearch, OpenClean and OpenMonitor",
-        "Session 3: visual regression tests, shared WebDriver client for native tests, thin scrollbars and accent colour"
+        "Session 3: visual regression tests, shared WebDriver client for native tests, thin scrollbars and accent colour",
+        "Session 4: used by all 15 incubator apps; pencil icon, Toasts closeLabel for translations, visible disabled state of primary buttons"
       ],
       "missing": [
         "npm package / versioned distribution",
-        "Adoption in OpenSuite and the other existing apps",
+        "Adoption in OpenSuite itself",
         "High-contrast theme"
       ],
       "build": "node tools/build.mjs passes",
-      "tests": "6 node:test tests; 28 Playwright visual regression screenshots (light and dark) in CI. CI run 48329753727 on 8c5eb73 (success).",
+      "tests": "6 node:test tests; 28 Playwright visual regression screenshots (light and dark) in CI. CI run 48403408387 on bf8edd7 (success).",
       "knownBugs": [],
       "securityIssues": [],
       "nextMilestone": "Package as versioned release and adopt in the first Phase 2 application",
