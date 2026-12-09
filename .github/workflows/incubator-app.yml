@@ -121,6 +121,10 @@ jobs:
         working-directory: incubator/${{ inputs.app }}/app
         env:
           SHOTS: ${{ runner.temp }}/native-shots
+      - if: ${{ !cancelled() && steps.winbuild.outcome == 'success' && inputs.app == 'openhub' && runner.os == 'Windows' }}
+        shell: pwsh
+        run: ./.github/scripts/windows-test-signing.ps1
+        working-directory: .
       - if: ${{ !cancelled() && inputs.native && inputs.extended && runner.os == 'Linux' }}
         run: xvfb-run -a -s "-screen 0 3900x2200x24" node ecosystem/tools/native-sizes.mjs ${{ runner.temp }}/native-shots/sizes ${{ inputs.app }}
         working-directory: .

@@ -1,6 +1,6 @@
 #![cfg(windows)]
 
-use openhub_core::authenticode::{check, Signature};
+use openhub_core::authenticode::{check, publisher, Publisher, Signature};
 use openhub_core::shortcut;
 
 #[test]
@@ -59,4 +59,31 @@ fn signed_sample() -> Option<std::path::PathBuf> {
     .iter()
     .map(|p| base.join(p))
     .find(|p| p.is_file() && matches!(check(p), Signature::Valid { .. }))
+}
+
+#[test]
+fn a_throwaway_test_certificate_is_checked() {
+    let Some(path) = std::env::var_os("OPENHUB_TEST_SIGNED_EXE") else {
+        eprintln!("OPENHUB_TEST_SIGNED_EXE not set; skipped");
+        return;
+    };
+    let name = "OpenHub CI Test";
+    let s = check(std::path::Path::new(&path));
+    eprintln!("test-signed file: {s}");
+    if std::env::var_os("OPENHUB_TEST_SIGNED_TRUSTED").is_some() {
+        assert_eq!(
+            s,
+            Signature::Valid {
+                signer: Some(name.into())
+            }
+        );
+        assert_eq!(
+            publisher(Some(name), &s),
+            Publisher::Trusted { name: name.into() }
+        );
+        assert!(publisher(Some("Another Publisher"), &s).refused());
+    } else {
+        assert!(matches!(s, Signature::Invalid { .. }), "{s:?}");
+        assert!(publisher(Some(name), &s).refused());
+    }
 }

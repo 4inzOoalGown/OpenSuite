@@ -36,12 +36,12 @@ Every signature is countersigned with an RFC 3161 time stamp (`signtool sign /tr
 
 ## CI with a throw-away test certificate
 
-Allowed and planned for the Windows CI job (not added by this change; see the requested CI step in the session report):
+Runs in the Windows CI job of OpenHub (`.github/scripts/windows-test-signing.ps1`, test `a_throwaway_test_certificate_is_checked` in `crates/openhub-core/tests/windows.rs`). The script signs a copy of the built app with `Set-AuthenticodeSignature` instead of `signtool`:
 
 1. Generate a self-signed code signing certificate in the job (`New-SelfSignedCertificate -Type CodeSigningCert -CertStoreLocation Cert:\CurrentUser\My -Subject "CN=OpenHub CI Test"`), valid for one day.
 2. Sign a test executable with it (`signtool sign /fd sha256 /sha1 <thumbprint>`), without a time stamp.
 3. Check that OpenHub reports it as **not trusted** (the certificate is not in a trusted root store), and that an artifact naming `publisher: "OpenHub CI Test"` is refused for that reason.
-4. Optionally add the certificate to `Cert:\CurrentUser\Root` on the runner only, check that the signature is then reported valid with signer `OpenHub CI Test` and the publisher check passes, and remove it again.
+4. Add the certificate to the runner's `LocalMachine\Root` store only, check that the signature is then reported valid with signer `OpenHub CI Test`, that the publisher check passes for that name and refuses another name, and remove it again (also when a check fails).
 5. The certificate and its private key exist only in the runner's user store and are discarded with the runner. They are never uploaded as artifacts and never used for releases.
 
 The existing Windows tests already cover: an unsigned test executable is reported unsigned; a signed system program is valid; a copy with one changed byte is not (`tests/hub.rs`, Windows only).
@@ -59,5 +59,4 @@ Online revocation checking stays off (no network access from WinVerifyTrust); re
 ## Not done
 
 - No certificate, HSM, Trusted Signing account or signing secret exists.
-- The CI steps above are not in the workflow yet.
 - OpenHub does not ship a `root.json` in its installer yet.
