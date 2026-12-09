@@ -33,6 +33,17 @@ pub fn file_name(name: &str) -> String {
     format!("{clean}.lnk")
 }
 
+pub fn shell_path(p: &Path) -> PathBuf {
+    let s = p.to_string_lossy();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    match s.strip_prefix(r"\\?\") {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
+        _ => p.to_path_buf(),
+    }
+}
+
 #[cfg(windows)]
 mod imp {
     use super::*;
@@ -66,9 +77,9 @@ mod imp {
         unsafe {
             let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)
                 .map_err(|e| err("shell link", e))?;
-            link.SetPath(&HSTRING::from(target.as_os_str()))
+            link.SetPath(&HSTRING::from(shell_path(target).as_os_str()))
                 .map_err(|e| err("shortcut target", e))?;
-            link.SetWorkingDirectory(&HSTRING::from(workdir.as_os_str()))
+            link.SetWorkingDirectory(&HSTRING::from(shell_path(workdir).as_os_str()))
                 .map_err(|e| err("shortcut folder", e))?;
             link.SetDescription(&HSTRING::from(description))
                 .map_err(|e| err("shortcut description", e))?;
@@ -107,4 +118,29 @@ pub fn create(_lnk: &Path, _target: &Path, _workdir: &Path, _description: &str) 
 #[cfg(not(windows))]
 pub fn target_of(_lnk: &Path) -> Result<PathBuf> {
     Err(Error::Refused("shortcuts are only read on Windows".into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verbatim_prefixes_are_removed_for_the_shell() {
+        assert_eq!(
+            shell_path(Path::new(r"\\?\C:\Users\a\app.exe")),
+            PathBuf::from(r"C:\Users\a\app.exe")
+        );
+        assert_eq!(
+            shell_path(Path::new(r"\\?\UNC\server\share\app.exe")),
+            PathBuf::from(r"\\server\share\app.exe")
+        );
+        assert_eq!(
+            shell_path(Path::new(r"\\?\Volume{1}\app.exe")),
+            PathBuf::from(r"\\?\Volume{1}\app.exe")
+        );
+        assert_eq!(
+            shell_path(Path::new(r"C:\plain\app.exe")),
+            PathBuf::from(r"C:\plain\app.exe")
+        );
+    }
 }

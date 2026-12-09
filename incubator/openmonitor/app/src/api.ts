@@ -1,23 +1,67 @@
-export type Avail<T> = { state: 'available'; value: T } | { state: 'unavailable'; reason: string };
+export type Avail<T> = { state: 'available'; value: T } | { state: 'unavailable'; code: string; reason: string };
+
+export interface Temp { label: string; celsius: number }
+
+export interface DiskSample { name: string; mount: string; fs: string; total: number; available: number; read_bps: number; write_bps: number }
+
+export interface NetSample { name: string; rx_bps: number; tx_bps: number; rx_total: number; tx_total: number }
+
+export interface GpuReading {
+  id: string;
+  name: string;
+  vendor: string;
+  source: string;
+  util: Avail<number>;
+  temp_c: Avail<number>;
+  vram_used: Avail<number>;
+  vram_total: Avail<number>;
+  clock_mhz: Avail<number>;
+  power_w: Avail<number>;
+  fan_pct: Avail<number>;
+}
 
 export interface Sample {
   at_ms: number;
+  unix_ms: number;
   cpu: number;
   cores: number[];
+  core_mhz: number[];
+  cpu_mhz: Avail<number>;
+  cpu_temp: Avail<Temp>;
+  cpu_power_w: Avail<number>;
   mem_used: number;
   mem_total: number;
+  mem_available: number;
   swap_used: number;
   swap_total: number;
   disk_read_bps: number;
   disk_write_bps: number;
   net_rx_bps: number;
   net_tx_bps: number;
-  temps: Avail<{ label: string; celsius: number }[]>;
-  gpu: Avail<number>;
+  disks: DiskSample[];
+  nets: NetSample[];
+  temps: Avail<Temp[]>;
+  gpu: Avail<GpuReading[]>;
   self_cpu: number;
   self_rss: number;
   sample_ms: number;
 }
+
+export interface CpuInfo { brand: string; vendor: string; arch: string; physical_cores: number | null; logical_cores: number; os: string; host: string }
+export interface ProviderStatus { provider: string; adapters: Avail<number> }
+export interface Info { cpu: CpuInfo; gpu_providers: ProviderStatus[]; data_dir: string | null; version: string }
+
+export interface ProcRow { pid: number; name: string; cpu: number; rss: number; read_bps: number; write_bps: number; io: boolean }
+export type ProcSort = 'cpu' | 'memory' | 'name' | 'pid' | 'read' | 'write';
+export interface ProcSnapshot { enabled: boolean; interval_ms: number; unix_ms: number; refresh_ms: number; count: number; rows: ProcRow[] }
+
+export interface Stat { key: string; label: string; unit: string; min: number; max: number; avg: number; last: number; count: number }
+
+export type Metric = 'cpu' | 'memory' | 'swap' | 'temperature' | 'cpu_temperature' | 'disk_free' | 'gpu_util' | 'gpu_temperature';
+export interface Rule { id: number; metric: Metric; threshold: number; seconds: number; enabled: boolean }
+export interface AlertEvent { seq: number; unix_ms: number; at_ms: number; rule: number; metric: Metric; subject: string; value: number; threshold: number; seconds: number }
+
+export interface RecordStatus { active: boolean; path: string; file: string; part: number; rows: number; bytes: number; total_bytes: number; max_bytes: number; error: string | null }
 
 export const isDesktop = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
@@ -34,8 +78,20 @@ async function call<T>(cmd: string, args: Record<string, unknown> = {}): Promise
 }
 
 export const api = {
-  start: (interval_ms: number) => call<{ interval_ms: number }>('start', { interval_ms }),
+  start: (interval_ms: number, gpu = true) => call<number>('start', { interval_ms, gpu }),
   stop: () => call<void>('stop'),
   samples: (since: number) => call<Sample[]>('samples', { since }),
-  saveCsv: (content: string) => call<string | null>('save_csv', { content }),
+  info: () => call<Info>('info'),
+  processes: (sort: ProcSort, desc: boolean) => call<ProcSnapshot>('processes', { sort, desc }),
+  setProcesses: (enabled: boolean, interval_ms?: number) => call<ProcSnapshot>('set_processes', { enabled, interval_ms }),
+  stats: (window_ms?: number) => call<Stat[]>('stats', { window_ms }),
+  alertsGet: () => call<Rule[]>('alerts_get'),
+  alertsSet: (rules: Rule[]) => call<Rule[]>('alerts_set', { rules }),
+  alertEvents: (since: number) => call<AlertEvent[]>('alert_events', { since }),
+  alertsClear: () => call<void>('alerts_clear'),
+  recordStart: (max_mb: number) => call<RecordStatus>('record_start', { max_mb }),
+  recordStop: () => call<RecordStatus>('record_stop'),
+  recordStatus: () => call<RecordStatus>('record_status'),
+  exportCsv: () => call<string>('export_csv'),
+  saveCsv: () => call<string | null>('save_csv'),
 };

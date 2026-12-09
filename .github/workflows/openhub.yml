@@ -3,9 +3,9 @@ name: OpenHub
 on:
   push:
     branches: [main, 'claude/**']
-    paths: ['incubator/openhub/**', 'incubator/openui/**', '.github/workflows/openhub.yml', '.github/workflows/incubator-app.yml']
+    paths: ['incubator/openhub/**', 'incubator/openui/**', '.github/workflows/openhub.yml', '.github/workflows/incubator-app.yml', '.github/scripts/**']
   pull_request:
-    paths: ['incubator/openhub/**', 'incubator/openui/**', '.github/workflows/openhub.yml', '.github/workflows/incubator-app.yml']
+    paths: ['incubator/openhub/**', 'incubator/openui/**', '.github/workflows/openhub.yml', '.github/workflows/incubator-app.yml', '.github/scripts/**']
   workflow_dispatch:
 
 permissions:
@@ -20,4 +20,5 @@ jobs:
     uses: ./.github/workflows/incubator-app.yml
     with:
       app: openhub
+      native: true
       fault_crate: openhub-cli

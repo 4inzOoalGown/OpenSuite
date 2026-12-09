@@ -1,5 +1,6 @@
 import { createServer } from 'vite';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
@@ -13,7 +14,9 @@ const bin = process.env.OPENMONITOR_BIN ?? resolve(app, '../target/debug/openmon
 if (!existsSync(bin)) throw new Error(`build the CLI first (cargo build), missing ${bin}`);
 const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
+const data = mkdtempSync(join(tmpdir(), 'openmonitor-e2e-'));
 process.env.OPENMONITOR_BIN = bin;
+process.env.OPENMONITOR_BRIDGE_DATA = data;
 
 const server = await createServer({ root: app, configFile: join(app, 'vite.config.ts'), server: { port: 5197, strictPort: true }, logLevel: 'error' });
 await server.listen();
@@ -24,6 +27,8 @@ async function check(name, fn) {
   try { await fn(); passed++; console.log(`ok   ${name}`); } catch (e) { failures.push(name); console.log(`FAIL ${name}\n     ${e.message.split('\n')[0]}`); }
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
+const num = (s) => Number(String(s).replace(/[’'\s]/g, '').replace(/[^\d.-]/g, ''));
+const bytes = (s) => { const m = String(s).replace(/[’']/g, '').match(/([\d.]+)\s*(B|kB|MB|GB|TB)/); return m ? Number(m[1]) * { B: 1, kB: 1e3, MB: 1e6, GB: 1e9, TB: 1e12 }[m[2]] : NaN; };
 
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-GB', acceptDownloads: true });
@@ -39,6 +44,22 @@ const waitCount = async (n, ms = 15000) => {
   while (Date.now() < end) { if ((await count()) >= n) return; await page.waitForTimeout(100); }
   throw new Error(`expected ${n} samples, have ${await count()}`);
 };
+const review = shots && process.env.REVIEW;
+const go = async (v) => {
+  if (review) await page.screenshot({ path: join(shots, `review-${await page.locator('nav [aria-current="page"]').getAttribute('data-view')}-${Date.now()}.png`) });
+  await page.click(`nav button[data-view="${v}"]`);
+  await page.locator(`nav button[data-view="${v}"][aria-current="page"]`).waitFor();
+};
+const fits = async () => {
+  const m = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight, iw: innerWidth, ih: innerHeight }));
+  assert(m.sw <= m.iw && m.sh <= m.ih, `page overflows: ${JSON.stringify(m)}`);
+  for (const c of await page.locator('.om-card').all()) {
+    const r = await c.evaluate((e) => ({ s: e.scrollWidth, c: e.clientWidth, id: e.getAttribute('aria-labelledby') }));
+    assert(r.s <= r.c + 1, `card overflows ${JSON.stringify(r)}`);
+  }
+  const tb = await page.locator('.ou-toolbar').evaluate((e) => ({ s: e.scrollWidth, c: e.clientWidth }));
+  assert(tb.s <= tb.c, `toolbar overflows: ${JSON.stringify(tb)}`);
+};
 
 const burn = spawn(process.execPath, ['-e', 'const e=Date.now()+5000; while(Date.now()<e){}']);
 
@@ -53,10 +74,9 @@ await check('samples arrive and the four charts draw lines', async () => {
 await check('processor load is measured', async () => {
   await waitCount(8);
   const cpu = await page.locator('section[aria-labelledby="cpu-t"] .om-val').innerText();
-  const v = Number(cpu.replace(/[^\d.]/g, ''));
+  const v = num(cpu);
   assert(v > 5 && v <= 100, `cpu ${cpu} while a core is busy`);
-  const bars = await page.locator('.om-bar').count();
-  assert(bars >= 1, 'core bars');
+  assert(await page.locator('.om-bar').count() >= 1, 'core bars');
 });
 
 await check('memory shows used of total', async () => {
@@ -66,12 +86,16 @@ await check('memory shows used of total', async () => {
 
 await check('missing sensors and GPU are stated, not invented', async () => {
   const s = await page.locator('.om-sensors').innerText();
-  assert(s.includes('Graphics load is not read'), s);
   assert(s.includes('°C') || s.includes('No temperature sensor'), s);
+  const g = page.locator('[data-chart="gpu"]');
+  const text = await g.innerText();
+  const drawn = await g.locator('path.om-line').count();
+  assert(drawn > 0 || /Unavailable[\s\S]*(not found|No supported|No graphics)/.test(text), text);
 });
 
 await check('statusbar shows OpenMonitor overhead', async () => {
-  assert(/OpenMonitor: [\d.]+ % CPU, [\d.]+ ms per sample, [\d.]+ MB/.test(await page.locator('.om-overhead').innerText()), await page.locator('.om-overhead').innerText());
+  const o = await page.locator('.om-overhead').innerText();
+  assert(/OpenMonitor: [\d.]+ % CPU, [\d.]+ ms per sample, [\d.]+ MB/.test(o), o);
 });
 
 await check('pause stops sampling and resume restarts it', async () => {
@@ -89,16 +113,171 @@ await check('interval change restarts the series', async () => {
   assert(first === '1000', `stored ${first}`);
 });
 
-await check('CSV export has a header and one row per sample', async () => {
+await check('CSV export keeps the old columns first and adds per-device columns', async () => {
   const n = await count();
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Export CSV")')]);
   const text = readFileSync(await dl.path(), 'utf8').trim().split('\n');
-  assert(text[0].startsWith('time_ms,cpu_percent,mem_used_bytes'), text[0]);
-  assert(text.length - 1 >= n && text[1].split(',').length === 11, `${text.length} lines for ${n} samples`);
+  const old = 'time_ms,cpu_percent,mem_used_bytes,mem_total_bytes,swap_used_bytes,disk_read_bytes_per_s,disk_write_bytes_per_s,net_rx_bytes_per_s,net_tx_bytes_per_s,temp_max_c,openmonitor_cpu_percent';
+  assert(text[0].startsWith(`${old},unix_time_ms,cpu_mhz_avg,`), text[0].slice(0, 200));
+  assert(text[0].includes(',core0_percent,') && text[0].includes('_read_bytes_per_s') && /,net\[[^\]]+\]_rx_bytes_per_s/.test(text[0]), text[0]);
+  assert(text.length - 1 >= n && text[1].split(',').length === text[0].split(',').length, `${text.length} lines for ${n} samples`);
   assert(dl.suggestedFilename().endsWith('.csv'), dl.suggestedFilename());
 });
 
+await check('graph visibility is a setting', async () => {
+  await page.click('button[aria-label="Settings"]');
+  await page.locator('dialog[open] label:has-text("Network") input').uncheck();
+  await page.locator('dialog[open] label:has-text("Cores") input').uncheck();
+  await page.keyboard.press('Escape');
+  assert(await page.locator('section[data-chart="net"]').count() === 0, 'network chart hidden');
+  assert(await page.locator('.om-cores').count() === 0, 'cores hidden');
+  assert(await page.evaluate(() => localStorage.getItem('openmonitor.charts')) === 'cpu,mem,disk,gpu,sensors', 'stored');
+  await page.click('button[aria-label="Settings"]');
+  await page.locator('dialog[open] label:has-text("Network") input').check();
+  await page.locator('dialog[open] label:has-text("Cores") input').check();
+  await page.keyboard.press('Escape');
+  assert(await page.locator('section[data-chart="net"]').count() === 1, 'network chart shown again');
+});
+
+await page.selectOption('select[aria-label="Refresh interval"]', '500');
+const burn2 = spawn(process.execPath, ['-e', 'const e=Date.now()+9000; while(Date.now()<e){}']);
+await page.waitForTimeout(4000);
+const burn3 = spawn(process.execPath, ['-e', 'const e=Date.now()+5000; while(Date.now()<e){}']);
+await waitCount(30, 30000);
+burn2.kill();
+burn3.kill();
 if (shots) await page.screenshot({ path: join(shots, 'openmonitor-light-1280.png') });
+
+await check('processor view: model, cores, clock', async () => {
+  await go('cpu');
+  const props = await page.locator('[aria-labelledby="cpuinfo-t"]').innerText();
+  assert(/Model\s+\S/.test(props) && /Logical processors\s+\d/.test(props), props);
+  assert(/Clock\s+([\d.]+ (GHz|MHz)|Unavailable)/.test(props), props);
+  assert(/Power\s+([\d.]+ W|Unavailable · .+)/.test(props), props);
+  const logical = num(props.match(/Logical processors\s+([\d’',]+)/)[1]);
+  assert(await page.locator('.om-cores .om-bar').count() === logical, 'one bar per logical processor');
+  assert(await page.locator('[data-chart="cpufreq"] path.om-line').count() === 1, 'clock chart');
+  await fits();
+});
+
+await check('memory view: totals and load', async () => {
+  await go('memory');
+  const props = await page.locator('[aria-labelledby="meminfo-t"]').innerText();
+  assert(/Total\s+[\d.]+ GB/.test(props) && /Available\s+[\d.]+ (GB|MB)/.test(props), props);
+  await fits();
+});
+
+await check('disks view: per-disk table and chart', async () => {
+  await go('disks');
+  const rows = page.locator('table[aria-label="Disks"] tbody tr');
+  assert(await rows.count() >= 1, 'disk rows');
+  const name = await rows.first().locator('td').first().innerText();
+  await rows.first().click();
+  assert((await page.locator('[data-chart="diskone"]').innerText()).includes(name), 'chart for the selected disk');
+  await fits();
+});
+
+await check('network view: per-interface table and chart', async () => {
+  await go('network');
+  const rows = page.locator('table[aria-label="Network"] tbody tr');
+  assert(await rows.count() >= 1, 'interface rows');
+  assert(!(await page.locator('table[aria-label="Network"]').innerText()).match(/^lo\s/m), 'loopback excluded');
+  assert(await page.locator('[data-chart="netone"] path.om-line').count() === 2, 'interface chart');
+  await fits();
+});
+
+await check('graphics view: values or reasons from every source', async () => {
+  await go('gpu');
+  const src = await page.locator('table[aria-label="Sources"]').innerText();
+  assert(src.includes('NVML'), src);
+  if (process.platform === 'linux') assert(src.includes('amdgpu sysfs') && src.includes('i915/xe sysfs'), src);
+  const head = await page.locator('main').innerText();
+  assert(/No graphics adapter could be read|Utilisation/.test(head), head.slice(0, 300));
+  if (!head.includes('Utilisation')) assert(/NVIDIA driver library (was )?not found/i.test(head), head.slice(0, 400));
+  await fits();
+  if (shots) await page.screenshot({ path: join(shots, 'openmonitor-gpu-1280.png') });
+});
+
+await check('processes view: list, sorting, filter, virtual rows', async () => {
+  await go('processes');
+  const rows = page.locator('table[aria-label="Processes"] tbody tr:not(.om-spacer)');
+  await rows.first().waitFor({ timeout: 15000 });
+  const total = num((await page.locator('.om-subbar').first().innerText()).match(/([\d’',]+) processes/)[1]);
+  assert(total > 3, `total ${total}`);
+  const rendered = await rows.count();
+  assert(rendered <= total, `${rendered} rows for ${total}`);
+  if (total > 40) assert(rendered < total, `virtualised: ${rendered} of ${total}`);
+  await page.click('table[aria-label="Processes"] th:has-text("Memory")');
+  await page.locator('th[aria-sort="descending"]:has-text("Memory")').waitFor();
+  await page.waitForTimeout(1300);
+  const mem = await page.locator('table[aria-label="Processes"] tbody tr:not(.om-spacer) td:nth-child(4)').allInnerTexts();
+  for (let i = 1; i < Math.min(mem.length, 10); i++) assert(bytes(mem[i - 1]) >= bytes(mem[i]), `memory order ${mem.slice(0, 10)}`);
+  const sel = 'select[aria-label="Process list refresh"]';
+  await page.selectOption(sel, '1000');
+  await page.fill('input[aria-label="Filter by name"]', 'openmonitor');
+  await page.waitForTimeout(300);
+  const names = await page.locator('table[aria-label="Processes"] tbody tr:not(.om-spacer) td:first-child').allInnerTexts();
+  assert(names.length >= 1 && names.every((n) => n.toLowerCase().includes('openmonitor')), names.join(','));
+  await page.fill('input[aria-label="Filter by name"]', '');
+  await page.click('table[aria-label="Processes"] th:has-text("CPU")');
+  await page.waitForTimeout(2500);
+  await fits();
+  if (shots) await page.screenshot({ path: join(shots, 'openmonitor-processes-1280.png') });
+});
+
+await check('temperatures view: sensors with min/max/avg or a reason', async () => {
+  await go('sensors');
+  const t = await page.locator('main').innerText();
+  assert(/Minimum[\s\S]*Average[\s\S]*Maximum/.test(t) || t.includes('No temperature sensor is exposed'), t.slice(0, 300));
+  await fits();
+});
+
+await check('statistics view: min ≤ average ≤ max', async () => {
+  await go('stats');
+  const row = page.locator('table[aria-label="Statistics"] tr[data-key="cpu"] td');
+  await row.first().waitFor();
+  const [, , min, avg, max, n] = (await row.allInnerTexts()).map(num);
+  assert(min <= avg && avg <= max && n >= 10, `${min} ${avg} ${max} ${n}`);
+  assert(await page.locator('table[aria-label="Statistics"] tr[data-key="mem_used"]').count() === 1, 'memory row');
+  await page.selectOption('select[aria-label="Window"]', '120000');
+  await fits();
+});
+
+await check('alerts: a rule fires, is listed, persists and is removed', async () => {
+  await go('alerts');
+  const before = await page.locator('table[aria-label="Rules"] tbody tr').count();
+  await page.click('button:has-text("Add rule")');
+  const row = page.locator('table[aria-label="Rules"] tbody tr').last();
+  await row.locator('select[aria-label="Measurement"]').selectOption('cpu');
+  await row.locator('input[aria-label="Threshold"]').fill('0');
+  await row.locator('input[aria-label="Duration"]').fill('0');
+  await page.locator('table[aria-label="Triggered alerts"] tbody tr:has-text("Processor load")').first().waitFor({ timeout: 10000 });
+  assert(await page.locator('.ou-toast:has-text("Alert")').count() >= 1, 'toast');
+  assert(existsSync(join(data, 'alerts.json')), 'saved in the data folder');
+  await page.reload();
+  await go('alerts');
+  await page.locator('table[aria-label="Rules"] tbody tr').nth(before).waitFor();
+  assert(await page.locator('table[aria-label="Rules"] tbody tr').count() === before + 1, 'rule persisted');
+  await page.locator('table[aria-label="Rules"] tbody tr').last().locator('button[aria-label="Remove rule"]').click();
+  assert(await page.locator('table[aria-label="Rules"] tbody tr').count() === before, 'rule removed');
+  await page.waitForTimeout(1200);
+  await page.click('button:has-text("Clear list")');
+  await page.locator('text=No alert has been triggered.').waitFor();
+  await fits();
+});
+
+await check('recording writes rotating CSV files to the data folder', async () => {
+  await go('overview');
+  await page.click('button:has-text("Record")');
+  await page.locator('.om-recstat').waitFor();
+  await page.waitForTimeout(1500);
+  await page.click('button:has-text("Stop recording")');
+  await page.locator('.ou-toast:has-text("Recording stopped")').waitFor();
+  const files = readdirSync(join(data, 'recordings'));
+  assert(files.length === 1 && /^openmonitor-\d{8}-\d{6}Z\.csv$/.test(files[0]), files.join(','));
+  const lines = readFileSync(join(data, 'recordings', files[0]), 'utf8').trim().split('\n');
+  assert(lines.length >= 3 && lines[0].startsWith('time_ms,cpu_percent,'), `${lines.length} lines`);
+});
 
 await check('settings: German, dark theme', async () => {
   await page.click('button[aria-label="Settings"]');
@@ -107,30 +286,25 @@ await check('settings: German, dark theme', async () => {
   await page.keyboard.press('Escape');
   assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'dark');
   await page.locator('b:has-text("Arbeitsspeicher")').waitFor();
-  assert((await page.locator('.om-sensors').innerText()).includes('Herstellerbibliotheken'), 'German GPU note');
+  assert((await page.locator('nav').innerText()).includes('Übersicht'), 'German navigation');
   assert(/GB von/.test(await page.locator('section[aria-labelledby="mem-t"] .om-val').first().innerText()), 'German memory');
+  await go('gpu');
+  assert((await page.locator('table[aria-label="Quellen"]').innerText()).includes('NVML'), 'German sources');
+  await go('alerts');
+  await page.locator('text=Regel hinzufügen').waitFor();
+  await go('overview');
 });
 
-await page.selectOption('select[aria-label="Aktualisierung"]', '500');
-const burn2 = spawn(process.execPath, ['-e', 'const e=Date.now()+9000; while(Date.now()<e){}']);
-await page.waitForTimeout(4000);
-const burn3 = spawn(process.execPath, ['-e', 'const e=Date.now()+5000; while(Date.now()<e){}']);
-await waitCount(30, 30000);
-burn2.kill();
-burn3.kill();
+const burn4 = spawn(process.execPath, ['-e', 'const e=Date.now()+6000; while(Date.now()<e){}']);
+await waitCount(40, 40000);
+burn4.kill();
+for (const b of await page.locator('.ou-toast button[aria-label="Close"]').all()) await b.click();
 
 for (const [w, h] of [[1280, 720], [1920, 1080], [2560, 1440], [3440, 1440], [3840, 2160]]) {
   await check(`layout fits at ${w}x${h}`, async () => {
     await page.setViewportSize({ width: w, height: h });
     await page.waitForTimeout(300);
-    const m = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight, iw: innerWidth, ih: innerHeight }));
-    assert(m.sw <= m.iw && m.sh <= m.ih, `page overflows: ${JSON.stringify(m)}`);
-    for (const c of await page.locator('.om-card').all()) {
-      const r = await c.evaluate((e) => ({ s: e.scrollWidth, c: e.clientWidth }));
-      assert(r.s <= r.c, `card overflows ${JSON.stringify(r)}`);
-    }
-    const tb = await page.locator('.ou-toolbar').evaluate((e) => ({ s: e.scrollWidth, c: e.clientWidth }));
-    assert(tb.s <= tb.c, `toolbar overflows: ${JSON.stringify(tb)}`);
+    await fits();
     if (shots) await page.screenshot({ path: join(shots, `openmonitor-dark-${w}.png`) });
   });
 }

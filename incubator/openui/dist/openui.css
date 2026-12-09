@@ -149,6 +149,8 @@
 
 /* OpenUI components */
 .ou-app, .ou-app * { box-sizing: border-box; }
+.ou-app * { scrollbar-width: thin; }
+.ou-app { scrollbar-color: var(--ou-line-strong) transparent; accent-color: var(--ou-accent); }
 .ou-app {
   height: 100%;
   display: grid;

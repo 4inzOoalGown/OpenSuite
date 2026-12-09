@@ -5,7 +5,7 @@ use tauri::test::{
     get_ipc_response, mock_builder, mock_context, noop_assets, MockRuntime, INVOKE_KEY,
 };
 use tauri::webview::InvokeRequest;
-use tauri::{WebviewWindow, WebviewWindowBuilder};
+use tauri::{App, WebviewWindow, WebviewWindowBuilder};
 
 #[cfg(windows)]
 const ORIGIN: &str = "http://tauri.localhost";
@@ -28,15 +28,20 @@ fn call(w: &WebviewWindow<MockRuntime>, cmd: &str, body: Value) -> Result<Value,
     .map(|b| b.deserialize::<Value>().unwrap())
 }
 
-#[test]
-fn sampling_starts_delivers_and_stops() {
+fn app(ctx: Ctx) -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
     let app = with_commands(mock_builder())
-        .manage(Ctx::default())
+        .manage(ctx)
         .build(mock_context(noop_assets()))
         .unwrap();
     let w = WebviewWindowBuilder::new(&app, "main", Default::default())
         .build()
         .unwrap();
+    (app, w)
+}
+
+#[test]
+fn sampling_starts_delivers_and_stops() {
+    let (_app, w) = app(Ctx::default());
     assert_eq!(
         call(&w, "samples", json!({"since": -1})).unwrap(),
         json!([])
@@ -47,7 +52,7 @@ fn sampling_starts_delivers_and_stops() {
     let n = s.as_array().unwrap().len();
     assert!((2..=6).contains(&n), "{n} samples");
     assert!(s[0]["mem_total"].as_u64().unwrap() > 0);
-    assert_eq!(s[0]["gpu"]["state"], "unavailable");
+    assert!(["available", "unavailable"].contains(&s[0]["gpu"]["state"].as_str().unwrap()));
     let last = s[n - 1]["at_ms"].as_i64().unwrap();
     assert_eq!(
         call(&w, "samples", json!({"since": last})).unwrap(),
@@ -67,5 +72,56 @@ fn sampling_starts_delivers_and_stops() {
             .unwrap()
             .len(),
         before
+    );
+}
+
+#[test]
+fn alerts_processes_recording_and_export() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_app, w) = app(Ctx::new(Some(dir.path().to_path_buf())));
+    let info = call(&w, "info", json!({})).unwrap();
+    assert!(info["cpu"]["logical_cores"].as_u64().unwrap() >= 1);
+    let rules = call(&w, "alerts_get", json!({})).unwrap();
+    assert_eq!(rules.as_array().unwrap().len(), 4);
+    let one = json!([{"id": 1, "metric": "cpu", "threshold": -1.0, "seconds": 0, "enabled": true}]);
+    assert_eq!(call(&w, "alerts_set", json!({"rules": one})).unwrap(), one);
+    assert!(dir.path().join("alerts.json").exists());
+    assert!(call(&w, "alerts_set", json!({"rules": [one[0], one[0]]})).is_err());
+    let rec = call(&w, "record_start", json!({"max_mb": 1})).unwrap();
+    assert_eq!(rec["active"], true);
+    call(
+        &w,
+        "set_processes",
+        json!({"enabled": true, "interval_ms": 500}),
+    )
+    .unwrap();
+    call(&w, "start", json!({"interval_ms": 250, "gpu": false})).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1300));
+    let ev = call(&w, "alert_events", json!({"since": 0})).unwrap();
+    assert_eq!(ev.as_array().unwrap().len(), 1, "{ev}");
+    assert_eq!(ev[0]["metric"], "cpu");
+    let p = call(
+        &w,
+        "processes",
+        json!({"sort": "pid", "desc": false, "limit": 3}),
+    )
+    .unwrap();
+    let rows = p["rows"].as_array().unwrap();
+    assert!(!rows.is_empty() && rows.len() <= 3);
+    assert!(rows[0]["pid"].as_u64() <= rows[rows.len() - 1]["pid"].as_u64());
+    call(&w, "stop", json!({})).unwrap();
+    call(&w, "set_processes", json!({"enabled": false})).unwrap();
+    let st = call(&w, "stats", json!({"window_ms": 60000})).unwrap();
+    assert_eq!(st[0]["key"], "cpu");
+    let rec = call(&w, "record_stop", json!({})).unwrap();
+    assert_eq!(rec["active"], false);
+    assert!(rec["rows"].as_u64().unwrap() >= 2);
+    assert_eq!(call(&w, "record_status", json!({})).unwrap(), rec);
+    let csv = call(&w, "export_csv", json!({})).unwrap();
+    assert!(csv.as_str().unwrap().starts_with("time_ms,cpu_percent,"));
+    call(&w, "alerts_clear", json!({})).unwrap();
+    assert_eq!(
+        call(&w, "alert_events", json!({"since": 0})).unwrap(),
+        json!([])
     );
 }

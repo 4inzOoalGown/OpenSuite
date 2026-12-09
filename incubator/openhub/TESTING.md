@@ -21,8 +21,19 @@ It checks setup and key validation, listing, the experimental-only label, zip in
 
 Set `SHOTS=<folder>` to save screenshots. Playwright 1.63.0 is a pinned dev dependency; its Chromium has to be installed once (`npx playwright install chromium`). These are browser tests on Linux, not tests of the native window.
 
+## Native window test
+
+`e2e/native.e2e.mjs` starts the built desktop program (`npx tauri build --debug --no-bundle`) through `tauri-driver` and drives the real window over WebDriver (client: `incubator/openui/tools/webdriver.mjs`). On Linux it runs in WebKitGTK under Xvfb (`webkit2gtk-driver`, `xvfb-run`); in CI on Windows the release build runs in WebView2 through msedgedriver. It uses real Tauri IPC, not the bridge: setup with a signed test catalogue, install with native progress events, start of the installed program (on Linux the test script runs and ends; on Windows the shell script cannot start and the failure has to be reported), and the history entry for that start.
+
+```
+xvfb-run -a -s "-screen 0 1280x800x24" node e2e/native.e2e.mjs
+```
+
+CI also installs the NSIS package silently on Windows, starts the installed program, checks for a window and a WebView2 child process, takes a screenshot, and uninstalls it again (`.github/scripts/windows-installer-smoke.ps1`).
+
 ## Not covered
 
-- The native window itself (WebView2/WebKitGTK rendering) is not driven by automated tests; commands are tested on Tauri's mock runtime, which runs the real command handlers and IPC permission checks but no webview.
+- Mock-runtime tests in `app/src-tauri/tests` run the real command handlers and IPC permission checks but no webview; they are not GUI tests. The native window test above covers one main path, not every screen.
+- Native dialogs, DPI scaling on Windows and persistence of window state across an install/uninstall cycle are not checked automatically.
 - HTTPS is tested against a local server only, not against a real CDN; SOCKS proxies, the Windows system proxy setting and proxy authentication with credentials are not tested.
 - Windows-specific behaviour (paths, MSI handling) is tested only by the CI matrix, not locally.

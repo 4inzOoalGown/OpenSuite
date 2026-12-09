@@ -1,18 +1,6 @@
-import type { Sample } from './api';
+import type { Avail, Metric } from './api';
 
-export const CSV_HEADER = 'time_ms,cpu_percent,mem_used_bytes,mem_total_bytes,swap_used_bytes,disk_read_bytes_per_s,disk_write_bytes_per_s,net_rx_bytes_per_s,net_tx_bytes_per_s,temp_max_c,openmonitor_cpu_percent';
-
-export function maxTemp(s: Sample): number | null {
-  return s.temps.state === 'available' && s.temps.value.length ? Math.max(...s.temps.value.map((t) => t.celsius)) : null;
-}
-
-export function toCsv(samples: Sample[]): string {
-  const rows = samples.map((s) => {
-    const t = maxTemp(s);
-    return [s.at_ms, s.cpu.toFixed(1), s.mem_used, s.mem_total, s.swap_used, s.disk_read_bps.toFixed(0), s.disk_write_bps.toFixed(0), s.net_rx_bps.toFixed(0), s.net_tx_bps.toFixed(0), t === null ? '' : String(t), s.self_cpu.toFixed(2)].join(',');
-  });
-  return [CSV_HEADER, ...rows].join('\n') + '\n';
-}
+export const val = <T,>(a: Avail<T> | undefined): T | null => (a && a.state === 'available' ? a.value : null);
 
 export function niceMax(v: number, floor: number): number {
   const m = Math.max(v, floor);
@@ -21,25 +9,102 @@ export function niceMax(v: number, floor: number): number {
   return 10 * p;
 }
 
-export function path(values: number[], max: number, w: number, h: number, slots: number): string {
+export function path(values: (number | null)[], max: number, w: number, h: number, slots: number): string {
   if (!values.length) return '';
   const dx = w / Math.max(1, slots - 1);
   const x0 = w - (values.length - 1) * dx;
-  return values.map((v, i) => `${i ? 'L' : 'M'}${(x0 + i * dx).toFixed(1)},${(h - (Math.min(v, max) / max) * h).toFixed(1)}`).join(' ');
+  let out = '';
+  let pen = false;
+  values.forEach((v, i) => {
+    if (v === null || !Number.isFinite(v)) { pen = false; return; }
+    out += `${out ? ' ' : ''}${pen ? 'L' : 'M'}${(x0 + i * dx).toFixed(1)},${(h - (Math.max(0, Math.min(v, max)) / max) * h).toFixed(1)}`;
+    pen = true;
+  });
+  return out;
 }
 
+const nf = (v: number, locale: string, d: number) => v.toLocaleString(locale, { minimumFractionDigits: d, maximumFractionDigits: d });
+
 export function formatRate(bps: number, locale: string): string {
-  const nf = (v: number, d: number) => v.toLocaleString(locale, { minimumFractionDigits: d, maximumFractionDigits: d });
-  if (bps < 1000) return `${nf(bps, 0)} B/s`;
-  if (bps < 1e6) return `${nf(bps / 1e3, 1)} kB/s`;
-  if (bps < 1e9) return `${nf(bps / 1e6, 1)} MB/s`;
-  return `${nf(bps / 1e9, 2)} GB/s`;
+  if (bps < 1000) return `${nf(bps, locale, 0)} B/s`;
+  if (bps < 1e6) return `${nf(bps / 1e3, locale, 1)} kB/s`;
+  if (bps < 1e9) return `${nf(bps / 1e6, locale, 1)} MB/s`;
+  return `${nf(bps / 1e9, locale, 2)} GB/s`;
 }
 
 export function formatBytes(b: number, locale: string): string {
-  return `${(b / 1e9).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} GB`;
+  return `${nf(b / 1e9, locale, 1)} GB`;
+}
+
+export function formatSize(b: number, locale: string): string {
+  if (b < 1000) return `${nf(b, locale, 0)} B`;
+  if (b < 1e6) return `${nf(b / 1e3, locale, 1)} kB`;
+  if (b < 1e9) return `${nf(b / 1e6, locale, 1)} MB`;
+  if (b < 1e12) return `${nf(b / 1e9, locale, 1)} GB`;
+  return `${nf(b / 1e12, locale, 2)} TB`;
 }
 
 export function formatPct(v: number, locale: string): string {
-  return `${v.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`;
+  return `${nf(v, locale, 1)} %`;
+}
+
+export function formatMHz(mhz: number, locale: string): string {
+  return mhz >= 1000 ? `${nf(mhz / 1000, locale, 2)} GHz` : `${nf(mhz, locale, 0)} MHz`;
+}
+
+export function formatTemp(c: number, locale: string): string {
+  return `${nf(c, locale, 1)} °C`;
+}
+
+export function formatWatts(w: number, locale: string): string {
+  return `${nf(w, locale, 1)} W`;
+}
+
+export function formatCount(n: number, locale: string): string {
+  return n.toLocaleString(locale);
+}
+
+export function formatTime(ms: number, locale: string): string {
+  return new Date(ms).toLocaleString(locale, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+export function formatUnit(v: number, unit: string, locale: string): string {
+  switch (unit) {
+    case '%': return formatPct(v, locale);
+    case 'MHz': return formatMHz(v, locale);
+    case '°C': return formatTemp(v, locale);
+    case 'W': return formatWatts(v, locale);
+    case 'B': return formatSize(v, locale);
+    case 'B/s': return formatRate(v, locale);
+    default: return `${nf(v, locale, 1)} ${unit}`.trim();
+  }
+}
+
+export function visibleRange(scrollTop: number, height: number, rowH: number, count: number, overscan = 6): { start: number; end: number } {
+  const start = Math.min(count, Math.max(0, Math.floor(scrollTop / rowH) - overscan));
+  const end = Math.min(count, Math.ceil((scrollTop + height) / rowH) + overscan);
+  return { start, end: Math.max(start, end) };
+}
+
+export const METRICS: Record<Metric, { unit: string; below: boolean; max: number }> = {
+  cpu: { unit: '%', below: false, max: 100 },
+  memory: { unit: '%', below: false, max: 100 },
+  swap: { unit: '%', below: false, max: 100 },
+  temperature: { unit: '°C', below: false, max: 150 },
+  cpu_temperature: { unit: '°C', below: false, max: 150 },
+  disk_free: { unit: '%', below: true, max: 100 },
+  gpu_util: { unit: '%', below: false, max: 100 },
+  gpu_temperature: { unit: '°C', below: false, max: 150 },
+};
+
+export function nextRuleId(rules: { id: number }[]): number {
+  return rules.reduce((m, r) => Math.max(m, r.id), 0) + 1;
+}
+
+export const CHARTS = ['cpu', 'mem', 'disk', 'net', 'gpu', 'cores', 'sensors'] as const;
+export type ChartId = (typeof CHARTS)[number];
+
+export function parseCharts(s: string | null): Set<ChartId> {
+  if (s === null) return new Set(CHARTS);
+  return new Set(s.split(',').filter((x): x is ChartId => (CHARTS as readonly string[]).includes(x)));
 }

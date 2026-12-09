@@ -12,6 +12,9 @@ on:
       cli_smoke:
         type: string
         default: ''
+      native:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -72,9 +75,41 @@ jobs:
           name: ${{ inputs.app }}-ui-screenshots
           path: ${{ runner.temp }}/shots
           if-no-files-found: ignore
+      - if: inputs.native
+        uses: taiki-e/install-action@v2
+        with:
+          tool: tauri-driver@2.2.0
+      - if: inputs.native && runner.os == 'Linux'
+        run: sudo apt-get install -y webkit2gtk-driver xvfb imagemagick
+        working-directory: .
+      - if: inputs.native && runner.os == 'Linux'
+        run: npx tauri build --debug --no-bundle && xvfb-run -a -s "-screen 0 1280x800x24" node e2e/native.e2e.mjs
+        working-directory: incubator/${{ inputs.app }}/app
+        env:
+          SHOTS: ${{ runner.temp }}/native-shots
       - if: runner.os == 'Windows'
         run: npx tauri build
         working-directory: incubator/${{ inputs.app }}/app
+      - if: inputs.native && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:NATIVE_DRIVER = Join-Path $env:EdgeWebDriver 'msedgedriver.exe'
+          $env:NATIVE_APP = (Get-ChildItem ../target/release -Filter '*-app.exe' | Select-Object -First 1).FullName
+          & $env:NATIVE_DRIVER --version
+          node e2e/native.e2e.mjs
+        working-directory: incubator/${{ inputs.app }}/app
+        env:
+          SHOTS: ${{ runner.temp }}/native-shots
+      - if: inputs.native && runner.os == 'Windows'
+        shell: pwsh
+        run: ./.github/scripts/windows-installer-smoke.ps1 -App ${{ inputs.app }}
+        working-directory: .
+      - if: inputs.native && always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: ${{ inputs.app }}-native-${{ runner.os }}
+          path: ${{ runner.temp }}/native-shots
+          if-no-files-found: ignore
       - if: runner.os == 'Windows'
         uses: actions/upload-artifact@v5
         with:

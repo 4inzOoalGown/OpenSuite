@@ -3,30 +3,91 @@ body { background: var(--ou-bg); }
 .om-app { grid-template-rows: auto minmax(0, 1fr) auto; }
 .om-brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: var(--ou-fs-title); padding: 0 6px 0 2px; }
 .om-brand svg { width: 20px; height: 20px; }
-.om-interval { display: flex; align-items: center; gap: 6px; color: var(--ou-text-2); }
-.om-main { position: relative; min-height: 0; overflow: auto; }
-.om-main .ou-toasts { position: absolute; right: 12px; bottom: 12px; width: min(360px, calc(100% - 24px)); }
-.om-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 8px; padding: 8px; align-content: start; }
-.om-card { display: flex; flex-direction: column; min-width: 0; }
+.om-interval { display: flex; align-items: center; gap: 6px; color: var(--ou-text-2); white-space: nowrap; }
+.om-rec .ou-icon { fill: none; }
+.om-rec.om-on { color: var(--ou-error); border-color: var(--ou-error); }
+.om-rec.om-on .ou-icon { fill: var(--ou-error); }
+.om-nav { display: grid; gap: 1px; }
+.om-nav button { width: 100%; }
+.om-nav .ou-icon { flex: none; color: var(--ou-text-2); }
+.om-navlabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.om-nav .ou-count, .om-navbadge { margin-left: auto; flex: none; }
+.om-main { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.om-main > .ou-empty { flex: 1; }
+.om-view { flex: 1; min-height: 0; overflow: auto; }
+.om-main .ou-toasts { position: absolute; right: 12px; bottom: 12px; width: min(380px, calc(100% - 24px)); z-index: 5; }
+.om-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(420px, calc((100% - 24px) / 4)), 1fr)); gap: 8px; padding: 8px; align-content: start; }
+.om-card { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--ou-line); border-radius: var(--ou-radius-md); }
+.om-wide { grid-column: 1 / -1; }
 .om-card-head { display: flex; align-items: center; gap: 12px; padding: 6px 10px; border-bottom: 1px solid var(--ou-line); min-height: 22px; flex-wrap: wrap; }
-.om-sub { border-top: 1px solid var(--ou-line); }
-.om-legend { display: inline-flex; align-items: center; gap: 6px; color: var(--ou-text-2); white-space: nowrap; font-size: var(--ou-fs-sm); }
-.om-legend i { width: 10px; height: 2px; border-radius: 1px; background: currentColor; }
+.om-card-head > b { min-width: 0; }
+.om-legend { display: inline-flex; align-items: center; gap: 6px; color: var(--ou-text-2); white-space: nowrap; font-size: var(--ou-fs-sm); max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.om-legend i { width: 10px; height: 2px; border-radius: 1px; background: currentColor; flex: none; }
 .om-legend.om-s1 i { background: var(--ou-accent); }
 .om-legend.om-s2 i { background: var(--ou-text-3); }
+.om-legend.om-s3 i { background: var(--ou-warn); }
+.om-legend.om-s4 i { background: var(--ou-ok); }
 .om-val { color: var(--ou-text); font-variant-numeric: tabular-nums; font-weight: 600; }
-.om-plot { position: relative; height: clamp(120px, 22vh, 320px); padding: 6px 10px 8px; }
+.om-plot { position: relative; height: clamp(120px, 22vh, 420px); padding: 6px 10px 8px; }
 .om-plot svg { width: 100%; height: 100%; display: block; border-left: 1px solid var(--ou-line); border-bottom: 1px solid var(--ou-line); }
 .om-axis { position: absolute; top: 8px; left: 14px; font-size: var(--ou-fs-xs); color: var(--ou-text-3); }
-.om-grid line.om-grid, .om-grid { stroke: var(--ou-line); stroke-width: 1; }
+line.om-grid { stroke: var(--ou-line); stroke-width: 1; }
 .om-line { fill: none; stroke-width: 1.6; }
 .om-line.om-s1 { stroke: var(--ou-accent); }
 .om-line.om-s2 { stroke: var(--ou-text-3); stroke-dasharray: 4 3; }
-.om-bars { display: flex; gap: 4px; align-items: stretch; padding: 10px; height: clamp(120px, 22vh, 320px); box-sizing: border-box; }
+.om-line.om-s3 { stroke: var(--ou-warn); }
+.om-line.om-s4 { stroke: var(--ou-ok); }
+.om-bars { display: flex; gap: 4px; align-items: stretch; padding: 10px; height: clamp(120px, 22vh, 420px); box-sizing: border-box; }
 .om-bar { flex: 1 1 0; min-width: 6px; display: flex; flex-direction: column; justify-content: flex-end; position: relative; background: var(--ou-surface-2); border-radius: 2px; padding-bottom: 16px; }
+.om-bars-mhz .om-bar { padding-bottom: 30px; }
 .om-bar div { background: var(--ou-accent); border-radius: 2px 2px 0 0; min-height: 1px; }
-.om-bar span { position: absolute; bottom: 0; left: 0; right: 0; text-align: center; font-size: var(--ou-fs-xs); color: var(--ou-text-3); }
+.om-bar span { position: absolute; bottom: 0; left: 0; right: 0; text-align: center; font-size: var(--ou-fs-xs); color: var(--ou-text-3); line-height: 14px; display: grid; }
+.om-bar em { font-style: normal; color: var(--ou-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .om-unavail { display: grid; gap: 4px; padding: 10px; color: var(--ou-text-2); line-height: 1.45; }
 .om-unavail b { color: var(--ou-text); }
+.om-na { color: var(--ou-text-3); overflow: hidden; text-overflow: ellipsis; }
 .om-muted { color: var(--ou-text-3); }
 .om-overhead { color: var(--ou-text-3); }
+.om-trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.om-props { grid-template-columns: minmax(120px, 38%) 1fr; }
+.om-props > .ou-val > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.om-props > :nth-last-child(-n+2) { border-bottom: 0; }
+.om-scroll { overflow: auto; min-height: 0; }
+.om-sensors .om-scroll { max-height: clamp(120px, 22vh, 420px); }
+.om-events { max-height: 50vh; }
+.om-table { table-layout: auto; }
+.om-table tbody tr:last-child td { border-bottom: 0; }
+.om-table td.ou-mono { font-size: var(--ou-fs-sm); }
+.om-note { margin: 0; padding: 8px 10px; color: var(--ou-text-3); font-size: var(--ou-fs-sm); line-height: 1.45; border-top: 1px solid var(--ou-line); }
+.om-settings .om-note { border-top: 0; padding: 0; }
+.om-mini { height: 24px; padding: 0 8px; font-size: var(--ou-fs-sm); }
+.om-procs { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.om-subbar { display: flex; align-items: center; gap: 12px; padding: 6px 10px; border-bottom: 1px solid var(--ou-line); background: var(--ou-surface); flex-wrap: wrap; }
+.om-foot { border-bottom: 0; border-top: 1px solid var(--ou-line); font-size: var(--ou-fs-sm); }
+.om-filter { position: relative; width: 220px; }
+.om-filter .ou-icon { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); color: var(--ou-text-3); }
+.om-proc-scroll { flex: 1; min-height: 0; overflow: auto; }
+.om-proc-table { table-layout: fixed; }
+.om-proc-table thead th { position: sticky; top: 0; z-index: 1; }
+.om-proc-table tbody tr { height: 28px; }
+.om-proc-table .om-spacer td { border: 0; padding: 0; height: auto; }
+.om-proc-table .om-spacer:hover td { background: none; }
+.om-c-pid { width: 90px; }
+.om-c-num { width: 120px; }
+.om-rules { table-layout: fixed; }
+.om-c-on { width: 56px; }
+.om-c-cond { width: 170px; }
+.om-c-in { width: 130px; }
+.om-c-x { width: 48px; }
+.om-rules td:last-child, .om-rules th:last-child { padding: 0 8px; text-align: right; }
+.om-cell { width: 100%; max-width: 320px; }
+.om-numin { display: inline-flex; align-items: center; gap: 4px; justify-content: flex-end; }
+.om-numin .ou-input { width: 76px; text-align: right; height: 24px; }
+.om-numin span { color: var(--ou-text-3); font-size: var(--ou-fs-sm); width: 20px; text-align: left; }
+.om-recstat { display: inline-flex; align-items: center; gap: 6px; color: var(--ou-text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.om-recdot { width: 8px; height: 8px; border-radius: 50%; background: var(--ou-error); flex: none; }
+.om-statbtn { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; padding: 0; color: var(--ou-warn); cursor: default; font-size: inherit; }
+.om-statbtn .ou-icon { width: 14px; height: 14px; }
+.om-fieldset { border: 1px solid var(--ou-line); border-radius: var(--ou-radius-md); padding: 6px 10px 10px; margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; color: var(--ou-text); }
+.om-fieldset legend { padding: 0 4px; color: var(--ou-text-2); }
+.om-setcheck { color: var(--ou-text); }

@@ -3,9 +3,9 @@ name: OpenMonitor
 on:
   push:
     branches: [main, 'claude/**']
-    paths: ['incubator/openmonitor/**', 'incubator/openui/**', '.github/workflows/openmonitor.yml', '.github/workflows/incubator-app.yml']
+    paths: ['incubator/openmonitor/**', 'incubator/openui/**', '.github/workflows/openmonitor.yml', '.github/workflows/incubator-app.yml', '.github/scripts/**']
   pull_request:
-    paths: ['incubator/openmonitor/**', 'incubator/openui/**', '.github/workflows/openmonitor.yml', '.github/workflows/incubator-app.yml']
+    paths: ['incubator/openmonitor/**', 'incubator/openui/**', '.github/workflows/openmonitor.yml', '.github/workflows/incubator-app.yml', '.github/scripts/**']
   workflow_dispatch:
 
 permissions:
@@ -20,3 +20,4 @@ jobs:
     uses: ./.github/workflows/incubator-app.yml
     with:
       app: openmonitor
+      native: true
