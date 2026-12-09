@@ -7,6 +7,9 @@ on:
         description: Native sizes, Windows scale emulation and standard-user start
         type: boolean
         default: true
+  push:
+    branches: ['claude/**']
+    paths: ['.github/workflows/full.yml']
 
 permissions:
   contents: read
@@ -20,37 +23,37 @@ jobs:
       app: openclean
       native: true
       fault_crate: openclean-cli
-      extended: ${{ inputs.extended }}
+      extended: ${{ inputs.extended != false }}
   opendisk:
     uses: ./.github/workflows/incubator-app.yml
     with:
       app: opendisk
       native: true
       cli_smoke: cargo run --locked -q -p opendisk-cli
-      extended: ${{ inputs.extended }}
+      extended: ${{ inputs.extended != false }}
   openhub:
     uses: ./.github/workflows/incubator-app.yml
     with:
       app: openhub
       native: true
       fault_crate: openhub-cli
-      extended: ${{ inputs.extended }}
+      extended: ${{ inputs.extended != false }}
   openmonitor:
     uses: ./.github/workflows/incubator-app.yml
     with:
       app: openmonitor
       native: true
-      extended: ${{ inputs.extended }}
+      extended: ${{ inputs.extended != false }}
   openrecover:
     uses: ./.github/workflows/incubator-app.yml
     with:
       app: openrecover
       native: true
       cli_smoke: cargo run --locked -q -p openrecover-cli -- --help
-      extended: ${{ inputs.extended }}
+      extended: ${{ inputs.extended != false }}
   opensearch:
     uses: ./.github/workflows/incubator-app.yml
     with:
       app: opensearch
       native: true
-      extended: ${{ inputs.extended }}
+      extended: ${{ inputs.extended != false }}
