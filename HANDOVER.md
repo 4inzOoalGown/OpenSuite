@@ -45,12 +45,13 @@ Only **Phase 0** and **Phase 1 (partially)** were done:
 ## 2. Technical implementation
 
 ### 2.1 Repository, branch, commits
-- Repository: `https://github.com/4inzOoalGown/opensuite` (the GitHub name is lowercase `opensuite`)
+- Repository: `https://github.com/4inzOoalGown/OpenSuite` (the old lowercase URL `.../opensuite` redirects; the session's clone used it)
 - Branch: `claude/ecosystem-foundation` (based on `main` at `4889bcb`). **Not merged; no pull request opened.**
 - Commits on the branch:
   - `790e3df` Ecosystem registry, OpenUI tokens and OpenHub core
   - `1afc6cf` OpenHub desktop app, docs, CI and registry update
-  - a third commit adding this HANDOVER.md, HTTP timeouts, 2 more core tests and screenshots (hash given in the chat message that accompanies this report; check `git log` on the branch)
+  - `2e606ea` Handover report, HTTP timeouts and more core tests
+  - later commits on the branch only correct this report
 - No other repository was changed. No force pushes, no deletions.
 
 ### 2.2 Layout (all paths relative to the OpenSuite repository root)
@@ -281,7 +282,7 @@ Self-update of OpenHub, delta updates, mirrors and offline bundles, organisation
 
 ### 8.1 How to reproduce everything (Linux)
 ```bash
-git clone https://github.com/4inzOoalGown/opensuite && cd opensuite && git checkout claude/ecosystem-foundation
+git clone https://github.com/4inzOoalGown/OpenSuite && cd OpenSuite && git checkout claude/ecosystem-foundation
 ```
 ```bash
 node --test ecosystem/tools/registry.test.mjs && node ecosystem/tools/registry.mjs
@@ -302,7 +303,7 @@ Desktop build on Linux needs `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev
 
 ### 8.2 Environment facts from this session
 - Work ran in a Linux x86_64 cloud container; no Windows machine was available.
-- The agent could push to `4inzOoalGown/opensuite` but could not create repositories; the GitHub CLI token was invalid, so CI results and repository metadata could not be read.
+- The agent could push to `4inzOoalGown/opensuite` but could not create repositories (`4inzOoalGown/opensuite`, which GitHub now redirects to `OpenSuite`); the GitHub CLI token was invalid, so CI results and repository metadata could not be read.
 - Repository existence was checked with `git ls-remote` against public URLs (private repositories would look absent).
 - The registry lists `updated: 2026-12-09`.
 
