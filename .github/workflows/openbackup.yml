@@ -1,0 +1,24 @@
+name: OpenBackup
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['incubator/openbackup/**', 'incubator/openui/**', '.github/workflows/openbackup.yml', '.github/workflows/incubator-app.yml', '.github/scripts/**']
+  pull_request:
+    paths: ['incubator/openbackup/**', 'incubator/openui/**', '.github/workflows/openbackup.yml', '.github/workflows/incubator-app.yml', '.github/scripts/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openbackup-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: openbackup
+      native: true
+      cli_smoke: cargo run --locked -q -p openbackup-cli -- --help

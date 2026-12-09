@@ -1,0 +1,23 @@
+[package]
+name = "openbackup-cli"
+description = "Command line interface for OpenBackup"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "openbackup"
+path = "src/main.rs"
+
+[dependencies]
+openbackup-core.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
+ctrlc.workspace = true
+rpassword.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+sha2.workspace = true
+serde_json.workspace = true

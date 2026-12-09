@@ -1,0 +1,24 @@
+[package]
+name = "openbackup-core"
+description = "Versioned, deduplicated and optionally encrypted backups for OpenBackup"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+fastcdc.workspace = true
+blake3.workspace = true
+chacha20poly1305.workspace = true
+argon2.workspace = true
+getrandom.workspace = true
+globset.workspace = true
+filetime.workspace = true
+fs4.workspace = true
+gethostname.workspace = true
+
+[dev-dependencies]
+blake3.workspace = true
+tempfile.workspace = true
+sha2.workspace = true

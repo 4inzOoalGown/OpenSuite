@@ -1,0 +1,56 @@
+[workspace]
+resolver = "2"
+members = ["crates/openbackup-core", "crates/openbackup-cli", "app/src-tauri"]
+default-members = ["crates/openbackup-core", "crates/openbackup-cli", "app/src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+rust-version = "1.89"
+
+[workspace.dependencies]
+openbackup-core = { path = "crates/openbackup-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+fastcdc = "5"
+blake3 = "1"
+chacha20poly1305 = "0.11"
+argon2 = "0.6"
+getrandom = "0.4"
+globset = "0.4"
+filetime = "0.2"
+fs4 = "0.13"
+gethostname = "1"
+clap = { version = "4", features = ["derive", "env"] }
+anyhow = "1"
+ctrlc = "3"
+rpassword = "7"
+tempfile = "3"
+sha2 = "0.10"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[profile.dev.package.blake3]
+opt-level = 3
+
+[profile.dev.package.fastcdc]
+opt-level = 3
+
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
+
+[profile.dev.package.chacha20]
+opt-level = 3
+
+[profile.dev.package.poly1305]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3
