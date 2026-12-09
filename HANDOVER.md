@@ -132,8 +132,9 @@ None of these was rebuilt or modified in session 3.
 | **Review fix M3** | The last copy of a duplicate could leave through a Large-file item for the same path, or through a selected temp folder that contained it. Kept copies are now computed by path and folder containment across every selected item. | `the_last_copy_cannot_leave_through_another_item_for_the_same_path` fails on the old code. |
 | **Review fix M4** | Sizes are added with saturation. A copy stops when the source grows beyond the analysed size. | `a_copy_stops_when_the_source_is_larger_than_analysed`. Overflow itself cannot be produced on ext4 (file size limit), so it is untested. |
 | **Review fix L** | Temp folders that hold links, pipes, sockets, devices, unreadable folders or (Unix) entries of another user are held back. These are checked again before the move; another user's top-level entries are not listed. A pipe in a cross-volume copy is refused instead of hanging. | `temp_folders_holding_links_special_files_or_other_users_files_are_held_back` (the other-user part runs only as root) |
+| **Fix found by the Windows native test** | Removing several folders from a scope list in quick succession kept all but the last one, because each removal started from the same old list. On Windows the cache list has four default entries, so the test analysed real shader caches of the runner. Scope lists are now changed with functional updates. | Browser e2e `several entries removed in one go are all removed` fails on the old code. |
 
-Counts: core unit and integration 3 + 14 + 22, CLI 2 (+4 crash tests with `fault-injection`), mock runtime 3, vitest 7, browser e2e 19, native GUI 4.
+Counts: core unit and integration 3 + 14 + 22, CLI 2 (+4 crash tests with `fault-injection`), mock runtime 3, vitest 7, browser e2e 20, native GUI 4.
 
 Remaining risks are in G.
 
@@ -164,8 +165,9 @@ On Windows, it queries `IOCTL_STORAGE_QUERY_PROPERTY` (device, adapter, seek pen
 
 Verification:
 - type-checked for `x86_64-pc-windows-msvc`;
-- **never run on Windows hardware**;
-- real run only in this Linux VM (virtio disks).
+- run once on a GitHub Windows runner (Azure VM) inside the native GUI test: it listed `Virtual_Disk NVME Premium` (161.1 GB) and `Microsoft NVMe Direct Disk v2` (236.2 GB) through these IOCTLs (run 48324471600);
+- **never run on physical Windows hardware**;
+- Linux: real run only in this VM (virtio disks).
 
 Counts: Rust 31, mock runtime 2, vitest 13, browser e2e 18, native GUI 3 (Linux fixture and real system).
 
@@ -183,11 +185,12 @@ New features:
 Review fixes:
 - process names were cut at 15 characters on Linux;
 - a test assumed GNU coreutils;
-- a Windows test used `:` in a path.
+- a Windows test used `:` in a path;
+- switching the process sampler on and off sent the calls at the same time, so a late "off" could win and the list stayed empty. This is the likely cause of an intermittent CI failure in the processes test. The calls are now sent one after another; the vitest `process sampling on and off reach the service in the order they were asked` fails on the old code.
 
-Not verified: no GPU or powercap in this VM, and no Windows run.
+Not verified: no GPU or powercap in this VM or on the runners.
 
-Counts: Rust 37, mock runtime 2, vitest 8, browser e2e 26, native GUI 2 (CPU samples, process list).
+Counts: Rust 37, mock runtime 2, vitest 9, browser e2e 26, native GUI 2 (CPU samples, process list).
 
 ### D5. OpenSearch (A07)
 
@@ -289,9 +292,9 @@ OpenBackup, OpenBench, OpenPrivacy and OpenDriver were not started. The assignme
 | App | Rust unit + integration | of which mock runtime | vitest | browser e2e | native GUI (Linux) |
 |---|---|---|---|---|---|
 | OpenHub | 58 (+5 fault-injection) | 3 | 10 | 25 | 4 |
-| OpenClean | 41 (+4 fault-injection) | 3 | 7 | 19 | 4 |
+| OpenClean | 41 (+4 fault-injection) | 3 | 7 | 20 | 4 |
 | OpenDisk | 31 | 2 | 13 | 18 | 3 |
-| OpenMonitor | 37 | 2 | 8 | 26 | 2 |
+| OpenMonitor | 37 | 2 | 9 | 26 | 2 |
 | OpenSearch | 38 | 4 | 10 | 25 | 3 |
 | OpenRecover | 30 | 4 | 14 | 16 | 5 |
 | OpenUI | – | – | – | 28 visual | – |
@@ -364,7 +367,7 @@ Open risks:
 | | Session 1 | Session 2 | Session 3 |
 |---|---|---|---|
 | Apps with code | OpenHub 0.1 + OpenUI | OpenHub 0.2, OpenSearch, OpenClean, OpenMonitor, OpenDisk (CLI) + OpenUI | the same six, OpenDisk with UI, + OpenRecover |
-| Rust, vitest and e2e tests | 60 | 207 | about 490 (Rust 235 + 9 fault-injection, vitest 62, browser e2e 129, native GUI 21, visual 28) |
+| Rust, vitest and e2e tests | 60 | 207 | about 490 (Rust 235 + 9 fault-injection, vitest 63, browser e2e 130, native GUI 21, visual 28) |
 | Native GUI | none | none (mock runtime only) | 6 apps on Linux, in CI; Windows not passing |
 | Windows | never built | tests and unsigned installers on CI | same, plus Start menu, Windows storage queries and an installer smoke script (see F for results) |
 | Review | none | none | independent agent review, 9 findings fixed |
