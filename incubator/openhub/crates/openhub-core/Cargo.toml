@@ -1,0 +1,24 @@
+[package]
+name = "openhub-core"
+description = "Signed catalogue, verified downloads and install state for OpenHub"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+ed25519-dalek.workspace = true
+rand.workspace = true
+sha2.workspace = true
+base64.workspace = true
+hex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+semver.workspace = true
+thiserror.workspace = true
+zip.workspace = true
+chrono.workspace = true
+ureq.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

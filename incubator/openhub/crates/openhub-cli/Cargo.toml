@@ -1,0 +1,24 @@
+[package]
+name = "openhub-cli"
+description = "Command line client for OpenHub"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "openhub"
+path = "src/main.rs"
+
+[dependencies]
+openhub-core.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+semver.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+serde_json.workspace = true
+zip.workspace = true

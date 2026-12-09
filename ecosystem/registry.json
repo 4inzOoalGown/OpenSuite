@@ -1,0 +1,2181 @@
+{
+  "schemaVersion": 1,
+  "updated": "2026-12-09",
+  "owner": "https://github.com/4inzOoalGown",
+  "categories": {
+    "system": "System software and Windows utilities",
+    "professional": "Professional applications",
+    "engineering": "Electrical engineering and BIM",
+    "network": "Networking and privacy",
+    "security": "Security and privacy",
+    "gaming": "Gaming",
+    "ai": "Artificial intelligence",
+    "automotive": "Automotive, motorcycles and 3D printing",
+    "infrastructure": "Shared ecosystem infrastructure"
+  },
+  "stages": [
+    "Not started",
+    "Architecture defined",
+    "Implementation in progress",
+    "Functional prototype",
+    "Alpha",
+    "Beta",
+    "Release candidate",
+    "Stable",
+    "Blocked",
+    "Unverified"
+  ],
+  "projects": [
+    {
+      "id": "A01",
+      "name": "OpenRecover",
+      "category": "system",
+      "phase": 3,
+      "repository": "https://github.com/4inzOoalGown/OpenRecover.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Rust + Tauri 2 (React/TS UI); read-only raw device access, own NTFS/FAT/exFAT/ext4 parsers, signature carving",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenDisk",
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "A02",
+      "name": "OpenDisk",
+      "category": "system",
+      "phase": 2,
+      "repository": "https://github.com/4inzOoalGown/OpenDisk.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Rust + Tauri 2 (React/TS UI); SMART/NVMe via Windows IOCTL, smartctl as optional external tool",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "A03",
+      "name": "OpenClean",
+      "category": "system",
+      "phase": 2,
+      "repository": "https://github.com/4inzOoalGown/OpenClean.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Rust + Tauri 2 (React/TS UI)",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenClean (Python data-cleaning library)"
+      },
+      "notes": null
+    },
+    {
+      "id": "A04",
+      "name": "OpenMonitor",
+      "category": "system",
+      "phase": 3,
+      "repository": "https://github.com/4inzOoalGown/OpenMonitor.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "C#/.NET 8 + Avalonia; LibreHardwareMonitorLib (MPL-2.0) for sensors",
+      "license": "MPL-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": "OpenSuite module 'PC-Analyse' (src/modules/system, electron/system.cjs)",
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "A05",
+      "name": "OpenBench",
+      "category": "system",
+      "phase": 3,
+      "repository": "https://github.com/4inzOoalGown/OpenBench.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Rust + Tauri 2 (React/TS UI); wgpu for GPU workloads",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenMonitor",
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenBench (chess engine testing framework)"
+      },
+      "notes": null
+    },
+    {
+      "id": "A06",
+      "name": "OpenDriver",
+      "category": "system",
+      "phase": 3,
+      "repository": "https://github.com/4inzOoalGown/OpenDriver.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "C#/.NET 8 + Avalonia; SetupAPI, pnputil, Windows Update Agent API",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "A07",
+      "name": "OpenSearch",
+      "category": "system",
+      "phase": 2,
+      "repository": "https://github.com/4inzOoalGown/OpenSearch.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Rust + Tauri 2 (React/TS UI); NTFS MFT/USN journal on Windows, directory walk elsewhere, SQLite FTS5 for content",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenSearch (AWS/Linux Foundation search engine, registered trademark): rename before release"
+      },
+      "notes": null
+    },
+    {
+      "id": "A08",
+      "name": "OpenBackup",
+      "category": "system",
+      "phase": 3,
+      "repository": "https://github.com/4inzOoalGown/OpenBackup.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Rust + Tauri 2 (React/TS UI); evaluate rustic_core (restic-compatible repo format)",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "A09",
+      "name": "OpenBoot",
+      "category": "system",
+      "phase": 3,
+      "repository": "https://github.com/4inzOoalGown/OpenBoot.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Rust (device prep) + GRUB2 bootloader; VM test harness (QEMU/OVMF)",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenVM",
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenBoot (Sun/Oracle firmware)"
+      },
+      "notes": null
+    },
+    {
+      "id": "A10",
+      "name": "OpenDeploy",
+      "category": "system",
+      "phase": 3,
+      "repository": "https://github.com/4inzOoalGown/OpenDeploy.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "C#/.NET 8 + Avalonia; winget, DISM, unattend.xml",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenDriver",
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "B01",
+      "name": "OpenCAD",
+      "category": "professional",
+      "phase": 9,
+      "repository": "https://github.com/4inzOoalGown/OpenCAD.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "C++20 + Open CASCADE (LGPL-2.1 with exception) + Qt 6",
+      "license": "LGPL-2.1-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": "OpenSuite module 'Zeichnen' (2D CAD, src/modules/cad)",
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "Historic OpenCAD products/consortium (IntelliCAD predecessor)"
+      },
+      "notes": null
+    },
+    {
+      "id": "B02",
+      "name": "OpenServer",
+      "category": "professional",
+      "phase": 9,
+      "repository": "https://github.com/4inzOoalGown/OpenServer.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Go (privileged agent + API) + React/TS web UI; SQLite",
+      "license": "AGPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenBackup",
+        "OpenDisk",
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "SCO/Xinuos OpenServer (trademark)"
+      },
+      "notes": null
+    },
+    {
+      "id": "B03",
+      "name": "OpenPhoto",
+      "category": "professional",
+      "phase": 9,
+      "repository": "https://github.com/4inzOoalGown/OpenPhoto.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Rust + LibRaw (LGPL-2.1/CDDL) + wgpu; Tauri UI",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenPhoto/Trovebox (discontinued)"
+      },
+      "notes": null
+    },
+    {
+      "id": "B04",
+      "name": "OpenStudio",
+      "category": "professional",
+      "phase": 9,
+      "repository": "https://github.com/4inzOoalGown/OpenStudio.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "C++20 + FFmpeg (LGPL build) + Qt 6",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenVoiceAI",
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenStudio (NREL building energy modelling)"
+      },
+      "notes": null
+    },
+    {
+      "id": "B05",
+      "name": "OpenScan",
+      "category": "professional",
+      "phase": 9,
+      "repository": "https://github.com/4inzOoalGown/OpenScan.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "C++/Python; COLMAP + OpenMVS (already bundled in OpenSuite desktop build)",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenMesh3D",
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": "OpenSuite module '3D-Scanning' (src/modules/scan)",
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenScan (open-source 3D scanner hardware, openscan.eu)"
+      },
+      "notes": null
+    },
+    {
+      "id": "C01",
+      "name": "OpenElec",
+      "category": "engineering",
+      "phase": 5,
+      "repository": "https://github.com/4inzOoalGown/OpenElec.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "TypeScript + Canvas/WebGL 2D CAD core, Tauri shell; shared engineering data packages",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenCalc",
+        "OpenSchema",
+        "OpenCable",
+        "OpenBIM",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenELEC (Linux media-centre distribution)"
+      },
+      "notes": null
+    },
+    {
+      "id": "C02",
+      "name": "OpenLux",
+      "category": "engineering",
+      "phase": 5,
+      "repository": "https://github.com/4inzOoalGown/OPENLUX.git",
+      "repositoryStatus": "exists",
+      "location": "own-repository",
+      "stack": "Electron + React/TS (existing OPENLUX repo)",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "declared",
+      "dependencies": [
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": "0.6.0",
+      "stage": "Alpha",
+      "implemented": [],
+      "missing": [],
+      "build": "see repository",
+      "tests": "calculation core tests (per its README, not re-run here)",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "Share OpenUI tokens; publish via OpenHub",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": "Exists as github.com/4inzOoalGown/OPENLUX (v0.6.0, GPL-3.0-or-later). Bundled in OpenSuite as external program 'Lichtplaner'. Not inspected in depth in this session."
+    },
+    {
+      "id": "C03",
+      "name": "OpenBIM",
+      "category": "engineering",
+      "phase": 5,
+      "repository": "https://github.com/4inzOoalGown/OpenBIM.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "TypeScript + web-ifc + three.js (as in OpenSuite), Tauri shell; BCF 2.1/3.0",
+      "license": "MPL-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": "OpenSuite module 'IFC-Modelle' (src/modules/bim)",
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "'openBIM' is a buildingSMART term/mark"
+      },
+      "notes": null
+    },
+    {
+      "id": "C04",
+      "name": "OpenSchema",
+      "category": "engineering",
+      "phase": 5,
+      "repository": "https://github.com/4inzOoalGown/OpenSchema.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "TypeScript connectivity model + SVG/Canvas editor, Tauri shell",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenElec",
+        "OpenPanel",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": "OpenSuite pages 'Schema-Generator' and 'Schaltungen' (circuit simulation)",
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "C05",
+      "name": "OpenCalc",
+      "category": "engineering",
+      "phase": 2,
+      "repository": "https://github.com/4inzOoalGown/OpenCalc.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "TypeScript calculation library (pure, unit-tested) + UI; reusable by OpenElec/OpenCable",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": "OpenSuite module 'Berechnungen' (src/modules/calc, NIN 2020 cable sizing, voltage drop, short circuit)",
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "Generic name, several small 'OpenCalc' projects"
+      },
+      "notes": null
+    },
+    {
+      "id": "C06",
+      "name": "OpenCable",
+      "category": "engineering",
+      "phase": 5,
+      "repository": "https://github.com/4inzOoalGown/OpenCable.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "TypeScript + Tauri; shares route model with OpenSuite Trassenplaner",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenCalc",
+        "OpenElec",
+        "OpenBIM",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": "OpenSuite module 'Trassenplaner' (src/modules/route)",
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenCable (CableLabs trademark)"
+      },
+      "notes": null
+    },
+    {
+      "id": "C07",
+      "name": "OpenPanel",
+      "category": "engineering",
+      "phase": 5,
+      "repository": "https://github.com/4inzOoalGown/OpenPanel.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "TypeScript + three.js + Tauri; STEP export via occt",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenSchema",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": "OpenSuite page 'Schema-Generator' (DIN-rail layout)",
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenPanel (hosting control panel)"
+      },
+      "notes": null
+    },
+    {
+      "id": "C08",
+      "name": "OpenKNX",
+      "category": "engineering",
+      "phase": 5,
+      "repository": "https://github.com/4inzOoalGown/OpenKNX.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "TypeScript (KNXnet/IP) + Tauri",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": "OpenSuite module 'KNX-Studio' (src/modules/knx, electron/knx.cjs)",
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenKNX (existing open-source KNX hardware/firmware community)"
+      },
+      "notes": null
+    },
+    {
+      "id": "C09",
+      "name": "OpenTender",
+      "category": "engineering",
+      "phase": 5,
+      "repository": "https://github.com/4inzOoalGown/OpenTender.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "TypeScript + SQLite + Tauri",
+      "license": "AGPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenElec",
+        "OpenBIM",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "opentender.eu (EU procurement data portal)"
+      },
+      "notes": null
+    },
+    {
+      "id": "C10",
+      "name": "OpenPCB",
+      "category": "engineering",
+      "phase": 5,
+      "repository": "https://github.com/4inzOoalGown/OpenPCB.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Evaluate KiCad integration (GPL-3.0) vs. own Rust core; Gerber via gerber-types",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": "OpenSuite module 'Platinenhalter' (PCB holder, 3D only)",
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "D01",
+      "name": "OpenDNS",
+      "category": "network",
+      "phase": 4,
+      "repository": "https://github.com/4inzOoalGown/OpenDNS.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Go (miekg/dns), DoH/DoT, web admin (React/TS)",
+      "license": "AGPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenDNS (Cisco trademark): rename required"
+      },
+      "notes": null
+    },
+    {
+      "id": "D02",
+      "name": "OpenVault",
+      "category": "security",
+      "phase": 4,
+      "repository": "https://github.com/4inzOoalGown/OpenVault.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Rust (RustCrypto: XChaCha20-Poly1305, Argon2id) + Tauri",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": "OpenSuite 'NAS & Daten' encrypted credential vault (src/modules/storage/vault.ts)",
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "D03",
+      "name": "OpenWall",
+      "category": "security",
+      "phase": 4,
+      "repository": "https://github.com/4inzOoalGown/OpenWall.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "C#/.NET 8 + Avalonia; Windows Filtering Platform / INetFwPolicy2 COM API",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenShield",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "Openwall Project (John the Ripper, Openwall GNU/*/Linux)"
+      },
+      "notes": null
+    },
+    {
+      "id": "D04",
+      "name": "OpenSync",
+      "category": "network",
+      "phase": 4,
+      "repository": "https://github.com/4inzOoalGown/OpenSync.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Rust; reuse OpenMesh libp2p node for transport",
+      "license": "MPL-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenMesh",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenSync (Plume Wi-Fi middleware)"
+      },
+      "notes": null
+    },
+    {
+      "id": "D05",
+      "name": "OpenTransfer",
+      "category": "network",
+      "phase": 4,
+      "repository": "https://github.com/4inzOoalGown/OpenTransfer.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Rust; reuse OpenMesh pairing/transfer crates",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenMesh",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "D06",
+      "name": "OpenNet",
+      "category": "network",
+      "phase": 4,
+      "repository": "https://github.com/4inzOoalGown/OpenNet.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Go or Rust + Tauri; explicit scan scopes, rate limits",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": "OpenSuite module 'Netzwerk' (src/modules/net, electron/net.cjs)",
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "D07",
+      "name": "OpenPrivacy",
+      "category": "security",
+      "phase": 2,
+      "repository": "https://github.com/4inzOoalGown/OpenPrivacy.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "C#/.NET 8 + Avalonia (registry/Group Policy via documented keys), change journal",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "Open Privacy Research Society (Cwtch)"
+      },
+      "notes": null
+    },
+    {
+      "id": "D08",
+      "name": "OpenSandbox",
+      "category": "security",
+      "phase": 3,
+      "repository": "https://github.com/4inzOoalGown/OpenSandbox.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "C#/.NET 8; Windows Sandbox (.wsb), Hyper-V/OpenVM integration",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenVM",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "D09",
+      "name": "OpenAudit",
+      "category": "security",
+      "phase": 4,
+      "repository": "https://github.com/4inzOoalGown/OpenAudit.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Rust CLI + Tauri; CIS-style checks expressed as data",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenShield",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "Open-AudIT (FirstWave network auditing)"
+      },
+      "notes": null
+    },
+    {
+      "id": "E01",
+      "name": "OpenLauncher",
+      "category": "gaming",
+      "phase": 6,
+      "repository": "https://github.com/4inzOoalGown/OpenLauncher.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Rust + Tauri 2 (React/TS UI)",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "E02",
+      "name": "OpenFPS",
+      "category": "gaming",
+      "phase": 6,
+      "repository": "https://github.com/4inzOoalGown/OpenFPS.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "C++/Rust; PresentMon (MIT) ETW telemetry, out-of-process overlay",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenMonitor",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "E03",
+      "name": "OpenReplay",
+      "category": "gaming",
+      "phase": 6,
+      "repository": "https://github.com/4inzOoalGown/OpenReplay.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "C++ + libobs (GPL-2.0) or Windows Graphics Capture + Media Foundation",
+      "license": "GPL-2.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenReplay (open-source web session replay)"
+      },
+      "notes": null
+    },
+    {
+      "id": "E04",
+      "name": "OpenHost",
+      "category": "gaming",
+      "phase": 6,
+      "repository": "https://github.com/4inzOoalGown/OpenHost.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Go agent + React/TS web UI; Docker, SteamCMD",
+      "license": "AGPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenServer",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "E05",
+      "name": "OpenMod",
+      "category": "gaming",
+      "phase": 6,
+      "repository": "https://github.com/4inzOoalGown/OpenMod.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Rust + Tauri 2 (React/TS UI)",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenLauncher",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenMod (Unturned plugin framework)"
+      },
+      "notes": null
+    },
+    {
+      "id": "E06",
+      "name": "OpenEngine",
+      "category": "gaming",
+      "phase": 6,
+      "repository": "https://github.com/4inzOoalGown/OpenEngine.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Rust (wgpu, rapier, kira) or C++; 2D first",
+      "license": "MIT OR Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenAsset",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "E07",
+      "name": "OpenAsset",
+      "category": "gaming",
+      "phase": 2,
+      "repository": "https://github.com/4inzOoalGown/OpenAsset.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Rust + Tauri 2 (React/TS UI); SQLite catalogue",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenAsset (commercial DAM by Axomic)"
+      },
+      "notes": null
+    },
+    {
+      "id": "E08",
+      "name": "OpenVoice",
+      "category": "gaming",
+      "phase": 6,
+      "repository": "https://github.com/4inzOoalGown/OpenVoice.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Go/Rust SFU (LiveKit or mediasoup evaluation) + WebRTC client",
+      "license": "AGPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenVoice (MyShell voice-cloning model)"
+      },
+      "notes": null
+    },
+    {
+      "id": "F01",
+      "name": "OpenAIHub",
+      "category": "ai",
+      "phase": 7,
+      "repository": "https://github.com/4inzOoalGown/OpenAIHub.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Rust + Tauri 2 (React/TS UI); keys in OS keychain",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "Contains 'OpenAI' (trademark of OpenAI): rename required before publication"
+      },
+      "notes": null
+    },
+    {
+      "id": "F02",
+      "name": "OpenAgent",
+      "category": "ai",
+      "phase": 7,
+      "repository": "https://github.com/4inzOoalGown/OpenAgent.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Rust + Tauri; tool permission broker, action log",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenIndex",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "F03",
+      "name": "OpenCode",
+      "category": "ai",
+      "phase": 7,
+      "repository": "https://github.com/4inzOoalGown/OpenCode.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Fork/extend Code-OSS (MIT) or Tauri + Monaco + LSP",
+      "license": "MIT",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "opencode (sst/anomaly AI coding agent)"
+      },
+      "notes": null
+    },
+    {
+      "id": "F04",
+      "name": "OpenOCR",
+      "category": "ai",
+      "phase": 2,
+      "repository": "https://github.com/4inzOoalGown/OpenOCR.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Rust/Python; Tesseract (Apache-2.0) and PaddleOCR evaluation, OCRmyPDF-style output",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "openocr (several small projects)"
+      },
+      "notes": null
+    },
+    {
+      "id": "F05",
+      "name": "OpenLearn",
+      "category": "ai",
+      "phase": 2,
+      "repository": "https://github.com/4inzOoalGown/OpenLearn.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "React/TS + SQLite (Tauri); spaced repetition (FSRS)",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenOCR",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": "OpenSuite module 'Prüfungstrainer' (src/modules/trainer)",
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenLearn (The Open University)"
+      },
+      "notes": null
+    },
+    {
+      "id": "F06",
+      "name": "OpenTranslate",
+      "category": "ai",
+      "phase": 7,
+      "repository": "https://github.com/4inzOoalGown/OpenTranslate.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Rust + CTranslate2/Bergamot (MPL-2.0) local models",
+      "license": "MPL-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "F07",
+      "name": "OpenVoiceAI",
+      "category": "ai",
+      "phase": 7,
+      "repository": "https://github.com/4inzOoalGown/OpenVoiceAI.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "C++/Rust; whisper.cpp (MIT), Piper TTS (MIT)",
+      "license": "MIT",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": "OpenSuite module 'Sprache zu Text' (whisper.cpp, electron/speech.cjs)",
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "F08",
+      "name": "OpenIndex",
+      "category": "ai",
+      "phase": 7,
+      "repository": "https://github.com/4inzOoalGown/OpenIndex.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Rust + SQLite FTS5 + local embeddings (ONNX)",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenSearch",
+        "OpenOCR",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "G01",
+      "name": "OpenOBD",
+      "category": "automotive",
+      "phase": 8,
+      "repository": "https://github.com/4inzOoalGown/OpenOBD.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Rust or C#; ELM327/STN serial + SAE J1979 PIDs, read-only",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenGarage",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "G02",
+      "name": "OpenGarage",
+      "category": "automotive",
+      "phase": 2,
+      "repository": "https://github.com/4inzOoalGown/OpenGarage.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "React/TS + SQLite (Tauri)",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenParts",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenGarage (OpenSprinkler garage door controller)"
+      },
+      "notes": null
+    },
+    {
+      "id": "G03",
+      "name": "OpenPrint",
+      "category": "automotive",
+      "phase": 8,
+      "repository": "https://github.com/4inzOoalGown/OpenPrint.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "TypeScript; Moonraker, OctoPrint, PrusaLink, Bambu LAN (documented parts only)",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenSlicer",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": "OpenSuite module '3D-Druck' (src/modules/print, part designer, not printer management)",
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "G04",
+      "name": "OpenSlicer",
+      "category": "automotive",
+      "phase": 8,
+      "repository": "https://github.com/4inzOoalGown/OpenSlicer.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Evaluate OrcaSlicer/PrusaSlicer (AGPL-3.0) core vs. own Rust slicer",
+      "license": "AGPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenMesh3D",
+        "OpenPrint",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "G05",
+      "name": "OpenMesh3D",
+      "category": "automotive",
+      "phase": 8,
+      "repository": "https://github.com/4inzOoalGown/OpenMesh3D.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "C++ (CGAL GPL / libigl MPL) or Rust + manifold-3d (Apache-2.0)",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenMesh (RWTH Aachen mesh library); also clashes with own OpenMesh repo"
+      },
+      "notes": null
+    },
+    {
+      "id": "G06",
+      "name": "OpenECU",
+      "category": "automotive",
+      "phase": 8,
+      "repository": "https://github.com/4inzOoalGown/OpenECU.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Rust; CAN (SocketCAN/PCAN) read-only, time-series store",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenOBD",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenECU (Pi Innovo commercial ECU platform)"
+      },
+      "notes": null
+    },
+    {
+      "id": "G07",
+      "name": "OpenParts",
+      "category": "automotive",
+      "phase": 2,
+      "repository": "https://github.com/4inzOoalGown/OpenParts.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "React/TS + SQLite (Tauri); barcode via zxing-cpp/wasm",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "H01",
+      "name": "OpenHub",
+      "category": "infrastructure",
+      "phase": 1,
+      "repository": "https://github.com/4inzOoalGown/OpenHub.git",
+      "repositoryStatus": "not-found",
+      "location": "OpenSuite/incubator/openhub",
+      "stack": "Rust core (signed manifests, Ed25519, SHA-256) + Tauri 2 UI",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Architecture defined",
+      "implemented": [],
+      "missing": [],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "Signed manifest core + CLI with tests, then desktop UI",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "Open Hub (Black Duck/Synopsys project directory, openhub.net)"
+      },
+      "notes": null
+    },
+    {
+      "id": "H02",
+      "name": "OpenUI",
+      "category": "infrastructure",
+      "phase": 1,
+      "repository": "https://github.com/4inzOoalGown/OpenUI.git",
+      "repositoryStatus": "not-found",
+      "location": "OpenSuite/incubator/openui",
+      "stack": "Stack-agnostic design tokens (JSON to CSS variables) + plain CSS components + docs page",
+      "license": "MIT",
+      "licenseStatus": "proposed",
+      "dependencies": [],
+      "version": null,
+      "stage": "Architecture defined",
+      "implemented": [],
+      "missing": [],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "Tokens, base CSS components and docs page",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "Open UI (W3C Community Group, open-ui.org)"
+      },
+      "notes": null
+    },
+    {
+      "id": "X01",
+      "name": "OpenSuite",
+      "category": "infrastructure",
+      "phase": 0,
+      "repository": "https://github.com/4inzOoalGown/OpenSuite.git",
+      "repositoryStatus": "exists",
+      "location": "own-repository",
+      "stack": "Electron 45 + React 19 + TypeScript + Vite",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "declared",
+      "dependencies": [],
+      "version": "0.9.0",
+      "stage": "Beta",
+      "implemented": [
+        "26 tools in one launcher (see README)",
+        "Portable Windows build",
+        "Web app on GitHub Pages"
+      ],
+      "missing": [],
+      "build": "local electron-builder; Pages workflow on main",
+      "tests": "selftest (electron . --selftest)",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "Host the ecosystem registry, OpenUI and OpenHub incubators",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "Several unrelated 'OpenSuite' products exist; not verified"
+      },
+      "notes": "Central ecosystem repository. Stage taken from its own README (v0.9, 'Prüfungstrainer in Überarbeitung')."
+    },
+    {
+      "id": "X02",
+      "name": "OpenMesh",
+      "category": "network",
+      "phase": 4,
+      "repository": "https://github.com/4inzOoalGown/OpenMesh.git",
+      "repositoryStatus": "exists",
+      "location": "own-repository",
+      "stack": "Rust (libp2p 0.57) + Tauri 2 + React/TS",
+      "license": "MIT OR Apache-2.0",
+      "licenseStatus": "declared",
+      "dependencies": [],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Ed25519 identities, membership certificates",
+        "Invitations, pairing, revocation",
+        "File transfer with BLAKE3 checks, messages",
+        "Self-hosted relay, mesh routing",
+        "Desktop UI, Windows installers via CI"
+      ],
+      "missing": [
+        "Virtual network adapter",
+        "Hole punching tested behind real NAT",
+        "Desktop app opened on real Windows"
+      ],
+      "build": "GitHub Actions (ci.yml, windows.yml)",
+      "tests": "Rust suite + browser E2E (per its README)",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "See its STATUS.md",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenMesh (RWTH Aachen mesh library)"
+      },
+      "notes": "Default branch is claude/openmesh-foundation. Candidate transport for OpenSync and OpenTransfer."
+    },
+    {
+      "id": "X03",
+      "name": "OpenShield",
+      "category": "security",
+      "phase": 4,
+      "repository": "https://github.com/4inzOoalGown/OpenShield.git",
+      "repositoryStatus": "exists",
+      "location": "own-repository",
+      "stack": "Rust + Tauri 2 + React/TS; privileged Windows service",
+      "license": "Apache-2.0",
+      "licenseStatus": "declared",
+      "dependencies": [],
+      "version": null,
+      "stage": "Functional prototype",
+      "implemented": [
+        "43 explainable TOML behaviour rules",
+        "YARA-X scanner, encrypted quarantine",
+        "Privileged service + unprivileged console over ACL named pipe",
+        "Hash-chained audit log"
+      ],
+      "missing": [
+        "Independent validation of detection coverage"
+      ],
+      "build": "GitHub Actions (ci.yml, release.yml)",
+      "tests": "per its STATUS.md",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "See its STATUS.md",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "Not verified"
+      },
+      "notes": "Stage assigned conservatively from README; its STATUS.md is authoritative."
+    },
+    {
+      "id": "X04",
+      "name": "OpenVM",
+      "category": "system",
+      "phase": 3,
+      "repository": "https://github.com/4inzOoalGown/OpenVM.git",
+      "repositoryStatus": "exists",
+      "location": "own-repository",
+      "stack": "Tauri 2 + React/TS; drives QEMU/KVM/WHPX and Hyper-V",
+      "license": "MIT OR Apache-2.0",
+      "licenseStatus": "declared",
+      "dependencies": [],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "VM create/edit/clone, UEFI/TPM",
+        "Embedded noVNC console",
+        "Snapshots, backups, networking",
+        "Host capability checks"
+      ],
+      "missing": [
+        "Hyper-V backend is experimental"
+      ],
+      "build": "GitHub Actions",
+      "tests": "vitest + Rust tests (per repo)",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "See its STATUS.md",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "openvm (Axiom zkVM framework)"
+      },
+      "notes": "Useful for OpenBoot VM boot tests and OpenSandbox."
+    },
+    {
+      "id": "X05",
+      "name": "OpenDesk",
+      "category": "network",
+      "phase": 6,
+      "repository": "https://github.com/4inzOoalGown/OpenDesk.git",
+      "repositoryStatus": "exists",
+      "location": "own-repository",
+      "stack": "Rust (QUIC, SPAKE2) + Tauri + React",
+      "license": "Apache-2.0",
+      "licenseStatus": "declared",
+      "dependencies": [],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Single-window capture (WGC/X11)",
+        "QUIC + TLS 1.3 + SPAKE2 invite code",
+        "Input restricted to shared window",
+        "Rendezvous/relay server in Docker"
+      ],
+      "missing": [
+        "ViGEm controller not tested with real hardware"
+      ],
+      "build": "GitHub Actions (ci.yml, release.yml)",
+      "tests": "unit + 2 browser E2E (per its STATUS.md)",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "See its STATUS.md",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "openDesk (German public-sector office suite by ZenDiS)"
+      },
+      "notes": "Not part of the 54-project list; game/app sharing."
+    },
+    {
+      "id": "X06",
+      "name": "OpenNull",
+      "category": "security",
+      "phase": 4,
+      "repository": "https://github.com/4inzOoalGown/OpenNull.git",
+      "repositoryStatus": "exists",
+      "location": "own-repository",
+      "stack": "Electron (Chromium) + React/TS monorepo",
+      "license": null,
+      "licenseStatus": "see repository",
+      "dependencies": [],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Built-in ad/tracker/pop-up blocking",
+        "17 filter lists with rollback",
+        "Tabs, bookmarks, history, downloads",
+        "133 automated tests (per its README)"
+      ],
+      "missing": [
+        "Signed packages",
+        "Automatic security updates"
+      ],
+      "build": "see repository",
+      "tests": "133 automated tests (per its README)",
+      "knownBugs": [],
+      "securityIssues": [
+        "No automatic Chromium security updates yet (per its README)"
+      ],
+      "nextMilestone": "See its README",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "Name marked provisional by the project itself"
+      },
+      "notes": "Private browser. Natural client for OpenDNS blocklists."
+    }
+  ]
+}
