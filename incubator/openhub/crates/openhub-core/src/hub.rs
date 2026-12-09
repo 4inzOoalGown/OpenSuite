@@ -374,19 +374,23 @@ impl Hub {
             }
         }
         if let Some(p) = pending {
-            self.reconcile_app(&p.app)?;
+            let cleaned = self.reconcile_app(&p.app);
             self.log(HistoryEntry {
                 at: Utc::now(),
                 app: p.app.clone(),
                 action: "recover".into(),
                 version: p.version.clone(),
                 from: None,
-                ok: true,
+                ok: cleaned.is_ok(),
                 detail: format!(
-                    "interrupted {} (process {}, started {}) was cleaned up",
+                    "interrupted {} (process {}, started {}) {}",
                     p.op,
                     p.pid,
-                    p.started.format("%Y-%m-%d %H:%M:%S UTC")
+                    p.started.format("%Y-%m-%d %H:%M:%S UTC"),
+                    match &cleaned {
+                        Ok(()) => "was cleaned up".to_string(),
+                        Err(e) => format!("could not be fully cleaned up: {e}; leftover files stay in the app folder"),
+                    }
                 ),
             })?;
             fs::remove_file(&pending_path)?;
@@ -406,10 +410,10 @@ impl Hub {
                 if !target.exists() {
                     fs::rename(e.path(), &target)?;
                 } else {
-                    fs::remove_dir_all(e.path())?;
+                    remove_any(&e.path())?;
                 }
             } else if name.starts_with('.') && name.ends_with(".tmp") {
-                fs::remove_dir_all(e.path())?;
+                remove_any(&e.path())?;
             }
         }
         Ok(())
@@ -435,7 +439,7 @@ impl Hub {
         for e in fs::read_dir(&dir)?.flatten() {
             let name = e.file_name().to_string_lossy().to_string();
             if !keep.contains(&name) {
-                fs::remove_dir_all(e.path())?;
+                remove_any(&e.path())?;
             }
         }
         Ok(())
@@ -490,17 +494,19 @@ impl Hub {
 
     pub fn refresh(&mut self, now: DateTime<Utc>) -> Result<Catalog> {
         let _g = self.begin("refresh the catalogue")?;
-        let mut last = None;
+        let (mut refused, mut last) = (None, None);
         for s in self.config.sources.clone().iter() {
             match self.refresh_from(s, now) {
                 Ok(c) => return Ok(c),
                 Err(e @ (Error::Signature(_) | Error::Rollback { .. } | Error::Expired(_))) => {
-                    return Err(e)
+                    refused.get_or_insert(e);
                 }
                 Err(e) => last = Some(e),
             }
         }
-        Err(last.unwrap_or_else(|| Error::Invalid("no catalogue source configured".into())))
+        Err(refused
+            .or(last)
+            .unwrap_or_else(|| Error::Invalid("no catalogue source configured".into())))
     }
 
     fn refresh_from(&mut self, src: &str, now: DateTime<Utc>) -> Result<Catalog> {
@@ -595,12 +601,21 @@ impl Hub {
         let id = plan.app.id.clone();
         let op = format!("install {id} {}", plan.release.version);
         let _g = self.begin(&op)?;
+        if v.catalog.sequence != self.state.seen_sequence {
+            return Err(Error::Invalid(format!(
+                "the catalogue changed since this was planned (sequence {} now {}); plan again",
+                v.catalog.sequence, self.state.seen_sequence
+            )));
+        }
         let plan = self.plan(&v.catalog, &id, Some(&plan.release.version))?;
         self.start_pending(&op, &id, Some(&plan.release.version))?;
-        let res = self.execute_inner(&plan, v, cancel, &mut progress);
-        if res.is_err() {
-            self.reload()?;
-            self.reconcile_app(&id)?;
+        let mut res = self.execute_inner(&plan, v, cancel, &mut progress);
+        if let Err(e) = &res {
+            if let Err(r) = self.reload().and_then(|_| self.reconcile_app(&id)) {
+                res = Err(Error::Invalid(format!(
+                    "{e}; cleaning up afterwards also failed: {r}"
+                )));
+            }
         }
         self.end_pending()?;
         let (ok, detail) = match &res {
@@ -1276,4 +1291,13 @@ fn installer_of(name: &str, prefix: &str) -> bool {
     name.strip_prefix(prefix)
         .and_then(|r| r.strip_suffix(".msi").or_else(|| r.strip_suffix(".exe")))
         .is_some_and(|v| semver::Version::parse(v).is_ok())
+}
+
+fn remove_any(p: &Path) -> std::io::Result<()> {
+    match fs::symlink_metadata(p) {
+        Ok(m) if m.is_dir() => fs::remove_dir_all(p),
+        Ok(_) => fs::remove_file(p),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
 }

@@ -1070,3 +1070,82 @@ fn removing_a_key_never_lowers_the_threshold_silently() {
         (1, 1)
     );
 }
+
+#[test]
+fn a_bad_mirror_does_not_stop_the_next_source() {
+    let f = Fixture::new();
+    f.publish(&f.catalog(1, vec![f.release("1.0.0", Channel::Stable)]));
+    let bad = f.repo.join("mirror.json");
+    let forged = f.catalog(9, vec![]).sign(&[&generate_key()]).unwrap();
+    std::fs::write(&bad, serde_json::to_vec(&forged).unwrap()).unwrap();
+    let sources = |order: [&Path; 2]| {
+        order
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+    };
+    Hub::init(
+        &f.root,
+        Config {
+            platform: PLAT.into(),
+            ..Config::new(
+                sources([&bad, &f.repo.join("catalog.json")]),
+                vec![encode_public(&f.key.verifying_key())],
+                1,
+                Channel::Stable,
+            )
+        },
+    )
+    .unwrap();
+    let mut hub = Hub::open(&f.root).unwrap();
+    let cat = hub.refresh(Utc::now()).unwrap();
+    assert_eq!(cat.sequence, 1);
+    std::fs::remove_file(f.repo.join("catalog.json")).unwrap();
+    let e = hub.refresh(Utc::now()).unwrap_err();
+    assert!(matches!(e, Error::Signature(_)), "{e}");
+}
+
+#[test]
+fn a_stray_file_in_the_app_folder_does_not_block_recovery() {
+    let f = Fixture::new();
+    f.publish(&f.catalog(
+        1,
+        vec![
+            f.release("1.0.0", Channel::Stable),
+            f.release("1.1.0", Channel::Stable),
+        ],
+    ));
+    let mut hub = f.hub();
+    f.install(&mut hub, Some("1.0.0")).unwrap();
+    std::fs::write(f.root.join("apps/opensearch/.DS_Store"), b"x").unwrap();
+    std::fs::write(f.root.join("apps/opensearch/.1.1.0.tmp"), b"x").unwrap();
+    std::fs::write(
+        f.root.join("pending.json"),
+        r#"{"op":"install opensearch 1.1.0","app":"opensearch","version":"1.1.0","pid":1,"started":"2026-12-09T10:00:00Z"}"#,
+    )
+    .unwrap();
+    hub.refresh(Utc::now()).unwrap();
+    assert!(!f.root.join("pending.json").exists());
+    assert!(!f.root.join("apps/opensearch/.DS_Store").exists());
+    assert_eq!(installed_version(&f).as_deref(), Some("1.0.0"));
+    f.install(&mut hub, Some("1.1.0")).unwrap();
+    assert_eq!(installed_version(&f).as_deref(), Some("1.1.0"));
+}
+
+#[test]
+fn a_plan_from_an_older_catalogue_is_not_executed() {
+    let f = Fixture::new();
+    f.publish(&f.catalog(1, vec![f.release("1.0.0", Channel::Stable)]));
+    let mut hub = f.hub();
+    hub.refresh(Utc::now()).unwrap();
+    let old = hub.catalog(Utc::now()).unwrap();
+    let plan = hub.plan(&old.catalog, "opensearch", None).unwrap();
+    f.publish(&f.catalog(2, vec![]));
+    let mut other = Hub::open(&f.root).unwrap();
+    other.refresh(Utc::now()).unwrap();
+    let e = hub
+        .execute(&plan, &old, &AtomicBool::new(false), |_, _| {})
+        .unwrap_err();
+    assert!(e.to_string().contains("plan again"), "{e}");
+    assert_eq!(installed_version(&f), None);
+}

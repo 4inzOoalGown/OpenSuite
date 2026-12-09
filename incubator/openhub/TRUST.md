@@ -58,7 +58,7 @@ TUF attack classes:
 | Extraneous dependencies | not applicable (no dependencies between packages) |
 | Mix-and-match | protected (single signed document) |
 | Wrong software installation (artifact for another app or platform) | protected (artifact bound to app, version and platform inside the signed document) |
-| Malicious mirrors | protected (any mirror can serve; only signatures count) |
+| Malicious mirrors | protected (any mirror can serve; only signatures count). A source that serves a forged, rolled-back or expired catalogue is skipped and the next source is tried; that error is reported only if no source works |
 | Key compromise below threshold | protected |
 | Key compromise at or above threshold | not protected (as in TUF, but TUF can recover by root rotation without touching clients by hand) |
 | Slow retrieval | partly: connect and per-read timeouts (20 s and 60 s), no minimum transfer rate |
