@@ -145,6 +145,25 @@ fn commit(mut guard: Part, dest: &Path) -> Result<()> {
     Ok(())
 }
 
+pub enum Seg {
+    Disk { off: u64, len: u64 },
+    Zero(u64),
+    Bytes(Vec<u8>),
+}
+
+impl Seg {
+    pub fn len(&self) -> u64 {
+        match self {
+            Seg::Disk { len, .. } | Seg::Zero(len) => *len,
+            Seg::Bytes(b) => b.len() as u64,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
 pub fn copy_out(
     src: &File,
     off: u64,
@@ -154,27 +173,68 @@ pub fn copy_out(
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(u64),
 ) -> Result<String> {
+    copy_segments(src, &[Seg::Disk { off, len }], dir, name, cancel, progress)
+}
+
+pub fn copy_segments(
+    src: &File,
+    segs: &[Seg],
+    dir: &Path,
+    name: &str,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(u64),
+) -> Result<String> {
+    let total: u64 = segs.iter().map(Seg::len).sum();
+    if let Some(parent) = dir.join(name).parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| Error::Io(format!("cannot create {}: {e}", parent.display())))?;
+    }
     let (dest, mut f, guard) = create_part(dir, name)?;
     let mut h = Sha256::new();
-    let mut buf = vec![0u8; BLOCK.min(len as usize).max(1)];
+    let mut buf = vec![0u8; BLOCK.min(total as usize).max(1)];
     let mut done = 0u64;
-    while done < len {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(Error::Cancelled);
+    for s in segs {
+        let mut put = |b: &[u8], done: &mut u64| -> Result<()> {
+            h.update(b);
+            f.write_all(b)
+                .map_err(|e| Error::Io(format!("cannot write {name}: {e}")))?;
+            *done += b.len() as u64;
+            progress(*done);
+            Ok(())
+        };
+        match s {
+            Seg::Bytes(b) => put(b, &mut done)?,
+            Seg::Zero(len) => {
+                let z = vec![0u8; BLOCK.min(*len as usize).max(1)];
+                let mut left = *len;
+                while left > 0 {
+                    if cancel.load(Ordering::Relaxed) {
+                        return Err(Error::Cancelled);
+                    }
+                    let n = z.len().min(left as usize);
+                    put(&z[..n], &mut done)?;
+                    left -= n as u64;
+                }
+            }
+            Seg::Disk { off, len } => {
+                let mut at = 0u64;
+                while at < *len {
+                    if cancel.load(Ordering::Relaxed) {
+                        return Err(Error::Cancelled);
+                    }
+                    let n = buf.len().min((len - at) as usize);
+                    let got = read_full_at(src, &mut buf[..n], off + at)?;
+                    if got < n {
+                        return Err(Error::Io(format!(
+                            "the image ended early at offset {}",
+                            off + at + got as u64
+                        )));
+                    }
+                    put(&buf[..n], &mut done)?;
+                    at += n as u64;
+                }
+            }
         }
-        let n = buf.len().min((len - done) as usize);
-        let got = read_full_at(src, &mut buf[..n], off + done)?;
-        if got < n {
-            return Err(Error::Io(format!(
-                "the image ended early at offset {}",
-                off + done + got as u64
-            )));
-        }
-        h.update(&buf[..n]);
-        f.write_all(&buf[..n])
-            .map_err(|e| Error::Io(format!("cannot write {name}: {e}")))?;
-        done += n as u64;
-        progress(done);
     }
     f.sync_all()?;
     drop(f);

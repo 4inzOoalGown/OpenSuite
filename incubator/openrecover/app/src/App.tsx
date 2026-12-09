@@ -6,6 +6,7 @@ import {
   percent, PREVIEWABLE, shortHash, speed, type StatusFilter, type TypeFilter,
 } from './model';
 import { Icon, Toasts, useSplitter, type Toast } from './ui';
+import { FsView } from './FsView';
 
 type Tr = (k: Key, v?: Record<string, string | number>) => string;
 type Caps = Partial<Record<Kind, number>>;
@@ -98,6 +99,9 @@ export function App() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [settings, setSettings] = useState(false);
+  const [view, setView] = useState<'carve' | 'fs'>(() => (localStorage.getItem('openrecover.view') === 'fs' ? 'fs' : 'carve'));
+  const [fsBusy, setFsBusy] = useState(false);
+  const [fsStatus, setFsStatus] = useState('');
   const [sideW, sideHandle] = useSplitter(210, 170, 420, 'before', 'openrecover.sideWidth');
   const [detW, detHandle] = useSplitter(Math.round(Math.min(640, Math.max(340, window.innerWidth * 0.26))), 300, 900, 'after', 'openrecover.detailsWidth');
   const tableRef = useRef<HTMLDivElement>(null);
@@ -134,6 +138,16 @@ export function App() {
   useEffect(() => { localStorage.setItem('openrecover.kinds', JSON.stringify(kinds)); }, [kinds]);
   useEffect(() => { localStorage.setItem('openrecover.source', source); }, [source]);
   useEffect(() => { localStorage.setItem('openrecover.output', output); }, [output]);
+  useEffect(() => { localStorage.setItem('openrecover.view', view); }, [view]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || running || fsBusy) return;
+      if (e.key === '1') { e.preventDefault(); setView('carve'); }
+      if (e.key === '2') { e.preventDefault(); setView('fs'); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [running, fsBusy]);
 
   const files = useMemo(() => (report ? filterFiles(report.files, typeFilter, statusFilter) : []), [report, typeFilter, statusFilter]);
   const shown = files.slice(0, 5000);
@@ -194,6 +208,9 @@ export function App() {
     ? (p.done ? t('finished', { a: formatBytes(p.scanned, locale), d: formatDuration(p.elapsed_ms, locale), s: formatBytes(speed(p), locale) })
       : t('progress', { a: formatBytes(p.scanned, locale), b: formatBytes(p.total, locale), s: formatBytes(speed(p), locale), n: formatCount(p.found, locale) }))
     : '';
+  const busy = running || fsBusy;
+  const carveRuns = history.filter((h) => h.mode !== 'filesystem');
+  const toastsNode = <Toasts items={toasts} dismiss={(id) => setToasts((l) => l.filter((x) => x.id !== id))} />;
   const canStart = !running && !!source.trim() && !!output.trim() && kinds.length > 0;
   const message = srcErr ?? outErr;
 
@@ -204,24 +221,33 @@ export function App() {
         <span className="ou-sep" />
         <label className="or-path">
           <span>{t('image')}</span>
-          <input className="ou-input ou-mono" aria-label={t('image')} placeholder={t('imagePlaceholder')} value={source} disabled={running} spellCheck={false}
+          <input className="ou-input ou-mono" aria-label={t('image')} placeholder={t('imagePlaceholder')} value={source} disabled={busy} spellCheck={false}
             aria-invalid={!!srcErr} title={srcErr ?? srcInfo?.path ?? ''}
             onChange={(e) => setSource(e.target.value)} onBlur={() => void checkSrc(source)} onKeyDown={(e) => e.key === 'Enter' && void checkSrc(source)} />
-          <button type="button" className="ou-btn or-browse" disabled={running} title={t('browse')} aria-label={`${t('browse')}: ${t('image')}`} onClick={() => void browse('image')}><Icon name="file" /><span>{t('browse')}</span></button>
+          <button type="button" className="ou-btn or-browse" disabled={busy} title={t('browse')} aria-label={`${t('browse')}: ${t('image')}`} onClick={() => void browse('image')}><Icon name="file" /><span>{t('browse')}</span></button>
         </label>
         <label className="or-path">
           <span>{t('output')}</span>
-          <input className="ou-input ou-mono" aria-label={t('output')} placeholder={t('outputPlaceholder')} value={output} disabled={running} spellCheck={false}
+          <input className="ou-input ou-mono" aria-label={t('output')} placeholder={t('outputPlaceholder')} value={output} disabled={busy} spellCheck={false}
             aria-invalid={!!outErr} title={outErr ?? outInfo?.path ?? ''}
             onChange={(e) => setOutput(e.target.value)} onBlur={() => void checkOut(output, srcInfo?.path)} onKeyDown={(e) => e.key === 'Enter' && void checkOut(output, srcInfo?.path)} />
-          <button type="button" className="ou-btn or-browse" disabled={running} title={t('browse')} aria-label={`${t('browse')}: ${t('output')}`} onClick={() => void browse('folder')}><Icon name="folder" /><span>{t('browse')}</span></button>
+          <button type="button" className="ou-btn or-browse" disabled={busy} title={t('browse')} aria-label={`${t('browse')}: ${t('output')}`} onClick={() => void browse('folder')}><Icon name="folder" /><span>{t('browse')}</span></button>
         </label>
         <span className="ou-grow" />
-        {running
+        {view === 'carve' && (running
           ? <button className="ou-btn or-action" onClick={() => void api.cancel()}><Icon name="stop" />{t('cancel')}</button>
-          : <button className="ou-btn ou-primary or-action" disabled={!canStart} onClick={() => void start()}><Icon name="play" />{t('start')}</button>}
+          : <button className="ou-btn ou-primary or-action" disabled={!canStart || fsBusy} onClick={() => void start()}><Icon name="play" />{t('start')}</button>)}
         <button className="ou-icon-btn" aria-label={t('settings')} title={t('settings')} onClick={() => setSettings(true)}><Icon name="gear" /></button>
       </div>
+      <div className="ou-tabs or-tabs" role="tablist" aria-label={t('viewsLabel')}>
+        {(['carve', 'fs'] as const).map((v, i) => (
+          <button key={v} role="tab" aria-selected={view === v} disabled={busy && view !== v} title={`Ctrl+${i + 1}`} onClick={() => setView(v)}>{t(`view.${v}`)}</button>
+        ))}
+      </div>
+      {view === 'fs' ? (
+        <FsView t={t} locale={locale} source={source} output={output} checkSrc={checkSrc} checkOut={checkOut} busy={fsBusy} setBusy={setFsBusy}
+          toast={toast} fail={fail} history={history} refreshHistory={refreshHistory} onStatus={setFsStatus} toasts={toastsNode} />
+      ) : (<>
       <div className="or-optbar">
         <span className="or-label">{t('types')}</span>
         <div className="or-kinds" role="group" aria-label={t('types')}>
@@ -247,7 +273,7 @@ export function App() {
           <div className="ou-panel-body">
             <nav className="ou-nav or-runs" aria-label={t('runs')}>
               <h4>{t('runs')}</h4>
-              {!history.length ? <p className="or-side-note">{t('noRuns')}</p> : history.map((h) => (
+              {!carveRuns.length ? <p className="or-side-note">{t('noRuns')}</p> : carveRuns.map((h) => (
                 <button key={h.id} className="or-run" aria-current={report?.id === h.id ? 'page' : undefined} title={`${h.source}\n${h.output}`} onClick={() => void open(h.id)}>
                   <span className="or-run-text">
                     <b>{basename(h.source)}</b>
@@ -317,7 +343,7 @@ export function App() {
               <p className="or-note">{t('completeNote')}</p>
             </>
           )}
-          <Toasts items={toasts} dismiss={(id) => setToasts((l) => l.filter((x) => x.id !== id))} />
+          {toastsNode}
         </main>
         <div {...detHandle} aria-label="Resize details" />
         <aside className="ou-panel or-details" style={{ flex: `0 0 ${detW}px` }} aria-label={t('details')}>
@@ -327,12 +353,14 @@ export function App() {
           </div>
         </aside>
       </div>
+      </>)}
       <footer className="ou-statusbar">
         <span className="or-sb-path" title={srcInfo?.path ?? source}>{srcInfo ? t('sourceInfo', { p: `${srcInfo.path} (${formatBytes(srcInfo.size, locale)})` }) : source ? t('sourceInfo', { p: source }) : t('noSource')}</span>
-        <span className="or-sb-path" title={report?.output ?? outInfo?.path ?? output}>{report ? t('outputInfo', { p: report.output }) : outInfo ? t('outputInfo', { p: `${outInfo.path} (${t('freeSpace', { f: formatBytes(outInfo.free, locale) })})` }) : output ? t('outputInfo', { p: output }) : t('noOutput')}</span>
-        {report && <span className="or-sb-counts">{t('counts', { n: formatCount(cnt.total, locale), c: formatCount(cnt.complete, locale), t: formatCount(cnt.truncated, locale) })}</span>}
+        <span className="or-sb-path" title={report?.output ?? outInfo?.path ?? output}>{report && view === 'carve' ? t('outputInfo', { p: report.output }) : outInfo ? t('outputInfo', { p: `${outInfo.path} (${t('freeSpace', { f: formatBytes(outInfo.free, locale) })})` }) : output ? t('outputInfo', { p: output }) : t('noOutput')}</span>
+        {view === 'fs' && fsStatus && <span className="or-sb-counts">{fsStatus}</span>}
+        {view === 'carve' && report && <span className="or-sb-counts">{t('counts', { n: formatCount(cnt.total, locale), c: formatCount(cnt.complete, locale), t: formatCount(cnt.truncated, locale) })}</span>}
         <span className="ou-grow" />
-        {report && <span className={`or-sb-outcome ${report.outcome === 'completed' ? '' : report.outcome === 'cancelled' ? 'or-warn' : 'or-bad'}`}>{t(`outcome.${report.outcome}` as Key)}</span>}
+        {view === 'carve' && report && <span className={`or-sb-outcome ${report.outcome === 'completed' ? '' : report.outcome === 'cancelled' ? 'or-warn' : 'or-bad'}`}>{t(`outcome.${report.outcome}` as Key)}</span>}
       </footer>
       {settings && (
         <dialog className="ou-dialog or-settings" ref={(d) => { if (d && !d.open) d.showModal(); }} onClose={() => setSettings(false)} aria-labelledby="set-title">

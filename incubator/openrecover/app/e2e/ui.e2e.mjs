@@ -1,5 +1,6 @@
 import { createServer } from 'vite';
-import { mkdtempSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -191,6 +192,106 @@ await check('the image was not modified', async () => {
   assert(sha256(readFileSync(fx.path)) === imgHash, 'hash');
 });
 
+const imagesDir = resolve(app, '../crates/openrecover-core/tests/images');
+const fsImage = (name) => { const p = join(dir, name); writeFileSync(p, gunzipSync(readFileSync(join(imagesDir, `${name}.gz`)))); return p; };
+const expectedFs = readFileSync(join(imagesDir, 'expected.tsv'), 'utf8').trim().split('\n').slice(1).map((l) => l.split('\t'));
+const ntfsImg = fsImage('gpt-ntfs.img');
+const fatImg = fsImage('mbr-fat.img');
+const fsBefore = { ntfs: sha256(readFileSync(ntfsImg)), fat: sha256(readFileSync(fatImg)) };
+const fsRows = () => page.locator('.or-fs-table tbody tr');
+const fsOut = join(dir, 'fs-out');
+mkdirSync(fsOut);
+
+await check('file system view: intro, partitions of a GPT image and deleted NTFS files', async () => {
+  await page.click('[role="tab"]:has-text("File system")');
+  const intro = await page.locator('.or-intro').innerText();
+  assert(intro.includes('Recover deleted files through the file system') && intro.includes('TRIM'), intro);
+  await setPath('Image', ntfsImg);
+  await setPath('Output', fsOut);
+  await page.click('button.or-analyse');
+  await page.locator('.or-fs-table').waitFor({ timeout: 30000 });
+  const parts = await page.locator('.or-parts').innerText();
+  assert(parts.includes('Partition table: GPT') && parts.includes('#1 NTFS · OR-NTFS') && parts.includes('#2 FAT16 · EFI') && parts.includes('6 deleted'), parts);
+  assert(await fsRows().count() === 6, `rows ${await fsRows().count()}`);
+  const head = await page.locator('.or-head').innerText();
+  assert(head.includes('6 of 8 entries'), head);
+  await page.locator('.or-folders input').check();
+  assert(await fsRows().count() === 8, 'folders shown');
+  await page.locator('.or-folders input').uncheck();
+});
+
+await check('file system view: details with data runs, timestamps and hex of a fragmented file', async () => {
+  await page.fill('input[aria-label="Search name or path"]', 'frag');
+  assert(await fsRows().count() === 1, 'search');
+  const row = await fsRows().first().innerText();
+  assert(row.includes('frag.txt') && row.includes('High') && row.includes('Not allocated') && row.includes('2 runs'), row);
+  await fsRows().first().click();
+  await page.waitForFunction(() => document.querySelector('.or-hex')?.innerText.includes('6e 66 72 61 67'));
+  const props = await page.locator('.or-props').innerText();
+  assert(props.includes('MFT record 70') && props.includes('/frag.txt') && props.includes('File system metadata (NTFS)') && props.includes('No cluster is in use'), props);
+  assert(/\d\d\/\d\d\/20\d\d/.test(props), `timestamps: ${props}`);
+  assert(await page.locator('.or-runs-table tbody tr').count() === 2, 'two runs');
+  await page.fill('input[aria-label="Search name or path"]', '');
+  await page.selectOption('select[aria-label="Filter by overwrite state"]', 'full');
+  assert(await fsRows().count() === 1 && (await fsRows().first().innerText()).includes('victim.txt'), 'overwritten filter');
+  await fsRows().first().click();
+  assert((await page.locator('.or-props').innerText()).includes('All 17 clusters are now in use by another file'), 'overwrite detail');
+  await page.selectOption('select[aria-label="Filter by overwrite state"]', 'all');
+  await page.selectOption('select[aria-label="Filter by confidence"]', 'high');
+  assert(await fsRows().count() === 5, 'high confidence');
+  await page.selectOption('select[aria-label="Filter by confidence"]', 'all');
+});
+
+await check('file system view: recovery of the selected files writes the original content', async () => {
+  await page.locator('input[aria-label="Select all shown files"]').check();
+  assert((await page.locator('button.or-recover').innerText()).includes('(6)'), 'six selected');
+  await page.click('button.or-recover');
+  await page.locator('.ou-toast:has-text("Files recovered")').waitFor({ timeout: 30000 });
+  assert(await page.locator('.or-fsrun-table tbody tr').count() === 6, 'run table');
+  const runs = readdirSync(fsOut);
+  assert(runs.length === 1, runs.join());
+  const m = JSON.parse(readFileSync(join(fsOut, runs[0], 'manifest.json'), 'utf8'));
+  assert(m.mode === 'filesystem' && m.files.length === 6, 'manifest');
+  for (const [img, , path, size, hash, state] of expectedFs.filter((x) => x[0] === 'gpt-ntfs.img' && x[5] !== 'live')) {
+    const f = m.files.find((x) => x.path === path);
+    assert(f && f.method === 'filesystem', `${path} listed`);
+    const b = readFileSync(join(fsOut, runs[0], f.file));
+    assert(sha256(b) === f.sha256 && b.length === Number(size), `${path} on disk`);
+    assert((sha256(b) === hash) === (state === 'intact'), `${img} ${path} ${state}`);
+  }
+  assert(!readdirSync(join(fsOut, runs[0])).some((n) => n.endsWith('.part')), 'no .part');
+  assert((await page.locator('.or-fsrun').count()) === 1, 'run listed');
+  assert((await page.locator('.ou-statusbar').innerText()).includes('6 of 6 files written'), 'status bar');
+});
+
+await check('file system view: MBR with FAT32 and a logical FAT16 partition', async () => {
+  await setPath('Image', fatImg);
+  await page.click('button.or-analyse');
+  await page.waitForFunction(() => document.querySelector('.or-parts')?.innerText.includes('OR-FAT32'), null, { timeout: 30000 });
+  const parts = await page.locator('.or-parts').innerText();
+  assert(parts.includes('Partition table: MBR') && parts.includes('#5 FAT16 · OR-FAT16'), parts);
+  await fsRows().filter({ hasText: 'Résumé final 2026.txt' }).click();
+  const d = await page.locator('.or-details').innerText();
+  assert(d.includes('assumed to be contiguous') && d.includes('local time of the device') && d.includes('Medium'), d);
+  await fsRows().filter({ hasText: '_rag.txt' }).click();
+  assert((await page.locator('.or-props').innerText()).includes('4 of 12 clusters are now in use'), 'partial overwrite');
+  await page.locator('.or-parts button:not(.or-fsrun)', { hasText: '#5' }).click();
+  assert(await fsRows().count() === 2, 'logical partition rows');
+  await page.locator('.or-fsrun').click();
+  await page.locator('.or-fsrun-table').waitFor();
+  assert(sha256(readFileSync(ntfsImg)) === fsBefore.ntfs && sha256(readFileSync(fatImg)) === fsBefore.fat, 'images unchanged');
+});
+
+if (shots) {
+  await page.locator('.or-parts button:not(.or-fsrun)', { hasText: '#1' }).click();
+  await fsRows().filter({ hasText: 'Résumé final 2026.txt' }).click();
+  await page.locator('.ou-toast').first().waitFor({ state: 'detached', timeout: 12000 }).catch(() => {});
+  await page.screenshot({ path: join(shots, 'openrecover-fs-light-1280.png') });
+}
+await page.click('[role="tab"]:has-text("Signature carving")');
+await setPath('Image', fx.path);
+await setPath('Output', out);
+
 if (shots) {
   await page.locator('.ou-toast').first().waitFor({ state: 'detached', timeout: 12000 }).catch(() => {});
   await page.screenshot({ path: join(shots, 'openrecover-light-1280.png') });
@@ -226,6 +327,31 @@ for (const [w, h] of [[1280, 720], [1920, 1080], [2560, 1440], [3440, 1440], [38
     if (shots) await page.screenshot({ path: join(shots, `openrecover-dark-${w}.png`) });
   });
 }
+
+await check('file system view in German at every size', async () => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.click('[role="tab"]:has-text("Dateisystem")');
+  await setPath('Abbild', ntfsImg);
+  await page.click('button.or-analyse');
+  await page.locator('.or-fs-table').waitFor({ timeout: 30000 });
+  await fsRows().filter({ hasText: 'frag.txt' }).click();
+  await page.waitForFunction(() => document.querySelector('.or-hex')?.innerText.includes('6e 66'));
+  const t = await page.locator('.or-main').innerText();
+  assert(t.includes('Gelöschte Dateien') && t.includes('Sicherheit') && t.includes('Nicht belegt'), t.slice(0, 200));
+  assert((await page.locator('.or-props').innerText()).includes('MFT-Eintrag 70'), 'German details');
+  for (const [w, h] of [[1280, 720], [1920, 1080], [2560, 1440], [3440, 1440], [3840, 2160]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.waitForTimeout(200);
+    const m = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight, iw: innerWidth, ih: innerHeight }));
+    assert(m.sw <= m.iw && m.sh <= m.ih, `page overflows at ${w}: ${JSON.stringify(m)}`);
+    for (const sel of ['.or-toolbar', '.or-fsbar', '.or-parts', '.or-head', '.or-tablewrap', '.or-details .ou-panel-body', '.or-props', '.or-hex', '.ou-statusbar']) {
+      const o = await page.locator(sel).first().evaluate((e) => ({ s: e.scrollWidth, c: e.clientWidth }));
+      assert(o.s <= o.c, `${sel} overflows at ${w}: ${JSON.stringify(o)}`);
+    }
+    if (shots) await page.screenshot({ path: join(shots, `openrecover-fs-dark-${w}.png`) });
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+});
 
 await check('no console or page errors', async () => assert(errors.length === 0, errors.join('\n')));
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HistoryEntry, Recovered } from './api';
-import { basename, capsToBytes, clampMiB, counts, filterFiles, formatBytes, formatDuration, formatOffset, hexRows, joinPath, newestFirst, percent, shortHash, speed } from './model';
+import { basename, capsToBytes, clampMiB, counts, filterFiles, formatBytes, formatDuration, formatOffset, hexRows, joinPath, newestFirst, percent, shortHash, speed, entryCounts, filterEntries, folderOf, formatStamp } from './model';
 
 const f = (offset: number, type: Recovered['type'], status: Recovered['status']): Recovered => ({
   offset, length: 10, type, ext: type, status, end: 'footer', sha256: 'ab'.repeat(32), file: `${offset}.${type}`,
@@ -75,5 +75,34 @@ describe('results', () => {
   it('lists history newest first in the order runs were recorded', () => {
     const h = (id: string, at: number) => ({ id, at }) as HistoryEntry;
     expect(newestFirst([h('a', 1), h('b', 3), h('c', 3)]).map((x) => x.id)).toEqual(['c', 'b', 'a']);
+  });
+});
+
+describe('file system entries', () => {
+  const base = { partition: 1, dir: false, size: 10, created: null, modified: null, accessed: null, local_time: false, layout: 'runs' as const, runs: [], run_offset: 0, cluster_size: 4096, clusters: 1, allocated: 0, overwritten: 'none' as const, confidence: 'high' as const, recoverable: true, notes: [] };
+  const list = [
+    { ...base, id: 1, name: 'a.txt', path: '/Docs/a.txt' },
+    { ...base, id: 2, name: 'Old', path: '/Old', dir: true, confidence: 'low' as const },
+    { ...base, id: 3, name: 'b.jpg', path: null, overwritten: 'full' as const, confidence: 'low' as const },
+    { ...base, id: 4, name: 'c.txt', path: '/c.txt', confidence: 'medium' as const },
+  ];
+  const all = { query: '', confidence: 'all' as const, overwrite: 'all' as const, folders: false };
+  it('filters by text, confidence, overwrite state and folders', () => {
+    expect(filterEntries(list, all).map((e) => e.id)).toEqual([1, 3, 4]);
+    expect(filterEntries(list, { ...all, folders: true }).map((e) => e.id)).toEqual([1, 2, 3, 4]);
+    expect(filterEntries(list, { ...all, query: 'DOCS' }).map((e) => e.id)).toEqual([1]);
+    expect(filterEntries(list, { ...all, query: 'b.j' }).map((e) => e.id)).toEqual([3]);
+    expect(filterEntries(list, { ...all, confidence: 'low' }).map((e) => e.id)).toEqual([3]);
+    expect(filterEntries(list, { ...all, overwrite: 'none' }).map((e) => e.id)).toEqual([1, 4]);
+  });
+  it('counts, folders and time stamps', () => {
+    expect(entryCounts(list)).toEqual({ files: 3, high: 1, medium: 1, low: 1, overwritten: 1 });
+    expect(folderOf(list[0])).toBe('/Docs');
+    expect(folderOf(list[3])).toBe('/');
+    expect(folderOf(list[2])).toBe('?');
+    expect(formatStamp(1796826645, true, 'de-CH')).toBe('09.12.2026, 14:30:45');
+    expect(formatStamp(1796826645, true, 'en-GB')).toBe('09/12/2026, 14:30:45');
+    expect(formatStamp(1796826645, false, 'de-CH', false)).toMatch(/^09\.12\.2026, \d\d:30$/);
+    expect(formatStamp(null, false, 'de-CH')).toBe('–');
   });
 });

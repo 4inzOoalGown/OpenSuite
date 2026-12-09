@@ -12,7 +12,7 @@ export function handle(cmd, args) {
   }
   if (cmd === 'progress') return Promise.resolve(progress);
   if (cmd === 'pick_image' || cmd === 'pick_folder') return Promise.reject(new Error('Only available in the desktop app'));
-  if (cmd === 'recover') progress = null;
+  if (cmd === 'recover' || cmd === 'fs_analyze' || cmd === 'fs_recover') progress = null;
   return new Promise((resolve, reject) => {
     const c = spawn(BIN, ['--data', DATA, 'ipc', cmd, JSON.stringify(args ?? {})], { stdio: ['pipe', 'pipe', 'pipe'] });
     running.add(c);

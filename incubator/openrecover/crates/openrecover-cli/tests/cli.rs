@@ -155,3 +155,51 @@ fn ipc_dispatch_and_cancel_through_stdin() {
         "{err}"
     );
 }
+
+#[test]
+fn fs_lists_and_undelete_recovers_through_metadata() {
+    use std::io::Read;
+    let fx = setup(b"x");
+    let gz = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../openrecover-core/tests/images/mbr-fat.img.gz");
+    let mut b = Vec::new();
+    flate2::read::GzDecoder::new(std::fs::File::open(gz).unwrap())
+        .read_to_end(&mut b)
+        .unwrap();
+    std::fs::write(&fx.image, &b).unwrap();
+    let data = fx.dir.path().join("data");
+    let o = bin().arg("fs").arg(&fx.image).output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let s = String::from_utf8_lossy(&o.stdout);
+    assert!(
+        s.contains("partition table: mbr")
+            && s.contains("OR-FAT32")
+            && s.contains("/Docs/Résumé final 2026.txt"),
+        "{s}"
+    );
+    let o = bin()
+        .arg("--data")
+        .arg(&data)
+        .args(["undelete", "-p", "5", "--all", "--json", "-o"])
+        .arg(&fx.out)
+        .arg(&fx.image)
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(v["files"].as_array().unwrap().len(), 2);
+    let f = v["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["name"] == "Bericht März.txt")
+        .unwrap();
+    assert_eq!(
+        f["sha256"],
+        "c31da46335efd21c8daf9d4f1d2a218fd7b210f93879a2c446fae105964e16c3"
+    );
+    let o = bin().args(["fs", "/dev/sda"]).output().unwrap();
+    assert!(!o.status.success());
+    assert!(String::from_utf8_lossy(&o.stderr).contains("raw device"));
+    assert_eq!(sha(&std::fs::read(&fx.image).unwrap()), sha(&b));
+}

@@ -1,0 +1,6 @@
+built 2026-12-09T16:29:54Z on Linux 6.18.44-fc-v1422
+dosfstools 4.2-1.1build1
+fdisk 2.39.3-9ubuntu6.7
+gdisk 1.0.10-1build1
+mtools 4.0.43-1build1
+ntfs-3g 1:2022.10.3-1.2ubuntu3.2

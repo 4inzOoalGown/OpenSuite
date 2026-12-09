@@ -1,4 +1,4 @@
-import type { HistoryEntry, Kind, Progress, Recovered, Status } from './api';
+import type { Confidence, FsEntry, HistoryEntry, Kind, Overwrite, Progress, Recovered, Status } from './api';
 
 const nf = (v: number, d: number, locale: string) => v.toLocaleString(locale, { minimumFractionDigits: d, maximumFractionDigits: d });
 
@@ -103,4 +103,36 @@ export function clampMiB(v: number): number {
 
 export function newestFirst(h: HistoryEntry[]): HistoryEntry[] {
   return [...h].reverse();
+}
+
+export function formatStamp(sec: number | null | undefined, local: boolean, locale: string, seconds = true): string {
+  if (sec === null || sec === undefined) return '–';
+  return new Date(sec * 1000).toLocaleString(locale, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: seconds ? '2-digit' : undefined, timeZone: local ? 'UTC' : undefined });
+}
+
+export interface EntryFilter { query: string; confidence: Confidence | 'all'; overwrite: Overwrite | 'all'; folders: boolean }
+
+export function filterEntries(entries: FsEntry[], f: EntryFilter): FsEntry[] {
+  const q = f.query.trim().toLowerCase();
+  return entries.filter((e) => (f.folders || !e.dir)
+    && (f.confidence === 'all' || e.confidence === f.confidence)
+    && (f.overwrite === 'all' || e.overwritten === f.overwrite)
+    && (!q || (e.path ?? e.name).toLowerCase().includes(q)));
+}
+
+export function folderOf(e: { path: string | null; name: string }): string {
+  if (!e.path) return '?';
+  const i = e.path.lastIndexOf('/');
+  return i <= 0 ? '/' : e.path.slice(0, i);
+}
+
+export function entryCounts(entries: FsEntry[]) {
+  const c = { files: 0, high: 0, medium: 0, low: 0, overwritten: 0 };
+  for (const e of entries) {
+    if (e.dir) continue;
+    c.files++;
+    c[e.confidence]++;
+    if (e.overwritten !== 'none') c.overwritten++;
+  }
+  return c;
 }

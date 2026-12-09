@@ -1,4 +1,5 @@
 use crate::carve::{Outcome, Report, Status};
+use crate::fs::FsReport;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
@@ -10,6 +11,10 @@ pub const FILE: &str = "history.jsonl";
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
     pub id: String,
+    #[serde(default = "carve_mode")]
+    pub mode: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub partition: Option<u32>,
     pub at: u64,
     pub source: String,
     pub source_size: u64,
@@ -23,10 +28,36 @@ pub struct Entry {
     pub duration_ms: u64,
 }
 
+fn carve_mode() -> String {
+    "carve".into()
+}
+
+pub fn fs_entry(r: &FsReport) -> Entry {
+    let written = r.written();
+    Entry {
+        id: r.id.clone(),
+        mode: r.mode.clone(),
+        partition: Some(r.partition),
+        at: r.started,
+        source: r.source.clone(),
+        source_size: r.source_size,
+        output: r.output.clone(),
+        scanned: 0,
+        found: r.files.len(),
+        complete: written,
+        truncated: r.files.len() - written,
+        outcome: r.outcome,
+        error: r.error.clone(),
+        duration_ms: r.duration_ms,
+    }
+}
+
 pub fn entry(r: &Report) -> Entry {
     let complete = r.complete();
     Entry {
         id: r.id.clone(),
+        mode: carve_mode(),
+        partition: None,
         at: r.started,
         source: r.source.clone(),
         source_size: r.source_size,

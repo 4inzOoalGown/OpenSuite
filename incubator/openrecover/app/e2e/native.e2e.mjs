@@ -1,4 +1,5 @@
-import { mkdtempSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +20,7 @@ const fx = makeImage(dir);
 const before = { hash: sha256(readFileSync(fx.path)), mtime: statSync(fx.path).mtimeMs };
 const TAB = '';
 
-const driver = await startDriver({ env: { OPENRECOVER_DATA: data } });
+const driver = await startDriver({ port: 4524, env: { OPENRECOVER_DATA: data } });
 const s = await openSession(driver, appBin);
 const field = (label) => s.find(`.or-toolbar input[aria-label="${label}"]`);
 const waitFor = async (script, timeout = 30000) => {
@@ -77,8 +78,45 @@ await check('details show the hex preview and the PNG thumbnail', async () => {
   await waitFor("return document.querySelector('.or-thumb img')?.naturalWidth === 96");
 });
 
-await check('the image was not modified', async () => {
+const ntfsImg = join(dir, 'gpt-ntfs.img');
+writeFileSync(ntfsImg, gunzipSync(readFileSync(join(here, '../../crates/openrecover-core/tests/images/gpt-ntfs.img.gz'))));
+const ntfsHash = sha256(readFileSync(ntfsImg));
+const fsOut = join(dir, 'fs-out');
+mkdirSync(fsOut);
+
+await check('file system view: NTFS analysis and recovery through Tauri IPC', async () => {
+  await s.exec("[...document.querySelectorAll('[role=tab]')][1].click(); return null");
+  await waitFor("return !!document.querySelector('button.or-analyse')");
+  const setField = (label, value) => s.exec(`const i = document.querySelector('.or-toolbar input[aria-label="${label}"]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(value)});
+    i.dispatchEvent(new Event('input', { bubbles: true })); return i.value`);
+  assert(await setField('Image', ntfsImg) === ntfsImg, 'image path');
+  assert(await setField('Output', fsOut) === fsOut, 'output path');
+  await waitFor("return !document.querySelector('.or-msg') && !document.querySelector('button.or-analyse').disabled");
+  await (await s.find('button.or-analyse')).click();
+  try {
+    await waitFor("return document.querySelectorAll('.or-fs-table tbody tr').length === 6");
+  } catch (e) {
+    throw new Error(`${e.message}: ${await s.exec("return (document.querySelector('.ou-toast') || document.querySelector('.or-msg') || document.body).innerText.slice(0, 300)")}`);
+  }
+  const parts = await s.exec("return document.querySelector('.or-parts').innerText");
+  assert(parts.includes('#1 NTFS') && parts.includes('OR-NTFS'), parts);
+  await s.exec("[...document.querySelectorAll('.or-fs-table tbody tr')].find((r) => r.innerText.includes('frag.txt')).click(); return null");
+  await waitFor("return document.querySelector('.or-hex')?.innerText.includes('6e 66 72 61 67')");
+  assert(await s.exec("return document.querySelectorAll('.or-runs-table tbody tr').length") === 2, 'two runs');
+  await (await s.find('button.or-recover')).click();
+  await waitFor("return document.querySelectorAll('.or-fsrun-table tbody tr').length === 1");
+  const runs = readdirSync(fsOut);
+  assert(runs.length === 1, runs.join());
+  const m = JSON.parse(readFileSync(join(fsOut, runs[0], 'manifest.json'), 'utf8'));
+  const f = m.files[0];
+  assert(f.path === '/frag.txt' && f.confidence === 'high', JSON.stringify(f));
+  assert(sha256(readFileSync(join(fsOut, runs[0], f.file))) === 'fb14b35223cedb70262620579f9f2dff4efc6f67f8b22cc33a9e569078027343', 'frag.txt content');
+});
+
+await check('the images were not modified', async () => {
   assert(sha256(readFileSync(fx.path)) === before.hash && statSync(fx.path).mtimeMs === before.mtime, 'changed');
+  assert(sha256(readFileSync(ntfsImg)) === ntfsHash, 'ntfs image changed');
 });
 
 if (shots) await s.screenshot(join(shots, `openrecover-native-${process.platform === 'win32' ? 'windows' : 'linux'}-webdriver.png`));

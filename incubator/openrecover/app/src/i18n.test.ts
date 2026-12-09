@@ -26,4 +26,16 @@ describe('i18n', () => {
     for (const e of ['footer', 'length_field', 'max_size', 'end_of_image', 'invalid_data', 'next_header']) expect(keys).toContain(`end.${e}`);
     for (const o of ['completed', 'cancelled', 'no_space', 'failed']) expect(keys).toContain(`outcome.${o}`);
   });
+
+  it('labels every file system value the core emits', () => {
+    const keys = Object.keys(dicts.en);
+    for (const f of ['fat12', 'fat16', 'fat32', 'ntfs', 'exfat', 'ext', 'bitlocker', 'luks', 'apfs', 'hfs', 'empty', 'unknown']) expect(keys).toContain(`fs.${f}`);
+    for (const s of ['mbr', 'gpt', 'none']) expect(keys).toContain(`scheme.${s}`);
+    for (const l of ['runs', 'resident', 'contiguous_assumed', 'empty', 'unreadable']) expect(keys).toContain(`layout.${l}`);
+    for (const o of ['none', 'partial', 'full']) for (const k of [`ow.${o}`, `ow.${o}.long`]) expect(keys).toContain(k);
+    for (const c of ['high', 'medium', 'low']) for (const k of [`conf.${c}`, `conf.${c}.why`]) expect(keys).toContain(k);
+    for (const s of ['mft', 'folders', 'copy', 'done']) expect(keys).toContain(`stage.${s}`);
+    for (const n of ['contiguity_assumed', 'first_char_unknown', 'short_name_only', 'in_deleted_folder', 'path_unknown', 'compressed', 'encrypted', 'sparse',
+      'outside_volume', 'record_damaged', 'runs_incomplete', 'named_streams', 'folder_overwritten']) expect(keys).toContain(`note.${n}`);
+  });
 });

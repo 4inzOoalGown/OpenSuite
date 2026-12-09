@@ -1,5 +1,6 @@
 pub mod carve;
 pub mod formats;
+pub mod fs;
 pub mod history;
 pub mod manifest;
 pub mod output;

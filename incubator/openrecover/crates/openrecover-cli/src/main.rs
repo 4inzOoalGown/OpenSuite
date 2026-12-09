@@ -1,12 +1,12 @@
 use anyhow::{anyhow, bail, Context};
 use clap::{Parser, Subcommand};
 use openrecover_core::output::{system_free, FreeSpace};
-use openrecover_core::{history, mib, service, Kind, Options, Outcome, Status};
+use openrecover_core::{fs, history, mib, service, Kind, Options, Outcome, Status};
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// Recover files from a disk image by signature carving (the image is only read)
+/// Recover files from a disk image by signature carving or through FAT/NTFS metadata (the image is only read)
 #[derive(Parser)]
 #[command(name = "openrecover", version)]
 struct Cli {
@@ -35,6 +35,33 @@ enum Cmd {
         max_size: Vec<String>,
         #[arg(long, hide = true)]
         chunk_size: Option<usize>,
+        /// Print the report as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// List partitions and deleted files found through the file system metadata (MBR/GPT, FAT, NTFS)
+    Fs {
+        image: PathBuf,
+        /// Only this partition (number as listed)
+        #[arg(long, short)]
+        partition: Option<u32>,
+        /// Print the analysis as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Recover deleted files of one partition through the file system metadata into a new folder inside OUT
+    Undelete {
+        image: PathBuf,
+        #[arg(long, short)]
+        partition: u32,
+        #[arg(long, short)]
+        out: PathBuf,
+        /// Entry ids as listed by `fs` (comma separated)
+        #[arg(long, value_delimiter = ',', required_unless_present = "all")]
+        ids: Vec<u64>,
+        /// Every deleted file of the partition
+        #[arg(long)]
+        all: bool,
         /// Print the report as JSON
         #[arg(long)]
         json: bool,
@@ -100,6 +127,131 @@ fn main() -> anyhow::Result<()> {
                 Err(e) => serde_json::json!({ "err": e }),
             };
             println!("{out}");
+        }
+        Cmd::Fs {
+            image,
+            partition,
+            json,
+        } => {
+            ctrlc::set_handler(|| CANCEL.store(true, Ordering::SeqCst))?;
+            let a =
+                fs::analyze(&image, partition, &CANCEL, &mut |_| {}).map_err(|e| anyhow!("{e}"))?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&a)?);
+                return Ok(());
+            }
+            println!(
+                "{} ({}), partition table: {}",
+                a.source,
+                mib(a.source_size),
+                fs::recover::id(&a.table.scheme)
+            );
+            for w in &a.table.warnings {
+                println!("warning: {w}");
+            }
+            for p in &a.table.partitions {
+                println!(
+                    "  #{:<3} {:<10} {:>10} at {:>12}  {:<24} {}{}",
+                    p.index,
+                    fs::recover::id(&p.fs),
+                    mib(p.length),
+                    p.start,
+                    p.type_name,
+                    p.label.clone().unwrap_or_default(),
+                    p.note
+                        .as_ref()
+                        .map(|n| format!("  ({n})"))
+                        .unwrap_or_default()
+                );
+            }
+            for v in &a.volumes {
+                println!(
+                    "\npartition {}: {} deleted entries{}",
+                    v.partition,
+                    v.entries.len(),
+                    v.error
+                        .as_ref()
+                        .map(|e| format!(", error: {e}"))
+                        .unwrap_or_default()
+                );
+                for e in &v.entries {
+                    println!(
+                        "  {:>10} {:<4} {:>10} {:<7} {:<8} {:>3}/{:<3} {}",
+                        e.id,
+                        if e.dir { "dir" } else { "file" },
+                        e.size,
+                        fs::recover::id(&e.confidence),
+                        fs::recover::id(&e.overwritten),
+                        e.allocated,
+                        e.clusters,
+                        e.display_path()
+                    );
+                }
+            }
+        }
+        Cmd::Undelete {
+            image,
+            partition,
+            out,
+            ids,
+            all,
+            json,
+        } => {
+            ctrlc::set_handler(|| CANCEL.store(true, Ordering::SeqCst))?;
+            let ids = if all {
+                let a = fs::analyze(&image, Some(partition), &CANCEL, &mut |_| {})
+                    .map_err(|e| anyhow!("{e}"))?;
+                a.volumes
+                    .iter()
+                    .flat_map(|v| {
+                        v.entries
+                            .iter()
+                            .filter(|e| !e.dir && e.recoverable)
+                            .map(|e| e.id)
+                    })
+                    .collect()
+            } else {
+                ids
+            };
+            let v = service::fs_run(
+                &data,
+                &serde_json::json!({ "source": image, "output": out, "partition": partition, "ids": ids }),
+                &CANCEL,
+                free,
+                &mut |_| {},
+            )
+            .map_err(anyhow::Error::msg)?;
+            let rep: fs::FsReport = serde_json::from_value(v.clone())?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&v)?);
+            } else {
+                for f in &rep.files {
+                    println!(
+                        "{:>10} {:<7} {:<8} {}  {}",
+                        f.id,
+                        fs::recover::id(&f.confidence),
+                        fs::recover::id(&f.overwritten),
+                        f.sha256.as_deref().map(|h| &h[..16]).unwrap_or("-"),
+                        f.file.clone().or(f.error.clone()).unwrap_or_default()
+                    );
+                }
+                println!(
+                    "{} of {} files written to {}",
+                    rep.written(),
+                    rep.files.len(),
+                    rep.output
+                );
+            }
+            if let Some(e) = v.get("history_error").and_then(|e| e.as_str()) {
+                eprintln!("warning: {e}");
+            }
+            match rep.outcome {
+                Outcome::Completed => {}
+                Outcome::Cancelled => {
+                    bail!("cancelled; files recovered so far are listed in the manifest")
+                }
+                _ => bail!("{}", rep.error.unwrap_or_default()),
+            }
         }
         Cmd::History => {
             for h in history::read(&data).map_err(anyhow::Error::msg)? {

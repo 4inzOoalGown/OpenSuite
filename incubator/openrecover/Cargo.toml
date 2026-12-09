@@ -22,6 +22,7 @@ clap = { version = "4", features = ["derive", "env"] }
 anyhow = "1"
 ctrlc = "3"
 tempfile = "3"
+flate2 = "1"
 
 [profile.release]
 lto = "thin"

@@ -1,4 +1,5 @@
 use crate::carve::{self, Options, Progress, Recovered, Report};
+use crate::fs::{self, FsProgress, FsReport};
 use crate::history::{self, Entry};
 use crate::output::{self, FreeSpace, MARGIN};
 use crate::source::{self, read_full_at};
@@ -63,6 +64,42 @@ fn find_run(data: &Path, id: &str) -> Result<Entry> {
         .rev()
         .find(|e| e.id == id)
         .ok_or_else(|| format!("unknown run {id}"))
+}
+
+pub fn load_any(data: &Path, id: &str) -> Result<Value> {
+    let e = find_run(data, id)?;
+    if e.mode != fs::recover::MODE {
+        return Ok(json!(load_run(data, id)?));
+    }
+    let p = Path::new(&e.output).join(manifest::JSON);
+    let b = std::fs::read(&p).map_err(|x| format!("cannot read {}: {x}", p.display()))?;
+    let r: FsReport = serde_json::from_slice(&b).map_err(|x| format!("{}: {x}", p.display()))?;
+    if r.id != id {
+        return Err(format!(
+            "the manifest in {} belongs to another run",
+            e.output
+        ));
+    }
+    Ok(json!(r))
+}
+
+pub fn fs_run(
+    data: &Path,
+    args: &Value,
+    cancel: &AtomicBool,
+    free: &FreeSpace,
+    tick: &mut dyn FnMut(&FsProgress),
+) -> Result<Value> {
+    let s: PathBuf = need(args, "source")?;
+    let o: PathBuf = need(args, "output")?;
+    let part: u32 = need(args, "partition")?;
+    let ids: Vec<u64> = need(args, "ids")?;
+    let rep = fs::fs_recover(&s, &o, part, &ids, cancel, free, tick).map_err(|e| e.to_string())?;
+    let mut v = json!(rep);
+    if let Err(e) = history::append(data, &history::fs_entry(&rep), history::KEEP) {
+        v["history_error"] = json!(e);
+    }
+    Ok(v)
 }
 
 pub fn load_run(data: &Path, id: &str) -> Result<Report> {
@@ -139,9 +176,28 @@ pub fn dispatch(
     args: &Value,
     cancel: &AtomicBool,
     free: &FreeSpace,
-    tick: &mut dyn FnMut(&Progress),
+    tick: &mut dyn FnMut(&Value),
 ) -> Result<Value> {
+    let mut fs_tick = |p: &FsProgress| tick(&json!(p));
     Ok(match cmd {
+        "fs_analyze" => {
+            let s: PathBuf = need(args, "source")?;
+            let part: Option<u32> = arg(args, "partition")?;
+            json!(fs::analyze(&s, part, cancel, &mut fs_tick).map_err(|e| e.to_string())?)
+        }
+        "fs_preview" => {
+            let s: PathBuf = need(args, "source")?;
+            let b = fs::preview(
+                &s,
+                need(args, "partition")?,
+                need(args, "id")?,
+                PREVIEW,
+                cancel,
+            )
+            .map_err(|e| e.to_string())?;
+            json!({ "hex": output::hex(&b), "length": b.len() })
+        }
+        "fs_recover" => fs_run(data, args, cancel, free, &mut fs_tick)?,
         "defaults" => defaults(),
         "check_source" => {
             let p: PathBuf = need(args, "path")?;
@@ -155,10 +211,12 @@ pub fn dispatch(
         "recover" => {
             let s: PathBuf = need(args, "source")?;
             let o: PathBuf = need(args, "output")?;
-            run(data, &s, &o, &options(args)?, cancel, free, tick)?
+            run(data, &s, &o, &options(args)?, cancel, free, &mut |p| {
+                tick(&json!(p))
+            })?
         }
         "history" => json!(history::read(data)?),
-        "load_run" => json!(load_run(data, &need::<String>(args, "id")?)?),
+        "load_run" => load_any(data, &need::<String>(args, "id")?)?,
         "preview" => preview(data, &need::<String>(args, "id")?, need(args, "offset")?)?,
         "thumbnail" => json!(thumbnail(
             data,

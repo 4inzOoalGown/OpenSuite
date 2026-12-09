@@ -58,14 +58,12 @@ fn check_output(ctx: State<Ctx>, path: String, source: Option<String>) -> Result
     )
 }
 
-#[tauri::command]
-async fn recover<R: Runtime>(
+async fn job<R: Runtime>(
     app: AppHandle<R>,
-    ctx: State<'_, Ctx>,
-    source: String,
-    output: String,
-    kinds: Value,
-    caps: Option<Value>,
+    ctx: &Ctx,
+    cmd: &'static str,
+    args: Value,
+    event: &'static str,
 ) -> Result<Value, String> {
     if ctx.busy.swap(true, Ordering::SeqCst) {
         return Err("a recovery is already running".into());
@@ -77,10 +75,9 @@ async fn recover<R: Runtime>(
         ctx.busy.clone(),
         ctx.free.clone(),
     );
-    let args = json!({ "source": source, "output": output, "kinds": kinds, "caps": caps });
     let res = tauri::async_runtime::spawn_blocking(move || {
-        let r = service::dispatch(&data, "recover", &args, &cancel, &*free, &mut |p| {
-            let _ = app.emit("progress", p);
+        let r = service::dispatch(&data, cmd, &args, &cancel, &*free, &mut |p| {
+            let _ = app.emit(event, p);
         });
         busy.store(false, Ordering::SeqCst);
         r
@@ -88,6 +85,62 @@ async fn recover<R: Runtime>(
     .await;
     ctx.busy.store(false, Ordering::SeqCst);
     res.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn recover<R: Runtime>(
+    app: AppHandle<R>,
+    ctx: State<'_, Ctx>,
+    source: String,
+    output: String,
+    kinds: Value,
+    caps: Option<Value>,
+) -> Result<Value, String> {
+    let args = json!({ "source": source, "output": output, "kinds": kinds, "caps": caps });
+    job(app, &ctx, "recover", args, "progress").await
+}
+
+#[tauri::command]
+async fn fs_analyze<R: Runtime>(
+    app: AppHandle<R>,
+    ctx: State<'_, Ctx>,
+    source: String,
+) -> Result<Value, String> {
+    job(
+        app,
+        &ctx,
+        "fs_analyze",
+        json!({ "source": source }),
+        "fs_progress",
+    )
+    .await
+}
+
+#[tauri::command]
+async fn fs_recover<R: Runtime>(
+    app: AppHandle<R>,
+    ctx: State<'_, Ctx>,
+    source: String,
+    output: String,
+    partition: u32,
+    ids: Vec<u64>,
+) -> Result<Value, String> {
+    let args = json!({ "source": source, "output": output, "partition": partition, "ids": ids });
+    job(app, &ctx, "fs_recover", args, "fs_progress").await
+}
+
+#[tauri::command]
+async fn fs_preview(
+    ctx: State<'_, Ctx>,
+    source: String,
+    partition: u32,
+    id: u64,
+) -> Result<Value, String> {
+    call(
+        &ctx,
+        "fs_preview",
+        json!({ "source": source, "partition": partition, "id": id }),
+    )
 }
 
 #[tauri::command]
@@ -153,6 +206,9 @@ pub fn with_commands<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         load_run,
         preview,
         thumbnail,
+        fs_analyze,
+        fs_recover,
+        fs_preview,
         pick_image,
         pick_folder
     ])

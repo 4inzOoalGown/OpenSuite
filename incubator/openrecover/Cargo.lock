@@ -2365,6 +2365,7 @@ name = "openrecover-app"
 version = "0.1.0"
 dependencies = [
  "crc32fast",
+ "flate2",
  "openrecover-core",
  "serde_json",
  "sha2 0.10.9",
@@ -2382,6 +2383,7 @@ dependencies = [
  "clap",
  "crc32fast",
  "ctrlc",
+ "flate2",
  "openrecover-core",
  "serde_json",
  "sha2 0.10.9",
@@ -2394,6 +2396,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "crc32fast",
+ "flate2",
  "fs4",
  "memchr",
  "serde",

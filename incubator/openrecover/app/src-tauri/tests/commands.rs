@@ -178,3 +178,53 @@ fn stale_cancel_does_not_stop_the_next_recovery() {
     assert_eq!(r["outcome"], "completed");
     assert_eq!(r["files"].as_array().unwrap().len(), 1);
 }
+
+#[test]
+fn file_system_analysis_preview_and_recovery() {
+    use std::io::Read;
+    let a = app(None);
+    let w = &a.win;
+    let gz = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../crates/openrecover-core/tests/images/gpt-ntfs.img.gz");
+    let mut b = Vec::new();
+    flate2::read::GzDecoder::new(std::fs::File::open(gz).unwrap())
+        .read_to_end(&mut b)
+        .unwrap();
+    let image = a.fx.dir.path().join("gpt-ntfs.img");
+    std::fs::write(&image, &b).unwrap();
+    let r = call(w, "fs_analyze", json!({ "source": image })).unwrap();
+    assert_eq!(r["table"]["scheme"], "gpt");
+    let e = r["volumes"][0]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["name"] == "frag.txt")
+        .unwrap()
+        .clone();
+    let p = call(
+        w,
+        "fs_preview",
+        json!({ "source": image, "partition": 1, "id": e["id"] }),
+    )
+    .unwrap();
+    assert!(p["hex"].as_str().unwrap().starts_with("6e66726167"));
+    let rep = call(
+        w,
+        "fs_recover",
+        json!({ "source": image, "output": a.fx.out, "partition": 1, "ids": [e["id"]] }),
+    )
+    .unwrap();
+    assert_eq!(rep["outcome"], "completed");
+    let f = &rep["files"][0];
+    let got = std::fs::read(
+        std::path::Path::new(rep["output"].as_str().unwrap()).join(f["file"].as_str().unwrap()),
+    )
+    .unwrap();
+    assert_eq!(sha(&got), f["sha256"].as_str().unwrap());
+    assert_eq!(got.len(), 38500);
+    let h = call(w, "history", json!({})).unwrap();
+    assert_eq!(h[0]["mode"], "filesystem");
+    let err = call(w, "fs_analyze", json!({ "source": "/dev/sda" })).unwrap_err();
+    assert!(err.as_str().unwrap().contains("raw device"));
+    assert_eq!(sha(&std::fs::read(&image).unwrap()), sha(&b));
+}
