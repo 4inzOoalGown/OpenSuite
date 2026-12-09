@@ -1,0 +1,19 @@
+[package]
+name = "openparts-core"
+description = "Parts inventory with an append-only stock journal for OpenParts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+rusqlite.workspace = true
+csv.workspace = true
+qrcode.workspace = true
+png.workspace = true
+base64.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+rqrr.workspace = true

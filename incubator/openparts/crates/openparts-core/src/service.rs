@@ -1,0 +1,232 @@
+use crate::catalog::{self, Filter};
+use crate::csvio::{self, ExportKind};
+use crate::stock::{self, Kind, MoveFilter, MoveInput};
+use crate::{backup, db, labels, Error, Result};
+use base64::Engine;
+use serde::de::DeserializeOwned;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+
+fn arg<T: DeserializeOwned>(args: &Value, key: &str) -> Result<Option<T>> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => serde_json::from_value(v.clone())
+            .map(Some)
+            .map_err(|e| Error::invalid(key, format!("{key}: {e}"))),
+    }
+}
+
+fn need<T: DeserializeOwned>(args: &Value, key: &str) -> Result<T> {
+    arg(args, key)?.ok_or_else(|| Error::required(key))
+}
+
+fn path_arg(args: &Value, key: &str) -> Result<PathBuf> {
+    let p: String = need(args, key)?;
+    let p = p.trim();
+    if p.is_empty() {
+        return Err(Error::required(key));
+    }
+    Ok(PathBuf::from(p))
+}
+
+fn delimiter(args: &Value) -> Result<u8> {
+    match arg::<String>(args, "delimiter")?.as_deref() {
+        None | Some(",") => Ok(b','),
+        Some(";") => Ok(b';'),
+        Some("\t") => Ok(b'\t'),
+        Some(d) => Err(Error::invalid(
+            "delimiter",
+            format!("unsupported delimiter {d}"),
+        )),
+    }
+}
+
+pub fn info(data: &Path) -> Result<Value> {
+    let c = db::open(data)?;
+    let t = stock::totals(&c)?;
+    Ok(json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "database": db::path(data).display().to_string(),
+        "schema": db::SCHEMA,
+        "totals": t,
+        "label_sizes": labels::SIZES.iter().map(|s| json!({ "id": s.id, "w": s.w, "h": s.h })).collect::<Vec<_>>(),
+    }))
+}
+
+pub fn dispatch(data: &Path, cmd: &str, args: &Value) -> std::result::Result<Value, String> {
+    run(data, cmd, args).map_err(|e| e.to_json())
+}
+
+pub fn run(data: &Path, cmd: &str, args: &Value) -> Result<Value> {
+    let v = match cmd {
+        "info" => info(data)?,
+        "list_articles" => {
+            let c = db::open(data)?;
+            let f = Filter {
+                q: arg(args, "q")?.unwrap_or_default(),
+                category: arg(args, "category")?,
+                location_id: arg(args, "location_id")?,
+                supplier_id: arg(args, "supplier_id")?,
+                low: arg(args, "low")?.unwrap_or(false),
+                archived: arg(args, "archived")?.unwrap_or(false),
+            };
+            json!(catalog::list_articles(&c, &f)?)
+        }
+        "get_article" => {
+            let c = db::open(data)?;
+            let id: i64 = need(args, "id")?;
+            let limit: i64 = arg(args, "limit")?.unwrap_or(500);
+            json!({
+                "article": catalog::get_article(&c, id)?,
+                "stock": stock::by_location(&c, id)?,
+                "history": stock::history(&c, id, limit)?,
+            })
+        }
+        "save_article" => {
+            let mut c = db::open(data)?;
+            json!(catalog::save_article(
+                &mut c,
+                args.get("article").unwrap_or(args)
+            )?)
+        }
+        "set_archived" => {
+            let c = db::open(data)?;
+            json!(catalog::set_archived(
+                &c,
+                need(args, "id")?,
+                need(args, "archived")?
+            )?)
+        }
+        "delete_article" => {
+            let mut c = db::open(data)?;
+            catalog::delete_article(&mut c, need(args, "id")?)?;
+            Value::Null
+        }
+        "list_locations" => json!(catalog::list_locations(&db::open(data)?)?),
+        "save_location" => {
+            let c = db::open(data)?;
+            json!({ "id": catalog::save_location(&c, args.get("location").unwrap_or(args))? })
+        }
+        "delete_location" => {
+            let mut c = db::open(data)?;
+            catalog::delete_location(&mut c, need(args, "id")?)?;
+            Value::Null
+        }
+        "list_suppliers" => json!(catalog::list_suppliers(&db::open(data)?)?),
+        "save_supplier" => {
+            let c = db::open(data)?;
+            json!({ "id": catalog::save_supplier(&c, args.get("supplier").unwrap_or(args))? })
+        }
+        "delete_supplier" => {
+            let c = db::open(data)?;
+            catalog::delete_supplier(&c, need(args, "id")?)?;
+            Value::Null
+        }
+        "categories" => json!(catalog::categories(&db::open(data)?)?),
+        "move" => {
+            let mut c = db::open(data)?;
+            let m = MoveInput::from_json(args.get("movement").unwrap_or(args))?;
+            let rec = stock::record(&mut c, &m)?;
+            json!({ "movement": rec, "article": catalog::get_article(&c, m.article_id)?, "stock": stock::by_location(&c, m.article_id)? })
+        }
+        "movements" => {
+            let c = db::open(data)?;
+            let kind = match arg::<String>(args, "kind")? {
+                Some(k) => Some(
+                    Kind::parse(&k)
+                        .ok_or_else(|| Error::invalid("kind", format!("unknown kind {k}")))?,
+                ),
+                None => None,
+            };
+            json!(stock::movements(
+                &c,
+                &MoveFilter {
+                    article_id: arg(args, "article_id")?,
+                    location_id: arg(args, "location_id")?,
+                    kind,
+                    limit: arg(args, "limit")?,
+                }
+            )?)
+        }
+        "low_stock" => {
+            let c = db::open(data)?;
+            json!(catalog::list_articles(
+                &c,
+                &Filter {
+                    low: true,
+                    ..Default::default()
+                }
+            )?)
+        }
+        "verify" => json!(stock::verify(&db::open(data)?)?),
+        "scan" => {
+            let c = db::open(data)?;
+            let code: String = need(args, "code")?;
+            json!(catalog::find_code(&c, &code)?)
+        }
+        "label" => {
+            let c = db::open(data)?;
+            let a = catalog::get_article(&c, need(args, "id")?)?;
+            let size =
+                labels::size(&arg::<String>(args, "size")?.unwrap_or_else(|| "62x29".into()))?;
+            let png = labels::png(&labels::payload(&a), 8)?;
+            json!({
+                "content": labels::payload(&a),
+                "size": size.id,
+                "svg": labels::svg(&a, size)?,
+                "png": format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)),
+            })
+        }
+        "save_label" => {
+            let c = db::open(data)?;
+            let a = catalog::get_article(&c, need(args, "id")?)?;
+            let dir = path_arg(args, "dir")?;
+            let format: String = arg(args, "format")?.unwrap_or_else(|| "svg".into());
+            let size =
+                labels::size(&arg::<String>(args, "size")?.unwrap_or_else(|| "62x29".into()))?;
+            let (bytes, ext) = match format.as_str() {
+                "svg" => (labels::svg(&a, size)?.into_bytes(), "svg"),
+                "png" => (
+                    labels::png(&labels::payload(&a), arg(args, "module_px")?.unwrap_or(10))?,
+                    "png",
+                ),
+                f => {
+                    return Err(Error::invalid(
+                        "format",
+                        format!("unknown label format {f}"),
+                    ))
+                }
+            };
+            let p = csvio::write_new(&dir, &labels::file_stem(&a), ext, &bytes)?;
+            json!({ "path": p.display().to_string(), "bytes": bytes.len() })
+        }
+        "import_preview" => {
+            let c = db::open(data)?;
+            json!(csvio::preview(&c, &path_arg(args, "path")?)?)
+        }
+        "import_commit" => {
+            let mut c = db::open(data)?;
+            json!(csvio::commit(&mut c, &path_arg(args, "path")?)?)
+        }
+        "export_csv" => {
+            let c = db::open(data)?;
+            let k: String = need(args, "kind")?;
+            let kind = ExportKind::parse(&k)
+                .ok_or_else(|| Error::invalid("kind", format!("unknown export {k}")))?;
+            let (p, rows) = csvio::export(&c, kind, &path_arg(args, "dir")?, delimiter(args)?)?;
+            json!({ "path": p.display().to_string(), "rows": rows })
+        }
+        "backup" => {
+            let c = db::open(data)?;
+            json!(backup::backup(&c, &path_arg(args, "dir")?)?)
+        }
+        "restore" => json!(backup::restore(data, &path_arg(args, "path")?)?),
+        _ => {
+            return Err(
+                Error::new("unknown_command", format!("unknown command {cmd}"))
+                    .with("command", cmd),
+            )
+        }
+    };
+    Ok(v)
+}

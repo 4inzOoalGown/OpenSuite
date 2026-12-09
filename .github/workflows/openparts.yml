@@ -1,0 +1,24 @@
+name: OpenParts
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['incubator/openparts/**', 'incubator/openui/**', '.github/workflows/openparts.yml', '.github/workflows/incubator-app.yml', '.github/scripts/**']
+  pull_request:
+    paths: ['incubator/openparts/**', 'incubator/openui/**', '.github/workflows/openparts.yml', '.github/workflows/incubator-app.yml', '.github/scripts/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openparts-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: openparts
+      native: true
+      cli_smoke: cargo run --locked -q -p openparts-cli -- --help

@@ -1,0 +1,29 @@
+[workspace]
+resolver = "2"
+members = ["crates/openparts-core", "crates/openparts-cli", "app/src-tauri"]
+default-members = ["crates/openparts-core", "crates/openparts-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+rust-version = "1.89"
+
+[workspace.dependencies]
+openparts-core = { path = "crates/openparts-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.43", features = ["bundled", "backup"] }
+csv = "1"
+qrcode = { version = "0.15", default-features = false, features = ["std", "svg"] }
+png = "0.18"
+base64 = "0.22"
+clap = { version = "4", features = ["derive", "env"] }
+anyhow = "1"
+tempfile = "3"
+rqrr = { version = "0.11", default-features = false }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
