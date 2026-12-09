@@ -1,4 +1,4 @@
-name: Preview releases
+name: Preview builds
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
     paths: ['ecosystem/releases/preview.txt']
 
 permissions:
-  contents: write
+  contents: read
   actions: read
 
 concurrency:
@@ -18,18 +18,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Publish unsigned preview builds from successful CI runs
+      - name: Collect unsigned preview builds from successful CI runs
         env:
           GH_TOKEN: ${{ github.token }}
+          OUT: ${{ runner.temp }}/preview
         run: |
           grep -vE '^\s*(#|$)' ecosystem/releases/preview.txt | while read -r app run; do
-            sha=$(gh run view "$run" --json headSha --jq .headSha)
-            ver=$(jq -r .version "incubator/$app/app/src-tauri/tauri.conf.json")
-            tag="$app-v$ver-preview.${sha:0:7}"
-            if gh release view "$tag" >/dev/null 2>&1; then echo "$tag exists"; continue; fi
-            bash ecosystem/tools/prerelease.sh "$app" "$run" --publish
+            bash ecosystem/tools/prerelease.sh "$app" "$run"
           done
-      - name: List preview releases
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release list --limit 50
+          (cd "$OUT" && find . -type f ! -name '*.png' ! -name notes.md ! -name SHA256SUMS.txt | sort | xargs sha256sum > SHA256SUMS-all.txt)
+          cat "$OUT/SHA256SUMS-all.txt"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: unsigned-preview-builds
+          path: ${{ runner.temp }}/preview
+          retention-days: 90

@@ -31,6 +31,10 @@ cat > "$work/notes.md" <<NOTES
 Install and limitations: see incubator/$app/README.md at $sha.
 NOTES
 echo "$tag"; cat "$work/assets/SHA256SUMS.txt"
+if [ -n "${OUT:-}" ]; then
+  mkdir -p "$OUT/$tag"
+  cp "$work"/assets/* "$work/notes.md" "$OUT/$tag/"
+fi
 if [ "$publish" = --publish ]; then
   gh release create "$tag" --repo "$repo" --target "$sha" --prerelease --title "$name $ver preview (${sha:0:7}, unsigned)" --notes-file "$work/notes.md" "$work"/assets/*
 fi
