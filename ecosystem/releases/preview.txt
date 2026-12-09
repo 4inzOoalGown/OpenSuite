@@ -1,16 +1,16 @@
-# Unsigned preview builds: <app> <successful CI run id>. The Preview releases workflow publishes each one once.
-openbackup 48395660217
-openparts 48395660363
-openbench 48395454279
-opencalc 48395454180
-openclean 48395453495
-opendisk 48395453461
-opendriver 48395453144
-opengarage 48395454270
-openhub 48395454141
-openlauncher 48395453464
-openlearn 48395453253
-openprivacy 48395453508
-openrecover 48395454144
-opensearch 48395453100
-# collected by .github/workflows/preview-release.yml
+# Unsigned preview builds: <app> <successful CI run id>. The Preview builds workflow collects them into one artifact with SHA-256 sums.
+openbackup 48403408608
+openbench 48403408570
+opencalc 48403408491
+openclean 48403408698
+opendisk 48403408532
+opendriver 48407678717
+opengarage 48403408469
+openhub 48403408433
+openlauncher 48403408550
+openlearn 48403408477
+openmonitor 48403408593
+openparts 48403408531
+openprivacy 48403408636
+openrecover 48403408674
+opensearch 48403408645
