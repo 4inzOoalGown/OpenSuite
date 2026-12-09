@@ -369,7 +369,7 @@ fn unreadable_new_folder_is_counted_as_skipped() {
     let locked = f.tree.join("locked");
     let staging = f.tree.parent().unwrap().join("staging");
     write(&staging.join("secret.txt"), b"x");
-    fs::set_permissions(&staging, fs::Permissions::from_mode(0o000)).unwrap();
+    fs::set_permissions(&staging, fs::Permissions::from_mode(0o300)).unwrap();
     let readable = fs::read_dir(&staging).is_ok();
     fs::rename(&staging, &locked).unwrap();
     until("locked folder entry", || count(&f, "locked") >= 1);

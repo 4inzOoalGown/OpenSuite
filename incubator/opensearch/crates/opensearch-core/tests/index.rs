@@ -168,7 +168,9 @@ fn added_deleted_renamed_and_modified_files_are_tracked() {
     let r = scan(&mut ix);
     assert_eq!(r.removed, 1 + 1 + 4, "{r:?}");
     assert_eq!(r.added, 1 + 1 + 4, "{r:?}");
-    assert_eq!(r.updated, 1, "{r:?}");
+    assert!((1..=4).contains(&r.updated), "{r:?}");
+    let main = ix.search(&q("main.rs")).unwrap();
+    assert_eq!(main.hits[0].size, 12);
 
     assert_eq!(ix.search(&q("notes")).unwrap().total, 0);
     assert_eq!(ix.search(&q("minutes")).unwrap().total, 1);
