@@ -126,6 +126,18 @@ The desktop app stores its database in the platform app-data folder (`org.openec
 
 `docs/screenshots/` (generated data). **Browser screenshots** (Chromium, `SHOTS=../docs/screenshots node e2e/ui.e2e.mjs`): `openparts-light-1280.png` (English, history tab), `openparts-label-light-1280.png` (label tab), `openparts-dark-{1280,1920,2560,3440,3840}.png` (German, dark). **Native screenshots** (WebKitGTK under Xvfb): `openparts-native-linux-webdriver.png`, `openparts-native-linux-xvfb.png`.
 
+## CI verification
+
+Last verified run before this section was written: [48395660363](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48395660363) on commit 10da19c, conclusion success.
+
+- Linux (ubuntu-latest): 30 Rust tests, 11 vitest tests, 22 browser end-to-end tests, 5 native GUI tests (tauri-driver, Xvfb)
+- Windows (windows-latest runner): 30 Rust tests, 11 vitest tests, 5 native GUI tests (msedgedriver, WebView2); NSIS and MSI installers installed, started and uninstalled by the installer smoke test
+- Rust counts include Tauri mock-runtime tests; those are not GUI tests.
+- Windows was verified only on the GitHub runner (Windows Server, virtual hardware, administrator account). Not verified: physical Windows 10/11 PCs, a standard (non-administrator) user, display scaling of 125-200 %. See ecosystem/WINDOWS-MANUAL-TEST.md.
+- Builds are unsigned development builds.
+
+On the Windows runner, msedgedriver (WebDriver for WebView2) dropped one typed character in the CSV import path in every run ("openparts-nativ" instead of "openparts-native"). The native test now types again and, if that also fails, sets the value through the input event and says so in the log. Whether a person typing on a real keyboard is affected is not known; not reproduced on Linux.
+
 ## Licence
 
 Apache-2.0, see `LICENSE`.

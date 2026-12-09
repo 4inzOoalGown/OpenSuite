@@ -82,3 +82,14 @@ Results on the development container (Linux x86_64, 4 vCPU, Rust 1.97, Node 24, 
 - Policies set through MDM (not registry policies) are not shown separately.
 - `schtasks` output uses the OEM code page; non-ASCII task names may be shown with replacement characters.
 - macOS: shows a "not available" notice and no items.
+
+## CI verification
+
+Last verified run before this section was written: [48395453508](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48395453508) on commit 4ddb047, conclusion success.
+
+- Linux (ubuntu-latest): 24 Rust tests, 8 vitest tests, 11 browser end-to-end tests, 5 native GUI tests (tauri-driver, Xvfb)
+- Windows (windows-latest runner): 25 Rust tests, 8 vitest tests, 5 native GUI tests (msedgedriver, WebView2); NSIS and MSI installers installed, started and uninstalled by the installer smoke test
+- Rust counts include Tauri mock-runtime tests; those are not GUI tests.
+- Windows was verified only on the GitHub runner (Windows Server, virtual hardware, administrator account). Not verified: physical Windows 10/11 PCs, a standard (non-administrator) user, display scaling of 125-200 %. See ecosystem/WINDOWS-MANUAL-TEST.md.
+- Builds are unsigned development builds.
+

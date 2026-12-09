@@ -162,3 +162,14 @@ The virtio disks report `rotational 1` and no model; OpenDisk shows that as the 
 - `opendisk-dark-{1280,1920,2560,3440,3840}.png` (drive overview, German) and `opendisk-health-dark-{1280,1920,3840}.png` (health overview, German).
 
 Native GUI screenshots (Tauri + WebKitGTK, Xvfb), produced by `SHOTS=../docs/screenshots node e2e/native.e2e.mjs`: `opendisk-native-linux-webdriver.png`, `opendisk-native-linux-xvfb.png` (fixture), `opendisk-native-linux-system.png` and `opendisk-native-linux-health.png` (this VM's real virtio disks).
+
+## CI verification
+
+Last verified run before this section was written: [48395453461](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48395453461) on commit 4ddb047, conclusion success.
+
+- Linux (ubuntu-latest): 44 Rust tests, 17 vitest tests, 26 browser end-to-end tests, 5 native GUI tests (tauri-driver, Xvfb)
+- Windows (windows-latest runner): 42 Rust tests, 17 vitest tests, 2 native GUI tests (msedgedriver, WebView2); NSIS and MSI installers installed, started and uninstalled by the installer smoke test
+- Rust counts include Tauri mock-runtime tests; those are not GUI tests.
+- Windows was verified only on the GitHub runner (Windows Server, virtual hardware, administrator account). Not verified: physical Windows 10/11 PCs, a standard (non-administrator) user, display scaling of 125-200 %. See ecosystem/WINDOWS-MANUAL-TEST.md.
+- Builds are unsigned development builds.
+

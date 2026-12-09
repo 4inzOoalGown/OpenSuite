@@ -212,6 +212,16 @@ The browser test starts Vite on port 5196 with a dev-only bridge (`/__bridge/<cm
 
 `docs/screenshots/` (generated fixture data). Browser screenshots (Chromium) from `SHOTS=../docs/screenshots node e2e/ui.e2e.mjs`: carving view `openrecover-light-1280.png` (English), `openrecover-dark-{1280,1920,2560,3440,3840}.png` and `openrecover-settings-de.png` (German, dark); file system view `openrecover-fs-light-1280.png` (English, FAT32 partition) and `openrecover-fs-dark-{1280,1920,2560,3440,3840}.png` (German, NTFS partition). Native app screenshots from the native test: `openrecover-native-linux-webdriver.png` (now showing the file system view after a recovery) and `openrecover-native-linux-xvfb.png`.
 
+## CI verification
+
+Last verified run before this section was written: [48395454144](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48395454144) on commit 4ddb047, conclusion success.
+
+- Linux (ubuntu-latest): 44 Rust tests, 17 vitest tests, 21 browser end-to-end tests, 6 native GUI tests (tauri-driver, Xvfb)
+- Windows (windows-latest runner): 44 Rust tests, 17 vitest tests, 6 native GUI tests (msedgedriver, WebView2); NSIS and MSI installers installed, started and uninstalled by the installer smoke test
+- Rust counts include Tauri mock-runtime tests; those are not GUI tests.
+- Windows was verified only on the GitHub runner (Windows Server, virtual hardware, administrator account). Not verified: physical Windows 10/11 PCs, a standard (non-administrator) user, display scaling of 125-200 %. See ecosystem/WINDOWS-MANUAL-TEST.md.
+- Builds are unsigned development builds.
+
 ## Licence
 
 Apache-2.0, see `LICENSE`.

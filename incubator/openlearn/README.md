@@ -211,6 +211,16 @@ These include process start-up. Release builds were not measured.
 - In the browser test setup, "Save as" for exports is not available (desktop only).
 - The example set is small and written by an AI model; it is a demonstration, not study material.
 
+## CI verification
+
+Last verified run before this section was written: [48395453253](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48395453253) on commit 4ddb047, conclusion success.
+
+- Linux (ubuntu-latest): 24 Rust tests, 15 vitest tests, 17 browser end-to-end tests, 4 native GUI tests (tauri-driver, Xvfb)
+- Windows (windows-latest runner): 24 Rust tests, 15 vitest tests, 4 native GUI tests (msedgedriver, WebView2); NSIS and MSI installers installed, started and uninstalled by the installer smoke test
+- Rust counts include Tauri mock-runtime tests; those are not GUI tests.
+- Windows was verified only on the GitHub runner (Windows Server, virtual hardware, administrator account). Not verified: physical Windows 10/11 PCs, a standard (non-administrator) user, display scaling of 125-200 %. See ecosystem/WINDOWS-MANUAL-TEST.md.
+- Builds are unsigned development builds.
+
 ## Licence
 
 Apache-2.0, see `LICENSE`.

@@ -141,6 +141,16 @@ The browser test starts Vite on port 5208 with a dev-only bridge (`/__bridge/cal
 
 `docs/screenshots/`, all with synthetic games and paths. Browser screenshots (Chromium, from `SHOTS=<dir> node e2e/ui.e2e.mjs`): `openlauncher-light-1280.png` (library, English), `openlauncher-de-light-1280.png` (German, Swiss formats), `openlauncher-stores-light-1280.png` (store detection), `openlauncher-confirm-light-1280.png` (confirmation before the first launch), `openlauncher-dark-{1280,1920,2560,3440,3840}.png`. Native app screenshots from the native test on Linux: `openlauncher-native-linux-webdriver.png` and `openlauncher-native-linux-xvfb.png`.
 
+## CI verification
+
+Last verified run before this section was written: [48395453464](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48395453464) on commit 4ddb047, conclusion success.
+
+- Linux (ubuntu-latest): 32 Rust tests, 10 vitest tests, 15 browser end-to-end tests, 5 native GUI tests (tauri-driver, Xvfb)
+- Windows (windows-latest runner): 32 Rust tests, 10 vitest tests, 5 native GUI tests (msedgedriver, WebView2); NSIS and MSI installers installed, started and uninstalled by the installer smoke test
+- Rust counts include Tauri mock-runtime tests; those are not GUI tests.
+- Windows was verified only on the GitHub runner (Windows Server, virtual hardware, administrator account). Not verified: physical Windows 10/11 PCs, a standard (non-administrator) user, display scaling of 125-200 %. See ecosystem/WINDOWS-MANUAL-TEST.md.
+- Builds are unsigned development builds.
+
 ## Licence
 
 Apache-2.0, see `LICENSE`.

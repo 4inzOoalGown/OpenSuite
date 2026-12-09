@@ -197,6 +197,16 @@ The browser test starts Vite on port 5201 with a dev-only bridge (`/__bridge/<cm
 
 Browser screenshots (Chromium through the CLI bridge, debug build, small custom runs) in `docs/screenshots/`: `openbench-setup-light-1280.png`, `openbench-running-light-1280.png`, `openbench-results-light-1280.png`, `openbench-history-light-1280.png`, `openbench-compare-light-1280.png`, `openbench-system-light-1280.png` (English, light, 1280×720) and `openbench-dark-{1280,1920,2560,3440,3840}.png` (German, dark). Native app (WebKitGTK under Xvfb, 1280×800): `openbench-native-linux-webdriver.png`, `openbench-native-linux-xvfb.png`.
 
+## CI verification
+
+Last verified run before this section was written: [48395454279](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48395454279) on commit 4ddb047, conclusion success.
+
+- Linux (ubuntu-latest): 42 Rust tests, 13 vitest tests, 19 browser end-to-end tests, 5 native GUI tests (tauri-driver, Xvfb)
+- Windows (windows-latest runner): 41 Rust tests, 13 vitest tests, 5 native GUI tests (msedgedriver, WebView2); NSIS and MSI installers installed, started and uninstalled by the installer smoke test
+- Rust counts include Tauri mock-runtime tests; those are not GUI tests.
+- Windows was verified only on the GitHub runner (Windows Server, virtual hardware, administrator account). Not verified: physical Windows 10/11 PCs, a standard (non-administrator) user, display scaling of 125-200 %. See ecosystem/WINDOWS-MANUAL-TEST.md.
+- Builds are unsigned development builds.
+
 ## Licence
 
 Apache-2.0, see `LICENSE`.

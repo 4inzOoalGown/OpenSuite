@@ -155,6 +155,16 @@ These come from the native app on Linux (WebKitGTK, Xvfb):
 - `opencalc-native-linux-webdriver.png`: WebDriver screenshot.
 - `opencalc-native-linux-xvfb.png`: screen grab.
 
+## CI verification
+
+Last verified run before this section was written: [48395454180](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48395454180) on commit 4ddb047, conclusion success.
+
+- Linux (ubuntu-latest): 64 Rust tests, 16 vitest tests, 27 browser end-to-end tests, 6 native GUI tests (tauri-driver, Xvfb)
+- Windows (windows-latest runner): 64 Rust tests, 16 vitest tests, 6 native GUI tests (msedgedriver, WebView2); NSIS and MSI installers installed, started and uninstalled by the installer smoke test
+- Rust counts include Tauri mock-runtime tests; those are not GUI tests.
+- Windows was verified only on the GitHub runner (Windows Server, virtual hardware, administrator account). Not verified: physical Windows 10/11 PCs, a standard (non-administrator) user, display scaling of 125-200 %. See ecosystem/WINDOWS-MANUAL-TEST.md.
+- Builds are unsigned development builds.
+
 ## Licence
 
 Apache-2.0, see `LICENSE`. DejaVu fonts: see `crates/opencalc-core/fonts/LICENSE-DejaVu.txt`.

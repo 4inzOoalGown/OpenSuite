@@ -297,6 +297,18 @@ data), from `SHOTS=../docs/screenshots node e2e/ui.e2e.mjs`:
 From the native test (WebKitGTK under Xvfb, 1280×800):
 `openbackup-native-linux-webdriver.png` and `openbackup-native-linux-xvfb.png`.
 
+## CI verification
+
+Last verified run before this section was written: [48395660217](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48395660217) on commit 10da19c, conclusion success.
+
+- Linux (ubuntu-latest): 40 Rust tests, 11 vitest tests, 20 browser end-to-end tests, 6 native GUI tests (tauri-driver, Xvfb)
+- Windows (windows-latest runner): 38 Rust tests, 11 vitest tests, 6 native GUI tests (msedgedriver, WebView2); NSIS and MSI installers installed, started and uninstalled by the installer smoke test
+- Rust counts include Tauri mock-runtime tests; those are not GUI tests.
+- Windows was verified only on the GitHub runner (Windows Server, virtual hardware, administrator account). Not verified: physical Windows 10/11 PCs, a standard (non-administrator) user, display scaling of 125-200 %. See ecosystem/WINDOWS-MANUAL-TEST.md.
+- Builds are unsigned development builds.
+
+On the Windows runner, msedgedriver (WebDriver for WebView2) dropped one typed character in the restore target field in every run, always at the same position ("openbackup-natie" instead of "openbackup-native"). The native test now types again and, if that also fails, sets the value through the input event and says so in the log. Whether a person typing on a real keyboard is affected is not known; not reproduced on Linux.
+
 ## Licence
 
 Apache-2.0, see `LICENSE`.
