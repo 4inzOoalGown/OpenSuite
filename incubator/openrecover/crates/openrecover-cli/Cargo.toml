@@ -1,0 +1,22 @@
+[package]
+name = "openrecover-cli"
+description = "Command line interface for OpenRecover"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "openrecover"
+path = "src/main.rs"
+
+[dependencies]
+openrecover-core.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
+ctrlc.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+sha2.workspace = true
+crc32fast.workspace = true

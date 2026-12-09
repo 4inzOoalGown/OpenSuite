@@ -1,0 +1,173 @@
+use openrecover_core::output::{system_free, FreeSpace};
+use openrecover_core::service;
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use tauri::{AppHandle, Emitter, Manager, Runtime, State};
+
+pub struct Ctx {
+    pub data: PathBuf,
+    cancel: Arc<AtomicBool>,
+    busy: Arc<AtomicBool>,
+    free: Arc<FreeSpace>,
+}
+
+impl Ctx {
+    pub fn new(data: PathBuf) -> Ctx {
+        Ctx {
+            data,
+            cancel: Arc::new(AtomicBool::new(false)),
+            busy: Arc::new(AtomicBool::new(false)),
+            free: Arc::new(system_free),
+        }
+    }
+    pub fn with_free_space(mut self, bytes: u64) -> Ctx {
+        self.free = Arc::new(move |_: &std::path::Path| Ok(bytes));
+        self
+    }
+}
+
+fn call(ctx: &Ctx, cmd: &str, args: Value) -> Result<Value, String> {
+    service::dispatch(
+        &ctx.data,
+        cmd,
+        &args,
+        &AtomicBool::new(false),
+        &*ctx.free,
+        &mut |_| {},
+    )
+}
+
+#[tauri::command]
+fn defaults() -> Value {
+    service::defaults()
+}
+
+#[tauri::command]
+fn check_source(ctx: State<Ctx>, path: String) -> Result<Value, String> {
+    call(&ctx, "check_source", json!({ "path": path }))
+}
+
+#[tauri::command]
+fn check_output(ctx: State<Ctx>, path: String, source: Option<String>) -> Result<Value, String> {
+    call(
+        &ctx,
+        "check_output",
+        json!({ "path": path, "source": source }),
+    )
+}
+
+#[tauri::command]
+async fn recover<R: Runtime>(
+    app: AppHandle<R>,
+    ctx: State<'_, Ctx>,
+    source: String,
+    output: String,
+    kinds: Value,
+    caps: Option<Value>,
+) -> Result<Value, String> {
+    if ctx.busy.swap(true, Ordering::SeqCst) {
+        return Err("a recovery is already running".into());
+    }
+    ctx.cancel.store(false, Ordering::SeqCst);
+    let (data, cancel, busy, free) = (
+        ctx.data.clone(),
+        ctx.cancel.clone(),
+        ctx.busy.clone(),
+        ctx.free.clone(),
+    );
+    let args = json!({ "source": source, "output": output, "kinds": kinds, "caps": caps });
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        let r = service::dispatch(&data, "recover", &args, &cancel, &*free, &mut |p| {
+            let _ = app.emit("progress", p);
+        });
+        busy.store(false, Ordering::SeqCst);
+        r
+    })
+    .await;
+    ctx.busy.store(false, Ordering::SeqCst);
+    res.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn cancel(ctx: State<Ctx>) {
+    ctx.cancel.store(true, Ordering::SeqCst);
+}
+
+#[tauri::command]
+fn history(ctx: State<Ctx>) -> Result<Value, String> {
+    call(&ctx, "history", json!({}))
+}
+
+#[tauri::command]
+fn load_run(ctx: State<Ctx>, id: String) -> Result<Value, String> {
+    call(&ctx, "load_run", json!({ "id": id }))
+}
+
+#[tauri::command]
+async fn preview(ctx: State<'_, Ctx>, id: String, offset: u64) -> Result<Value, String> {
+    call(&ctx, "preview", json!({ "id": id, "offset": offset }))
+}
+
+#[tauri::command]
+async fn thumbnail(ctx: State<'_, Ctx>, id: String, offset: u64) -> Result<Value, String> {
+    call(&ctx, "thumbnail", json!({ "id": id, "offset": offset }))
+}
+
+#[tauri::command]
+async fn pick_image<R: Runtime>(app: AppHandle<R>) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    Ok(app
+        .dialog()
+        .file()
+        .add_filter(
+            "Disk image",
+            &["img", "dd", "raw", "bin", "iso", "dmg", "vhd"],
+        )
+        .add_filter("All files", &["*"])
+        .blocking_pick_file()
+        .and_then(|p| p.into_path().ok())
+        .map(|p| p.display().to_string()))
+}
+
+#[tauri::command]
+async fn pick_folder<R: Runtime>(app: AppHandle<R>) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    Ok(app
+        .dialog()
+        .file()
+        .blocking_pick_folder()
+        .and_then(|p| p.into_path().ok())
+        .map(|p| p.display().to_string()))
+}
+
+pub fn with_commands<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
+    b.invoke_handler(tauri::generate_handler![
+        defaults,
+        check_source,
+        check_output,
+        recover,
+        cancel,
+        history,
+        load_run,
+        preview,
+        thumbnail,
+        pick_image,
+        pick_folder
+    ])
+}
+
+pub fn run() {
+    with_commands(tauri::Builder::default())
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let data = std::env::var_os("OPENRECOVER_DATA")
+                .map(PathBuf::from)
+                .unwrap_or(app.path().app_local_data_dir()?);
+            app.manage(Ctx::new(data));
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running OpenRecover");
+}

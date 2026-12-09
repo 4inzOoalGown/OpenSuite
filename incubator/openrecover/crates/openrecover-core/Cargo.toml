@@ -1,0 +1,18 @@
+[package]
+name = "openrecover-core"
+description = "Read-only file carving from disk image files for OpenRecover"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+crc32fast.workspace = true
+memchr.workspace = true
+fs4.workspace = true
+base64.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -1,0 +1,35 @@
+[workspace]
+resolver = "2"
+members = ["crates/openrecover-core", "crates/openrecover-cli", "app/src-tauri"]
+default-members = ["crates/openrecover-core", "crates/openrecover-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+rust-version = "1.89"
+
+[workspace.dependencies]
+openrecover-core = { path = "crates/openrecover-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+crc32fast = "1"
+memchr = "2"
+fs4 = "0.13"
+base64 = "0.22"
+clap = { version = "4", features = ["derive", "env"] }
+anyhow = "1"
+ctrlc = "3"
+tempfile = "3"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[profile.dev.package.memchr]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3

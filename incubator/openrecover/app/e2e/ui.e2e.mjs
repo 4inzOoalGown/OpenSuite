@@ -1,0 +1,236 @@
+import { createServer } from 'vite';
+import { mkdtempSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { makeImage, makeSparse, sha256 } from './fixture.mjs';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const here = fileURLToPath(new URL('.', import.meta.url));
+const app = resolve(here, '..');
+const bin = process.env.OPENRECOVER_BIN ?? resolve(app, '../target/debug/openrecover' + (process.platform === 'win32' ? '.exe' : ''));
+if (!existsSync(bin)) throw new Error(`build the CLI first (cargo build), missing ${bin}`);
+const shots = process.env.SHOTS;
+if (shots) mkdirSync(shots, { recursive: true });
+
+const dir = mkdtempSync(join(tmpdir(), 'openrecover-e2e-'));
+const out = join(dir, 'out');
+mkdirSync(out);
+const data = join(dir, 'data');
+process.env.OPENRECOVER_BIN = bin;
+process.env.OPENRECOVER_BRIDGE_DATA = data;
+
+const server = await createServer({ root: app, configFile: join(app, 'vite.config.ts'), server: { port: 5196, strictPort: true }, logLevel: 'error' });
+await server.listen();
+
+let passed = 0;
+const failures = [];
+async function check(name, fn) {
+  try { await fn(); passed++; console.log(`ok   ${name}`); } catch (e) { failures.push(name); console.log(`FAIL ${name}\n     ${e.message.split('\n')[0]}`); }
+}
+const assert = (c, m) => { if (!c) throw new Error(m); };
+
+const browser = await chromium.launch();
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-GB' });
+const page = await ctx.newPage();
+const errors = [];
+page.on('pageerror', (e) => errors.push(String(e)));
+page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+
+const jpeg = Buffer.from(await page.evaluate(async () => {
+  const c = new OffscreenCanvas(80, 60);
+  const g = c.getContext('2d');
+  const grad = g.createLinearGradient(0, 0, 80, 60);
+  grad.addColorStop(0, '#2f6f5f'); grad.addColorStop(1, '#f0c040');
+  g.fillStyle = grad; g.fillRect(0, 0, 80, 60);
+  g.fillStyle = '#fff'; g.fillRect(20, 15, 40, 30);
+  return [...new Uint8Array(await (await c.convertToBlob({ type: 'image/jpeg', quality: 0.9 })).arrayBuffer())];
+}));
+const fx = makeImage(dir, jpeg);
+const imgStat = statSync(fx.path);
+const imgHash = sha256(readFileSync(fx.path));
+
+await page.goto('http://localhost:5196/');
+
+const field = (label) => page.locator(`.or-toolbar input[aria-label="${label}"]`);
+const rows = () => page.locator('.or-results tbody tr');
+const setPath = async (label, value) => { await field(label).fill(value); await field(label).blur(); };
+
+await check('start screen explains the safety model and Start is disabled', async () => {
+  await page.locator('.or-intro').waitFor();
+  const s = await page.locator('.or-safety').innerText();
+  assert(s.includes('only read') && s.includes('Make an image first') && s.includes('never overwritten'), s);
+  assert(await page.locator('button:has-text("Start")').isDisabled(), 'start disabled');
+  assert((await page.locator('.or-kinds input:checked').count()) === 7, 'all types checked');
+});
+
+await check('a raw device path is refused with a clear message', async () => {
+  await setPath('Image', '/dev/sda');
+  const m = await page.locator('.or-msg').innerText();
+  assert(m.includes('raw device') && m.includes('Make an image first with a separate tool'), m);
+  assert(await field('Image').getAttribute('aria-invalid') === 'true', 'field marked invalid');
+});
+
+await check('image and output folder are validated', async () => {
+  await setPath('Image', fx.path);
+  await setPath('Output', out);
+  await page.waitForFunction(() => !document.querySelector('.or-msg'));
+  const sb = await page.locator('.ou-statusbar').innerText();
+  assert(sb.includes(`Image: ${fx.path}`) && sb.includes('MiB') && sb.includes(`Output: ${out}`) && sb.includes('free'), sb);
+  assert(!(await page.locator('button:has-text("Start")').isDisabled()), 'start enabled');
+});
+
+let report;
+await check('recovery lists every embedded file with status, end and hash', async () => {
+  await page.click('button:has-text("Start")');
+  await page.locator('.ou-toast:has-text("Recovery finished")').waitFor({ timeout: 30000 });
+  assert(await rows().count() === fx.placed.length, `rows ${await rows().count()}`);
+  const runs = readdirSync(out);
+  assert(runs.length === 1 && runs[0].startsWith('recovered-'), runs.join());
+  report = JSON.parse(readFileSync(join(out, runs[0], 'manifest.json'), 'utf8'));
+  for (const p of fx.placed) {
+    const f = report.files.find((x) => x.offset === p.offset);
+    assert(f && f.type === p.type && f.status === p.status, `${p.type} at ${p.offset}: ${JSON.stringify(f)}`);
+    if (p.sha256) assert(f.sha256 === p.sha256 && f.length === p.length, `${p.type} hash/length`);
+    const disk = readFileSync(join(out, runs[0], f.file));
+    assert(sha256(disk) === f.sha256, `${f.file} on disk`);
+  }
+  const csv = readFileSync(join(out, runs[0], 'manifest.csv'), 'utf8').trim().split('\n');
+  assert(csv.length === fx.placed.length + 1 && csv[0].startsWith('offset,offset_hex,length,type,status,end,sha256'), csv[0]);
+  const first = await rows().first().innerText();
+  const jf = report.files[0];
+  assert(first.includes(`0x${jf.offset.toString(16).padStart(12, '0')}`) && first.includes('JPEG') && first.includes('Complete') && first.includes('End marker') && first.includes(jf.sha256.slice(0, 12)), first);
+  const sb = await page.locator('.ou-statusbar').innerText();
+  assert(sb.includes('8 found · 7 complete · 1 truncated') && sb.includes('Completed'), sb);
+  assert((await page.locator('.or-ptext').innerText()).includes('scanned in'), 'final progress text');
+  assert(!readdirSync(join(out, runs[0])).some((n) => n.endsWith('.part')), 'no .part');
+});
+
+await check('filters by type and status', async () => {
+  await page.selectOption('select[aria-label="Filter by type"]', 'png');
+  assert(await rows().count() === 2, `png rows ${await rows().count()}`);
+  await page.selectOption('select[aria-label="Filter by status"]', 'truncated');
+  assert(await rows().count() === 1, 'truncated png');
+  assert((await rows().first().innerText()).includes('Truncated'), 'status label');
+  await rows().first().click();
+  assert((await page.locator('.or-props').innerText()).includes('Truncated / unverified'), 'full status label in details');
+  await page.selectOption('select[aria-label="Filter by type"]', 'gif');
+  assert((await page.locator('.or-tablewrap .ou-empty').innerText()).includes('No files match'), 'empty filter');
+  await page.selectOption('select[aria-label="Filter by type"]', 'all');
+  await page.selectOption('select[aria-label="Filter by status"]', 'all');
+  assert(await rows().count() === 8, 'all rows back');
+});
+
+const pick = (type) => rows().filter({ hasText: type }).first().click();
+const thumbWidth = () => page.locator('.or-thumb img').evaluate((i) => (i.complete ? i.naturalWidth : -1));
+
+await check('details: hex preview from the image and thumbnails from the recovered files', async () => {
+  await pick('PNG');
+  await page.locator('.or-hex div').first().waitFor();
+  const hex = await page.locator('.or-hex').innerText();
+  assert(hex.includes('89 50 4e 47 0d 0a 1a 0a') && hex.includes('.PNG'), hex.slice(0, 120));
+  assert((await page.locator('.or-hex div').count()) === 32, `rows ${await page.locator('.or-hex div').count()}`);
+  await page.waitForFunction(() => document.querySelector('.or-thumb img')?.naturalWidth > 0);
+  assert(await thumbWidth() === 96, 'png thumbnail');
+  const props = await page.locator('.or-props').innerText();
+  assert(props.includes('End marker') && props.includes('.png'), props);
+  assert((await page.locator('.or-hash code').innerText()) === fx.placed[1].sha256, 'full hash');
+  await pick('JPEG');
+  await page.waitForFunction(() => document.querySelector('.or-thumb img')?.naturalWidth === 80);
+  await pick('GIF');
+  await page.waitForFunction(() => document.querySelector('.or-thumb img')?.naturalWidth === 48);
+  await pick('PDF');
+  await page.waitForFunction(() => document.querySelector('.or-hex')?.innerText.includes('%PDF-1.4'));
+  assert(await page.locator('.or-thumb').count() === 0, 'no thumbnail for pdf');
+  await rows().first().click();
+  await page.keyboard.press('ArrowDown');
+  assert((await page.locator('.or-results tr[aria-selected="true"]').innerText()).includes('PNG'), 'arrow key selection');
+});
+
+await check('a second run and the history of runs', async () => {
+  for (const k of ['JPEG', 'GIF', 'PDF', 'ZIP', 'BMP', 'WAV/RIFF']) await page.locator('.or-kinds label', { hasText: k }).locator('input').uncheck();
+  await page.click('button:has-text("Start")');
+  await page.locator('.ou-toast:has-text("Recovery finished")').nth(1).waitFor({ timeout: 30000 });
+  assert(await rows().count() === 2, `png only: ${await rows().count()}`);
+  assert(readdirSync(out).length === 2, 'second run folder');
+  const runs = page.locator('.or-run');
+  assert(await runs.count() === 2, 'two runs listed');
+  await runs.nth(1).click();
+  await page.waitForFunction(() => document.querySelectorAll('.or-results tbody tr').length === 8);
+  assert((await runs.nth(1).getAttribute('aria-current')) === 'page', 'selected run');
+  for (const k of ['JPEG', 'GIF', 'PDF', 'ZIP', 'BMP', 'WAV/RIFF']) await page.locator('.or-kinds label', { hasText: k }).locator('input').check();
+});
+
+await check('cancel stops a long scan and leaves no partial file', async () => {
+  const big = makeSparse(dir, 40 * 1024 ** 3);
+  await setPath('Image', big);
+  await page.click('button:has-text("Start")');
+  await page.locator('button:has-text("Cancel")').waitFor();
+  await page.waitForFunction(() => Number(document.querySelector('.or-bar')?.getAttribute('aria-valuenow')) >= 1, null, { timeout: 30000 });
+  assert(await page.locator('.or-intro .ou-spinner').count() === 1, 'scanning state shown');
+  assert(/MiB\/s|GiB\/s/.test(await page.locator('.or-ptext').innerText()), 'speed shown');
+  await page.click('button:has-text("Cancel")');
+  await page.locator('.ou-toast:has-text("Recovery cancelled")').waitFor({ timeout: 30000 });
+  assert((await page.locator('.ou-statusbar').innerText()).includes('Cancelled'), 'statusbar outcome');
+  const runs = readdirSync(out);
+  assert(runs.length === 3, runs.join());
+  for (const r of runs) assert(!readdirSync(join(out, r)).some((n) => n.endsWith('.part')), `.part in ${r}`);
+  assert((await page.locator('.or-run .ou-dot.ou-warn').count()) === 1, 'cancelled run marked');
+  await setPath('Image', fx.path);
+  await page.locator('.or-run').nth(2).click();
+  await page.waitForFunction(() => document.querySelectorAll('.or-results tbody tr').length === 8);
+  await pick('PNG');
+  await page.waitForFunction(() => document.querySelector('.or-thumb img')?.naturalWidth === 96);
+});
+
+await check('the image was not modified', async () => {
+  const s = statSync(fx.path);
+  assert(s.mtimeMs === imgStat.mtimeMs && s.size === imgStat.size, 'mtime/size');
+  assert(sha256(readFileSync(fx.path)) === imgHash, 'hash');
+});
+
+if (shots) {
+  await page.locator('.ou-toast').first().waitFor({ state: 'detached', timeout: 12000 }).catch(() => {});
+  await page.screenshot({ path: join(shots, 'openrecover-light-1280.png') });
+}
+
+await check('settings: German, dark theme and max sizes', async () => {
+  await page.click('button[aria-label="Settings"]');
+  await page.selectOption('dialog[open] select[aria-label="Language"]', 'de');
+  await page.selectOption('dialog[open] select[aria-label="Darstellung"]', 'dark');
+  await page.fill('dialog[open] input[aria-label="Höchstgrösse pro Typ JPEG"]', '2');
+  assert((await page.locator('dialog[open] input[aria-label="Höchstgrösse pro Typ ZIP"]').inputValue()) === '256', 'default cap shown');
+  if (shots) await page.screenshot({ path: join(shots, 'openrecover-settings-de.png') });
+  await page.keyboard.press('Escape');
+  assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'dark');
+  assert(await page.evaluate(() => JSON.parse(localStorage.getItem('openrecover.caps')).jpeg) === 2, 'cap stored');
+  assert((await page.locator('.or-optbar').innerText()).includes('Dateitypen'), 'German labels');
+  assert((await page.locator('.ou-statusbar').innerText()).includes('8 gefunden · 7 vollständig · 1 abgeschnitten'), 'German counts');
+  assert((await page.locator('.or-results thead').innerText()).includes('Ende erkannt durch'), 'German header');
+});
+
+for (const [w, h] of [[1280, 720], [1920, 1080], [2560, 1440], [3440, 1440], [3840, 2160]]) {
+  await check(`layout fits at ${w}x${h}`, async () => {
+    await page.setViewportSize({ width: w, height: h });
+    await page.waitForTimeout(200);
+    const m = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight, iw: innerWidth, ih: innerHeight }));
+    assert(m.sw <= m.iw && m.sh <= m.ih, `page overflows: ${JSON.stringify(m)}`);
+    for (const sel of ['.or-toolbar', '.or-optbar', '.ou-side .ou-panel-body', '.or-head', '.or-tablewrap', '.or-details .ou-panel-body', '.or-hex', '.or-props', '.ou-statusbar']) {
+      const o = await page.locator(sel).first().evaluate((e) => ({ s: e.scrollWidth, c: e.clientWidth }));
+      assert(o.s <= o.c, `${sel} overflows: ${JSON.stringify(o)}`);
+    }
+    const tb = await page.locator('.or-toolbar').evaluate((e) => e.getBoundingClientRect().height);
+    assert(tb < 48, `toolbar wraps: ${tb}`);
+    if (shots) await page.screenshot({ path: join(shots, `openrecover-dark-${w}.png`) });
+  });
+}
+
+await check('no console or page errors', async () => assert(errors.length === 0, errors.join('\n')));
+
+await browser.close();
+await server.close();
+if (!process.env.KEEP) rmSync(dir, { recursive: true, force: true });
+console.log(`\n${passed} passed, ${failures.length} failed`);
+process.exit(failures.length ? 1 : 0);

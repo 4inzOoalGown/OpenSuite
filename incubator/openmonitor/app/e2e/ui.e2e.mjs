@@ -227,7 +227,12 @@ await check('processes view: list, sorting, filter, virtual rows', async () => {
 
 await check('temperatures view: sensors with min/max/avg or a reason', async () => {
   await go('sensors');
-  const t = await page.locator('main').innerText();
+  const ready = (t) => /Minimum[\s\S]*Average[\s\S]*Maximum/.test(t) || t.includes('No temperature sensor is exposed');
+  let t = '';
+  for (let i = 0; i < 50 && !ready(t); i++) {
+    if (i) await page.waitForTimeout(100);
+    t = await page.locator('main').innerText();
+  }
   assert(/Minimum[\s\S]*Average[\s\S]*Maximum/.test(t) || t.includes('No temperature sensor is exposed'), t.slice(0, 300));
   await fits();
 });
