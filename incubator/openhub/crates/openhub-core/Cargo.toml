@@ -20,5 +20,8 @@ zip.workspace = true
 chrono.workspace = true
 ureq.workspace = true
 
+[features]
+fault-injection = []
+
 [dev-dependencies]
 tempfile.workspace = true

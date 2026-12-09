@@ -84,8 +84,12 @@ export function Confirm({ spec, cancelLabel, onClose }: { spec: ConfirmSpec | nu
   );
 }
 
-export function useSplitter(initial: number, min: number, max: number, side: 'before' | 'after') {
-  const [size, setSize] = useState(initial);
+export function useSplitter(initial: number, min: number, max: number, side: 'before' | 'after', storageKey?: string) {
+  const [size, setSize] = useState(() => {
+    const saved = storageKey ? Number(localStorage.getItem(storageKey)) : NaN;
+    return Number.isFinite(saved) && saved >= min && saved <= max ? saved : initial;
+  });
+  useEffect(() => { if (storageKey) localStorage.setItem(storageKey, String(size)); }, [size, storageKey]);
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     const start = e.clientX;

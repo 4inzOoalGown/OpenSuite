@@ -18,7 +18,7 @@
 ## What it does not protect against (yet)
 
 - **Compromise of the signing key.** With threshold 1, whoever holds the key can publish anything. Use threshold 2 with keys held by different people for real releases.
-- **Key rotation and revocation** need a manual re-initialisation of clients. There is no root-of-trust document yet.
+- **Key rotation and revocation** are local: `openhub trust add <file>`, `openhub trust remove <key_id>` and `openhub trust threshold <n>` (or Settings in the desktop app) change the trusted keys on one machine. There is no signed root document that reaches clients automatically; the plan is TUF via `tough` (ADR 0005).
 - **Code signing of the applications themselves** (Authenticode) is not checked by OpenHub. Windows SmartScreen and the user decide for installers.
 - **Malicious but correctly signed software.** Signatures prove origin, not safety.
 - The desktop application binary itself is not yet code-signed. This is **unverified** for production use.
@@ -42,7 +42,13 @@ Do this on an offline machine that is not used for anything else.
    ```
 7. Re-sign with a new `expires` before the old one passes, even if nothing changed.
 
-If a key is lost or exposed: stop publishing with it, generate a new key, publish the new public key through a separate channel, and tell users to re-run setup with the new key.
+If a key is lost or exposed: stop publishing with it, generate a new key, publish the new public key through a separate channel, and tell users to run `openhub trust add new.pub.json` and `openhub trust remove <old key_id>`.
+
+Planned rotation without a gap: add the new key on clients, sign catalogues with both keys for one expiry period, then remove the old key. A client refuses to remove a key when fewer keys than the threshold would remain.
+
+## Local data safety
+
+All changes to config, state, apps, downloads and staging run under an OS file lock (`openhub.lock`, owner in `lock-owner.json`). A second process gets a `busy` error naming the running operation; the OS releases the lock if the process dies. Each install, rollback and uninstall writes `pending.json` first; the next process that takes the lock clears staging, restores `.bak` folders, removes `.tmp` folders and reconciles the app named in the journal with `state.json`. `state.json` and `config.json` are replaced atomically.
 
 ## Reporting
 

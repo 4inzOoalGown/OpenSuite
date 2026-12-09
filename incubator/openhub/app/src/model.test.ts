@@ -11,7 +11,7 @@ const app = (over: Partial<AppView>): AppView => ({
   latest: rel('0.3.0'), installed: null, update: false, can_rollback: false, can_launch: false, releases: [rel('0.3.0')], ...over,
 });
 
-const installed = (version: string) => ({ version, channel: 'stable' as const, installed_at: '2026-12-01T00:00:00Z', entry: null, previous: [] });
+const installed = (version: string) => ({ version, channel: 'stable' as const, installed_at: '2026-12-01T00:00:00Z', entry: null, previous: [], artifacts: {} });
 
 describe('appState', () => {
   it('distinguishes all states', () => {

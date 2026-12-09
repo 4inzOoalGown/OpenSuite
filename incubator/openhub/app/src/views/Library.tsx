@@ -93,12 +93,13 @@ export function AppTable({ apps, selected, onSelect, busy, actions, emptyKind }:
   );
 }
 
-export function Details({ app, overview, busy, progress, actions }: {
+export function Details({ app, overview, busy, progress, actions, onCancel }: {
   app: AppView | null;
   overview: Overview;
   busy: string | null;
   progress: { done: number; total: number } | null;
   actions: Actions;
+  onCancel: () => void;
 }) {
   const t = useT();
   const [tab, setTab] = useState<'overview' | 'versions' | 'integrity'>('overview');
@@ -137,7 +138,10 @@ export function Details({ app, overview, busy, progress, actions }: {
             <div className="ou-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress ? Math.round((progress.done / Math.max(1, progress.total)) * 100) : undefined}>
               <span style={{ width: progress ? `${(progress.done / Math.max(1, progress.total)) * 100}%` : '100%' }} />
             </div>
-            <small>{progress ? `${formatSize(progress.done, t.locale)} / ${formatSize(progress.total, t.locale)}` : t('verifying', { name: app.name })}</small>
+            <div className="hub-progress-row">
+              <small>{progress ? `${formatSize(progress.done, t.locale)} / ${formatSize(progress.total, t.locale)}` : t('verifying', { name: app.name })}</small>
+              <button className="ou-btn ou-ghost hub-row-btn" onClick={onCancel}>{t('stop')}</button>
+            </div>
           </div>
         )}
       </div>
@@ -186,18 +190,45 @@ export function Details({ app, overview, busy, progress, actions }: {
             </tbody>
           </table>
         )}
-        {tab === 'integrity' && (
-          <>
-            <div className="ou-props">
-              <span className="ou-key">{t('artifact')}</span><div className="ou-val">{app.latest ? `${app.latest.kind?.toUpperCase()} · ${formatSize(app.latest.size, t.locale)} · ${overview.platform}` : '–'}</div>
-              <span className="ou-key">{t('sha256')}</span><div className="ou-val ou-mono" title={app.latest?.sha256 ?? ''}><span className="ou-trunc">{app.latest?.sha256 ?? '–'}</span></div>
-              <span className="ou-key">{t('signedBy')}</span><div className="ou-val ou-mono"><span className="ou-trunc">{overview.key_ids.join(', ')}</span></div>
-              <span className="ou-key">{t('sequence', { n: overview.sequence ?? '–' })}</span><div className="ou-val">{t('validUntil', { d: formatDate(overview.expires, t.locale) })}</div>
-            </div>
-            <div className="ou-inline-msg" style={{ margin: 12 }}><Icon name="shield" /><div>{t('verifyNote')}</div></div>
-          </>
-        )}
+        {tab === 'integrity' && <Integrity app={app} overview={overview} />}
       </div>
     </div>
+  );
+}
+
+export function Integrity({ app, overview }: { app: AppView; overview: Overview }) {
+  const t = useT();
+  const inst = app.installed;
+  const rec = inst ? inst.artifacts?.[inst.version] : undefined;
+  const avail = app.latest;
+  const listed = !!inst && app.releases.some((r) => r.version === inst.version);
+  const mono = (v: string | null | undefined) => <span className="ou-mono hub-hash">{v || '–'}</span>;
+  const rows: [string, React.ReactNode, React.ReactNode][] = [
+    [t('version'), inst?.version ?? '–', avail?.version ?? '–'],
+    [t('artifact'), rec ? rec.kind.toUpperCase() : '–', avail?.kind?.toUpperCase() ?? '–'],
+    [t('platform'), rec?.platform ?? '–', avail ? overview.platform : '–'],
+    [t('size'), rec ? formatSize(rec.size, t.locale) : '–', formatSize(avail?.size, t.locale)],
+    [t('checksum'), mono(rec?.sha256), mono(avail?.sha256)],
+    [t('signedBy'), mono(rec?.key_ids.join(', ')), mono(overview.signed_by.join(', '))],
+    [t('catSeq'), rec ? String(rec.sequence) : '–', overview.sequence !== null ? String(overview.sequence) : '–'],
+    [t('status2'),
+      !inst ? t('notInstalled') : rec ? `${t('verifiedOk')}${listed ? '' : ` · ${t('notInCatalog2')}`}` : t('noRecord'),
+      avail ? (overview.error ? t('catalogError') : t('verifiedOk')) : t('noBuild')],
+    [t('verifiedAt'), rec ? formatDate(rec.verified_at, t.locale, true) : '–', avail ? `${t('published')} ${formatDate(avail.published, t.locale)}` : '–'],
+  ];
+  return (
+    <>
+      <table className="ou-table ou-dense hub-integrity" aria-label={t('integrity')}>
+        <thead><tr><th /><th>{t('installed')}</th><th>{t('available')}</th></tr></thead>
+        <tbody>
+          {rows.map(([k, a, b]) => {
+            const differs = k !== t('verifiedAt') && inst && avail && typeof a === 'string' && typeof b === 'string' && a !== b && a !== '–' && b !== '–';
+            return <tr key={k} className={differs ? 'hub-diff' : undefined}><th scope="row">{k}</th><td>{a}</td><td>{b}</td></tr>;
+          })}
+        </tbody>
+      </table>
+      <p className="ou-muted hub-integrity-note">{t('validUntil', { d: formatDate(overview.expires, t.locale) })} · {t('threshold')}: {overview.threshold}</p>
+      <div className="ou-inline-msg" style={{ margin: 12 }}><Icon name="shield" /><div>{t('verifyNote')}</div></div>
+    </>
   );
 }

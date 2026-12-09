@@ -2431,6 +2431,8 @@ dependencies = [
  "serde_json",
  "tauri",
  "tauri-build",
+ "tempfile",
+ "zip",
 ]
 
 [[package]]

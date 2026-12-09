@@ -16,6 +16,10 @@ pub enum Error {
     NotFound(String),
     #[error("refused: {0}")]
     Refused(String),
+    #[error("busy: {0}")]
+    Busy(String),
+    #[error("cancelled")]
+    Cancelled,
     #[error("network: {0}")]
     Network(String),
     #[error("i/o: {0}")]

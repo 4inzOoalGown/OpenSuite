@@ -39,6 +39,11 @@ const en = {
   stage: 'Stage', phase: 'Phase', stack: 'Technology', repository: 'Repository', repoPlanned: 'not created yet', nameCheck: 'Name check', seed: 'Existing code', next: 'Next milestone',
   projects: '{n} projects', notInCatalog: 'not in the catalogue yet', inCatalog: 'in the catalogue',
   orphans: 'Installed but no longer in the catalogue: {list}',
+  stop: 'Stop', cancelled: 'Download stopped', checksum: 'Checksum', catSeq: 'Catalogue', status2: 'Verification', verifiedAt: 'Verified on',
+  verifiedOk: 'verified', notInCatalog2: 'no longer in the catalogue', noRecord: 'no record (installed before 0.2)', notInstalled: 'not installed', noBuild: 'no package for this system',
+  threshold: 'Required signatures', thresholdHint: 'How many different trusted keys must sign a catalogue.', keepInstallers: 'Kept installers per application',
+  keepHint: 'Older verified MSI and EXE files beyond this number are deleted.', addKey: 'Add key…', removeKey: 'Remove', keyAdded: 'Key {id} added', keyRemoved: 'Key {id} removed',
+  'confirm.removeKey.title': 'Remove key {id}?', 'confirm.removeKey.body': 'Catalogues signed only with this key are rejected from now on.', moreKey: 'Add another key', settingsSaved: 'Settings saved', scale: 'Interface size', scaleHint: 'Applies on top of the display scaling of the operating system.',
 } as const;
 
 export type Key = keyof typeof en;
@@ -82,6 +87,11 @@ const de: Record<Key, string> = {
   stage: 'Stand', phase: 'Phase', stack: 'Technik', repository: 'Repository', repoPlanned: 'noch nicht angelegt', nameCheck: 'Namensprüfung', seed: 'Vorhandener Code', next: 'Nächster Meilenstein',
   projects: '{n} Projekte', notInCatalog: 'noch nicht im Katalog', inCatalog: 'im Katalog',
   orphans: 'Installiert, aber nicht mehr im Katalog: {list}',
+  stop: 'Stoppen', cancelled: 'Download gestoppt', checksum: 'Prüfsumme', catSeq: 'Katalogstand', status2: 'Prüfung', verifiedAt: 'Geprüft am',
+  verifiedOk: 'geprüft', notInCatalog2: 'nicht mehr im Katalog', noRecord: 'keine Angaben (vor 0.2 installiert)', notInstalled: 'nicht installiert', noBuild: 'kein Paket für dieses System',
+  threshold: 'Benötigte Signaturen', thresholdHint: 'Wie viele verschiedene vertrauenswürdige Schlüssel einen Katalog signieren müssen.', keepInstallers: 'Behaltene Installer pro Programm',
+  keepHint: 'Ältere geprüfte MSI- und EXE-Dateien über dieser Anzahl werden gelöscht.', addKey: 'Schlüssel hinzufügen…', removeKey: 'Entfernen', keyAdded: 'Schlüssel {id} hinzugefügt', keyRemoved: 'Schlüssel {id} entfernt',
+  'confirm.removeKey.title': 'Schlüssel {id} entfernen?', 'confirm.removeKey.body': 'Kataloge, die nur mit diesem Schlüssel signiert sind, werden ab sofort abgelehnt.', moreKey: 'Weiteren Schlüssel hinzufügen', settingsSaved: 'Einstellungen gespeichert', scale: 'Grösse der Oberfläche', scaleHint: 'Gilt zusätzlich zur Anzeigeskalierung des Betriebssystems.',
 };
 
 export type Lang = 'de' | 'en';

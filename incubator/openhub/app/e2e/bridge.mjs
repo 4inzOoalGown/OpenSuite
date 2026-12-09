@@ -1,46 +1,33 @@
-import { execFile } from 'node:child_process';
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { spawn } from 'node:child_process';
 
 const BIN = process.env.OPENHUB_BIN;
 const ROOT = process.env.OPENHUB_BRIDGE_ROOT;
+const running = new Set();
 
-function cli(args) {
+export function handle(cmd, args) {
+  if (cmd === 'cancel') {
+    for (const c of running) c.stdin.write('cancel\n');
+    return Promise.resolve(null);
+  }
+  if (cmd === 'launch') return Promise.reject(new Error('Starting programs is only available in the desktop app'));
   return new Promise((resolve, reject) => {
-    execFile(BIN, ['--root', ROOT, ...args], { maxBuffer: 32 << 20 }, (err, stdout, stderr) => {
-      if (err) reject(new Error((stderr || err.message).replace(/^error: /, '').trim()));
-      else resolve(stdout);
+    const c = spawn(BIN, ['--root', ROOT, 'ipc', cmd, JSON.stringify(args ?? {})], { stdio: ['pipe', 'pipe', 'pipe'] });
+    running.add(c);
+    let out = '';
+    let err = '';
+    c.stdout.on('data', (d) => (out += d));
+    c.stderr.on('data', (d) => (err += d));
+    c.on('error', reject);
+    c.on('close', (code) => {
+      running.delete(c);
+      c.stdin.destroy();
+      try {
+        const r = JSON.parse(out);
+        if ('err' in r) reject(new Error(r.err));
+        else resolve(r.ok);
+      } catch {
+        reject(new Error(`openhub ipc exited with ${code}: ${err.trim()}`));
+      }
     });
   });
-}
-
-async function status() {
-  if (!existsSync(join(ROOT, 'config.json'))) return { state: 'setup', root: ROOT };
-  return { state: 'ready', root: ROOT, overview: JSON.parse(await cli(['overview'])) };
-}
-
-export async function handle(cmd, a) {
-  switch (cmd) {
-    case 'get_status': return status();
-    case 'setup': {
-      const f = join(mkdtempSync(join(tmpdir(), 'openhub-key-')), 'key.pub');
-      writeFileSync(f, a.publicKey);
-      await cli(['init', '--source', a.source, '--trust', f, '--channel', a.channel]);
-      return status();
-    }
-    case 'refresh': await cli(['refresh']); return status();
-    case 'install': {
-      const out = await cli(['install', a.id, '--yes', ...(a.version ? ['--version', a.version] : [])]);
-      const inst = /installed and verified: (.*)/.exec(out);
-      const setup = /verified installer saved to (.*)/.exec(out);
-      return inst ? inst[1].trim() : `installer:${setup?.[1].trim() ?? ''}`;
-    }
-    case 'rollback': return (/now runs (.*)/.exec(await cli(['rollback', a.id, '--yes']))?.[1] ?? '').trim();
-    case 'uninstall': await cli(['uninstall', a.id, '--yes']); return null;
-    case 'launch': throw new Error('Starting programs is only available in the desktop app');
-    case 'history': return JSON.parse(await cli(['history', '--json']));
-    case 'set_channel': await cli(['channel', a.channel]); return status();
-    default: throw new Error(`unknown command ${cmd}`);
-  }
 }

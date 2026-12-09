@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, type Channel, type HistoryEntry, type Overview } from '../api';
+import { api, type Channel, type HistoryEntry, type Overview, type SetupArgs, type Settings as HubSettings } from '../api';
 import { useT, type Key, type Lang } from '../i18n';
 import { formatDate } from '../model';
 import { Icon } from '../ui';
@@ -31,16 +31,20 @@ export function History({ names, stamp }: { names: Record<string, string>; stamp
   );
 }
 
-export function Settings({ overview, root, lang, setLang, theme, setTheme, setChannel }: {
+export function Settings({ overview, root, lang, setLang, theme, setTheme, scale, setScale, configure, removeKey }: {
   overview: Overview;
   root: string;
   lang: Lang;
   setLang: (l: Lang) => void;
   theme: string;
   setTheme: (t: string) => void;
-  setChannel: (c: Channel) => void;
+  scale: number;
+  setScale: (n: number) => void;
+  configure: (s: HubSettings) => void;
+  removeKey: (id: string) => void;
 }) {
   const t = useT();
+  const nKeys = overview.key_ids.length;
   return (
     <div className="ou-settings" style={{ padding: '4px 24px 24px' }}>
       <section>
@@ -53,15 +57,41 @@ export function Settings({ overview, root, lang, setLang, theme, setTheme, setCh
           <select className="ou-select" value={theme} onChange={(e) => setTheme(e.target.value)} aria-label={t('theme')}>
             <option value="system">{t('theme.system')}</option><option value="light">{t('theme.light')}</option><option value="dark">{t('theme.dark')}</option>
           </select></div>
+        <div className="ou-setting"><div>{t('scale')}<p>{t('scaleHint')}</p></div>
+          <select className="ou-select" value={scale} onChange={(e) => setScale(Number(e.target.value))} aria-label={t('scale')}>
+            {[90, 100, 110, 125, 150, 175, 200].map((n) => <option key={n} value={n}>{n} %</option>)}
+          </select></div>
       </section>
       <section>
         <h3>{t('updates')}</h3>
         <div className="ou-setting"><div>{t('channel')}<p>{t('channelHint')}</p></div>
-          <select className="ou-select" value={overview.channel} onChange={(e) => setChannel(e.target.value as Channel)} aria-label={t('channel')}>
+          <select className="ou-select" value={overview.channel} onChange={(e) => configure({ channel: e.target.value as Channel })} aria-label={t('channel')}>
             <option value="stable">{t('stable')}</option><option value="experimental">{t('experimental')}</option>
           </select></div>
         <div className="ou-setting"><div>{t('sources')}<p>{t('sourcesHint')}</p></div><div className="ou-mono" style={{ textAlign: 'right' }}>{overview.sources.map((s) => <div key={s}>{s}</div>)}</div></div>
-        <div className="ou-setting"><div>{t('trusted')}</div><div className="ou-mono">{overview.key_ids.join(', ')}</div></div>
+        <div className="ou-setting"><div>{t('keepInstallers')}<p>{t('keepHint')}</p></div>
+          <input className="ou-input ou-num" type="number" min={1} max={50} style={{ width: 80 }} defaultValue={overview.keep_installers} key={overview.keep_installers} aria-label={t('keepInstallers')}
+            onBlur={(e) => { const n = Number(e.target.value); if (n !== overview.keep_installers) configure({ keep_installers: n }); }} /></div>
+      </section>
+      <section>
+        <h3>{t('trusted')}</h3>
+        <table className="ou-table ou-dense hub-keys">
+          <tbody>
+            {overview.key_ids.map((k) => (
+              <tr key={k}>
+                <td className="ou-mono">{k}</td>
+                <td>{overview.signed_by.includes(k) && <span className="ou-badge ou-ok">{t('verifiedOk')}</span>}</td>
+                <td style={{ textAlign: 'right' }}><button className="ou-btn ou-ghost hub-row-btn" disabled={nKeys <= overview.threshold} onClick={() => removeKey(k)}>{t('removeKey')}</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="ou-setting"><div>{t('threshold')}<p>{t('thresholdHint')}</p></div>
+          <select className="ou-select" value={overview.threshold} onChange={(e) => configure({ threshold: Number(e.target.value) })} aria-label={t('threshold')}>
+            {Array.from({ length: nKeys }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n} / {nKeys}</option>)}
+          </select></div>
+        <div className="ou-setting"><div />
+          <label className="ou-btn">{t('addKey')}<input type="file" accept=".json,.pub" hidden onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) configure({ add_key: await f.text() }); }} /></label></div>
       </section>
       <section>
         <h3>{t('platform')}</h3>
@@ -72,29 +102,45 @@ export function Settings({ overview, root, lang, setLang, theme, setTheme, setCh
   );
 }
 
-export function Setup({ root, onDone }: { root: string; onDone: (source: string, key: string, channel: Channel) => Promise<void> }) {
+export function Setup({ root, onDone }: { root: string; onDone: (a: SetupArgs) => Promise<void> }) {
   const t = useT();
   const [source, setSource] = useState('');
-  const [key, setKey] = useState('');
+  const [keys, setKeys] = useState<string[]>(['']);
+  const [threshold, setThreshold] = useState(1);
   const [channel, setChannel] = useState<Channel>('stable');
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const filled = keys.map((k) => k.trim()).filter(Boolean);
+  const setKey = (i: number, v: string) => setKeys((l) => l.map((x, j) => (j === i ? v : x)));
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setErr(null);
-    try { await onDone(source.trim(), key.trim(), channel); } catch (x) { setErr(String((x as Error).message ?? x)); } finally { setBusy(false); }
+    try { await onDone({ source: source.trim(), keys: filled, threshold: Math.min(threshold, Math.max(1, filled.length)), channel }); }
+    catch (x) { setErr(String((x as Error).message ?? x)); } finally { setBusy(false); }
   };
   return (
     <form className="hub-setup" onSubmit={submit}>
       <h2><Icon name="shield" /> {t('setupTitle')}</h2>
       <p className="ou-muted">{t('setupLead')}</p>
       <div className="ou-field"><label htmlFor="s-src">{t('source')}</label><input id="s-src" className="ou-input" value={source} onChange={(e) => setSource(e.target.value)} required placeholder="https://github.com/…/catalog.json" /></div>
-      <div className="ou-field">
-        <label htmlFor="s-key">{t('publicKey')}</label>
-        <textarea id="s-key" className="ou-textarea ou-mono" rows={5} value={key} onChange={(e) => setKey(e.target.value)} required placeholder='{"key_id": "…", "public_key": "…"}' />
-        <label className="ou-btn" style={{ justifySelf: 'start' }}>{t('loadFile')}<input type="file" accept=".json,.pub" hidden onChange={async (e) => { const f = e.target.files?.[0]; if (f) setKey(await f.text()); }} /></label>
-      </div>
+      {keys.map((k, i) => (
+        <div className="ou-field" key={i}>
+          <label htmlFor={`s-key-${i}`}>{t('publicKey')}{keys.length > 1 ? ` ${i + 1}` : ''}</label>
+          <textarea id={`s-key-${i}`} className="ou-textarea ou-mono" rows={4} value={k} onChange={(e) => setKey(i, e.target.value)} required={i === 0} placeholder='{"key_id": "…", "public_key": "…"}' />
+          <div style={{ display: 'flex', gap: 8 }}>
+            <label className="ou-btn">{t('loadFile')}<input type="file" accept=".json,.pub" hidden onChange={async (e) => { const f = e.target.files?.[0]; if (f) setKey(i, await f.text()); }} /></label>
+            {i > 0 && <button type="button" className="ou-btn ou-ghost" onClick={() => setKeys((l) => l.filter((_, j) => j !== i))}>{t('removeKey')}</button>}
+          </div>
+        </div>
+      ))}
+      <div><button type="button" className="ou-btn ou-ghost" onClick={() => setKeys((l) => [...l, ''])}>{t('moreKey')}</button></div>
+      {filled.length > 1 && (
+        <div className="ou-field"><label htmlFor="s-th">{t('threshold')}</label>
+          <select id="s-th" className="ou-select" value={Math.min(threshold, filled.length)} onChange={(e) => setThreshold(Number(e.target.value))}>
+            {filled.map((_, i) => <option key={i} value={i + 1}>{i + 1} / {filled.length}</option>)}
+          </select></div>
+      )}
       <div className="ou-field"><label htmlFor="s-ch">{t('channel')}</label><select id="s-ch" className="ou-select" value={channel} onChange={(e) => setChannel(e.target.value as Channel)}><option value="stable">{t('stable')}</option><option value="experimental">{t('experimental')}</option></select></div>
       {err && <div className="ou-inline-msg ou-error"><Icon name="alert" /><div>{err}</div></div>}
       <div><button className="ou-btn ou-primary" disabled={busy}>{busy && <span className="ou-spinner" />}{t('save')}</button></div>

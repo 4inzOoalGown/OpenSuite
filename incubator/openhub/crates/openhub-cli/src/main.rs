@@ -1,16 +1,31 @@
 use anyhow::{bail, Context, Result};
 use chrono::Utc;
 use clap::{Parser, Subcommand};
-use openhub_core::catalog::{decode_public, decode_secret, encode_public, encode_secret, generate_key};
+use openhub_core::catalog::{
+    decode_public, decode_secret, encode_public, encode_secret, generate_key,
+};
 use openhub_core::digest::sha256_hex;
-use openhub_core::{Catalog, Channel, Config, Hub, Outcome, SignedCatalog, TrustedKey, VerifyPolicy};
+use openhub_core::service::{self, Settings};
+use openhub_core::{
+    Catalog, Channel, Config, Hub, Outcome, SignedCatalog, TrustedKey, Verified, VerifyPolicy,
+};
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 
 #[derive(Parser)]
-#[command(name = "openhub", version, about = "Install, update and remove Open ecosystem applications from a signed catalogue")]
+#[command(
+    name = "openhub",
+    version,
+    about = "Install, update and remove Open ecosystem applications from a signed catalogue"
+)]
 struct Cli {
-    #[arg(long, env = "OPENHUB_HOME", default_value = "openhub-data", global = true)]
+    #[arg(
+        long,
+        env = "OPENHUB_HOME",
+        default_value = "openhub-data",
+        global = true
+    )]
     root: PathBuf,
     #[command(subcommand)]
     cmd: Cmd,
@@ -51,9 +66,7 @@ enum Cmd {
         trust: Vec<PathBuf>,
     },
     #[command(about = "Print the size and SHA-256 of a file")]
-    Hash {
-        file: PathBuf,
-    },
+    Hash { file: PathBuf },
     #[command(about = "Download and verify the catalogue")]
     Refresh,
     #[command(about = "List applications in the catalogue")]
@@ -62,9 +75,7 @@ enum Cmd {
         json: bool,
     },
     #[command(about = "Show details of one application")]
-    Info {
-        id: String,
-    },
+    Info { id: String },
     #[command(about = "Download, verify and install an application")]
     Install {
         id: String,
@@ -104,15 +115,41 @@ enum Cmd {
         json: bool,
     },
     #[command(about = "Start an installed application")]
-    Launch {
-        id: String,
-    },
+    Launch { id: String },
     #[command(about = "Show or set the release channel")]
-    Channel {
-        channel: Option<String>,
-    },
+    Channel { channel: Option<String> },
     #[command(about = "Print the full state as JSON")]
     Overview,
+    #[command(about = "List, add or remove trusted signing keys and set the threshold")]
+    Trust {
+        #[command(subcommand)]
+        action: Option<TrustCmd>,
+    },
+    #[command(about = "Show or change settings")]
+    Config {
+        #[arg(long)]
+        keep_installers: Option<usize>,
+    },
+    #[command(hide = true)]
+    Ipc {
+        cmd: String,
+        #[arg(default_value = "{}")]
+        args: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum TrustCmd {
+    #[command(about = "Trust another public key file")]
+    Add { file: PathBuf },
+    #[command(about = "Stop trusting a key by its id")]
+    Remove {
+        key_id: String,
+        #[arg(long, short)]
+        yes: bool,
+    },
+    #[command(about = "Signatures from distinct trusted keys required per catalogue")]
+    Threshold { n: usize },
 }
 
 fn main() {
@@ -123,8 +160,10 @@ fn main() {
 }
 
 fn read_trusted(p: &Path) -> Result<TrustedKey> {
-    let t: TrustedKey = serde_json::from_slice(&std::fs::read(p).with_context(|| format!("reading {}", p.display()))?)
-        .with_context(|| format!("{} is not a public key file", p.display()))?;
+    let t: TrustedKey = serde_json::from_slice(
+        &std::fs::read(p).with_context(|| format!("reading {}", p.display()))?,
+    )
+    .with_context(|| format!("{} is not a public key file", p.display()))?;
     decode_public(&t)?;
     Ok(t)
 }
@@ -146,7 +185,7 @@ fn confirm(question: &str, yes: bool) -> Result<()> {
     Ok(())
 }
 
-fn catalog(hub: &mut Hub) -> Result<(Catalog, openhub_core::Source)> {
+fn catalog(hub: &mut Hub) -> Result<Verified> {
     match hub.catalog(Utc::now()) {
         Ok(c) => Ok(c),
         Err(openhub_core::Error::NotFound(_)) | Err(openhub_core::Error::Expired(_)) => {
@@ -164,7 +203,11 @@ fn progress_bar() -> impl FnMut(u64, u64) {
         let pct = (done * 100).checked_div(total).unwrap_or(100);
         if tty && pct != last {
             last = pct;
-            eprint!("\r  {pct:>3} %  {:.1} / {:.1} MB", done as f64 / 1e6, total as f64 / 1e6);
+            eprint!(
+                "\r  {pct:>3} %  {:.1} / {:.1} MB",
+                done as f64 / 1e6,
+                total as f64 / 1e6
+            );
             if done == total {
                 eprintln!();
             }
@@ -173,19 +216,27 @@ fn progress_bar() -> impl FnMut(u64, u64) {
 }
 
 fn install(hub: &mut Hub, id: &str, version: Option<&str>, yes: bool) -> Result<()> {
-    let (cat, src) = catalog(hub)?;
-    let v = version.map(semver::Version::parse).transpose().context("version is not semver")?;
-    let plan = hub.plan(&cat, id, v.as_ref())?;
+    let verified = catalog(hub)?;
+    let v = version
+        .map(semver::Version::parse)
+        .transpose()
+        .context("version is not semver")?;
+    let plan = hub.plan(&verified.catalog, id, v.as_ref())?;
     let what = match (&plan.from, plan.action) {
         (Some(f), a) => format!("{:?} {} {f} -> {}", a, plan.app.name, plan.release.version),
         (None, a) => format!("{:?} {} {}", a, plan.app.name, plan.release.version),
     };
-    println!("{what} ({:.1} MB, {}, sha256 {})", plan.artifact.size as f64 / 1e6, plan.artifact.platform, &plan.artifact.sha256[..16]);
+    println!(
+        "{what} ({:.1} MB, {}, sha256 {})",
+        plan.artifact.size as f64 / 1e6,
+        plan.artifact.platform,
+        &plan.artifact.sha256[..16]
+    );
     if !plan.release.notes.is_empty() {
         println!("  {}", plan.release.notes);
     }
     confirm("Proceed?", yes)?;
-    match hub.execute(&plan, &src, progress_bar())? {
+    match hub.execute(&plan, &verified, &AtomicBool::new(false), progress_bar())? {
         Outcome::Installed { path } => println!("installed and verified: {}", path.display()),
         Outcome::InstallerReady { path } => println!(
             "verified installer saved to {}\nOpenHub does not run installers by itself; start it yourself if you want to continue.",
@@ -205,43 +256,113 @@ fn run(cli: Cli) -> Result<()> {
             write_private(&secret, encode_secret(&key).as_bytes())?;
             let pubk = encode_public(&key.verifying_key());
             std::fs::write(&public, serde_json::to_vec_pretty(&pubk)?)?;
-            println!("key id {}\nsecret key: {} (keep offline)\npublic key: {}", pubk.key_id, secret.display(), public.display());
+            println!(
+                "key id {}\nsecret key: {} (keep offline)\npublic key: {}",
+                pubk.key_id,
+                secret.display(),
+                public.display()
+            );
         }
         Cmd::Sign { key, catalog, out } => {
             let k = decode_secret(&std::fs::read_to_string(&key)?)?;
-            let cat: Catalog = serde_json::from_slice(&std::fs::read(&catalog)?).context("catalogue JSON")?;
+            let cat: Catalog =
+                serde_json::from_slice(&std::fs::read(&catalog)?).context("catalogue JSON")?;
             let signed = cat.sign(&[&k])?;
             std::fs::write(&out, serde_json::to_vec_pretty(&signed)?)?;
-            println!("signed {} apps, sequence {}, expires {}", cat.apps.len(), cat.sequence, cat.expires);
+            println!(
+                "signed {} apps, sequence {}, expires {}",
+                cat.apps.len(),
+                cat.sequence,
+                cat.expires
+            );
         }
         Cmd::Verify { signed, trust } => {
-            let trusted = trust.iter().map(|p| read_trusted(p)).collect::<Result<Vec<_>>>()?;
+            let trusted = trust
+                .iter()
+                .map(|p| read_trusted(p))
+                .collect::<Result<Vec<_>>>()?;
             let s: SignedCatalog = serde_json::from_slice(&std::fs::read(&signed)?)?;
-            let cat = s.verify(&VerifyPolicy { trusted: &trusted, threshold: 1, now: Utc::now(), min_sequence: 0 })?;
-            println!("valid: sequence {}, {} apps, expires {}", cat.sequence, cat.apps.len(), cat.expires);
+            let cat = s.verify(&VerifyPolicy {
+                trusted: &trusted,
+                threshold: 1,
+                now: Utc::now(),
+                min_sequence: 0,
+            })?;
+            println!(
+                "valid: sequence {}, {} apps, expires {}",
+                cat.sequence,
+                cat.apps.len(),
+                cat.expires
+            );
         }
         Cmd::Hash { file } => {
             let data = std::fs::read(&file)?;
-            println!("{}  {} bytes  {}", sha256_hex(&data), data.len(), file.display());
+            println!(
+                "{}  {} bytes  {}",
+                sha256_hex(&data),
+                data.len(),
+                file.display()
+            );
         }
-        Cmd::Init { source, trust, channel, threshold } => {
-            let trusted_keys = trust.iter().map(|p| read_trusted(p)).collect::<Result<Vec<_>>>()?;
+        Cmd::Init {
+            source,
+            trust,
+            channel,
+            threshold,
+        } => {
+            let trusted_keys = trust
+                .iter()
+                .map(|p| read_trusted(p))
+                .collect::<Result<Vec<_>>>()?;
             let channel: Channel = channel.parse()?;
             let hub = Hub::init(
                 &cli.root,
-                Config { sources: source, trusted_keys, threshold, channel, platform: openhub_core::current_platform() },
+                Config::new(source, trusted_keys, threshold, channel),
             )?;
-            println!("initialised {} for {}", hub.root().display(), hub.config.platform);
+            println!(
+                "initialised {} for {}",
+                hub.root().display(),
+                hub.config.platform
+            );
+        }
+        Cmd::Ipc { cmd, args } => {
+            let args: serde_json::Value =
+                serde_json::from_str(&args).context("ipc arguments must be JSON")?;
+            static CANCEL: AtomicBool = AtomicBool::new(false);
+            std::thread::spawn(|| {
+                for line in std::io::stdin().lines().map_while(|l| l.ok()) {
+                    if line.trim() == "cancel" {
+                        CANCEL.store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
+                }
+            });
+            let cancel = &CANCEL;
+            let mut progress = |id: &str, done: u64, total: u64| {
+                eprintln!(
+                    "{}",
+                    serde_json::json!({ "id": id, "done": done, "total": total })
+                );
+            };
+            let out = match service::dispatch(&cli.root, &cmd, &args, cancel, &mut progress) {
+                Ok(v) => serde_json::json!({ "ok": v }),
+                Err(e) => serde_json::json!({ "err": e.to_string() }),
+            };
+            println!("{out}");
         }
         cmd => {
             let mut hub = Hub::open(&cli.root)?;
             match cmd {
                 Cmd::Refresh => {
                     let cat = hub.refresh(Utc::now())?;
-                    println!("catalogue verified: sequence {}, {} apps, expires {}", cat.sequence, cat.apps.len(), cat.expires);
+                    println!(
+                        "catalogue verified: sequence {}, {} apps, expires {}",
+                        cat.sequence,
+                        cat.apps.len(),
+                        cat.expires
+                    );
                 }
                 Cmd::List { json } => {
-                    let (cat, _) = catalog(&mut hub)?;
+                    let cat = catalog(&mut hub)?.catalog;
                     let rows: Vec<_> = cat
                         .apps
                         .iter()
@@ -254,27 +375,52 @@ fn run(cli: Cli) -> Result<()> {
                     if json {
                         println!("{}", serde_json::to_string_pretty(&rows)?);
                     } else {
-                        println!("{:<16} {:<22} {:<14} {:<10} INSTALLED", "ID", "NAME", "CATEGORY", "LATEST");
+                        println!(
+                            "{:<16} {:<22} {:<14} {:<10} INSTALLED",
+                            "ID", "NAME", "CATEGORY", "LATEST"
+                        );
                         for r in rows {
                             let s = |k: &str| r[k].as_str().unwrap_or("-").to_string();
-                            println!("{:<16} {:<22} {:<14} {:<10} {}", s("id"), s("name"), s("category"), s("latest"), s("installed"));
+                            println!(
+                                "{:<16} {:<22} {:<14} {:<10} {}",
+                                s("id"),
+                                s("name"),
+                                s("category"),
+                                s("latest"),
+                                s("installed")
+                            );
                         }
                     }
                 }
                 Cmd::Info { id } => {
-                    let (cat, _) = catalog(&mut hub)?;
-                    let app = cat.app(&id).with_context(|| format!("{id} is not in the catalogue"))?;
-                    println!("{} ({})\n{}\ncategory {}  licence {}  {}", app.name, app.id, app.summary, app.category, app.license, app.homepage);
+                    let cat = catalog(&mut hub)?.catalog;
+                    let app = cat
+                        .app(&id)
+                        .with_context(|| format!("{id} is not in the catalogue"))?;
+                    println!(
+                        "{} ({})\n{}\ncategory {}  licence {}  {}",
+                        app.name, app.id, app.summary, app.category, app.license, app.homepage
+                    );
                     let mut rel: Vec<_> = app.releases.iter().collect();
                     rel.sort_by(|a, b| b.version.cmp(&a.version));
                     for r in rel {
-                        let plats: Vec<_> = r.artifacts.iter().map(|a| a.platform.as_str()).collect();
-                        println!("  {:<10} {:<13} {}  [{}]  {}", r.version, format!("{:?}", r.channel).to_lowercase(), r.published.date_naive(), plats.join(", "), r.notes);
+                        let plats: Vec<_> =
+                            r.artifacts.iter().map(|a| a.platform.as_str()).collect();
+                        println!(
+                            "  {:<10} {:<13} {}  [{}]  {}",
+                            r.version,
+                            format!("{:?}", r.channel).to_lowercase(),
+                            r.published.date_naive(),
+                            plats.join(", "),
+                            r.notes
+                        );
                     }
                 }
-                Cmd::Install { id, version, yes } => install(&mut hub, &id, version.as_deref(), yes)?,
+                Cmd::Install { id, version, yes } => {
+                    install(&mut hub, &id, version.as_deref(), yes)?
+                }
                 Cmd::Updates { json } => {
-                    let (cat, _) = catalog(&mut hub)?;
+                    let cat = catalog(&mut hub)?.catalog;
                     let ups = hub.updates(&cat);
                     if json {
                         println!("{}", serde_json::to_string_pretty(&ups)?);
@@ -287,7 +433,7 @@ fn run(cli: Cli) -> Result<()> {
                     }
                 }
                 Cmd::Update { id, all, yes } => {
-                    let (cat, _) = catalog(&mut hub)?;
+                    let cat = catalog(&mut hub)?.catalog;
                     let ids: Vec<String> = match (id, all) {
                         (Some(i), false) => vec![i],
                         (None, true) => hub.updates(&cat).into_iter().map(|u| u.id).collect(),
@@ -306,7 +452,13 @@ fn run(cli: Cli) -> Result<()> {
                     println!("{id} now runs {v}");
                 }
                 Cmd::Uninstall { id, yes } => {
-                    confirm(&format!("Remove {id} and all kept versions from {}?", hub.root().display()), yes)?;
+                    confirm(
+                        &format!(
+                            "Remove {id} and all kept versions from {}?",
+                            hub.root().display()
+                        ),
+                        yes,
+                    )?;
                     hub.uninstall(&id)?;
                     println!("{id} removed");
                 }
@@ -318,24 +470,90 @@ fn run(cli: Cli) -> Result<()> {
                         for e in h {
                             let v = e.version.map(|v| v.to_string()).unwrap_or_default();
                             let f = e.from.map(|v| format!(" (from {v})")).unwrap_or_default();
-                            println!("{}  {:<10} {:<14} {:<8}{}  {}{}", e.at.format("%Y-%m-%d %H:%M"), e.action, e.app, v, f, if e.ok { "ok" } else { "FAILED " }, e.detail);
+                            println!(
+                                "{}  {:<10} {:<14} {:<8}{}  {}{}",
+                                e.at.format("%Y-%m-%d %H:%M"),
+                                e.action,
+                                e.app,
+                                v,
+                                f,
+                                if e.ok { "ok" } else { "FAILED " },
+                                e.detail
+                            );
                         }
                     }
                 }
                 Cmd::Launch { id } => {
                     let p = hub.entry_path(&id)?;
-                    std::process::Command::new(&p).current_dir(p.parent().unwrap_or(Path::new("."))).spawn()?;
+                    std::process::Command::new(&p)
+                        .current_dir(p.parent().unwrap_or(Path::new(".")))
+                        .spawn()?;
                     println!("started {}", p.display());
                 }
                 Cmd::Channel { channel } => {
                     if let Some(c) = channel {
-                        hub.config.channel = c.parse()?;
-                        std::fs::write(hub.root().join("config.json"), serde_json::to_vec_pretty(&hub.config)?)?;
+                        service::configure(
+                            &cli.root,
+                            Settings {
+                                channel: Some(c.parse()?),
+                                ..Default::default()
+                            },
+                        )?;
+                        hub.reload()?;
                     }
                     println!("{}", format!("{:?}", hub.config.channel).to_lowercase());
                 }
+                Cmd::Trust { action } => {
+                    let settings = match action {
+                        None => Settings::default(),
+                        Some(TrustCmd::Add { file }) => Settings {
+                            add_key: Some(std::fs::read_to_string(&file)?),
+                            ..Default::default()
+                        },
+                        Some(TrustCmd::Remove { key_id, yes }) => {
+                            confirm(&format!("Stop trusting key {key_id}?"), yes)?;
+                            Settings {
+                                remove_key: Some(key_id),
+                                ..Default::default()
+                            }
+                        }
+                        Some(TrustCmd::Threshold { n }) => Settings {
+                            threshold: Some(n),
+                            ..Default::default()
+                        },
+                    };
+                    service::configure(&cli.root, settings)?;
+                    hub.reload()?;
+                    for k in &hub.config.trusted_keys {
+                        println!("{}", k.key_id);
+                    }
+                    println!(
+                        "threshold {} of {}",
+                        hub.config.threshold,
+                        hub.config.trusted_keys.len()
+                    );
+                }
+                Cmd::Config { keep_installers } => {
+                    if keep_installers.is_some() {
+                        service::configure(
+                            &cli.root,
+                            Settings {
+                                keep_installers,
+                                ..Default::default()
+                            },
+                        )?;
+                        hub.reload()?;
+                    }
+                    println!("keep_installers {}", hub.config.keep_installers);
+                }
                 Cmd::Overview => {
-                    println!("{}", serde_json::to_string_pretty(&openhub_core::view::overview(&hub, Utc::now()))?);
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&openhub_core::view::overview(
+                            &hub,
+                            Utc::now()
+                        ))?
+                    );
                 }
                 _ => unreachable!(),
             }

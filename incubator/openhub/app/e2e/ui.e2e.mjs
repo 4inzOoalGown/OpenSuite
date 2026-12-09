@@ -1,5 +1,5 @@
 import { createServer } from 'vite';
-import { mkdtempSync, existsSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,10 +46,10 @@ await page.waitForTimeout(500);
 await check('setup screen asks for a catalogue and a key', async () => {
   await page.waitForSelector('.hub-setup');
   await page.fill('#s-src', fx.source);
-  await page.fill('#s-key', '{"key_id":"bad","public_key":"AAAA"}');
+  await page.fill('#s-key-0', '{"key_id":"bad","public_key":"AAAA"}');
   await page.click('.hub-setup button.ou-primary');
   await page.waitForSelector('.hub-setup .ou-inline-msg.ou-error');
-  await page.fill('#s-key', fx.publicKey);
+  await page.fill('#s-key-0', fx.publicKey);
   await page.click('.hub-setup button.ou-primary');
   await page.waitForSelector('.hub-table');
 });
@@ -103,6 +103,22 @@ await check('rollback asks first and goes back', async () => {
   await page.locator('.ou-toast:has-text("now runs 0.3.0")').waitFor();
 });
 
+await check('integrity tab separates installed and available package', async () => {
+  await page.locator('.hub-details [role=tab]:has-text("Integrity")').click();
+  const cells = async (label) => page.locator(`.hub-integrity tr:has(th:text-is("${label}")) td`).allInnerTexts();
+  const [iv, av] = await cells('Version');
+  assert(iv === '0.3.0' && av === '0.4.0', `versions ${iv} / ${av}`);
+  const [ih, ah] = await cells('Checksum');
+  assert(/^[0-9a-f]{64}$/.test(ih) && /^[0-9a-f]{64}$/.test(ah) && ih !== ah, `checksums ${ih} / ${ah}`);
+  const [is, as] = await cells("Catalogue");
+  assert(is === '1' && as === '2', `installed from sequence 1, catalogue at 2: ${is} / ${as}`);
+  const [ist] = await cells('Verification');
+  assert(ist === 'verified', ist);
+  assert((await page.locator('.hub-integrity tr.hub-diff').count()) >= 2, 'differences are marked');
+  if (shots) await page.screenshot({ path: join(shots, 'openhub-integrity-1280.png') });
+  await page.locator('.hub-details [role=tab]:has-text("Overview")').click();
+});
+
 await check('versions tab installs a chosen version', async () => {
   await page.locator('.hub-details [role=tab]:has-text("Versions")').click();
   await page.locator('.hub-details tr:has-text("0.4.0") button').click();
@@ -110,13 +126,6 @@ await check('versions tab installs a chosen version', async () => {
   await page.locator('.hub-details tr:has-text("0.4.0") .ou-badge.ou-ok').waitFor();
 });
 
-await check('integrity tab shows the hash and signing key', async () => {
-  await page.locator('.hub-details [role=tab]:has-text("Integrity")').click();
-  const txt = await page.locator('.hub-details').innerText();
-  assert(/[0-9a-f]{64}/.test(txt), 'sha256 visible');
-});
-
-if (shots) await page.screenshot({ path: join(shots, 'openhub-integrity-1280.png') });
 
 await check('uninstall needs confirmation', async () => {
   await page.locator('.hub-details button:has-text("Uninstall")').click();
@@ -166,6 +175,38 @@ await check('ecosystem view shows the registry', async () => {
 
 if (shots) await page.screenshot({ path: join(shots, 'openhub-ecosystem-1280.png') });
 
+await check('settings: retention, trust keys and threshold', async () => {
+  await page.locator('nav button:has-text("Settings")').click();
+  const keep = page.locator('input[aria-label="Kept installers per application"]');
+  await keep.fill('5');
+  await keep.blur();
+  await page.locator('.ou-toast:has-text("Settings saved")').waitFor();
+  assert(JSON.parse(readFileSync(join(dir, 'hub/config.json'), 'utf8')).keep_installers === 5, 'keep_installers stored');
+  await page.setInputFiles('label:has-text("Add key") input[type=file]', fx.secondKeyFile);
+  await page.locator(`.ou-toast:has-text("Key ${fx.secondKeyId} added")`).waitFor();
+  assert(await page.locator('.hub-keys tbody tr').count() === 2, 'two keys listed');
+  const opts = await page.locator('select[aria-label="Required signatures"] option').allInnerTexts();
+  assert(opts.join() === '1 / 2,2 / 2', `threshold options ${opts}`);
+  await page.locator(`.hub-keys tr:has-text("${fx.secondKeyId}") button`).click();
+  await page.locator('dialog[open] button.ou-danger').click();
+  await page.locator(`.ou-toast:has-text("Key ${fx.secondKeyId} removed")`).waitFor();
+  assert(await page.locator('.hub-keys tbody tr').count() === 1, 'one key left');
+  assert(await page.locator('.hub-keys button').isDisabled(), 'the last key cannot be removed');
+});
+
+await check('a running download can be stopped', async () => {
+  fx.publishLarge();
+  await page.locator('nav button:has-text("All applications")').click();
+  await page.click('button:has-text("Refresh")');
+  await row('OpenLarge').click();
+  await page.locator('.hub-details button:has-text("Install")').click();
+  await page.locator('.hub-progress button:has-text("Stop")').click();
+  await page.locator('.ou-toast:has-text("Download stopped")').waitFor();
+  assert(await row('OpenLarge').locator('.ou-badge.ou-ok').count() === 0, 'not installed');
+  assert(!existsSync(join(dir, 'hub/apps/openlarge')), 'no app folder');
+  assert(!existsSync(join(dir, 'hub/pending.json')), 'no pending operation');
+});
+
 await check('German translation and dark theme', async () => {
   await page.locator('nav button:has-text("Settings")').click();
   await page.selectOption('select[aria-label="Language"]', 'de');
@@ -185,9 +226,43 @@ for (const [w, h] of [[1280, 720], [1920, 1080], [2560, 1440], [3440, 1440], [38
     assert(cols[0] >= 150, `name column too narrow: ${cols}`);
     const pane = await page.locator('.hub-table').evaluate((e) => ({ t: e.scrollWidth, p: e.parentElement.clientWidth }));
     assert(pane.t <= pane.p, `table wider than its pane: ${JSON.stringify(pane)}`);
-    if (shots && (w === 1920 || w === 3440)) await page.screenshot({ path: join(shots, `openhub-library-dark-${w}.png`) });
+    const cut = await page.locator('.hub-summary').evaluateAll((l) => l.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
+    assert(cut.length === 0, `summaries truncated: ${cut}`);
+    if (shots) await page.screenshot({ path: join(shots, `openhub-library-dark-${w}.png`) });
   });
 }
+
+await check('toasts stay inside the list panel', async () => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.click('button:has-text("Aktualisieren")');
+  const t = await page.locator('.ou-toast').last().boundingBox();
+  const main = await page.locator('main.hub-main').boundingBox();
+  assert(t && t.x >= main.x && t.x + t.width <= main.x + main.width + 1, `toast ${JSON.stringify(t)} outside ${JSON.stringify(main)}`);
+});
+
+await check('pane sizes survive a reload', async () => {
+  const sep = page.locator('[aria-label="Resize details"]');
+  await sep.focus();
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowLeft');
+  const w = await page.locator('aside.ou-panel').last().evaluate((e) => Math.round(e.getBoundingClientRect().width));
+  await page.reload();
+  await page.waitForSelector('.hub-table');
+  const after = await page.locator('aside.ou-panel').last().evaluate((e) => Math.round(e.getBoundingClientRect().width));
+  assert(after === w, `details pane ${w} -> ${after}`);
+});
+
+await check('interface size 150 % still fits at 1920x1080', async () => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.locator('nav button:has-text("Einstellungen")').click();
+  await page.selectOption('select[aria-label="Grösse der Oberfläche"]', '150');
+  await page.locator('nav button:has-text("Alle Programme")').click();
+  await page.waitForTimeout(100);
+  const m = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight, iw: innerWidth, ih: innerHeight }));
+  assert(m.sw <= m.iw && m.sh <= m.ih, `page overflows: ${JSON.stringify(m)}`);
+  if (shots) await page.screenshot({ path: join(shots, 'openhub-scale150-1920.png') });
+  await page.locator('nav button:has-text("Einstellungen")').click();
+  await page.selectOption('select[aria-label="Grösse der Oberfläche"]', '100');
+});
 
 await check('no console or page errors', async () => assert(errors.length === 0, errors.join('\n')));
 

@@ -16,7 +16,9 @@ impl Source {
         if s.starts_with("https://") {
             Ok(Source::Https(s.to_string()))
         } else if s.contains("://") {
-            Err(Error::Refused(format!("only https:// or local paths are allowed, got {s}")))
+            Err(Error::Refused(format!(
+                "only https:// or local paths are allowed, got {s}"
+            )))
         } else {
             Ok(Source::Local(PathBuf::from(s)))
         }
@@ -27,21 +29,26 @@ impl Source {
             return Ok(Source::Https(url.to_string()));
         }
         if url.contains("://") {
-            return Err(Error::Refused(format!("artifact url scheme not allowed: {url}")));
+            return Err(Error::Refused(format!(
+                "artifact url scheme not allowed: {url}"
+            )));
         }
         match self {
             Source::Https(base) => {
                 let cut = base.rfind('/').map(|i| i + 1).unwrap_or(base.len());
                 Ok(Source::Https(format!("{}{}", &base[..cut], url)))
             }
-            Source::Local(p) => Ok(Source::Local(p.parent().unwrap_or(Path::new(".")).join(url))),
+            Source::Local(p) => Ok(Source::Local(
+                p.parent().unwrap_or(Path::new(".")).join(url),
+            )),
         }
     }
 
     pub fn open(&self) -> Result<(Box<dyn Read + Send>, Option<u64>)> {
         match self {
             Source::Local(p) => {
-                let f = std::fs::File::open(p).map_err(|e| Error::NotFound(format!("{}: {e}", p.display())))?;
+                let f = std::fs::File::open(p)
+                    .map_err(|e| Error::NotFound(format!("{}: {e}", p.display())))?;
                 let len = f.metadata()?.len();
                 Ok((Box::new(f), Some(len)))
             }

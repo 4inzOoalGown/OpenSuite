@@ -11,12 +11,24 @@ export interface ReleaseView {
   available: boolean;
 }
 
+export interface InstalledArtifact {
+  kind: 'zip' | 'msi' | 'nsis';
+  platform: string;
+  url: string;
+  size: number;
+  sha256: string;
+  sequence: number;
+  key_ids: string[];
+  verified_at: string;
+}
+
 export interface Installed {
   version: string;
   channel: Channel;
   installed_at: string;
   entry: string | null;
   previous: string[];
+  artifacts: Record<string, InstalledArtifact>;
 }
 
 export interface AppView {
@@ -43,6 +55,9 @@ export interface Overview {
   issued: string | null;
   expires: string | null;
   error: string | null;
+  signed_by: string[];
+  threshold: number;
+  keep_installers: number;
   apps: AppView[];
   orphans: string[];
 }
@@ -65,6 +80,25 @@ export interface Progress {
   total: number;
 }
 
+export type InstallResult =
+  | { kind: 'installed'; id: string; version: string; path: string }
+  | { kind: 'installer'; id: string; version: string; path: string };
+
+export interface SetupArgs {
+  source: string;
+  keys: string[];
+  threshold: number;
+  channel: Channel;
+}
+
+export interface Settings {
+  channel?: Channel;
+  keep_installers?: number;
+  threshold?: number;
+  add_key?: string;
+  remove_key?: string;
+}
+
 const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
 async function call<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -81,14 +115,15 @@ async function call<T>(cmd: string, args: Record<string, unknown> = {}): Promise
 
 export const api = {
   status: () => call<Status>('get_status'),
-  setup: (source: string, publicKey: string, channel: Channel) => call<Status>('setup', { source, publicKey, channel }),
+  setup: (args: SetupArgs) => call<Status>('setup_hub', { args }),
   refresh: () => call<Status>('refresh'),
-  install: (id: string, version?: string) => call<string>('install', { id, version: version ?? null }),
+  install: (id: string, version?: string) => call<InstallResult>('install', { id, version: version ?? null }),
+  cancel: () => call<void>('cancel'),
   rollback: (id: string) => call<string>('rollback', { id }),
   uninstall: (id: string) => call<void>('uninstall', { id }),
   launch: (id: string) => call<string>('launch', { id }),
   history: () => call<HistoryEntry[]>('history'),
-  setChannel: (channel: Channel) => call<Status>('set_channel', { channel }),
+  configure: (settings: Settings) => call<Status>('configure', { settings }),
 };
 
 export async function onProgress(fn: (p: Progress) => void): Promise<() => void> {

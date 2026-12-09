@@ -17,6 +17,11 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 openhub-core.workspace = true
 serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
+tempfile.workspace = true
+zip.workspace = true
 serde_json = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 semver = "1"

@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { zipSync } from './zip.mjs';
 
 const platform = `${process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : 'linux'}-${process.arch === 'x64' ? 'x86_64' : process.arch === 'arm64' ? 'aarch64' : process.arch}`;
@@ -10,6 +10,7 @@ export function makeFixture(dir, bin) {
   const repo = join(dir, 'repo');
   mkdirSync(repo, { recursive: true });
   execFileSync(bin, ['keygen', '--secret', join(dir, 'test.secret'), '--public', join(dir, 'test.pub')]);
+  execFileSync(bin, ['keygen', '--secret', join(dir, 'second.secret'), '--public', join(dir, 'second.pub')]);
   const artifact = (name, files, kind = 'zip', entry) => {
     const data = kind === 'zip' ? zipSync(files) : Buffer.from(files);
     writeFileSync(join(repo, name), data);
@@ -49,6 +50,16 @@ export function makeFixture(dir, bin) {
       const next = structuredClone(base);
       next[0].releases.push(rel('0.4.0', 'stable', 'Test release 0.4.0: faster indexing', artifact('opensearch-0.4.0.zip', tool('0.4.0'), 'zip', 'bin/run.sh'), 1));
       publish(2, next);
+    },
+    secondKeyFile: join(dir, 'second.pub'),
+    secondKeyId: JSON.parse(readFileSync(join(dir, 'second.pub'), 'utf8')).key_id,
+    publishLarge() {
+      const next = structuredClone(base);
+      next[0].releases.push(rel('0.4.0', 'stable', 'Test release 0.4.0: faster indexing', artifact('opensearch-0.4.0.zip', tool('0.4.0'), 'zip', 'bin/run.sh'), 1));
+      next.push(app('openlarge', 'OpenLarge', 'system', 'Test package: large download', 'Apache-2.0', [
+        rel('1.0.0', 'stable', 'Large test release', artifact('openlarge-1.0.0.zip', { 'blob.bin': randomBytes(96 << 20) }, 'zip'), 1),
+      ]));
+      publish(3, next);
     },
     tamper() {
       const p = join(repo, 'catalog.json');

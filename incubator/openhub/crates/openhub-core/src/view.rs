@@ -43,6 +43,9 @@ pub struct Overview {
     pub issued: Option<DateTime<Utc>>,
     pub expires: Option<DateTime<Utc>>,
     pub error: Option<String>,
+    pub signed_by: Vec<String>,
+    pub threshold: usize,
+    pub keep_installers: usize,
     pub apps: Vec<AppView>,
     pub orphans: Vec<String>,
 }
@@ -65,7 +68,11 @@ fn app_view(hub: &Hub, app: &App) -> AppView {
     let platform = &hub.config.platform;
     let latest = app.latest(hub.config.channel, platform);
     let installed = hub.state.installed.get(&app.id).cloned();
-    let mut releases: Vec<_> = app.releases.iter().map(|r| release_view(r, platform)).collect();
+    let mut releases: Vec<_> = app
+        .releases
+        .iter()
+        .map(|r| release_view(r, platform))
+        .collect();
     releases.sort_by(|a, b| b.version.cmp(&a.version));
     let app_dir = hub.root().join("apps").join(&app.id);
     AppView {
@@ -76,7 +83,11 @@ fn app_view(hub: &Hub, app: &App) -> AppView {
         homepage: app.homepage.clone(),
         license: app.license.clone(),
         update: matches!((&installed, latest), (Some(i), Some(l)) if l.version > i.version),
-        can_rollback: installed.as_ref().is_some_and(|i| i.previous.iter().any(|v| app_dir.join(v.to_string()).is_dir())),
+        can_rollback: installed.as_ref().is_some_and(|i| {
+            i.previous
+                .iter()
+                .any(|v| app_dir.join(v.to_string()).is_dir())
+        }),
         can_launch: installed.as_ref().is_some_and(|i| i.entry.is_some()),
         latest: latest.map(|r| release_view(r, platform)),
         installed,
@@ -89,22 +100,38 @@ pub fn overview(hub: &Hub, now: DateTime<Utc>) -> Overview {
         platform: hub.config.platform.clone(),
         channel: hub.config.channel,
         sources: hub.config.sources.clone(),
-        key_ids: hub.config.trusted_keys.iter().map(|k| k.key_id.clone()).collect(),
+        key_ids: hub
+            .config
+            .trusted_keys
+            .iter()
+            .map(|k| k.key_id.clone())
+            .collect(),
         sequence: None,
         issued: None,
         expires: None,
         error: None,
+        signed_by: vec![],
+        threshold: hub.config.threshold,
+        keep_installers: hub.config.keep_installers,
         apps: vec![],
         orphans: vec![],
     };
     match hub.catalog(now) {
-        Ok((cat, _)) => {
+        Ok(v) => {
+            let cat = &v.catalog;
+            o.signed_by = v.key_ids.clone();
             o.sequence = Some(cat.sequence);
             o.issued = Some(cat.issued);
             o.expires = Some(cat.expires);
             o.apps = cat.apps.iter().map(|a| app_view(hub, a)).collect();
             o.apps.sort_by_key(|a| a.name.to_lowercase());
-            o.orphans = hub.state.installed.keys().filter(|id| cat.app(id).is_none()).cloned().collect();
+            o.orphans = hub
+                .state
+                .installed
+                .keys()
+                .filter(|id| cat.app(id).is_none())
+                .cloned()
+                .collect();
         }
         Err(e) => {
             o.error = Some(e.to_string());
