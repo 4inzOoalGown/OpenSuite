@@ -30,11 +30,13 @@ await check('native window samples through Tauri IPC and draws the charts', asyn
   console.log(`     webview: ${await s.exec('return navigator.userAgent')}`);
 });
 
-if (shots) await s.screenshot(join(shots, 'openmonitor-native-linux-webdriver.png'));
+if (shots) await s.screenshot(join(shots, `openmonitor-native-${process.platform === 'win32' ? 'windows' : 'linux'}-webdriver.png`));
 
 await check('processes view lists real processes', async () => {
   await (await s.find('nav button[data-view="processes"]')).click();
   await s.find('table[aria-label="Processes"] tbody tr:not(.om-spacer)', 15000);
+  await (await s.find('input[aria-label="Filter by name"]')).type('openmonitor');
+  await s.findText('table[aria-label="Processes"] tbody tr:not(.om-spacer)', 'openmonitor', 15000).catch(() => undefined);
   const names = await s.exec("return [...document.querySelectorAll('table[aria-label=\"Processes\"] tbody tr:not(.om-spacer)')].map(e => e.innerText.replace(/\\s+/g, ' '))");
   assert(names.some((n) => /openmonitor/i.test(n)), `own process missing: ${names.slice(0, 15).join(', ')}`);
 });

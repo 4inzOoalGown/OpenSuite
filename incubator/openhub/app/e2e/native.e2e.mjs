@@ -43,7 +43,7 @@ await check('install shows native progress events and writes files', async () =>
   assert(existsSync(join(dir, 'hub/apps/opensearch/0.3.0/bin/run.sh')), 'files on disk');
 });
 
-if (shots) await s.screenshot(join(shots, 'openhub-native-linux-webdriver.png'));
+if (shots) await s.screenshot(join(shots, `openhub-native-${process.platform === 'win32' ? 'windows' : 'linux'}-webdriver.png`));
 
 await check('start runs the installed program through the native launcher', async () => {
   await (await s.findText('.hub-details button', 'Start')).click();

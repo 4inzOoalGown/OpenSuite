@@ -77,13 +77,20 @@ async function call<T>(cmd: string, args: Record<string, unknown> = {}): Promise
   return j.ok as T;
 }
 
+let procQueue: Promise<unknown> = Promise.resolve();
+const inOrder = <T,>(f: () => Promise<T>): Promise<T> => {
+  const p = procQueue.then(f);
+  procQueue = p.catch(() => undefined);
+  return p;
+};
+
 export const api = {
   start: (interval_ms: number, gpu = true) => call<number>('start', { interval_ms, gpu }),
   stop: () => call<void>('stop'),
   samples: (since: number) => call<Sample[]>('samples', { since }),
   info: () => call<Info>('info'),
   processes: (sort: ProcSort, desc: boolean) => call<ProcSnapshot>('processes', { sort, desc }),
-  setProcesses: (enabled: boolean, interval_ms?: number) => call<ProcSnapshot>('set_processes', { enabled, interval_ms }),
+  setProcesses: (enabled: boolean, interval_ms?: number) => inOrder(() => call<ProcSnapshot>('set_processes', { enabled, interval_ms })),
   stats: (window_ms?: number) => call<Stat[]>('stats', { window_ms }),
   alertsGet: () => call<Rule[]>('alerts_get'),
   alertsSet: (rules: Rule[]) => call<Rule[]>('alerts_set', { rules }),

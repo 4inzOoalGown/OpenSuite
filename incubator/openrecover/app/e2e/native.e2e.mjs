@@ -3,9 +3,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeImage, sha256 } from './fixture.mjs';
-import { startDriver, openSession, screenGrab, harness } from '../../../openui/tools/webdriver.mjs';
-
 const here = fileURLToPath(new URL('.', import.meta.url));
+const { startDriver, openSession, screenGrab, harness } = await import(new URL(existsSync(join(here, '../../vendor/openui')) ? '../../vendor/openui/tools/webdriver.mjs' : '../../../openui/tools/webdriver.mjs', import.meta.url));
 const appBin = process.env.NATIVE_APP ?? process.env.OPENRECOVER_APP ?? resolve(here, '../../target/debug/openrecover-app' + (process.platform === 'win32' ? '.exe' : ''));
 if (!existsSync(appBin)) throw new Error(`missing ${appBin}: run "npx tauri build --debug --no-bundle"`);
 const shots = process.env.SHOTS;
@@ -45,7 +44,7 @@ await check('native window starts with Tauri IPC and the safety notes', async ()
 
 await check('a raw device is refused through the native command', async () => {
   const f = await field('Image');
-  await f.type(`/dev/sda${TAB}`);
+  await f.type(`${process.platform === 'win32' ? '\\\\.\\PhysicalDrive0' : '/dev/sda'}${TAB}`);
   await waitFor("return !!document.querySelector('.or-msg')");
   const m = await s.exec("return document.querySelector('.or-msg').innerText");
   assert(m.includes('raw device') && m.includes('Make an image first'), m);
@@ -82,7 +81,7 @@ await check('the image was not modified', async () => {
   assert(sha256(readFileSync(fx.path)) === before.hash && statSync(fx.path).mtimeMs === before.mtime, 'changed');
 });
 
-if (shots) await s.screenshot(join(shots, 'openrecover-native-linux-webdriver.png'));
+if (shots) await s.screenshot(join(shots, `openrecover-native-${process.platform === 'win32' ? 'windows' : 'linux'}-webdriver.png`));
 if (shots && process.env.DISPLAY) screenGrab(join(shots, 'openrecover-native-linux-xvfb.png'));
 await s.close();
 driver.stop();

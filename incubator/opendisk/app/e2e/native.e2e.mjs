@@ -32,7 +32,7 @@ if (process.platform === 'linux') {
     assert(t.includes('6,321 h') && t.includes('15.30 TB'), t.slice(0, 300));
   });
   console.log('     tab: ' + await s.exec("return document.querySelector('[role=tab][aria-selected=true]').innerText + ' busy=' + !!document.querySelector('.od-spin')"));
-  if (shots) await s.screenshot(join(shots, 'opendisk-native-linux-webdriver.png'));
+  if (shots) await s.screenshot(join(shots, `opendisk-native-${process.platform === 'win32' ? 'windows' : 'linux'}-webdriver.png`));
   if (shots && process.env.DISPLAY) screenGrab(join(shots, 'opendisk-native-linux-xvfb.png'));
   await s.close();
   driver.stop();

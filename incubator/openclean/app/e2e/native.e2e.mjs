@@ -62,7 +62,7 @@ await check('analysis lists temp and cache items and keeps the protected folder 
   assert(on.join() === 'old.log,session-1,thumbnails', on.join());
 });
 
-if (shots) await s.screenshot(join(shots, 'openclean-native-linux-webdriver.png'));
+if (shots) await s.screenshot(join(shots, `openclean-native-${process.platform === 'win32' ? 'windows' : 'linux'}-webdriver.png`));
 
 await check('quarantine moves the selection and restore puts it back', async () => {
   await (await s.findText('.ou-toolbar button', 'Move to quarantine')).click();

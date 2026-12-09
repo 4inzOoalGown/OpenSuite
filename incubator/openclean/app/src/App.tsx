@@ -18,14 +18,16 @@ function loadOptions(st: Status): Options {
   try { return { ...base, ...JSON.parse(localStorage.getItem('openclean.options') ?? '{}') }; } catch { return base; }
 }
 
-function PathList({ label, items, onChange, t, placeholder }: { label: string; items: string[]; onChange: (v: string[]) => void; t: T; placeholder?: string }) {
+type ListKey = 'temp_dirs' | 'cache_dirs' | 'large_roots' | 'dupe_roots' | 'excludes';
+
+function PathList({ label, items, onChange, t, placeholder }: { label: string; items: string[]; onChange: (f: (v: string[]) => string[]) => void; t: T; placeholder?: string }) {
   const [v, setV] = useState('');
-  const add = (p: string) => { const s = p.trim(); if (s && !items.includes(s)) onChange([...items, s]); setV(''); };
+  const add = (p: string) => { const s = p.trim(); if (s) onChange((l) => (l.includes(s) ? l : [...l, s])); setV(''); };
   return (
     <div className="oc-list" role="group" aria-label={label}>
       <ul>
         {items.map((p) => (
-          <li key={p}><span className="ou-mono" title={p}><bdi>{p}</bdi></span><button className="ou-icon-btn" aria-label={`${t('remove')} ${p}`} onClick={() => onChange(items.filter((x) => x !== p))}><Icon name="x" /></button></li>
+          <li key={p}><span className="ou-mono" title={p}><bdi>{p}</bdi></span><button className="ou-icon-btn" aria-label={`${t('remove')} ${p}`} onClick={() => onChange((l) => l.filter((x) => x !== p))}><Icon name="x" /></button></li>
         ))}
       </ul>
       <form className="oc-add" onSubmit={(e) => { e.preventDefault(); add(v); }}>
@@ -108,6 +110,7 @@ export function App() {
   }, [a, view, sort]);
   const focused = focus !== null ? byId.get(focus) ?? null : null;
   const setO = (patch: Partial<Options>) => setOpts((o) => (o ? { ...o, ...patch } : o));
+  const setList = (k: ListKey) => (f: (v: string[]) => string[]) => setOpts((o) => (o ? { ...o, [k]: f(o[k]) } : o));
 
   const analyse = async () => {
     if (!opts) return;
@@ -203,19 +206,19 @@ export function App() {
               <h4>{t('scope')}</h4>
               <label className="ou-check"><input type="checkbox" checked={opts.temp} onChange={(e) => setO({ temp: e.target.checked })} />{t('tempLocs')}</label>
               {opts.temp && <>
-                <PathList label={t('tempLocs')} items={opts.temp_dirs} onChange={(temp_dirs) => setO({ temp_dirs })} t={t} />
+                <PathList label={t('tempLocs')} items={opts.temp_dirs} onChange={setList('temp_dirs')} t={t} />
                 <div className="oc-num"><span>{t('olderThan')}</span><input className="ou-input" type="number" min={0} max={365} aria-label={t('olderThan')} value={opts.temp_min_age_days} onChange={(e) => setO({ temp_min_age_days: Math.max(0, Number(e.target.value) || 0) })} /><span>{t('days')}</span></div>
               </>}
               <label className="ou-check"><input type="checkbox" checked={opts.cache} onChange={(e) => setO({ cache: e.target.checked })} />{t('cacheLocs')}</label>
-              {opts.cache && <PathList label={t('cacheLocs')} items={opts.cache_dirs} onChange={(cache_dirs) => setO({ cache_dirs })} t={t} />}
+              {opts.cache && <PathList label={t('cacheLocs')} items={opts.cache_dirs} onChange={setList('cache_dirs')} t={t} />}
               <div className="oc-label">{t('largeFolders')}</div>
-              <PathList label={t('largeFolders')} items={opts.large_roots} onChange={(large_roots) => setO({ large_roots })} t={t} />
+              <PathList label={t('largeFolders')} items={opts.large_roots} onChange={setList('large_roots')} t={t} />
               <div className="oc-num"><span>{t('largeMin')}</span><input className="ou-input" type="number" min={1} aria-label={t('largeMin')} value={Math.round(opts.large_min / MiB)} onChange={(e) => setO({ large_min: Math.max(1, Number(e.target.value) || 1) * MiB })} /><span>MB</span></div>
               <div className="oc-label">{t('dupeFolders')}</div>
-              <PathList label={t('dupeFolders')} items={opts.dupe_roots} onChange={(dupe_roots) => setO({ dupe_roots })} t={t} />
+              <PathList label={t('dupeFolders')} items={opts.dupe_roots} onChange={setList('dupe_roots')} t={t} />
               <div className="oc-num"><span>{t('dupeMin')}</span><input className="ou-input" type="number" min={0} aria-label={t('dupeMin')} value={Math.round(opts.dupe_min / 1024)} onChange={(e) => setO({ dupe_min: Math.max(0, Number(e.target.value) || 0) * 1024 })} /><span>KB</span></div>
               <div className="oc-label">{t('exclusions')}</div>
-              <PathList label={t('exclusions')} items={opts.excludes} onChange={(excludes) => setO({ excludes })} t={t} placeholder="*.iso" />
+              <PathList label={t('exclusions')} items={opts.excludes} onChange={setList('excludes')} t={t} placeholder="*.iso" />
               <button className="ou-btn ou-ghost oc-defaults" onClick={() => setOpts(defaultOptions(status.temp_dirs, status.cache_dirs))}>{t('defaults')}</button>
               <p className="oc-note">{t('protectedNote')} {t('registryNote')}</p>
             </section>

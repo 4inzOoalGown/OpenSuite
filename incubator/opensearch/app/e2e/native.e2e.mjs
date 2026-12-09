@@ -45,7 +45,7 @@ await check('search finds files by name', async () => {
   assert(sw <= cw, `results overflow horizontally: ${sw} > ${cw}`);
 });
 
-if (shots) await s.screenshot(join(shots, 'opensearch-native-linux-webdriver.png'));
+if (shots) await s.screenshot(join(shots, `opensearch-native-${process.platform === 'win32' ? 'windows' : 'linux'}-webdriver.png`));
 
 await check('the native watcher picks up a new file', async () => {
   await s.findText('.os-watch', 'Watching', 15000);

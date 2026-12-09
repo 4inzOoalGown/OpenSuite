@@ -100,6 +100,16 @@ await check('scope is edited in the sidebar and kept', async () => {
   assert(items.length === 1 && items[0].includes('Cache'), items.join());
 });
 
+await check('several entries removed in one go are all removed', async () => {
+  const list = page.locator('.oc-list[aria-label="Exclusions"]');
+  const before = await list.locator('li').count();
+  for (const p of ['*.one', '*.two', '*.three']) { await list.locator('input').fill(p); await list.locator('input').press('Enter'); }
+  await list.locator('li').nth(before + 2).waitFor();
+  await page.evaluate(() => document.querySelectorAll('.oc-list[aria-label="Exclusions"] li button[aria-label$=".one"], .oc-list[aria-label="Exclusions"] li button[aria-label$=".two"], .oc-list[aria-label="Exclusions"] li button[aria-label$=".three"]').forEach((b) => b.click()));
+  await page.waitForTimeout(100);
+  assert(await list.locator('li').count() === before, (await list.locator('li').allInnerTexts()).join());
+});
+
 await check('analysis finds temp, cache, large files and verified duplicates', async () => {
   await analyse();
   assert(await rows().count() === 11, `rows ${await rows().count()}`);
