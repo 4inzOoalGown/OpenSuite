@@ -1,0 +1,22 @@
+name: OpenMonitor
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['incubator/openmonitor/**', 'incubator/openui/**', '.github/workflows/openmonitor.yml', '.github/workflows/incubator-app.yml']
+  pull_request:
+    paths: ['incubator/openmonitor/**', 'incubator/openui/**', '.github/workflows/openmonitor.yml', '.github/workflows/incubator-app.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openmonitor-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: openmonitor

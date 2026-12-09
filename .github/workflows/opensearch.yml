@@ -1,0 +1,22 @@
+name: OpenSearch
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['incubator/opensearch/**', 'incubator/openui/**', '.github/workflows/opensearch.yml', '.github/workflows/incubator-app.yml']
+  pull_request:
+    paths: ['incubator/opensearch/**', 'incubator/openui/**', '.github/workflows/opensearch.yml', '.github/workflows/incubator-app.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: opensearch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: opensearch

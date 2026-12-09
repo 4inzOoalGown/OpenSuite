@@ -1,0 +1,23 @@
+name: OpenDisk
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['incubator/opendisk/**', 'incubator/openui/**', '.github/workflows/opendisk.yml', '.github/workflows/incubator-app.yml']
+  pull_request:
+    paths: ['incubator/opendisk/**', 'incubator/openui/**', '.github/workflows/opendisk.yml', '.github/workflows/incubator-app.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: opendisk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: opendisk
+      cli_smoke: cargo run --locked -q -p opendisk-cli

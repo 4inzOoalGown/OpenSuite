@@ -1,0 +1,23 @@
+name: OpenHub
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['incubator/openhub/**', 'incubator/openui/**', '.github/workflows/openhub.yml', '.github/workflows/incubator-app.yml']
+  pull_request:
+    paths: ['incubator/openhub/**', 'incubator/openui/**', '.github/workflows/openhub.yml', '.github/workflows/incubator-app.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openhub-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: openhub
+      fault_crate: openhub-cli

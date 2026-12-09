@@ -1,0 +1,23 @@
+name: OpenClean
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['incubator/openclean/**', 'incubator/openui/**', '.github/workflows/openclean.yml', '.github/workflows/incubator-app.yml']
+  pull_request:
+    paths: ['incubator/openclean/**', 'incubator/openui/**', '.github/workflows/openclean.yml', '.github/workflows/incubator-app.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openclean-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: openclean
+      fault_crate: openclean-cli

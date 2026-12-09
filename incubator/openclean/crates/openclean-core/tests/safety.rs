@@ -75,7 +75,7 @@ fn analysed(store: &Store, o: &Options) -> Analysis {
 fn item<'a>(a: &'a Analysis, end: &str) -> &'a openclean_core::Item {
     a.items
         .iter()
-        .find(|i| i.path.ends_with(end))
+        .find(|i| i.path.replace('\\', "/").ends_with(end))
         .unwrap_or_else(|| panic!("no item {end}: {:?}", a.items))
 }
 
@@ -119,6 +119,82 @@ fn a_folder_replaced_by_a_link_after_the_analysis_is_refused() {
     assert!(r.failed[0].reason.contains("resolves outside"), "{r:?}");
     assert_eq!(fs::read(outside.join("big.bin")).unwrap(), body);
     assert!(store.batches().unwrap().is_empty());
+}
+
+#[cfg(windows)]
+fn junction(target: &Path, at: &Path) {
+    let st = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(at)
+        .arg(target)
+        .output()
+        .unwrap();
+    assert!(st.status.success(), "{st:?}");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_folder_replaced_by_a_junction_after_the_analysis_is_refused() {
+    let t = tempfile::tempdir().unwrap();
+    let root = t.path().join("files");
+    let outside = t.path().join("outside");
+    let body = noise(1, 100_000);
+    write(&root.join("sub/big.bin"), &body);
+    let store = Store::open(&t.path().join("data")).unwrap();
+    let a = analysed(
+        &store,
+        &Options {
+            large_roots: vec![s(&root)],
+            ..opts()
+        },
+    );
+    let it = item(&a, "big.bin").clone();
+    let when = mtime(&root.join("sub/big.bin"));
+    fs::rename(root.join("sub"), &outside).unwrap();
+    set_mtime(&outside.join("big.bin"), when);
+    junction(&outside, &root.join("sub"));
+    let r = store
+        .clean(&a.id, &[it.id], &never(), &mut |_, _| {})
+        .unwrap();
+    assert_eq!(r.moved, 0);
+    assert!(r.failed[0].reason.contains("resolves outside"), "{r:?}");
+    assert_eq!(fs::read(outside.join("big.bin")).unwrap(), body);
+    assert!(store.batches().unwrap().is_empty());
+}
+
+#[cfg(windows)]
+#[test]
+fn a_junction_inside_a_temp_folder_is_never_listed_or_followed() {
+    let t = tempfile::tempdir().unwrap();
+    let tmp = t.path().join("tmp");
+    let outside = t.path().join("documents");
+    write(&outside.join("thesis.docx"), b"important");
+    write(&tmp.join("old/a.tmp"), b"temporary");
+    junction(&outside, &tmp.join("docs-link"));
+    let store = Store::open(&t.path().join("data")).unwrap();
+    let a = analysed(
+        &store,
+        &Options {
+            temp: true,
+            temp_dirs: vec![s(&tmp)],
+            temp_min_age_days: 0,
+            ..opts()
+        },
+    );
+    assert!(
+        a.items.iter().any(|i| i.path.ends_with("old")),
+        "{:?}",
+        a.items
+    );
+    assert!(
+        a.items.iter().all(|i| !i.path.contains("docs-link")),
+        "{:?}",
+        a.items
+    );
+    let ids: Vec<u64> = a.items.iter().map(|i| i.id).collect();
+    store.clean(&a.id, &ids, &never(), &mut |_, _| {}).unwrap();
+    assert_eq!(fs::read(outside.join("thesis.docx")).unwrap(), b"important");
+    assert!(tmp.join("docs-link").exists());
 }
 
 #[cfg(unix)]

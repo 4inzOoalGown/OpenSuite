@@ -1,6 +1,6 @@
 [package]
 name = "opendisk-core"
-description = "Read-only disk inventory for OpenDisk"
+description = "Read-only disk inventory and diagnostics for OpenDisk"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,6 +9,9 @@ license.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sysinfo.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl"] }
 
 [dev-dependencies]
 tempfile.workspace = true

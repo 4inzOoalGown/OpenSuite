@@ -1,26 +1,46 @@
-use clap::Parser;
-use opendisk_core::{inventory, Avail};
+use anyhow::Context;
+use clap::{Parser, Subcommand};
+use opendisk_core::report::{self, Format};
+use opendisk_core::{inventory, service, Avail};
 use std::path::PathBuf;
 
-/// Read-only inventory of volumes and physical disks
+/// Read-only inventory and diagnostics of volumes and physical disks
 #[derive(Parser)]
 #[command(name = "opendisk", version)]
 struct Cli {
     /// Print JSON instead of a table
     #[arg(long)]
     json: bool,
+    /// Write a report to this file (.json, .txt or .html)
+    #[arg(long, value_name = "FILE")]
+    report: Option<PathBuf>,
     /// Read devices from a sysfs copy instead of /sys (for tests)
-    #[arg(long, hide = true)]
+    #[arg(long, hide = true, global = true)]
     sysfs: Option<PathBuf>,
+    /// Folder for the diagnostic history
+    #[arg(long, env = "OPENDISK_DATA", hide = true, global = true)]
+    data: Option<PathBuf>,
+    #[command(subcommand)]
+    cmd: Option<Cmd>,
 }
 
-fn size(b: u64) -> String {
-    let g = b as f64 / 1e9;
-    if g >= 1000.0 {
-        format!("{:.2} TB", g / 1000.0)
-    } else {
-        format!("{g:.1} GB")
-    }
+#[derive(Subcommand)]
+enum Cmd {
+    #[command(hide = true)]
+    Ipc {
+        cmd: String,
+        #[arg(default_value = "{}")]
+        args: String,
+    },
+}
+
+fn default_data() -> PathBuf {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .or_else(|| std::env::var_os("XDG_DATA_HOME"))
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+        .unwrap_or_else(|| PathBuf::from("."));
+    base.join("OpenDisk")
 }
 
 fn show<T: std::fmt::Display>(a: &Avail<T>) -> String {
@@ -32,7 +52,27 @@ fn show<T: std::fmt::Display>(a: &Avail<T>) -> String {
 
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
+    if let Some(Cmd::Ipc { cmd, args }) = cli.cmd {
+        let mut args: serde_json::Value =
+            serde_json::from_str(&args).context("ipc arguments must be JSON")?;
+        if let (Some(root), Some(o)) = (&cli.sysfs, args.as_object_mut()) {
+            o.insert("fixture".into(), serde_json::json!(root));
+        }
+        let data = cli.data.unwrap_or_else(default_data);
+        let out = match service::dispatch(&data, &cmd, &args) {
+            Ok(v) => serde_json::json!({ "ok": v }),
+            Err(e) => serde_json::json!({ "err": e }),
+        };
+        println!("{out}");
+        return Ok(());
+    }
     let inv = inventory(cli.sysfs.as_deref());
+    if let Some(path) = &cli.report {
+        let n = service::export_report(&inv, path, Format::from_path(path))
+            .map_err(anyhow::Error::msg)?;
+        eprintln!("report written to {} ({n} bytes)", path.display());
+        return Ok(());
+    }
     if cli.json {
         println!("{}", serde_json::to_string_pretty(&inv)?);
         return Ok(());
@@ -50,8 +90,8 @@ fn main() -> anyhow::Result<()> {
                 "  {:<24} {:<8} {:>10} total {:>10} free {:>5.1}% used {}{}",
                 v.mount,
                 v.file_system,
-                size(v.total),
-                size(v.available),
+                report::bytes(v.total),
+                report::bytes(v.available),
                 pct,
                 v.kind,
                 if v.read_only { " read-only" } else { "" }
@@ -60,30 +100,52 @@ fn main() -> anyhow::Result<()> {
     }
     println!("\nDisks");
     match &inv.devices {
-        Avail::Unavailable { reason } => println!("  unavailable: {reason}"),
+        Avail::Unavailable { reason, .. } => println!("  unavailable: {reason}"),
         Avail::Available { value } if value.is_empty() => println!("  none reported"),
         Avail::Available { value } => {
             for d in value {
+                let h = &d.health;
                 println!(
                     "  {:<10} {:>10}  model {}  bus {}  rotational {}  temperature {}  partitions {}",
                     d.name,
-                    size(d.size),
+                    report::bytes(d.size),
                     show(&d.model),
                     show(&d.transport),
                     show(&d.rotational),
-                    match &d.temperature_c {
+                    match &h.temperature_c {
                         Avail::Available { value } => format!("{value:.1} °C"),
                         _ => "unavailable".into(),
                     },
                     d.partitions.len()
                 );
-                println!(
-                    "             health: {}",
-                    match &d.health {
-                        Avail::Available { value } => value.clone(),
-                        Avail::Unavailable { reason } => format!("unavailable ({reason})"),
+                let mut parts = vec![];
+                for (label, a) in [
+                    ("power-on hours", &h.power_on_hours),
+                    ("power cycles", &h.power_cycles),
+                ] {
+                    if let Avail::Available { value } = a {
+                        parts.push(format!("{label} {value}"));
                     }
-                );
+                }
+                if let Avail::Available { value } = &h.nvme.percentage_used {
+                    parts.push(format!("NVMe percentage used {value} %"));
+                }
+                if let Avail::Available { value } = &h.smart {
+                    parts.push(format!("SMART attributes {}", value.len()));
+                }
+                let health = if parts.is_empty() {
+                    let reason = h
+                        .nvme
+                        .percentage_used
+                        .reason()
+                        .filter(|_| d.transport.value().map(String::as_str) == Some("nvme"))
+                        .or(h.smart.reason())
+                        .unwrap_or("not reported");
+                    format!("unavailable ({reason})")
+                } else {
+                    parts.join(", ")
+                };
+                println!("             health: {health}");
             }
         }
     }

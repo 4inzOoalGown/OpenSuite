@@ -52,7 +52,7 @@ fn reads_physical_disks_from_sysfs() {
     assert_eq!(n.serial.value().map(String::as_str), Some("FIXTURE-0001"));
     assert_eq!(n.transport.value().map(String::as_str), Some("nvme"));
     assert_eq!(n.rotational, Avail::ok(false));
-    assert_eq!(n.temperature_c, Avail::ok(38.85));
+    assert_eq!(n.health.temperature_c, Avail::ok(38.85));
     assert_eq!(n.partitions.len(), 2);
     assert_eq!(n.partitions[0].start, 2048 * 512);
     assert_eq!(n.partitions[1].name, "nvme0n1p2");
@@ -61,7 +61,7 @@ fn reads_physical_disks_from_sysfs() {
     assert_eq!(s.rotational, Avail::ok(true));
     assert_eq!(s.firmware.value().map(String::as_str), Some("SC61"));
     assert!(matches!(s.model, Avail::Unavailable { .. }));
-    assert!(matches!(s.temperature_c, Avail::Unavailable { .. }));
+    assert!(matches!(s.health.temperature_c, Avail::Unavailable { .. }));
     assert!(s.partitions.is_empty());
 }
 
@@ -69,15 +69,24 @@ fn reads_physical_disks_from_sysfs() {
 fn health_is_never_invented() {
     let t = fixture();
     for d in linux::devices(t.path()) {
-        match &d.health {
-            Avail::Unavailable { reason } => assert!(reason.contains("administrator")),
-            other => panic!("health must be unavailable in this version, got {other:?}"),
+        for reason in [
+            d.health.power_on_hours.reason(),
+            d.health.nvme.percentage_used.reason(),
+            d.health.smart.reason(),
+        ] {
+            let reason = reason.expect("health must be unavailable without device data");
+            assert!(
+                reason.contains("root")
+                    || reason.contains("not an NVMe")
+                    || reason.contains("no ATA SMART"),
+                "{reason}"
+            );
         }
     }
     let json = serde_json::to_value(linux::devices(t.path())).unwrap();
-    assert_eq!(json[0]["health"]["state"], "unavailable");
-    assert_eq!(json[0]["temperature_c"]["state"], "available");
-    assert_eq!(json[0]["temperature_c"]["value"], 38.85);
+    assert_eq!(json[0]["health"]["power_on_hours"]["state"], "unavailable");
+    assert_eq!(json[0]["health"]["temperature_c"]["state"], "available");
+    assert_eq!(json[0]["health"]["temperature_c"]["value"], 38.85);
 }
 
 #[cfg(unix)]
@@ -105,7 +114,8 @@ fn transport_comes_from_the_device_link() {
 fn fixture_inventory_is_labelled_and_lists_no_host_volumes() {
     let t = fixture();
     let inv = inventory(Some(t.path()));
-    assert!(inv.source.starts_with("fixture "));
+    assert!(inv.source.starts_with("fixture: "));
+    assert!(inv.fixture);
     assert!(inv.volumes.is_empty());
     assert_eq!(inv.devices.value().unwrap().len(), 2);
 }

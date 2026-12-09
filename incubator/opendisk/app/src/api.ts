@@ -1,0 +1,130 @@
+export type Avail<T> = { state: 'available'; value: T } | { state: 'unavailable'; reason: string; code?: string };
+
+export interface Volume {
+  mount: string;
+  name: string;
+  file_system: string;
+  total: number;
+  available: number;
+  used: number;
+  kind: string;
+  removable: boolean;
+  read_only: boolean;
+}
+
+export interface Partition {
+  name: string;
+  number: Avail<number>;
+  start: number;
+  size: number;
+  type_id: Avail<string>;
+  kind: Avail<string>;
+  label: Avail<string>;
+  file_system: Avail<string>;
+  mount: Avail<string>;
+  used: Avail<number>;
+  free: Avail<number>;
+}
+
+export interface SmartAttribute {
+  id: number;
+  name: string;
+  flags: number;
+  prefailure: boolean;
+  current: number;
+  worst: number;
+  threshold: Avail<number>;
+  raw: number;
+}
+
+export interface NvmeHealth {
+  critical_warning: Avail<number>;
+  available_spare: Avail<number>;
+  available_spare_threshold: Avail<number>;
+  percentage_used: Avail<number>;
+  media_errors: Avail<number>;
+  data_read_bytes: Avail<number>;
+  data_written_bytes: Avail<number>;
+  unsafe_shutdowns: Avail<number>;
+  error_log_entries: Avail<number>;
+}
+
+export interface Health {
+  temperature_c: Avail<number>;
+  warning_temperature_c: Avail<number>;
+  critical_temperature_c: Avail<number>;
+  power_on_hours: Avail<number>;
+  power_cycles: Avail<number>;
+  nvme: NvmeHealth;
+  smart: Avail<SmartAttribute[]>;
+}
+
+export interface Device {
+  name: string;
+  size: number;
+  model: Avail<string>;
+  vendor: Avail<string>;
+  serial: Avail<string>;
+  firmware: Avail<string>;
+  transport: Avail<string>;
+  rotational: Avail<boolean>;
+  removable: boolean;
+  read_only: boolean;
+  sector_size: Avail<number>;
+  partition_style: Avail<string>;
+  partitions: Partition[];
+  mounts: string[];
+  health: Health;
+}
+
+export interface Inventory {
+  collected: number;
+  platform: string;
+  source: string;
+  fixture: boolean;
+  volumes: Volume[];
+  devices: Avail<Device[]>;
+  history_error?: string;
+}
+
+export interface DeviceSnapshot {
+  key: string;
+  name: string;
+  temperature_c: number | null;
+  power_on_hours: number | null;
+  power_cycles: number | null;
+  percentage_used: number | null;
+  available_spare: number | null;
+  media_errors: number | null;
+  data_written_bytes: number | null;
+  data_read_bytes: number | null;
+}
+
+export interface Snapshot {
+  at: number;
+  source: string;
+  devices: DeviceSnapshot[];
+}
+
+export type ReportFormat = 'json' | 'text' | 'html';
+
+export const isDesktop = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+
+async function call<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
+  if (isDesktop()) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return invoke<T>(cmd, args);
+  }
+  const r = await fetch(`/__bridge/${cmd}`, { method: 'POST', body: JSON.stringify(args) });
+  if (!r.ok) throw new Error(`OpenDisk service not reachable (${r.status})`);
+  const j = await r.json();
+  if ('err' in j) throw new Error(j.err);
+  return j.ok as T;
+}
+
+export const api = {
+  inventory: () => call<Inventory>('get_inventory'),
+  history: (source: string) => call<Snapshot[]>('history', { source }),
+  exportReport: (format: ReportFormat) => call<string | null>('export_report', { format }),
+  report: (format: ReportFormat) => call<string>('report', { format }),
+};

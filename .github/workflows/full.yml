@@ -1,0 +1,34 @@
+name: Full regression
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  registry:
+    uses: ./.github/workflows/registry.yml
+  openhub:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: openhub
+      fault_crate: openhub-cli
+  opensearch:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: opensearch
+  openclean:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: openclean
+      fault_crate: openclean-cli
+  openmonitor:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: openmonitor
+  opendisk:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: opendisk
+      cli_smoke: cargo run --locked -q -p opendisk-cli
