@@ -157,13 +157,13 @@ impl Buffer {
 
 fn sum(w: &[u64]) -> u64 {
     let mut acc = [0u64; 8];
-    let mut chunks = w.chunks_exact(8);
-    for c in &mut chunks {
+    let (chunks, rest) = w.as_chunks::<8>();
+    for c in chunks {
         for k in 0..8 {
             acc[k] = acc[k].wrapping_add(c[k]);
         }
     }
-    let rest: u64 = chunks.remainder().iter().fold(0, |a, b| a.wrapping_add(*b));
+    let rest: u64 = rest.iter().fold(0, |a, b| a.wrapping_add(*b));
     acc.iter().fold(rest, |a, b| a.wrapping_add(*b))
 }
 

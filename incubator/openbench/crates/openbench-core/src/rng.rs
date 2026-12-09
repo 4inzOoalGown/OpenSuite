@@ -15,11 +15,10 @@ impl Rng {
         ((self.next_u64() as u128 * n as u128) >> 64) as u64
     }
     pub fn fill(&mut self, buf: &mut [u8]) {
-        let mut chunks = buf.chunks_exact_mut(8);
-        for c in &mut chunks {
-            c.copy_from_slice(&self.next_u64().to_le_bytes());
+        let (chunks, rest) = buf.as_chunks_mut::<8>();
+        for c in chunks {
+            *c = self.next_u64().to_le_bytes();
         }
-        let rest = chunks.into_remainder();
         let last = self.next_u64().to_le_bytes();
         let n = rest.len();
         rest.copy_from_slice(&last[..n]);
