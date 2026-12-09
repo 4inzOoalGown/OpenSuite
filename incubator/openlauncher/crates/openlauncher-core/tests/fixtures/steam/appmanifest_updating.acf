@@ -1,0 +1,9 @@
+// SYNTHETIC FIXTURE: an app that is not fully installed (StateFlags without bit 4)
+"AppState"
+{
+	"appid"		"70"
+	"name"		"Half-Life \"Source\" Test"
+	"StateFlags"		"1026"
+	"installdir"		"Half-Life"
+	"SizeOnDisk"		"0"
+}

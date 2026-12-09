@@ -1,0 +1,14 @@
+[package]
+name = "openlauncher-core"
+description = "Local game library: read-only store detection, launch plans and play log for OpenLauncher"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+yaml-rust2.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

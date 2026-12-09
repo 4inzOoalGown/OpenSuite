@@ -1,0 +1,16 @@
+// SYNTHETIC FIXTURE
+"AppState"
+{
+	"appid"		"620"
+	"universe"		"1"
+	"name"		"Portal 2"
+	"StateFlags"		"4"
+	"installdir"		"Portal 2"
+	"LastUpdated"		"1700000000"
+	"SizeOnDisk"		"12884901888"
+	"buildid"		"9876543"
+	"UserConfig"
+	{
+		"language"		"english"
+	}
+}

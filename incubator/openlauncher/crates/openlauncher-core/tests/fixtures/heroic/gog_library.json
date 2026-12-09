@@ -1,0 +1,7 @@
+{
+	"_fixture": "SYNTHETIC FIXTURE: hand-written Heroic gog_store/library.json cache",
+	"games": [
+		{ "app_name": "1453375253", "title": "Lantern Keeper", "runner": "gog" },
+		{ "app_name": "1000000000", "title": "Not Installed", "runner": "gog" }
+	]
+}

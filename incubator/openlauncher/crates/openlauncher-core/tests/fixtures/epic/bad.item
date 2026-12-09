@@ -1,0 +1,1 @@
+{ "_fixture": "SYNTHETIC FIXTURE: AppName with characters that must not reach a URL", "DisplayName": "X", "AppName": "a&b?c" }

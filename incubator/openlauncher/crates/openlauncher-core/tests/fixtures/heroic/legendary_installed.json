@@ -1,0 +1,21 @@
+{
+	"_fixture": { "app_name": "", "is_dlc": true },
+	"Kestrel": {
+		"app_name": "Kestrel",
+		"title": "Kestrel Flight",
+		"install_path": "/home/player/Games/Heroic/KestrelFlight",
+		"executable": "KestrelFlight.exe",
+		"install_size": 21474836480,
+		"platform": "Windows",
+		"version": "4.1",
+		"is_dlc": false,
+		"launch_parameters": ""
+	},
+	"KestrelExtra": {
+		"app_name": "KestrelExtra",
+		"title": "Kestrel Flight Extra",
+		"install_path": "/home/player/Games/Heroic/KestrelFlight",
+		"install_size": 1024,
+		"is_dlc": true
+	}
+}

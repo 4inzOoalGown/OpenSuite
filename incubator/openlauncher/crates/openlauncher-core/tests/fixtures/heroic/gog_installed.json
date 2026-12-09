@@ -1,0 +1,8 @@
+{
+	"_fixture": "SYNTHETIC FIXTURE: hand-written Heroic gog_store/installed.json",
+	"installed": [
+		{ "appName": "1453375253", "install_path": "/home/player/Games/Heroic/Lantern", "platform": "linux", "version": "1.0.4", "install_size": "1.1 GB", "executable": "" },
+		{ "appName": "1129934535", "install_path": "/home/player/Games/Heroic/Unknown", "platform": "windows", "version": "2" },
+		{ "appName": "bad id/../x", "install_path": "/tmp/x" }
+	]
+}

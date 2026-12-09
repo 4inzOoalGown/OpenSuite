@@ -1,0 +1,8 @@
+{
+	"_fixture": "SYNTHETIC FIXTURE: an add-on that must not appear as a game",
+	"DisplayName": "Sample Racer - Track Pack",
+	"InstallLocation": "C:\\Program Files\\Epic Games\\SampleRacer",
+	"AppName": "SampleRacerTracks",
+	"MainGameAppName": "SampleRacer",
+	"AppCategories": ["addons"]
+}

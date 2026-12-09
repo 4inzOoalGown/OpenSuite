@@ -1,0 +1,16 @@
+{
+	"_fixture": "SYNTHETIC FIXTURE: hand-written, not from a real installation",
+	"buildId": "50000000000000001",
+	"clientId": "00000000000000001",
+	"gameId": "1207658924",
+	"language": "English",
+	"languages": ["en-US"],
+	"name": "Sample Quest",
+	"playTasks": [
+		{ "category": "document", "isPrimary": false, "name": "Manual", "path": "manual.pdf", "type": "FileTask" },
+		{ "category": "game", "isPrimary": true, "languages": ["en-US"], "name": "Sample Quest", "path": "bin\\quest.exe", "arguments": "-skipintro -lang \"en us\"", "type": "FileTask", "workingDir": "bin" },
+		{ "category": "other", "name": "Website", "link": "https://example.invalid", "type": "URLTask" }
+	],
+	"rootGameId": "1207658924",
+	"version": 1
+}
