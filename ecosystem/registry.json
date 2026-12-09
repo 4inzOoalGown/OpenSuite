@@ -56,10 +56,10 @@
         "File system parsers (NTFS, FAT, exFAT, ext4)",
         "ZIP64",
         "Live results during a scan",
-        "Windows and real-image verification"
+        "Real-image verification"
       ],
-      "build": "Linux and Windows in GitHub Actions (OpenRecover workflow); Windows only type-checked locally. CI runs: see HANDOVER.md section F.",
-      "tests": "Rust 30 (incl. 4 mock runtime), 14 vitest, 16 browser e2e, 5 native GUI (Linux). CI runs: see HANDOVER.md section F.",
+      "build": "Linux and Windows in GitHub Actions (OpenRecover workflow); CI run 48329753842 on 8c5eb73 (success). Windows installer smoke (NSIS install, start, uninstall) passes.",
+      "tests": "Rust 30 (incl. 4 mock runtime), 14 vitest, 16 browser e2e, 5 native GUI on Linux; 5 native GUI on the Windows runner. CI run 48329753842 on 8c5eb73 (success).",
       "knownBugs": [],
       "securityIssues": [],
       "nextMilestone": "Test with real camera cards and disk images; Windows run",
@@ -99,8 +99,8 @@
         "Desktop UI",
         "Tests on physical hardware"
       ],
-      "build": "Linux and Windows in GitHub Actions; Windows storage IOCTLs type-checked, never run on Windows hardware. CI runs: see HANDOVER.md section F.",
-      "tests": "Rust 31, 2 mock runtime, 13 vitest, 18 browser e2e, 3 native GUI (Linux fixture and real VM). CI runs: see HANDOVER.md section F.",
+      "build": "Linux and Windows in GitHub Actions; Windows storage IOCTLs run on the GitHub Windows runner (virtual NVMe), never on physical hardware. CI run 48329753741 on 8c5eb73 (success). Windows installer smoke (NSIS install, start, uninstall) passes.",
+      "tests": "Rust 31, 2 mock runtime, 13 vitest, 18 browser e2e, 3 native GUI on Linux (fixture and real VM); 1 native GUI on the Windows runner. CI run 48329753741 on 8c5eb73 (success).",
       "knownBugs": [],
       "securityIssues": [],
       "nextMilestone": "Run on real Windows and Linux hardware with SATA/NVMe/USB drives",
@@ -142,8 +142,8 @@
         "Scheduled runs",
         "Manual test on a real Windows desktop"
       ],
-      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI runs: see HANDOVER.md section F.",
-      "tests": "Rust 41 (core safety 22, clean 14, unit 3, CLI 2) + 4 crash tests with fault-injection, 3 mock runtime, 7 vitest, 19 browser e2e, 4 native GUI (Linux). CI runs: see HANDOVER.md section F.",
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48329753840 on 8c5eb73 (success). Windows installer smoke (NSIS install, start, uninstall) passes.",
+      "tests": "Rust 41 (core safety 22, clean 14, unit 3, CLI 2) + 4 crash tests with fault-injection, 3 mock runtime, 7 vitest, 20 browser e2e, 4 native GUI on Linux; 4 native GUI on the Windows runner. CI run 48329753840 on 8c5eb73 (success).",
       "knownBugs": [],
       "securityIssues": [
         "Not recommended for real personal files: one AI-agent review only, no human audit; remaining TOCTOU window between check and rename; folder contents compared by totals"
@@ -187,8 +187,8 @@
         "Windows sensor coverage without drivers is limited",
         "Manual Windows test"
       ],
-      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI runs: see HANDOVER.md section F.",
-      "tests": "Rust 37, 2 mock runtime, 8 vitest, 26 browser e2e, 2 native GUI (Linux). CI runs: see HANDOVER.md section F.",
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48329753874 on 8c5eb73 (success). Windows installer smoke (NSIS install, start, uninstall) passes.",
+      "tests": "Rust 37, 2 mock runtime, 9 vitest, 26 browser e2e, 2 native GUI on Linux; 2 native GUI on the Windows runner. CI run 48329753874 on 8c5eb73 (success).",
       "knownBugs": [],
       "securityIssues": [],
       "nextMilestone": "Measure on real hardware with a GPU and on Windows",
@@ -298,8 +298,8 @@
         "Previews",
         "Rename (name conflict)"
       ],
-      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI runs: see HANDOVER.md section F.",
-      "tests": "Rust 38, 4 mock runtime, 10 vitest, 25 browser e2e, 3 native GUI (Linux). CI runs: see HANDOVER.md section F.",
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48329753725 on 8c5eb73 (success). Windows installer smoke (NSIS install, start, uninstall) passes.",
+      "tests": "Rust 38, 4 mock runtime, 10 vitest, 25 browser e2e, 3 native GUI on Linux; 3 native GUI on the Windows runner. CI run 48329753725 on 8c5eb73 (success).",
       "knownBugs": [],
       "securityIssues": [],
       "nextMilestone": "Watcher on Windows and macOS; NTFS MFT/USN reader; new name",
@@ -1991,15 +1991,13 @@
         "Start-menu shortcuts, resumable downloads, self-update",
         "Manual test on a real Windows desktop"
       ],
-      "build": "Linux and Windows in GitHub Actions (OpenHub workflow and standalone repository CI); unsigned MSI/NSIS. Windows native GUI test not passing yet. CI runs: see HANDOVER.md section F.",
-      "tests": "Rust 58 (core 32, HTTPS/proxy 17, Windows, process, CLI) + 5 fault-injection, 3 mock runtime, 10 vitest, 25 browser e2e, 4 native GUI (Linux WebKitGTK under Xvfb). CI runs: see HANDOVER.md section F.",
-      "knownBugs": [
-        "Windows WebDriver session does not start on CI (DevToolsActivePort); no Windows GUI verification"
-      ],
+      "build": "Linux and Windows in GitHub Actions (OpenHub workflow and standalone repository CI); unsigned MSI/NSIS. CI run 48329753948 on 8c5eb73 (success). Windows installer smoke (NSIS install, start, uninstall) passes.",
+      "tests": "Rust 58 (core 32, HTTPS/proxy 17, Windows, process, CLI) + 5 fault-injection, 3 mock runtime, 10 vitest, 25 browser e2e, 4 native GUI on Linux (WebKitGTK under Xvfb); 4 native GUI on the Windows runner. CI run 48329753948 on 8c5eb73 (success).",
+      "knownBugs": [],
       "securityIssues": [
         "Fixed in session 2: zip 2.6.1 advisories (RUSTSEC-2026-0367/0368/0369/0429/0545/0548) by zip 9.9.0; curve25519-dalek 4.1.3 RUSTSEC-2026-0620 by ed25519-dalek 3.0.0 / curve25519-dalek 5.1.0. Remaining: chrono unmaintained (RUSTSEC-2026-0543), via Tauri."
       ],
-      "nextMilestone": "Windows native test passing; TUF metadata (tough) before any public catalogue; code signing",
+      "nextMilestone": "TUF metadata (tough) before any public catalogue; code signing; human Windows desktop test",
       "existingSeed": null,
       "nameCheck": {
         "status": "potential-conflict",
@@ -2036,7 +2034,7 @@
         "High-contrast theme"
       ],
       "build": "node tools/build.mjs passes",
-      "tests": "6 node:test tests; 28 Playwright visual regression screenshots (light and dark) in CI. CI runs: see HANDOVER.md section F.",
+      "tests": "6 node:test tests; 28 Playwright visual regression screenshots (light and dark) in CI. CI run 48329753727 on 8c5eb73 (success).",
       "knownBugs": [],
       "securityIssues": [],
       "nextMilestone": "Package as versioned release and adopt in the first Phase 2 application",

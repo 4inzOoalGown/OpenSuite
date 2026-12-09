@@ -61,10 +61,10 @@ Details: `ecosystem/handover/SESSION-2.md`.
 - One CI workflow per app, weekly dependency audit; six private repositories filled with history on `claude/import-from-opensuite`.
 
 ### Verified
-- Linux CI: all six apps, including native GUI tests and browser e2e (run IDs in `HANDOVER.md`, section F).
+- CI on `8c5eb73`: all six apps pass on Linux and Windows, including native GUI tests on both and the Windows installer smoke (run IDs in `HANDOVER.md`, section F).
 - Local: about 490 tests and checks pass on Linux.
 
 ### Not verified
-- Windows native GUI (the WebDriver session does not start on CI); any installer on a real Windows desktop; real hardware.
+- Any app on a real Windows desktop used by a person; real hardware; CI in the private standalone repositories (GitHub stopped starting jobs: spending limit or payment).
 
 Details: `HANDOVER.md`.
