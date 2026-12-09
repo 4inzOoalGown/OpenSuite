@@ -56,6 +56,17 @@ pub fn meta(_path: &Path, m: &fs::Metadata) -> Meta {
     }
 }
 
+#[cfg(unix)]
+pub fn owned(m: &fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    m.uid() == unsafe { libc::geteuid() }
+}
+
+#[cfg(not(unix))]
+pub fn owned(_m: &fs::Metadata) -> bool {
+    true
+}
+
 pub fn id_string(id: Option<(u64, u64)>) -> Option<String> {
     id.map(|(a, b)| format!("{a:x}:{b:x}"))
 }
@@ -190,7 +201,7 @@ pub fn hash_file(path: &Path) -> io::Result<String> {
     Ok(hex::encode(h.finalize()))
 }
 
-pub fn copy_file_hashed(src: &Path, dst: &Path) -> io::Result<String> {
+pub fn copy_file_hashed(src: &Path, dst: &Path, budget: &mut u64) -> io::Result<String> {
     use sha2::{Digest, Sha256};
     let mut i = fs::File::open(src)?;
     let mut o = fs::OpenOptions::new()
@@ -204,6 +215,9 @@ pub fn copy_file_hashed(src: &Path, dst: &Path) -> io::Result<String> {
         if n == 0 {
             break;
         }
+        *budget = budget
+            .checked_sub(n as u64)
+            .ok_or_else(|| io::Error::other("it grew while it was being copied"))?;
         h.update(&buf[..n]);
         o.write_all(&buf[..n])?;
     }
@@ -241,13 +255,20 @@ pub fn remove_tree(path: &Path, fault: &mut dyn FnMut(usize)) -> io::Result<()> 
     if !m.is_dir() || meta(path, &m).reparse {
         return remove_entry(path, &m);
     }
-    let mut entries = walk_files(path)?;
-    entries.sort_by_key(|e| std::cmp::Reverse(e.0.components().count()));
-    for (n, (p, m)) in entries.iter().enumerate() {
-        remove_entry(p, m)?;
-        fault(n);
+    #[cfg(feature = "fault-injection")]
+    if let Some(first) = fs::read_dir(path)?.next() {
+        let p = first?.path();
+        let m = fs::symlink_metadata(&p)?;
+        if m.is_dir() && !meta(&p, &m).reparse {
+            fs::remove_dir_all(&p)?;
+        } else {
+            remove_entry(&p, &m)?;
+        }
+        fault(0);
     }
-    fs::remove_dir(path)
+    #[cfg(not(feature = "fault-injection"))]
+    let _ = fault;
+    fs::remove_dir_all(path)
 }
 
 fn remove_entry(p: &Path, m: &fs::Metadata) -> io::Result<()> {

@@ -232,3 +232,33 @@ fn interrupted_restore_is_finished_or_undone() {
         assert!(text(&o).trim().is_empty(), "{point}: {}", text(&o));
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_folder_swapped_for_a_link_during_removal_never_reaches_the_target() {
+    use std::fs;
+    let t = tempfile::tempdir().unwrap();
+    let victim = t.path().join("victim");
+    let outside = t.path().join("outside");
+    for d in ["a", "b", "c"] {
+        fs::create_dir_all(victim.join(d)).unwrap();
+        fs::write(victim.join(d).join("f"), d).unwrap();
+    }
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("f"), b"keep").unwrap();
+    let mut swapped = 0;
+    openclean_core::fsx::remove_tree(&victim, &mut |_| {
+        for d in ["a", "b", "c"] {
+            let p = victim.join(d);
+            if fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir()) {
+                fs::remove_dir_all(&p).unwrap();
+                std::os::unix::fs::symlink(&outside, &p).unwrap();
+                swapped += 1;
+            }
+        }
+    })
+    .unwrap();
+    assert!(swapped > 0);
+    assert!(!victim.exists());
+    assert_eq!(fs::read(outside.join("f")).unwrap(), b"keep");
+}

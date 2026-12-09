@@ -13,9 +13,10 @@ if (shots) mkdirSync(shots, { recursive: true });
 const { check, assert, done } = harness();
 
 const dir = mkdtempSync(join(tmpdir(), 'opendisk-native-'));
-const sys = makeFixture(dir);
+const os = process.platform === 'win32' ? 'windows' : 'linux';
 
-{
+if (process.platform === 'linux') {
+  const sys = makeFixture(dir);
   const driver = await startDriver({ env: { OPENDISK_DATA: join(dir, 'data'), OPENDISK_FIXTURE: sys } });
   const s = await openSession(driver, appBin);
   await check('native window lists the fixture drives through Tauri IPC', async () => {
@@ -52,7 +53,9 @@ const sys = makeFixture(dir);
     console.log(`     drives: ${drives.join(' | ') || 'none'}`);
     console.log(`     status: ${status}`);
     assert(!status.includes('Fixture'), 'no fixture in use');
+    if (process.platform === 'win32') assert(drives.length > 0, 'Windows reports at least one drive');
   });
+  if (shots) await s.screenshot(join(shots, `opendisk-native-${os}-system.png`));
   await s.close();
   driver.stop();
 }

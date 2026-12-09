@@ -4,14 +4,14 @@ Finds temporary files, caches, large files and duplicates, and moves what you se
 
 ## Status
 
-**Not recommended for real personal files yet.** The safety model below is implemented and tested on generated fixtures on Linux, and type-checked and unit-tested on Windows in CI. Nobody has run it on a real Windows desktop, real cross-volume moves on Windows are unverified, and it has had no independent review. Use it only on folders whose contents you can afford to lose.
+**Not recommended for real personal files yet.** The safety model below is implemented and tested on generated fixtures on Linux, and type-checked and unit-tested on Windows in CI. Nobody has run it on a real Windows desktop, real cross-volume moves on Windows are unverified, and it has had no human or external review: one automated code review by an AI agent (session 3) found two high and four medium issues, which are fixed with regression tests. Use it only on folders whose contents you can afford to lose.
 
 ## Safety model
 
 - Analysis is read-only. Nothing is selected or changed without an explicit choice and a confirmation.
 - Preselection is conservative. Only the OS temp folders and a short list of known caches (thumbnails, fontconfig, Mesa shader caches, pip, go-build, Windows crash dumps, D3D shader cache, error reports) are preselected, and only if they hold no personal files and no hard-linked files. Any other cache folder is shown as **application data** and is never preselected. Large files and duplicates are never preselected.
 - Never listed or moved: system locations (`/usr`, `/etc`, `/var/lib`, `C:\Windows`, `Program Files`, `ProgramData`, …), credential and key stores (`.ssh`, `.gnupg`, `.aws`, `Microsoft\Credentials`, `Microsoft\Protect`, keyrings, password managers), browser and mail profiles, OpenClean's own data and quarantine folders. A folder that contains a protected or excluded entry is not offered as a whole. Roots are checked again after resolving links, so a scope that points into a protected place through a link is skipped.
-- Links, junctions, reparse points and cloud placeholder files (OneDrive "online-only") are never followed, listed or moved.
+- Links, junctions, reparse points and cloud placeholder files (OneDrive "online-only") are never followed, listed or moved. A temp or cache folder that holds one, a special file (pipe, socket, device), an unreadable folder or, on Linux and macOS, an entry owned by another user is not offered as a whole; entries owned by another user are not offered at all.
 - Before each item is moved it is checked again against the analysis:
   - it is still inside the analysed location after resolving every parent (a parent folder replaced by a link or junction is refused);
   - it is not protected after resolution;
@@ -19,8 +19,8 @@ Finds temporary files, caches, large files and duplicates, and moves what you se
   - its file identity (device and inode, or volume serial and file index on Windows) is the same;
   - for files, the size and modified time (nanoseconds) are the same; for folders, the total size, file count and newest modified time are the same.
   Anything that fails is skipped with a reason.
-- Duplicates: before any copy of a group is moved, the copies that stay are checked again (identity, size, time) and re-hashed; if no verified copy would remain, nothing of that group is moved. Each selected copy is re-hashed before it is moved. Hard links to the same file are not counted as copies.
-- Moving: on the same volume an item is renamed without overwriting (`renameat2(RENAME_NOREPLACE)` on Linux, `renamex_np(RENAME_EXCL)` on macOS, `MoveFileExW` without the replace flag on Windows). On another volume it is copied to a partial path while hashed with SHA-256, flushed, re-hashed, renamed into place, the source is checked again, and only then removed.
+- Duplicates: before any copy of a group is moved, the copies that stay are checked again (identity, size, time) and re-hashed; if no verified copy would remain, nothing of that group is moved. Each selected copy is re-hashed before it is moved. Hard links to the same file are not counted as copies. A copy also counts as removed when the same path is selected through another category (a large file, or a temp folder that contains it).
+- Moving: on the same volume an item is renamed without overwriting (`renameat2(RENAME_NOREPLACE)` on Linux, `renamex_np(RENAME_EXCL)` on macOS, `MoveFileExW` without the replace flag on Windows). On another volume it is copied to a partial path while hashed with SHA-256, flushed, re-hashed, renamed into place, the source is checked again, and only then removed with a removal that never follows links, even if a folder inside is swapped for a link while it runs. A copy stops if the item is larger than at the analysis.
 - Capacity: a cross-volume copy needs the item size plus 64 MiB free on the data volume; otherwise the item is skipped.
 - Journal: every batch has a `manifest.json` that is written atomically (temp file, flush, rename, folder flush) before and after every step. Entries move through `pending → copied → moved` and `restoring → restored`. If OpenClean is killed or the machine stops, the next start reconciles every batch:
   - pending: a partial copy is discarded; if the original is still in place it is rolled back;
@@ -41,9 +41,9 @@ Finds temporary files, caches, large files and duplicates, and moves what you se
 
 | What | Where | How |
 |---|---|---|
-| Changed, replaced and re-linked items, protected resolution, duplicate groups changed after analysis, capacity, hard links, no-overwrite rename, restore conflicts, journal reconciliation | Linux, Windows CI | `crates/openclean-core/tests/safety.rs` (18), `clean.rs` (14) |
+| Changed, replaced and re-linked items, protected resolution, duplicate groups changed after analysis, capacity, hard links, no-overwrite rename, restore conflicts, journal reconciliation | Linux, Windows CI | `crates/openclean-core/tests/safety.rs` (22), `clean.rs` (14) |
 | Real cross-device move and restore | Linux only (`/dev/shm` tmpfs to the disk) | `safety.rs::real_cross_device_move_and_restore` |
-| Termination at 10 points (rename, copy, mid-copy, after copy, mid source removal, restore) with the process aborted and recovered by the next run | Linux | `crates/openclean-cli/tests/crash.rs`, `--features fault-injection` |
+| Termination at 10 points (rename, copy, mid-copy, after copy, mid source removal, restore) with the process aborted and recovered by the next run; a folder swapped for a link during removal | Linux | `crates/openclean-cli/tests/crash.rs`, `--features fault-injection` |
 | Cross-volume moves on Windows, power loss, real Windows desktop | — | **not verified** |
 
 ## What it does

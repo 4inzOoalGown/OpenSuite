@@ -74,16 +74,14 @@ impl Batch {
         self.entries
             .iter()
             .filter(|e| e.held())
-            .map(|e| e.size)
-            .sum()
+            .fold(0u64, |n, e| n.saturating_add(e.size))
     }
 
     pub fn reclaimable(&self) -> u64 {
         self.entries
             .iter()
             .filter(|e| e.held() && e.links <= 1)
-            .map(|e| e.size)
-            .sum()
+            .fold(0u64, |n, e| n.saturating_add(e.size))
     }
 }
 
@@ -169,13 +167,16 @@ fn exists(p: &Path) -> bool {
     fs::symlink_metadata(p).is_ok()
 }
 
-fn copy_tree_verified(src: &Path, dst: &Path) -> io::Result<()> {
+fn copy_tree_verified(src: &Path, dst: &Path, budget: &mut u64) -> io::Result<()> {
     let m = fs::symlink_metadata(src)?;
     if fsx::meta(src, &m).reparse {
         return Err(io::Error::other("contains a link or junction"));
     }
+    if !m.is_dir() && !m.is_file() {
+        return Err(io::Error::other("contains a special file"));
+    }
     if !m.is_dir() {
-        let h = fsx::copy_file_hashed(src, dst)?;
+        let h = fsx::copy_file_hashed(src, dst, budget)?;
         fault("mid-copy");
         if fsx::hash_file(dst)? != h {
             return Err(io::Error::other("the copy does not match the original"));
@@ -185,7 +186,7 @@ fn copy_tree_verified(src: &Path, dst: &Path) -> io::Result<()> {
     fs::create_dir(dst)?;
     for e in fs::read_dir(src)? {
         let e = e?;
-        copy_tree_verified(&e.path(), &dst.join(e.file_name()))?;
+        copy_tree_verified(&e.path(), &dst.join(e.file_name()), budget)?;
     }
     fsx::sync_dir(dst);
     Ok(())
@@ -216,6 +217,38 @@ fn same_content(a: &Path, b: &Path) -> bool {
             same_content(p, &q)
         }
     })
+}
+
+fn identical(a: &Path, b: &Path) -> bool {
+    let (Ok(ma), Ok(mb)) = (fs::symlink_metadata(a), fs::symlink_metadata(b)) else {
+        return false;
+    };
+    let (ta, tb) = (ma.file_type(), mb.file_type());
+    if ta.is_symlink() || tb.is_symlink() {
+        return ta.is_symlink()
+            && tb.is_symlink()
+            && matches!((fs::read_link(a), fs::read_link(b)), (Ok(x), Ok(y)) if x == y);
+    }
+    if ta.is_file() && tb.is_file() {
+        return ma.len() == mb.len()
+            && matches!((fsx::hash_file(a), fsx::hash_file(b)), (Ok(x), Ok(y)) if x == y);
+    }
+    if !(ta.is_dir() && tb.is_dir()) {
+        return false;
+    }
+    let names = |p: &Path| -> Option<Vec<std::ffi::OsString>> {
+        let mut v = fs::read_dir(p)
+            .ok()?
+            .map(|e| e.map(|e| e.file_name()))
+            .collect::<io::Result<Vec<_>>>()
+            .ok()?;
+        v.sort();
+        Some(v)
+    };
+    match (names(a), names(b)) {
+        (Some(x), Some(y)) if x == y => x.iter().all(|n| identical(&a.join(n), &b.join(n))),
+        _ => false,
+    }
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {
@@ -403,7 +436,10 @@ impl Store {
             }
         }
         if it.folder {
-            let (t, _) = tree_sig(src).map_err(|e| format!("cannot be read: {e}"))?;
+            let (t, special) = tree_sig(src).map_err(|e| format!("cannot be read: {e}"))?;
+            if special {
+                return Err("it now holds links, special files or files of another user".into());
+            }
             if t.bytes != it.size || t.files != it.files || t.newest_ns != it.mtime_ns {
                 return Err("changed since the analysis".into());
             }
@@ -505,7 +541,7 @@ impl Store {
                                 rep.rolled_back += 1;
                             }
                             (true, true) => {
-                                if e.method == Method::Copy && same_content(&original, &stored) {
+                                if e.method == Method::Copy && identical(&original, &stored) {
                                     discard(&stored);
                                     e.state = State::Restored;
                                     e.restored = true;
@@ -585,14 +621,28 @@ impl Store {
         if let Some(bad) = wanted.iter().find(|id| !by_id.contains_key(id)) {
             return Err(Error::NotFound(format!("item {bad}")));
         }
+        let doomed: Vec<(PathBuf, bool)> = wanted
+            .iter()
+            .map(|i| (PathBuf::from(&by_id[i].path), by_id[i].folder))
+            .collect();
+        let selected = wanted.clone();
+        let stays = |i: &u64| {
+            let p = Path::new(&by_id[i].path);
+            !selected.contains(i)
+                && !doomed
+                    .iter()
+                    .any(|(d, folder)| p == d || (*folder && p.starts_with(d)))
+        };
         for g in &a.groups {
-            if g.items.iter().all(|i| wanted.contains(i)) {
+            if !g.items.iter().any(stays) {
                 return Err(Error::Refused(format!("every copy of a duplicate group would be removed ({} files); keep at least one", g.items.len())));
             }
         }
         let mut rep = CleanReport {
             selected: wanted.len() as u64,
-            selected_bytes: wanted.iter().map(|i| by_id[i].size).sum(),
+            selected_bytes: wanted
+                .iter()
+                .fold(0u64, |n, i| n.saturating_add(by_id[i].size)),
             ..Default::default()
         };
         let mut sha_of: HashMap<u64, String> = HashMap::new();
@@ -603,7 +653,7 @@ impl Store {
             let kept_ok = g
                 .items
                 .iter()
-                .filter(|i| !wanted.contains(i))
+                .filter(|i| stays(i))
                 .filter(|i| {
                     self.check_item(by_id[i]).is_ok()
                         && fsx::hash_file(Path::new(&by_id[i].path)).ok().as_ref()
@@ -678,7 +728,7 @@ impl Store {
             let other_volume =
                 self.copy_always || x.id.map(|(v, _)| v) != data_volume || data_volume.is_none();
             if other_volume {
-                let need = it.size + MARGIN;
+                let need = it.size.saturating_add(MARGIN);
                 match free {
                     Some(f) if f >= need => free = Some(f - it.size),
                     Some(f) => {
@@ -749,14 +799,15 @@ impl Store {
                     self.save_batch(&batch)?;
                     fault("after-moved");
                     rep.moved += 1;
-                    rep.bytes += it.size;
+                    rep.bytes = rep.bytes.saturating_add(it.size);
                     if batch.entries[k].method == Method::Copy {
-                        rep.other_volume_bytes += it.size;
+                        rep.other_volume_bytes = rep.other_volume_bytes.saturating_add(it.size);
                     } else {
-                        rep.same_volume_bytes += it.size;
+                        rep.same_volume_bytes = rep.same_volume_bytes.saturating_add(it.size);
                     }
                     if it.links <= 1 {
-                        rep.reclaimable_after_purge += it.size;
+                        rep.reclaimable_after_purge =
+                            rep.reclaimable_after_purge.saturating_add(it.size);
                     }
                 }
                 Err(reason) => {
@@ -796,7 +847,7 @@ impl Store {
         dst: &Path,
     ) -> std::result::Result<(), String> {
         let partial = partial_of(dst);
-        if let Err(e) = copy_tree_verified(src, &partial) {
+        if let Err(e) = copy_tree_verified(src, &partial, &mut it.size.clone()) {
             discard(&partial);
             return Err(format!("copy failed: {e}"));
         }
@@ -888,7 +939,7 @@ impl Store {
             if matches!(&outcome, Err(e) if crosses(e)) {
                 let partial = restore_partial(&dst, id, n);
                 discard(&partial);
-                outcome = copy_tree_verified(&stored, &partial)
+                outcome = copy_tree_verified(&stored, &partial, &mut b.entries[n].size.clone())
                     .and_then(|_| fsx::rename_noreplace(&partial, &dst))
                     .inspect_err(|_| discard(&partial));
                 if outcome.is_ok() {
@@ -905,7 +956,7 @@ impl Store {
                     b.entries[n].restored = true;
                     b.entries[n].note.clear();
                     rep.moved += 1;
-                    rep.bytes += b.entries[n].size;
+                    rep.bytes = rep.bytes.saturating_add(b.entries[n].size);
                 }
                 Err(err) => {
                     b.entries[n].state = previous;

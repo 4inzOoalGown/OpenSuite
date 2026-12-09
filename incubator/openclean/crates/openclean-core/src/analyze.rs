@@ -270,6 +270,7 @@ struct Ctx<'a> {
     links: u64,
     placeholders: u64,
     held_back: u64,
+    odd: u64,
 }
 
 impl Ctx<'_> {
@@ -325,10 +326,15 @@ impl Ctx<'_> {
                     self.placeholders += 1;
                     continue;
                 }
+                if !fsx::owned(&m) {
+                    self.odd += 1;
+                }
                 if m.is_dir() {
                     stack.push(p);
                 } else if m.is_file() {
                     f(&p, &m);
+                } else {
+                    self.odd += 1;
                 }
             }
         }
@@ -342,7 +348,7 @@ impl Ctx<'_> {
     fn tree_size(&mut self, root: &Path, phase: &str) -> Result<TreeSig> {
         let mut t = TreeSig::default();
         self.walk(root, phase, &mut |p, m| {
-            t.bytes += m.len();
+            t.bytes = t.bytes.saturating_add(m.len());
             t.files += 1;
             t.newest_ns = t.newest_ns.max(fsx::mtime_ns(m));
             t.docs += is_document(p) as u64;
@@ -364,12 +370,12 @@ pub fn tree_sig(root: &Path) -> std::io::Result<(TreeSig, bool)> {
     let mut special = false;
     for (p, m) in fsx::walk_files(root)? {
         let x = fsx::meta(&p, &m);
-        if x.reparse || x.placeholder {
+        if x.reparse || x.placeholder || !fsx::owned(&m) || !(m.is_file() || m.is_dir()) {
             special = true;
             continue;
         }
         if m.is_file() {
-            t.bytes += m.len();
+            t.bytes = t.bytes.saturating_add(m.len());
             t.files += 1;
             t.newest_ns = t.newest_ns.max(x.mtime_ns);
             t.docs += is_document(&p) as u64;
@@ -440,6 +446,7 @@ pub fn analyze_skipping(
         links: 0,
         placeholders: 0,
         held_back: 0,
+        odd: 0,
     };
     let mut items: Vec<Item> = Vec::new();
     let mut next = 1u64;
@@ -522,10 +529,16 @@ pub fn analyze_skipping(
                 if !m.is_dir() && !m.is_file() {
                     continue;
                 }
+                if !fsx::owned(&m) {
+                    cx.protected += 1;
+                    continue;
+                }
                 let t = if m.is_dir() {
-                    let before = cx.held_back;
+                    let state =
+                        |c: &Ctx| (c.held_back, c.links, c.placeholders, c.unreadable, c.odd);
+                    let before = state(&cx);
                     let t = cx.tree_size(&p, "locations")?;
-                    if cx.held_back != before {
+                    if state(&cx) != before {
                         cx.protected += 1;
                         continue;
                     }
@@ -699,18 +712,21 @@ pub fn analyze_skipping(
     .into_iter()
     .map(|c| {
         let of: Vec<&Item> = items.iter().filter(|i| i.category == c).collect();
-        let bytes: u64 = of.iter().map(|i| i.size).sum();
+        let bytes = of.iter().fold(0u64, |n, i| n.saturating_add(i.size));
         let single = |id: &u64| items.iter().any(|i| i.id == *id && i.links <= 1);
         let reclaimable = match c {
             Category::Duplicate => groups
                 .iter()
                 .map(|g| {
                     let k = g.items.iter().filter(|i| single(i)).count() as u64;
-                    g.size * k.min(g.items.len() as u64 - 1)
+                    g.size.saturating_mul(k.min(g.items.len() as u64 - 1))
                 })
-                .sum(),
+                .fold(0u64, u64::saturating_add),
             Category::Large => 0,
-            _ => of.iter().filter(|i| i.links <= 1).map(|i| i.size).sum(),
+            _ => of
+                .iter()
+                .filter(|i| i.links <= 1)
+                .fold(0u64, |n, i| n.saturating_add(i.size)),
         };
         Summary {
             category: c,

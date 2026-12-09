@@ -696,3 +696,166 @@ fn recovery_finishes_or_rolls_back_journal_states() {
     assert!(files.join("two/setup.bin").exists());
     assert!(store.batches().unwrap().is_empty());
 }
+
+#[test]
+fn an_empty_folder_at_the_original_place_never_discards_the_quarantine_copy() {
+    let t = tempfile::tempdir().unwrap();
+    let tmp = t.path().join("tmp");
+    write(&tmp.join("job/a.part"), &noise(11, 4000));
+    write(&tmp.join("job/deep/b.part"), &noise(12, 3000));
+    age(&tmp.join("job/a.part"), 5);
+    age(&tmp.join("job/deep/b.part"), 5);
+    let mut store = Store::open(&t.path().join("data")).unwrap();
+    store.copy_always = true;
+    let a = analysed(
+        &store,
+        &Options {
+            temp: true,
+            temp_dirs: vec![s(&tmp)],
+            ..opts()
+        },
+    );
+    let r = store
+        .clean(&a.id, &[item(&a, "job").id], &never(), &mut |_, _| {})
+        .unwrap();
+    assert_eq!(r.moved, 1, "{r:?}");
+    let id = r.batch.unwrap();
+    let mpath = store.dir.join("quarantine").join(&id).join("manifest.json");
+    let mut m: serde_json::Value = serde_json::from_slice(&fs::read(&mpath).unwrap()).unwrap();
+    let stored = store.dir.join(m["entries"][0]["stored"].as_str().unwrap());
+    assert_eq!(m["entries"][0]["method"], "copy");
+    m["entries"][0]["state"] = "restoring".into();
+    fs::write(&mpath, serde_json::to_vec(&m).unwrap()).unwrap();
+    fs::create_dir_all(tmp.join("job")).unwrap();
+
+    let rec = store.recover().unwrap();
+    assert_eq!(rec.rolled_back, 1, "{rec:?}");
+    assert_eq!(
+        fs::read(stored.join("deep/b.part")).unwrap(),
+        noise(12, 3000)
+    );
+    assert_eq!(store.batches().unwrap()[0].entries[0].state, State::Moved);
+
+    fs::remove_dir(tmp.join("job")).unwrap();
+    let back = store.restore(&id).unwrap();
+    assert_eq!((back.moved, back.failed.len()), (1, 0), "{back:?}");
+    assert_eq!(
+        fs::read(tmp.join("job/deep/b.part")).unwrap(),
+        noise(12, 3000)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn temp_folders_holding_links_special_files_or_other_users_files_are_held_back() {
+    let t = tempfile::tempdir().unwrap();
+    let tmp = t.path().join("tmp");
+    for d in ["plain", "linked", "fifo", "foreign"] {
+        write(&tmp.join(d).join("a.part"), b"data");
+        age(&tmp.join(d).join("a.part"), 5);
+    }
+    write(&tmp.join("theirs.tmp"), b"x");
+    age(&tmp.join("theirs.tmp"), 5);
+    link(&t.path().join("elsewhere"), &tmp.join("linked/l"));
+    let fifo = std::ffi::CString::new(s(&tmp.join("fifo/pipe"))).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+    let root = unsafe { libc::geteuid() } == 0;
+    if root {
+        std::os::unix::fs::chown(tmp.join("foreign/a.part"), Some(65534), Some(65534)).unwrap();
+        std::os::unix::fs::chown(tmp.join("theirs.tmp"), Some(65534), Some(65534)).unwrap();
+    }
+    let store = Store::open(&t.path().join("data")).unwrap();
+    let o = Options {
+        temp: true,
+        temp_dirs: vec![s(&tmp)],
+        ..opts()
+    };
+    let a = analysed(&store, &o);
+    let names: Vec<_> = a
+        .items
+        .iter()
+        .map(|i| i.path.rsplit('/').next().unwrap().to_string())
+        .collect();
+    assert!(names.contains(&"plain".into()), "{names:?}");
+    assert!(!names.contains(&"linked".into()), "{names:?}");
+    assert!(!names.contains(&"fifo".into()), "{names:?}");
+    if root {
+        assert!(!names.contains(&"foreign".into()), "{names:?}");
+        assert!(!names.contains(&"theirs.tmp".into()), "{names:?}");
+    }
+
+    let plain = item(&a, "plain").clone();
+    let when = mtime(&tmp.join("plain/a.part"));
+    link(&t.path().join("elsewhere"), &tmp.join("plain/late"));
+    set_mtime(&tmp.join("plain/a.part"), when);
+    let r = store
+        .clean(&a.id, &[plain.id], &never(), &mut |_, _| {})
+        .unwrap();
+    assert_eq!(r.moved, 0, "{r:?}");
+    assert!(r.failed[0].reason.contains("links"), "{r:?}");
+    assert!(tmp.join("plain/a.part").exists());
+}
+
+#[test]
+fn the_last_copy_cannot_leave_through_another_item_for_the_same_path() {
+    let t = tempfile::tempdir().unwrap();
+    let files = t.path().join("files");
+    let tmp = t.path().join("tmp");
+    write(&files.join("one/setup.bin"), &noise(7, 90_000));
+    write(&files.join("two/setup.bin"), &noise(7, 90_000));
+    write(&tmp.join("job/setup.bin"), &noise(8, 70_000));
+    write(&files.join("three/setup.bin"), &noise(8, 70_000));
+    age(&tmp.join("job/setup.bin"), 5);
+    let store = Store::open(&t.path().join("data")).unwrap();
+    let a = analysed(
+        &store,
+        &Options {
+            dupe_roots: vec![s(&files), s(&tmp)],
+            large_roots: vec![s(&files)],
+            temp: true,
+            temp_dirs: vec![s(&tmp)],
+            ..opts()
+        },
+    );
+    assert_eq!(a.groups.len(), 2, "{:?}", a.groups);
+    let of = |end: &str, cat: Category| {
+        a.items
+            .iter()
+            .find(|i| i.category == cat && i.path.replace('\\', "/").ends_with(end))
+            .unwrap_or_else(|| panic!("no {cat:?} {end}: {:?}", a.items))
+            .id
+    };
+    let both = [
+        of("one/setup.bin", Category::Duplicate),
+        of("two/setup.bin", Category::Large),
+    ];
+    let e = store
+        .clean(&a.id, &both, &never(), &mut |_, _| {})
+        .unwrap_err();
+    assert!(e.to_string().contains("keep at least one"), "{e}");
+
+    let via_folder = [
+        of("three/setup.bin", Category::Duplicate),
+        of("job", Category::Temp),
+    ];
+    let e = store
+        .clean(&a.id, &via_folder, &never(), &mut |_, _| {})
+        .unwrap_err();
+    assert!(e.to_string().contains("keep at least one"), "{e}");
+    for f in ["files/one", "files/two", "files/three", "tmp/job"] {
+        assert!(t.path().join(f).join("setup.bin").exists(), "{f}");
+    }
+}
+
+#[test]
+fn a_copy_stops_when_the_source_is_larger_than_analysed() {
+    let t = tempfile::tempdir().unwrap();
+    write(&t.path().join("a"), &noise(3, 200_000));
+    let mut budget = 100_000;
+    let e =
+        fsx::copy_file_hashed(&t.path().join("a"), &t.path().join("b"), &mut budget).unwrap_err();
+    assert!(e.to_string().contains("grew"), "{e}");
+    let mut budget = 200_000;
+    fsx::copy_file_hashed(&t.path().join("a"), &t.path().join("c"), &mut budget).unwrap();
+    assert_eq!(budget, 0);
+}
