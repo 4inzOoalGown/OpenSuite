@@ -1,0 +1,66 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { Device, Module } from './api';
+import { classCounts, exportName, filterDevices, filterModules, fmtDate, fmtDateTime, fmtInt, fmtKib, joinPath, matches, sortBy, statusTone, viewCounts } from './model';
+
+beforeAll(() => { (globalThis as unknown as { process: { env: Record<string, string> } }).process.env.TZ = 'UTC'; });
+
+const dev = (o: Partial<Device>): Device => ({
+  id: 'x', name: 'X', class: null, bus: null, manufacturer: null, driver: null, provider: null, version: null, date: null, inf: null, signer: null,
+  signed: null, status: 'ok', status_text: null, problem: null, module: null, builtin: null, modalias: null, hardware_ids: [], path: null, taint: null,
+  flags: [], ...o,
+});
+
+const fixture: Device[] = [
+  dev({ id: 'PCI\\VEN_10EC&DEV_8168\\1', name: 'Example Realtek PCIe GbE', class: 'Net', status: 'problem', problem: { code: 10, meaning: 'This device cannot start.' },
+    flags: ['problem'], driver: 'rt640x64', inf: 'oem12.inf', hardware_ids: ['PCI\\VEN_10EC&DEV_8168'] }),
+  dev({ id: 'USB\\VID_1A86&PID_7523\\5', name: 'Example USB-SERIAL CH340 (COM5)', class: 'Ports', signed: false, flags: ['unsigned'], driver: 'CH341SER_A64' }),
+  dev({ id: 'pci/0000:00:1f.4', name: 'Intel SMBus', class: 'SMBus', status: 'no_driver', flags: ['no_driver'], modalias: 'pci:v00008086d000051A3' }),
+  dev({ id: 'pci/0000:01:00.0', name: 'NVIDIA', class: 'Display', module: 'nvidia', taint: 'POE', flags: ['unsigned', 'tainted'] }),
+];
+const mods: Module[] = [
+  { name: 'nvidia', size: 56823808, refcount: 1, used_by: ['nvidia_modeset'], state: 'Live', version: '550.54.14', srcversion: null, taint: 'POE', taint_meaning: [], devices: 1 },
+  { name: 'i915', size: 4136960, refcount: 3, used_by: [], state: 'Live', version: null, srcversion: null, taint: null, taint_meaning: [], devices: 1 },
+];
+
+describe('model (fixture data)', () => {
+  it('filters by view, class, status and search words', () => {
+    expect(filterDevices(fixture, 'all', null, 'all', '').length).toBe(4);
+    expect(filterDevices(fixture, 'problem', null, 'all', '').map((d) => d.name)).toEqual(['Example Realtek PCIe GbE']);
+    expect(filterDevices(fixture, 'unsigned', null, 'all', '').length).toBe(2);
+    expect(filterDevices(fixture, 'all', 'Ports', 'all', '').length).toBe(1);
+    expect(filterDevices(fixture, 'all', null, 'no_driver', '').map((d) => d.id)).toEqual(['pci/0000:00:1f.4']);
+    expect(filterDevices(fixture, 'all', null, 'all', 'ven_10ec oem12').length).toBe(1);
+    expect(filterDevices(fixture, 'all', null, 'all', 'cannot start').length).toBe(1);
+    expect(filterDevices(fixture, 'all', null, 'all', '51a3').length).toBe(1);
+    expect(filterModules(mods, 'modeset').map((m) => m.name)).toEqual(['nvidia']);
+    expect(matches('  ', 'x')).toBe(true);
+  });
+
+  it('counts views and classes', () => {
+    const c = viewCounts(fixture, mods);
+    expect([c.all, c.problem, c.unsigned, c.no_driver, c.not_present, c.tainted, c.modules]).toEqual([4, 1, 2, 1, 0, 1, 2]);
+    expect(classCounts(fixture)).toEqual([['Display', 1], ['Net', 1], ['Ports', 1], ['SMBus', 1]]);
+  });
+
+  it('formats numbers, dates and paths for de-CH and en-GB', () => {
+    expect(fmtInt(1234567, 'de')).toBe('1’234’567');
+    expect(fmtInt(1234567, 'en')).toBe('1,234,567');
+    expect(fmtKib(56823808, 'de')).toBe('55’492.0 KiB');
+    expect(fmtKib(1280, 'en')).toBe('1.3 KiB');
+    expect(fmtKib(null, 'en')).toBe('–');
+    expect(fmtDate('2026-12-03', 'de')).toBe('03.12.2026');
+    expect(fmtDate('2026-12-03', 'en')).toBe('03/12/2026');
+    expect(fmtDate(null, 'en')).toBe('–');
+    expect(fmtDateTime(1796026500, 'de')).toBe('30.11.2026 08:15');
+    expect(exportName(1796026500, 'csv')).toBe('opendriver-20261130-081500.csv');
+    expect(joinPath('C:\\Users\\x\\exports', 'a.csv')).toBe('C:\\Users\\x\\exports\\a.csv');
+    expect(joinPath('/tmp/exports/', 'a.csv')).toBe('/tmp/exports/a.csv');
+  });
+
+  it('sorts and maps tones', () => {
+    expect(sortBy([{ v: 2 }, { v: null }, { v: 1 }], (r) => r.v, 'asc').map((r) => r.v)).toEqual([1, 2, null]);
+    expect(sortBy([{ v: 2 }, { v: null }, { v: 1 }], (r) => r.v, 'desc').map((r) => r.v)).toEqual([2, 1, null]);
+    expect(statusTone('problem')).toBe('ou-error');
+    expect(statusTone(null)).toBe('');
+  });
+});

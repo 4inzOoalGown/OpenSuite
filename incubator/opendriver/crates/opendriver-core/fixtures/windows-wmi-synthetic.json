@@ -1,0 +1,609 @@
+{
+ "description": "synthetic Windows 11 WMI rows written by hand for tests and screenshots; not read from a real computer",
+ "entities": [
+  {
+   "DeviceID": "ACPI\\GENUINEINTEL_-_INTEL64_FAMILY_6_MODEL_154\\_0",
+   "Name": "Example Core i7 processor",
+   "PNPClass": "Processor",
+   "Manufacturer": "Intel",
+   "ConfigManagerErrorCode": 0,
+   "Status": "OK",
+   "Service": "intelppm",
+   "Present": true,
+   "HardwareID": [
+    "ACPI\\GENUINEINTEL_-_INTEL64_FAMILY_6_MODEL_154"
+   ]
+  },
+  {
+   "DeviceID": "PCI\\VEN_8086&DEV_A7A0&SUBSYS_0B451028&REV_04\\3&11583659&0&10",
+   "Name": "Example Iris Xe Graphics",
+   "PNPClass": "Display",
+   "Manufacturer": "Intel Corporation",
+   "ConfigManagerErrorCode": 0,
+   "Status": "OK",
+   "Service": "igfx",
+   "Present": true,
+   "HardwareID": [
+    "PCI\\VEN_8086&DEV_A7A0&SUBSYS_0B451028&REV_04"
+   ]
+  },
+  {
+   "DeviceID": "PCI\\VEN_10DE&DEV_25A2&SUBSYS_0B451028&REV_A1\\4&2B1C3F0&0&0008",
+   "Name": "Example GeForce RTX Laptop GPU",
+   "PNPClass": "Display",
+   "Manufacturer": "NVIDIA",
+   "ConfigManagerErrorCode": 0,
+   "Status": "OK",
+   "Service": "nvlddmkm",
+   "Present": true,
+   "HardwareID": [
+    "PCI\\VEN_10DE&DEV_25A2&SUBSYS_0B451028&REV_A1"
+   ]
+  },
+  {
+   "DeviceID": "HDAUDIO\\FUNC_01&VEN_10EC&DEV_0287&SUBSYS_10280B45&REV_1000\\4&1A2B3C4D&0&0001",
+   "Name": "Example Realtek Audio",
+   "PNPClass": "MEDIA",
+   "Manufacturer": "Realtek",
+   "ConfigManagerErrorCode": 0,
+   "Status": "OK",
+   "Service": "IntcAzAudAddService",
+   "Present": true,
+   "HardwareID": [
+    "HDAUDIO\\FUNC_01&VEN_10EC&DEV_0287&SUBSYS_10280B45&REV_1000"
+   ]
+  },
+  {
+   "DeviceID": "PCI\\VEN_8086&DEV_51F0&SUBSYS_00948086&REV_01\\3&11583659&0&A3",
+   "Name": "Example Wi-Fi 6E AX211 160MHz",
+   "PNPClass": "Net",
+   "Manufacturer": "Intel Corporation",
+   "ConfigManagerErrorCode": 0,
+   "Status": "OK",
+   "Service": "Netwtw14",
+   "Present": true,
+   "HardwareID": [
+    "PCI\\VEN_8086&DEV_51F0&SUBSYS_00948086&REV_01"
+   ]
+  },
+  {
+   "DeviceID": "PCI\\VEN_10EC&DEV_8168&SUBSYS_0B451028&REV_15\\4&3A4B5C6D&0&00E4",
+   "Name": "Example Realtek PCIe GbE Family Controller",
+   "PNPClass": "Net",
+   "Manufacturer": "Realtek",
+   "ConfigManagerErrorCode": 10,
+   "Status": "Error",
+   "Service": "rt640x64",
+   "Present": true,
+   "HardwareID": [
+    "PCI\\VEN_10EC&DEV_8168&SUBSYS_0B451028&REV_15"
+   ]
+  },
+  {
+   "DeviceID": "PCI\\VEN_8086&DEV_51ED&SUBSYS_0B451028&REV_01\\3&11583659&0&A0",
+   "Name": "Example USB 3.2 eXtensible Host Controller",
+   "PNPClass": "USB",
+   "Manufacturer": "Generic USB xHCI Host Controller",
+   "ConfigManagerErrorCode": 0,
+   "Status": "OK",
+   "Service": "USBXHCI",
+   "Present": true,
+   "HardwareID": [
+    "PCI\\VEN_8086&DEV_51ED&SUBSYS_0B451028&REV_01"
+   ]
+  },
+  {
+   "DeviceID": "USB\\ROOT_HUB30\\4&2F1E6C2&0&0",
+   "Name": "USB Root Hub (USB 3.0)",
+   "PNPClass": "USB",
+   "Manufacturer": "(Standard USB HUBs)",
+   "ConfigManagerErrorCode": 0,
+   "Status": "OK",
+   "Service": "USBHUB3",
+   "Present": true,
+   "HardwareID": [
+    "USB\\ROOT_HUB30"
+   ]
+  },
+  {
+   "DeviceID": "HID\\VID_046D&PID_C52B&MI_00\\7&2A6B1C3&0&0000",
+   "Name": "HID-compliant mouse",
+   "PNPClass": "Mouse",
+   "Manufacturer": "Microsoft",
+   "ConfigManagerErrorCode": 0,
+   "Status": "OK",
+   "Service": "mouhid",
+   "Present": true,
+   "HardwareID": [
+    "HID\\VID_046D&PID_C52B&MI_00"
+   ]
+  },
+  {
+   "DeviceID": "HID\\VID_046D&PID_C52B&MI_01\\7&1D2E3F4&0&0000",
+   "Name": "HID Keyboard Device",
+   "PNPClass": "Keyboard",
+   "Manufacturer": "(Standard keyboards)",
+   "ConfigManagerErrorCode": 0,
+   "Status": "OK",
+   "Service": "kbdhid",
+   "Present": true,
+   "HardwareID": [
+    "HID\\VID_046D&PID_C52B&MI_01"
+   ]
+  },
+  {
+   "DeviceID": "USB\\VID_0C45&PID_6A10&MI_00\\6&3B4C5D6&0&0000",
+   "Name": "Example Integrated Webcam",
+   "PNPClass": "Camera",
+   "Manufacturer": "Microsoft",
+   "ConfigManagerErrorCode": 0,
+   "Status": "OK",
+   "Service": "usbvideo",
+   "Present": true,
+   "HardwareID": [
+    "USB\\VID_0C45&PID_6A10&MI_00"
+   ]
+  },
+  {
+   "DeviceID": "USB\\VID_8087&PID_0033\\5&1C2D3E4F&0&10",
+   "Name": "Example Wireless Bluetooth",
+   "PNPClass": "Bluetooth",
+   "Manufacturer": "Intel Corporation",
+   "ConfigManagerErrorCode": 0,
+   "Status": "OK",
+   "Service": "BTHUSB",
+   "Present": true,
+   "HardwareID": [
+    "USB\\VID_8087&PID_0033"
+   ]
+  },
+  {
+   "DeviceID": "USB\\VID_1A86&PID_7523\\5&2B3C4D5E&0&3",
+   "Name": "Example USB-SERIAL CH340 (COM5)",
+   "PNPClass": "Ports",
+   "Manufacturer": "wch.cn",
+   "ConfigManagerErrorCode": 0,
+   "Status": "OK",
+   "Service": "CH341SER_A64",
+   "Present": true,
+   "HardwareID": [
+    "USB\\VID_1A86&PID_7523"
+   ]
+  },
+  {
+   "DeviceID": "PCI\\VEN_144D&DEV_A80A&SUBSYS_A801144D&REV_00\\4&5D6E7F80&0&00E8",
+   "Name": "Standard NVM Express Controller",
+   "PNPClass": "SCSIAdapter",
+   "Manufacturer": "Standard NVM Express Controller",
+   "ConfigManagerErrorCode": 0,
+   "Status": "OK",
+   "Service": "stornvme",
+   "Present": true,
+   "HardwareID": [
+    "PCI\\VEN_144D&DEV_A80A&SUBSYS_A801144D&REV_00"
+   ]
+  },
+  {
+   "DeviceID": "SCSI\\DISK&VEN_NVME&PROD_EXAMPLE_SSD_1TB\\5&2E3F4A5B&0&000000",
+   "Name": "Example NVMe SSD 1TB",
+   "PNPClass": "DiskDrive",
+   "Manufacturer": "(Standard disk drives)",
+   "ConfigManagerErrorCode": 0,
+   "Status": "OK",
+   "Service": "disk",
+   "Present": true,
+   "HardwareID": [
+    "SCSI\\DISK&VEN_NVME&PROD_EXAMPLE_SSD_1TB"
+   ]
+  },
+  {
+   "DeviceID": "DISPLAY\\DELA0B4\\5&1F2E3D4C&0&UID4352",
+   "Name": "Generic PnP Monitor",
+   "PNPClass": "Monitor",
+   "Manufacturer": "(Standard monitor types)",
+   "ConfigManagerErrorCode": 0,
+   "Status": "OK",
+   "Service": "monitor",
+   "Present": true,
+   "HardwareID": [
+    "DISPLAY\\DELA0B4"
+   ]
+  },
+  {
+   "DeviceID": "PCI\\VEN_8086&DEV_51EF&SUBSYS_0B451028&REV_01\\3&11583659&0&A2",
+   "Name": "PCI Data Acquisition and Signal Processing Controller",
+   "PNPClass": "Unknown",
+   "Manufacturer": null,
+   "ConfigManagerErrorCode": 28,
+   "Status": "Error",
+   "Service": null,
+   "Present": true,
+   "HardwareID": [
+    "PCI\\VEN_8086&DEV_51EF&SUBSYS_0B451028&REV_01",
+    "PCI\\VEN_8086&DEV_51EF&SUBSYS_0B451028",
+    "PCI\\VEN_8086&DEV_51EF&REV_01"
+   ]
+  },
+  {
+   "DeviceID": "USB\\VID_0BDA&PID_8153\\000001000000",
+   "Name": "Example USB Gigabit Ethernet Adapter",
+   "PNPClass": "Net",
+   "Manufacturer": "Realtek",
+   "ConfigManagerErrorCode": 45,
+   "Status": "Unknown",
+   "Service": "rtux64w10",
+   "Present": false,
+   "HardwareID": [
+    "USB\\VID_0BDA&PID_8153"
+   ]
+  },
+  {
+   "DeviceID": "BTHENUM\\{0000110B-0000-1000-8000-00805F9B34FB}_VID&0001004C_PID&2014\\7&2C3D4E5F&0&A0B1C2D3E4F5_C00000000",
+   "Name": "Example Headphones Stereo",
+   "PNPClass": "MEDIA",
+   "Manufacturer": "Microsoft",
+   "ConfigManagerErrorCode": 22,
+   "Status": "Error",
+   "Service": "BthA2dp",
+   "Present": true,
+   "HardwareID": [
+    "BTHENUM\\{0000110B-0000-1000-8000-00805F9B34FB}_VID&0001004C_PID&2014"
+   ]
+  },
+  {
+   "DeviceID": "ROOT\\EXAMPLEVPN\\0000",
+   "Name": "Example VPN Virtual Adapter",
+   "PNPClass": "Net",
+   "Manufacturer": "Example VPN Ltd",
+   "ConfigManagerErrorCode": 31,
+   "Status": "Error",
+   "Service": "examplevpn",
+   "Present": true,
+   "HardwareID": [
+    "ROOT\\EXAMPLEVPN"
+   ]
+  },
+  {
+   "DeviceID": "SWD\\PRINTENUM\\{5D2A9C21-3F1B-4F9A-9E21-6F2A1B0C9D11}",
+   "Name": "Example Office Printer",
+   "PNPClass": "PrintQueue",
+   "Manufacturer": "Microsoft",
+   "ConfigManagerErrorCode": 0,
+   "Status": "OK",
+   "Service": "",
+   "Present": true,
+   "HardwareID": [
+    "SWD\\PRINTENUM"
+   ]
+  },
+  {
+   "DeviceID": "ACPI\\INT33A1\\0",
+   "Name": "Intel(R) Power Engine Plug-in",
+   "PNPClass": "System",
+   "Manufacturer": "INTEL",
+   "ConfigManagerErrorCode": 0,
+   "Status": "OK",
+   "Service": "intelpep",
+   "Present": true,
+   "HardwareID": [
+    "ACPI\\INT33A1"
+   ]
+  },
+  {
+   "DeviceID": "ACPI\\PNP0C0A\\1",
+   "Name": "Microsoft ACPI-Compliant Control Method Battery",
+   "PNPClass": "Battery",
+   "Manufacturer": "Microsoft",
+   "ConfigManagerErrorCode": 0,
+   "Status": "OK",
+   "Service": "CmBatt",
+   "Present": true,
+   "HardwareID": [
+    "ACPI\\PNP0C0A"
+   ]
+  },
+  {
+   "DeviceID": "ROOT\\VMS_MP\\0000",
+   "Name": "Hyper-V Virtual Ethernet Adapter",
+   "PNPClass": "Net",
+   "Manufacturer": "Microsoft",
+   "ConfigManagerErrorCode": 0,
+   "Status": "OK",
+   "Service": "VMSMP",
+   "Present": true,
+   "HardwareID": [
+    "ROOT\\VMS_MP"
+   ]
+  }
+ ],
+ "drivers": [
+  {
+   "DeviceID": "ACPI\\GENUINEINTEL_-_INTEL64_FAMILY_6_MODEL_154\\_0",
+   "DeviceName": "Example Core i7 processor",
+   "DeviceClass": "PROCESSOR",
+   "DriverProviderName": "Microsoft",
+   "DriverVersion": "10.0.22621.1",
+   "DriverDate": "20060621000000.******+000",
+   "InfName": "cpu.inf",
+   "Signer": "Microsoft Windows",
+   "IsSigned": true,
+   "Manufacturer": "Intel"
+  },
+  {
+   "DeviceID": "PCI\\VEN_8086&DEV_A7A0&SUBSYS_0B451028&REV_04\\3&11583659&0&10",
+   "DeviceName": "Example Iris Xe Graphics",
+   "DeviceClass": "DISPLAY",
+   "DriverProviderName": "Intel Corporation",
+   "DriverVersion": "31.0.101.4502",
+   "DriverDate": "20230608000000.******+000",
+   "InfName": "oem42.inf",
+   "Signer": "Microsoft Windows Hardware Compatibility Publisher",
+   "IsSigned": true,
+   "Manufacturer": "Intel Corporation"
+  },
+  {
+   "DeviceID": "PCI\\VEN_10DE&DEV_25A2&SUBSYS_0B451028&REV_A1\\4&2B1C3F0&0&0008",
+   "DeviceName": "Example GeForce RTX Laptop GPU",
+   "DeviceClass": "DISPLAY",
+   "DriverProviderName": "NVIDIA",
+   "DriverVersion": "31.0.15.3640",
+   "DriverDate": "20230701000000.******+000",
+   "InfName": "oem57.inf",
+   "Signer": "Microsoft Windows Hardware Compatibility Publisher",
+   "IsSigned": true,
+   "Manufacturer": "NVIDIA"
+  },
+  {
+   "DeviceID": "HDAUDIO\\FUNC_01&VEN_10EC&DEV_0287&SUBSYS_10280B45&REV_1000\\4&1A2B3C4D&0&0001",
+   "DeviceName": "Example Realtek Audio",
+   "DeviceClass": "MEDIA",
+   "DriverProviderName": "Realtek Semiconductor Corp.",
+   "DriverVersion": "6.0.9549.1",
+   "DriverDate": "20230420000000.******+000",
+   "InfName": "oem12.inf",
+   "Signer": "Microsoft Windows Hardware Compatibility Publisher",
+   "IsSigned": true,
+   "Manufacturer": "Realtek"
+  },
+  {
+   "DeviceID": "PCI\\VEN_8086&DEV_51F0&SUBSYS_00948086&REV_01\\3&11583659&0&A3",
+   "DeviceName": "Example Wi-Fi 6E AX211 160MHz",
+   "DeviceClass": "NET",
+   "DriverProviderName": "Intel",
+   "DriverVersion": "22.230.0.8",
+   "DriverDate": "20230412000000.******+000",
+   "InfName": "oem33.inf",
+   "Signer": "Microsoft Windows Hardware Compatibility Publisher",
+   "IsSigned": true,
+   "Manufacturer": "Intel Corporation"
+  },
+  {
+   "DeviceID": "PCI\\VEN_10EC&DEV_8168&SUBSYS_0B451028&REV_15\\4&3A4B5C6D&0&00E4",
+   "DeviceName": "Example Realtek PCIe GbE Family Controller",
+   "DeviceClass": "NET",
+   "DriverProviderName": "Realtek",
+   "DriverVersion": "10.63.1014.2022",
+   "DriverDate": "20221014000000.******+000",
+   "InfName": "oem18.inf",
+   "Signer": "Microsoft Windows Hardware Compatibility Publisher",
+   "IsSigned": true,
+   "Manufacturer": "Realtek"
+  },
+  {
+   "DeviceID": "PCI\\VEN_8086&DEV_51ED&SUBSYS_0B451028&REV_01\\3&11583659&0&A0",
+   "DeviceName": "Example USB 3.2 eXtensible Host Controller",
+   "DeviceClass": "USB",
+   "DriverProviderName": "Microsoft",
+   "DriverVersion": "10.0.22621.2506",
+   "DriverDate": "20060621000000.******+000",
+   "InfName": "usbxhci.inf",
+   "Signer": "Microsoft Windows",
+   "IsSigned": true,
+   "Manufacturer": "Generic USB xHCI Host Controller"
+  },
+  {
+   "DeviceID": "USB\\ROOT_HUB30\\4&2F1E6C2&0&0",
+   "DeviceName": "USB Root Hub (USB 3.0)",
+   "DeviceClass": "USB",
+   "DriverProviderName": "Microsoft",
+   "DriverVersion": "10.0.22621.2506",
+   "DriverDate": "20060621000000.******+000",
+   "InfName": "usbhub3.inf",
+   "Signer": "Microsoft Windows",
+   "IsSigned": true,
+   "Manufacturer": "(Standard USB HUBs)"
+  },
+  {
+   "DeviceID": "HID\\VID_046D&PID_C52B&MI_00\\7&2A6B1C3&0&0000",
+   "DeviceName": "HID-compliant mouse",
+   "DeviceClass": "MOUSE",
+   "DriverProviderName": "Microsoft",
+   "DriverVersion": "10.0.22621.1",
+   "DriverDate": "20060621000000.******+000",
+   "InfName": "msmouse.inf",
+   "Signer": "Microsoft Windows",
+   "IsSigned": true,
+   "Manufacturer": "Microsoft"
+  },
+  {
+   "DeviceID": "HID\\VID_046D&PID_C52B&MI_01\\7&1D2E3F4&0&0000",
+   "DeviceName": "HID Keyboard Device",
+   "DeviceClass": "KEYBOARD",
+   "DriverProviderName": "Microsoft",
+   "DriverVersion": "10.0.22621.1",
+   "DriverDate": "20060621000000.******+000",
+   "InfName": "keyboard.inf",
+   "Signer": "Microsoft Windows",
+   "IsSigned": true,
+   "Manufacturer": "(Standard keyboards)"
+  },
+  {
+   "DeviceID": "USB\\VID_0C45&PID_6A10&MI_00\\6&3B4C5D6&0&0000",
+   "DeviceName": "Example Integrated Webcam",
+   "DeviceClass": "CAMERA",
+   "DriverProviderName": "Microsoft",
+   "DriverVersion": "10.0.22621.2506",
+   "DriverDate": "20060621000000.******+000",
+   "InfName": "usbvideo.inf",
+   "Signer": "Microsoft Windows",
+   "IsSigned": true,
+   "Manufacturer": "Microsoft"
+  },
+  {
+   "DeviceID": "USB\\VID_8087&PID_0033\\5&1C2D3E4F&0&10",
+   "DeviceName": "Example Wireless Bluetooth",
+   "DeviceClass": "BLUETOOTH",
+   "DriverProviderName": "Intel Corporation",
+   "DriverVersion": "22.230.0.2",
+   "DriverDate": "20230405000000.******+000",
+   "InfName": "oem36.inf",
+   "Signer": "Microsoft Windows Hardware Compatibility Publisher",
+   "IsSigned": true,
+   "Manufacturer": "Intel Corporation"
+  },
+  {
+   "DeviceID": "USB\\VID_1A86&PID_7523\\5&2B3C4D5E&0&3",
+   "DeviceName": "Example USB-SERIAL CH340 (COM5)",
+   "DeviceClass": "PORTS",
+   "DriverProviderName": "wch.cn",
+   "DriverVersion": "3.5.2019.1",
+   "DriverDate": "20190130000000.******+000",
+   "InfName": "oem61.inf",
+   "Signer": null,
+   "IsSigned": false,
+   "Manufacturer": "wch.cn"
+  },
+  {
+   "DeviceID": "PCI\\VEN_144D&DEV_A80A&SUBSYS_A801144D&REV_00\\4&5D6E7F80&0&00E8",
+   "DeviceName": "Standard NVM Express Controller",
+   "DeviceClass": "SCSIADAPTER",
+   "DriverProviderName": "Microsoft",
+   "DriverVersion": "10.0.22621.2506",
+   "DriverDate": "20060621000000.******+000",
+   "InfName": "stornvme.inf",
+   "Signer": "Microsoft Windows",
+   "IsSigned": true,
+   "Manufacturer": "Standard NVM Express Controller"
+  },
+  {
+   "DeviceID": "SCSI\\DISK&VEN_NVME&PROD_EXAMPLE_SSD_1TB\\5&2E3F4A5B&0&000000",
+   "DeviceName": "Example NVMe SSD 1TB",
+   "DeviceClass": "DISKDRIVE",
+   "DriverProviderName": "Microsoft",
+   "DriverVersion": "10.0.22621.2506",
+   "DriverDate": "20060621000000.******+000",
+   "InfName": "disk.inf",
+   "Signer": "Microsoft Windows",
+   "IsSigned": true,
+   "Manufacturer": "(Standard disk drives)"
+  },
+  {
+   "DeviceID": "DISPLAY\\DELA0B4\\5&1F2E3D4C&0&UID4352",
+   "DeviceName": "Generic PnP Monitor",
+   "DeviceClass": "MONITOR",
+   "DriverProviderName": "Microsoft",
+   "DriverVersion": "10.0.22621.2506",
+   "DriverDate": "20060621000000.******+000",
+   "InfName": "monitor.inf",
+   "Signer": "Microsoft Windows",
+   "IsSigned": true,
+   "Manufacturer": "(Standard monitor types)"
+  },
+  {
+   "DeviceID": "USB\\VID_0BDA&PID_8153\\000001000000",
+   "DeviceName": "Example USB Gigabit Ethernet Adapter",
+   "DeviceClass": "NET",
+   "DriverProviderName": "Realtek",
+   "DriverVersion": "10.59.20.0420",
+   "DriverDate": "20230420000000.******+000",
+   "InfName": "oem25.inf",
+   "Signer": "Microsoft Windows Hardware Compatibility Publisher",
+   "IsSigned": true,
+   "Manufacturer": "Realtek"
+  },
+  {
+   "DeviceID": "BTHENUM\\{0000110B-0000-1000-8000-00805F9B34FB}_VID&0001004C_PID&2014\\7&2C3D4E5F&0&A0B1C2D3E4F5_C00000000",
+   "DeviceName": "Example Headphones Stereo",
+   "DeviceClass": "MEDIA",
+   "DriverProviderName": "Microsoft",
+   "DriverVersion": "10.0.22621.1",
+   "DriverDate": "20060621000000.******+000",
+   "InfName": "btha2dp.inf",
+   "Signer": "Microsoft Windows",
+   "IsSigned": true,
+   "Manufacturer": "Microsoft"
+  },
+  {
+   "DeviceID": "ROOT\\EXAMPLEVPN\\0000",
+   "DeviceName": "Example VPN Virtual Adapter",
+   "DeviceClass": "NET",
+   "DriverProviderName": "Example VPN Ltd",
+   "DriverVersion": "2.4.1.0",
+   "DriverDate": "20210315000000.******+000",
+   "InfName": "oem70.inf",
+   "Signer": "Example VPN Ltd",
+   "IsSigned": true,
+   "Manufacturer": "Example VPN Ltd"
+  },
+  {
+   "DeviceID": "SWD\\PRINTENUM\\{5D2A9C21-3F1B-4F9A-9E21-6F2A1B0C9D11}",
+   "DeviceName": "Example Office Printer",
+   "DeviceClass": "PRINTQUEUE",
+   "DriverProviderName": "Microsoft",
+   "DriverVersion": "10.0.22621.1",
+   "DriverDate": "20060621000000.******+000",
+   "InfName": "printqueue.inf",
+   "Signer": "Microsoft Windows",
+   "IsSigned": true,
+   "Manufacturer": "Microsoft"
+  },
+  {
+   "DeviceID": "ACPI\\INT33A1\\0",
+   "DeviceName": "Intel(R) Power Engine Plug-in",
+   "DeviceClass": "SYSTEM",
+   "DriverProviderName": "Microsoft",
+   "DriverVersion": "10.0.22621.2506",
+   "DriverDate": "20060621000000.******+000",
+   "InfName": "intelpep.inf",
+   "Signer": "Microsoft Windows",
+   "IsSigned": true,
+   "Manufacturer": "INTEL"
+  },
+  {
+   "DeviceID": "ACPI\\PNP0C0A\\1",
+   "DeviceName": "Microsoft ACPI-Compliant Control Method Battery",
+   "DeviceClass": "BATTERY",
+   "DriverProviderName": "Microsoft",
+   "DriverVersion": "10.0.22621.1",
+   "DriverDate": "20060621000000.******+000",
+   "InfName": "cmbatt.inf",
+   "Signer": "Microsoft Windows",
+   "IsSigned": true,
+   "Manufacturer": "Microsoft"
+  },
+  {
+   "DeviceID": "ROOT\\VMS_MP\\0000",
+   "DeviceName": "Hyper-V Virtual Ethernet Adapter",
+   "DeviceClass": "NET",
+   "DriverProviderName": "Microsoft",
+   "DriverVersion": "10.0.22621.2506",
+   "DriverDate": "20060621000000.******+000",
+   "InfName": "wvms_mp.inf",
+   "Signer": "Microsoft Windows",
+   "IsSigned": true,
+   "Manufacturer": "Microsoft"
+  },
+  {
+   "DeviceID": "SWD\\MSRRAS\\MS_NDISWANIP",
+   "DeviceName": "WAN Miniport (IP)",
+   "DeviceClass": "NET",
+   "DriverProviderName": "Microsoft",
+   "DriverVersion": "10.0.22621.1",
+   "DriverDate": "20060621000000.******+000",
+   "InfName": "netrasa.inf",
+   "Signer": "Microsoft Windows",
+   "IsSigned": true,
+   "Manufacturer": "Microsoft"
+  }
+ ]
+}
