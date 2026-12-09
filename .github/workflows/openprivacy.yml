@@ -1,0 +1,24 @@
+name: OpenPrivacy
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['incubator/openprivacy/**', 'incubator/openui/**', '.github/workflows/openprivacy.yml', '.github/workflows/incubator-app.yml', '.github/scripts/**']
+  pull_request:
+    paths: ['incubator/openprivacy/**', 'incubator/openui/**', '.github/workflows/openprivacy.yml', '.github/workflows/incubator-app.yml', '.github/scripts/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openprivacy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: openprivacy
+      native: true
+      cli_smoke: cargo run --locked -q -p openprivacy-cli -- --help

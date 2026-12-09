@@ -1,0 +1,20 @@
+[package]
+name = "openprivacy-cli"
+description = "Command line interface for OpenPrivacy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "openprivacy"
+path = "src/main.rs"
+
+[dependencies]
+openprivacy-core.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+serde_json.workspace = true
