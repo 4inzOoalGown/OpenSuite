@@ -1,6 +1,7 @@
 use crate::{Error, Result};
 
 pub const START_B: u8 = 104;
+pub const START_C: u8 = 105;
 pub const STOP: u8 = 106;
 pub const QUIET: usize = 10;
 pub const MIN_MODULE_MM: f64 = 0.19;
@@ -23,17 +24,22 @@ pub const WIDTHS: [&str; 107] = [
 #[derive(Debug, Clone, PartialEq)]
 pub struct Code {
     pub text: String,
+    pub set: char,
     pub values: Vec<u8>,
     pub check: u8,
     pub modules: Vec<bool>,
 }
 
-pub fn check_value(data: &[u8]) -> u8 {
+pub fn check_value(start: u8, data: &[u8]) -> u8 {
     let sum = data
         .iter()
         .enumerate()
-        .fold(START_B as u32, |s, (i, v)| s + (i as u32 + 1) * *v as u32);
+        .fold(start as u32, |s, (i, v)| s + (i as u32 + 1) * *v as u32);
     (sum % 103) as u8
+}
+
+pub fn uses_set_c(text: &str) -> bool {
+    text.len() >= 2 && text.len().is_multiple_of(2) && text.bytes().all(|b| b.is_ascii_digit())
 }
 
 pub fn encode(text: &str) -> Result<Code> {
@@ -44,7 +50,13 @@ pub fn encode(text: &str) -> Result<Code> {
         ));
     }
     let mut data = Vec::with_capacity(text.len());
-    for (i, ch) in text.chars().enumerate() {
+    let set_c = uses_set_c(text);
+    if set_c {
+        for p in text.as_bytes().chunks(2) {
+            data.push((p[0] - b'0') * 10 + (p[1] - b'0'));
+        }
+    }
+    for (i, ch) in text.chars().enumerate().filter(|_| !set_c) {
         if !(' '..='~').contains(&ch) {
             return Err(Error::new(
                 "code128",
@@ -56,8 +68,9 @@ pub fn encode(text: &str) -> Result<Code> {
         }
         data.push(ch as u8 - 32);
     }
-    let check = check_value(&data);
-    let mut values = vec![START_B];
+    let start = if set_c { START_C } else { START_B };
+    let check = check_value(start, &data);
+    let mut values = vec![start];
     values.extend(&data);
     values.push(check);
     values.push(STOP);
@@ -69,6 +82,7 @@ pub fn encode(text: &str) -> Result<Code> {
     }
     Ok(Code {
         text: text.to_string(),
+        set: if set_c { 'C' } else { 'B' },
         values,
         check,
         modules,
@@ -163,6 +177,30 @@ mod tests {
         assert_eq!(&s[..11], "11010010000");
         assert_eq!(&s[11..22], "10100011000");
         assert!(s.ends_with("1100011101011"));
+    }
+
+    #[test]
+    fn even_digit_strings_use_code_set_c() {
+        let c = encode("123456").unwrap();
+        assert_eq!(c.set, 'C');
+        assert_eq!(c.values, [105, 12, 34, 56, 44, 106]);
+        assert_eq!(c.modules.len(), 11 * 5 + 13);
+        assert_eq!(encode("00").unwrap().values, [105, 0, 2, 106]);
+        assert_eq!(encode("99").unwrap().values, [105, 99, 101, 106]);
+        let b = encode("12345").unwrap();
+        assert_eq!(b.set, 'B');
+        assert_eq!(b.values[0], START_B);
+        for t in ["1", "12a4", "12 4", "+1234"] {
+            assert_eq!(encode(t).unwrap().set, 'B', "{t}");
+        }
+        let s: String = encode("12")
+            .unwrap()
+            .modules
+            .iter()
+            .map(|b| if *b { '1' } else { '0' })
+            .collect();
+        assert_eq!(&s[..11], bits(START_C));
+        assert_eq!(bits(START_C), "11010011100");
     }
 
     #[test]

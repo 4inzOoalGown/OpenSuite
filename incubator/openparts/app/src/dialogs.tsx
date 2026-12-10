@@ -4,7 +4,7 @@ import {
   type StockLine, type Supplier,
 } from './api';
 import type { Key, Tr } from './i18n';
-import { basename, fmtQty, isMoney, isQty, parseQty, type Locale } from './model';
+import { basename, checkGtin, fmtQty, isMoney, isQty, parseQty, type Locale } from './model';
 import { Icon } from './ui';
 
 export type Notify = (kind: 'ok' | 'warn' | 'error' | 'info', title: string, text?: string) => void;
@@ -27,7 +27,7 @@ export function Modal({ id, title, onClose, children, footer, className = '', on
   );
 }
 
-function Field({ label, error, children, wide, hint }: { label: string; error?: string; children: ReactNode; wide?: boolean; hint?: string }) {
+export function Field({ label, error, children, wide, hint }: { label: string; error?: string; children: ReactNode; wide?: boolean; hint?: string }) {
   return (
     <label className={`ou-field op-field${wide ? ' op-wide' : ''}`}>
       <span className="ou-label">{label}</span>
@@ -37,11 +37,11 @@ function Field({ label, error, children, wide, hint }: { label: string; error?: 
   );
 }
 
-function fieldError(err: ApiError | null, field: string, tErr: TErr) {
+export function fieldError(err: ApiError | null, field: string, tErr: TErr) {
   return err && err.params.field === field ? tErr(err) : undefined;
 }
 
-function PathInput({ value, onChange, placeholder, browse, label, t, testid }: {
+export function PathInput({ value, onChange, placeholder, browse, label, t, testid }: {
   value: string; onChange: (v: string) => void; placeholder: string; browse: () => Promise<string | null>; label: string; t: Tr; testid: string;
 }) {
   return (
@@ -66,21 +66,24 @@ export function ArticleDialog({ t, tErr, article, initialNumber, locations, supp
     number: article?.number ?? initialNumber ?? '', name: s(article?.name), category: s(article?.category), manufacturer: s(article?.manufacturer),
     manufacturer_number: s(article?.manufacturer_number), supplier_id: s(article?.supplier_id), supplier_number: s(article?.supplier_number),
     unit: article?.unit ?? 'pcs', location_id: s(article?.location_id), bin: s(article?.bin), min_stock: s(article?.min_stock || ''),
-    price: article?.price == null ? '' : article.price.toFixed(2), currency: article?.currency ?? 'CHF', barcode: s(article?.barcode), notes: s(article?.notes),
+    price: article?.price == null ? '' : article.price.toFixed(2), currency: article?.currency ?? 'CHF', barcode: s(article?.barcode), gtin: s(article?.gtin), notes: s(article?.notes),
   }));
   const [err, setErr] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
   const minOk = f.min_stock.trim() === '' || isQty(f.min_stock);
   const priceOk = isMoney(f.price);
-  const valid = f.number.trim() !== '' && f.name.trim() !== '' && minOk && priceOk;
+  const gtin = checkGtin(f.gtin);
+  const gtinOk = gtin.state === 'empty' || gtin.state === 'ok';
+  const gtinMsg = gtin.state === 'format' ? t('gtinFormat', { n: gtin.length }) : gtin.state === 'check' ? t('gtinCheck', { g: gtin.got, e: gtin.expected }) : undefined;
+  const valid = f.number.trim() !== '' && f.name.trim() !== '' && minOk && priceOk && gtinOk;
   const save = async () => {
     if (!valid || busy) return;
     setBusy(true);
     try {
       const a = await api.saveArticle({
         ...f, id: article?.id ?? null, supplier_id: f.supplier_id ? Number(f.supplier_id) : null, location_id: f.location_id ? Number(f.location_id) : null,
-        min_stock: f.min_stock.trim() || null, price: f.price.trim() || null,
+        min_stock: f.min_stock.trim() || null, price: f.price.trim() || null, gtin: f.gtin.trim() || null,
       });
       onSaved(a);
     } catch (e) { setErr(parseError(e)); } finally { setBusy(false); }
@@ -123,6 +126,9 @@ export function ArticleDialog({ t, tErr, article, initialNumber, locations, supp
             <input className="ou-input op-numin" aria-label={t('field.price')} inputMode="decimal" value={f.price} onChange={set('price')} aria-invalid={!priceOk} />
             <select className="ou-select" aria-label={t('field.currency')} value={f.currency} onChange={set('currency')}><option value="CHF">CHF</option><option value="EUR">EUR</option></select>
           </div>
+        </Field>
+        <Field label={t('field.gtin')} error={fe('gtin') ?? gtinMsg} hint={gtin.state === 'ok' ? t('gtinOk', { k: gtin.code.length === 8 ? 'EAN-8' : 'EAN-13' }) : t('gtinHint')}>
+          <input className="ou-input ou-mono" aria-label={t('field.gtin')} inputMode="numeric" value={f.gtin} onChange={set('gtin')} aria-invalid={!gtinOk} spellCheck={false} />
         </Field>
         <Field label={t('field.barcode')} error={fe('barcode')} hint={t('barcodeHint')}><input className="ou-input ou-mono" aria-label={t('field.barcode')} value={f.barcode} onChange={set('barcode')} spellCheck={false} /></Field>
         <Field label={t('field.notes')} error={fe('notes')} wide><textarea className="ou-textarea" aria-label={t('field.notes')} rows={3} value={f.notes} onChange={set('notes')} /></Field>
@@ -259,7 +265,7 @@ export function LocationDialog({ t, tErr, location, onClose, onSaved }: { t: Tr;
 }
 
 export function SupplierDialog({ t, tErr, supplier, onClose, onSaved }: { t: Tr; tErr: TErr; supplier: Supplier | null; onClose: () => void; onSaved: (id: number) => void }) {
-  const [f, setF] = useState({ name: supplier?.name ?? '', contact: supplier?.contact ?? '', email: supplier?.email ?? '', phone: supplier?.phone ?? '', website: supplier?.website ?? '', notes: supplier?.notes ?? '' });
+  const [f, setF] = useState({ name: supplier?.name ?? '', contact: supplier?.contact ?? '', customer_number: supplier?.customer_number ?? '', email: supplier?.email ?? '', phone: supplier?.phone ?? '', website: supplier?.website ?? '', notes: supplier?.notes ?? '' });
   const [err, setErr] = useState<ApiError | null>(null);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
   const save = async () => {
@@ -273,6 +279,7 @@ export function SupplierDialog({ t, tErr, supplier, onClose, onSaved }: { t: Tr;
       <div className="op-form">
         <Field label={`${t('field.name')} *`} error={fieldError(err, 'name', tErr)} wide><input className="ou-input" aria-label={t('field.name')} value={f.name} onChange={set('name')} autoFocus /></Field>
         <Field label={t('field.contact')}><input className="ou-input" aria-label={t('field.contact')} value={f.contact} onChange={set('contact')} /></Field>
+        <Field label={t('field.customer_number')} hint={t('customerNumberHint')}><input className="ou-input ou-mono" aria-label={t('field.customer_number')} value={f.customer_number} onChange={set('customer_number')} spellCheck={false} /></Field>
         <Field label={t('field.phone')}><input className="ou-input" aria-label={t('field.phone')} value={f.phone} onChange={set('phone')} /></Field>
         <Field label={t('field.email')}><input className="ou-input" aria-label={t('field.email')} type="email" value={f.email} onChange={set('email')} /></Field>
         <Field label={t('field.website')}><input className="ou-input" aria-label={t('field.website')} value={f.website} onChange={set('website')} /></Field>
@@ -399,7 +406,7 @@ export function BackupDialog({ t, tErr, locale, onClose, onBackup, onRestore }: 
     try {
       const b = await api.backup(dir.trim());
       setFile(b.path);
-      onBackup(t('backupDone', { p: b.path, a: fmtQty(b.articles, locale), m: fmtQty(b.movements, locale) }));
+      onBackup(`${t('backupDone', { p: b.path, a: fmtQty(b.articles, locale), m: fmtQty(b.movements, locale) })} ${t('backupFiles', { n: b.attachments })}`);
     } catch (e) { setErr(tErr(e)); } finally { setBusy(false); }
   };
   return (

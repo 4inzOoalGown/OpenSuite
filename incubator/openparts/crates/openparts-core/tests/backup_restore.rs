@@ -23,8 +23,8 @@ fn backup_is_verified_and_never_overwrites() {
     fill(&mut f, 20);
     let dir = f.dir.path().join("backups");
     fs::create_dir(&dir).unwrap();
-    let a = backup::backup(&f.c, &dir).unwrap();
-    let b = backup::backup(&f.c, &dir).unwrap();
+    let a = backup::backup(&f.c, &f.data(), &dir).unwrap();
+    let b = backup::backup(&f.c, &f.data(), &dir).unwrap();
     assert_ne!(a.path, b.path);
     assert_eq!((a.articles, a.movements, a.locations), (22, 20, 2));
     assert!(backup::check(std::path::Path::new(&a.path)).is_ok());
@@ -38,7 +38,7 @@ fn backup_is_verified_and_never_overwrites() {
         "no partial or journal files left: {names:?}"
     );
     assert_eq!(
-        backup::backup(&f.c, &f.dir.path().join("missing"))
+        backup::backup(&f.c, &f.data(), &f.dir.path().join("missing"))
             .unwrap_err()
             .code,
         "folder"
@@ -51,7 +51,7 @@ fn restore_replaces_the_data_after_verification_and_keeps_a_safety_copy() {
     fill(&mut f, 5);
     let dir = f.dir.path().join("b");
     fs::create_dir(&dir).unwrap();
-    let saved = backup::backup(&f.c, &dir).unwrap();
+    let saved = backup::backup(&f.c, &f.data(), &dir).unwrap();
     let state = f.snapshot();
     fill_more(&mut f);
     assert_ne!(f.snapshot(), state);
@@ -106,7 +106,7 @@ fn restore_refuses_damaged_and_foreign_files() {
     fill(&mut f, 60);
     let dir = f.dir.path().join("b");
     fs::create_dir(&dir).unwrap();
-    let good = backup::backup(&f.c, &dir).unwrap();
+    let good = backup::backup(&f.c, &f.data(), &dir).unwrap();
     fill_more(&mut f);
 
     let random = dir.join("random.sqlite");

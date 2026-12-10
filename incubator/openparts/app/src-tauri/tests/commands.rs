@@ -1,5 +1,7 @@
 use openparts_app_lib::{with_commands, Ctx};
 use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use tauri::ipc::{CallbackFn, InvokeBody};
 use tauri::test::{
     get_ipc_response, mock_builder, mock_context, noop_assets, MockRuntime, INVOKE_KEY,
@@ -16,6 +18,7 @@ struct App {
     dir: tempfile::TempDir,
     _app: tauri::App<MockRuntime>,
     win: WebviewWindow<MockRuntime>,
+    opened: Arc<Mutex<Vec<PathBuf>>>,
 }
 
 fn app() -> App {
@@ -23,22 +26,38 @@ fn app() -> App {
     let a = with_commands(mock_builder())
         .build(mock_context(noop_assets()))
         .unwrap();
-    a.manage(Ctx::new(dir.path().join("data")));
+    let opened = Arc::new(Mutex::new(vec![]));
+    let log = opened.clone();
+    a.manage(
+        Ctx::new(dir.path().join("data")).with_opener(move |p: &Path| {
+            log.lock().unwrap().push(p.to_path_buf());
+            Ok(())
+        }),
+    );
     let win = WebviewWindowBuilder::new(&a, "main", Default::default())
         .build()
         .unwrap();
-    App { dir, _app: a, win }
+    App {
+        dir,
+        _app: a,
+        win,
+        opened,
+    }
 }
 
 fn call(w: &WebviewWindow<MockRuntime>, cmd: &str, args: Value) -> Result<Value, Value> {
+    invoke(w, "call", json!({ "cmd": cmd, "args": args }))
+}
+
+fn invoke(w: &WebviewWindow<MockRuntime>, cmd: &str, body: Value) -> Result<Value, Value> {
     get_ipc_response(
         w,
         InvokeRequest {
-            cmd: "call".into(),
+            cmd: cmd.into(),
             callback: CallbackFn(0),
             error: CallbackFn(1),
             url: ORIGIN.parse().unwrap(),
-            body: InvokeBody::Json(json!({ "cmd": cmd, "args": args })),
+            body: InvokeBody::Json(body),
             headers: Default::default(),
             invoke_key: INVOKE_KEY.to_string(),
         },
@@ -168,4 +187,124 @@ fn import_backup_and_restore_through_tauri_ipc() {
     assert!(std::fs::read_to_string(e["path"].as_str().unwrap())
         .unwrap()
         .contains("X-1;Fuse 10 A"));
+}
+
+#[test]
+fn orders_attachments_reports_and_label_sheets_through_tauri_ipc() {
+    let a = app();
+    let w = &a.win;
+    let shelf = call(w, "save_location", json!({ "code": "SHELF-A" })).unwrap()["id"].clone();
+    let art = call(w, "save_article", json!({ "article": { "number": "P-1", "name": "Hex bolt", "min_stock": 5, "location_id": shelf, "gtin": "4006381333931" } })).unwrap();
+    let id = art["id"].as_i64().unwrap();
+    assert_eq!(
+        call(w, "scan", json!({ "code": "4006381333931" })).unwrap()["id"],
+        id
+    );
+    assert_eq!(
+        err_code(call(w, "scan", json!({ "code": "4006381333938" })).unwrap_err()),
+        "gtin_check"
+    );
+    let sup = call(
+        w,
+        "save_supplier",
+        json!({ "supplier": { "name": "Bossard", "customer_number": "K-1" } }),
+    )
+    .unwrap()["id"]
+        .clone();
+    let o = call(w, "save_order", json!({ "order": { "supplier_id": sup } })).unwrap();
+    let line = call(w, "save_order_line", json!({ "line": { "order_id": o["id"], "article_id": id, "qty": 4, "unit_price": "0.30" } })).unwrap();
+    call(
+        w,
+        "order_status",
+        json!({ "id": o["id"], "status": "ordered" }),
+    )
+    .unwrap();
+    assert_eq!(
+        call(w, "get_article", json!({ "id": id })).unwrap()["article"]["on_order"],
+        4.0
+    );
+    let rcv = json!({ "order_id": o["id"], "lines": [{ "line_id": line["id"], "qty": 5, "location_id": shelf }] });
+    assert_eq!(
+        err_code(call(w, "receive_order", rcv.clone()).unwrap_err()),
+        "over_receive"
+    );
+    let mut ok = rcv;
+    ok["confirm_over"] = json!(true);
+    assert_eq!(
+        call(w, "receive_order", ok).unwrap()["order"]["status"],
+        "received"
+    );
+    assert_eq!(
+        call(w, "get_article", json!({ "id": id })).unwrap()["article"]["stock"],
+        5.0
+    );
+
+    let src = a.dir.path().join("ds.pdf");
+    std::fs::write(&src, b"%PDF-1.4 synthetic").unwrap();
+    let att = call(
+        w,
+        "add_attachment",
+        json!({ "article_id": id, "path": src }),
+    )
+    .unwrap();
+    let opened = invoke(w, "open_attachment", json!({ "id": att["id"] })).unwrap();
+    let p = PathBuf::from(opened.as_str().unwrap());
+    assert!(p.starts_with(a.dir.path().join("data").join("attachments")));
+    assert_eq!(*a.opened.lock().unwrap(), vec![p.clone()]);
+    std::fs::write(&p, b"changed").unwrap();
+    assert_eq!(
+        err_code(invoke(w, "open_attachment", json!({ "id": att["id"] })).unwrap_err()),
+        "attachment_changed"
+    );
+    assert_eq!(
+        a.opened.lock().unwrap().len(),
+        1,
+        "a changed copy is not opened"
+    );
+    let script = a.dir.path().join("setup.bat");
+    std::fs::write(&script, b"echo synthetic").unwrap();
+    let att2 = call(
+        w,
+        "add_attachment",
+        json!({ "article_id": id, "path": script }),
+    )
+    .unwrap();
+    assert_eq!(
+        err_code(invoke(w, "open_attachment", json!({ "id": att2["id"] })).unwrap_err()),
+        "attachment_not_openable"
+    );
+    assert_eq!(
+        a.opened.lock().unwrap().len(),
+        1,
+        "a script is never handed to the opener"
+    );
+
+    let out = a.dir.path().join("out");
+    std::fs::create_dir(&out).unwrap();
+    let r = call(
+        w,
+        "export_report",
+        json!({ "format": "pdf", "dir": out, "lang": "de" }),
+    )
+    .unwrap();
+    assert!(std::fs::read(r["path"].as_str().unwrap())
+        .unwrap()
+        .starts_with(b"%PDF-"));
+    let t = call(w, "label_templates", json!({})).unwrap();
+    let ean = t
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["code"] == "ean")
+        .unwrap();
+    let s = call(
+        w,
+        "render_labels",
+        json!({ "template_id": ean["id"], "items": [{ "id": id, "copies": 2 }] }),
+    )
+    .unwrap();
+    assert_eq!(
+        (s["labels"].as_i64(), s["bars"]["kind"].as_str()),
+        (Some(2), Some("ean13"))
+    );
 }

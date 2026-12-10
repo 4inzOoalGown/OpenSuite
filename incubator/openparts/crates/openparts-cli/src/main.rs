@@ -51,6 +51,94 @@ enum Cmd {
         price: Option<String>,
         #[arg(long, default_value = "CHF")]
         currency: String,
+        /// GTIN (EAN-13 or EAN-8); a wrong check digit is refused
+        #[arg(long)]
+        gtin: Option<String>,
+    },
+    /// Find an article by barcode, GTIN/EAN or number, as a scanner would
+    Scan { code: String },
+    /// Check an EAN-13/EAN-8, or complete 12 or 7 digits with the check digit
+    Ean { code: String },
+    /// List suppliers
+    Suppliers,
+    /// Add a supplier
+    AddSupplier {
+        name: String,
+        #[arg(long, default_value = "")]
+        contact: String,
+        /// Our customer number at this supplier
+        #[arg(long, default_value = "")]
+        customer_number: String,
+        #[arg(long, default_value = "")]
+        notes: String,
+    },
+    /// Record the supplier article number and price of an article at a supplier
+    SupplierPrice {
+        number: String,
+        supplier: String,
+        #[arg(long, default_value = "")]
+        supplier_number: String,
+        #[arg(long)]
+        price: Option<String>,
+        #[arg(long, default_value = "CHF")]
+        currency: String,
+        /// Price date, YYYY-MM-DD (required with --price)
+        #[arg(long)]
+        date: Option<String>,
+    },
+    /// Purchase orders
+    #[command(subcommand)]
+    Order(OrderCmd),
+    /// Copy a datasheet or image into the data folder and attach it to an article
+    Attach {
+        number: String,
+        file: PathBuf,
+        /// datasheet, image or other (default: from the file type)
+        #[arg(long)]
+        kind: Option<String>,
+        #[arg(long, default_value = "")]
+        note: String,
+    },
+    /// List the attachments of an article
+    Attachments { number: String },
+    /// Remove an attachment (only the copy in the data folder is deleted)
+    Detach { id: i64 },
+    /// Check the SHA-256 of every attachment copy
+    VerifyAttachments,
+    /// Inventory report: value_location, value_category, low, movements, slow, or pdf (all sections)
+    Report {
+        kind: String,
+        /// Write a file into this folder instead of printing CSV
+        #[arg(long)]
+        dir: Option<PathBuf>,
+        /// Start of the movement period, YYYY-MM-DD (default: 30 days back)
+        #[arg(long)]
+        from: Option<String>,
+        /// End of the movement period, YYYY-MM-DD, inclusive (default: today)
+        #[arg(long)]
+        to: Option<String>,
+        /// Slow movers: no issue in this many days
+        #[arg(long, default_value_t = 180)]
+        days: i64,
+        #[arg(long, default_value = "en")]
+        lang: String,
+        #[arg(long, default_value = ",")]
+        delimiter: String,
+    },
+    /// List label templates
+    Templates,
+    /// Write a PDF label sheet for articles with a label template (NUMBER or NUMBER*COPIES)
+    Labels {
+        template: String,
+        #[arg(long)]
+        dir: PathBuf,
+        /// Leave this many labels empty at the start of the first sheet
+        #[arg(long, default_value_t = 0)]
+        skip: usize,
+        #[arg(long, default_value = "en")]
+        lang: String,
+        #[arg(required = true)]
+        numbers: Vec<String>,
     },
     /// Book goods in
     Receive {
@@ -107,7 +195,7 @@ enum Cmd {
         #[arg(long, default_value = ",")]
         delimiter: String,
     },
-    /// Write a label (svg, png = QR code, code128_png = Code128-B barcode) for an article into a folder
+    /// Write a label (svg, png = QR code, code128_png = Code128 barcode, ean_png = EAN barcode of the GTIN) for an article into a folder
     Label {
         number: String,
         #[arg(long)]
@@ -116,7 +204,7 @@ enum Cmd {
         format: String,
         #[arg(long, default_value = "62x29")]
         size: String,
-        /// Add a Code128-B barcode below the QR code (svg)
+        /// Add a Code128 barcode (set C for an even number of digits, otherwise set B) below the QR code (svg)
         #[arg(long)]
         code128: bool,
     },
@@ -133,6 +221,57 @@ enum Cmd {
         #[arg(default_value = "{}")]
         args: String,
     },
+}
+
+#[derive(Subcommand)]
+enum OrderCmd {
+    /// Create a draft order for a supplier
+    New {
+        supplier: String,
+        #[arg(long, default_value = "CHF")]
+        currency: String,
+        #[arg(long, default_value = "")]
+        reference: String,
+    },
+    /// Add a line to a draft order
+    Line {
+        order: String,
+        number: String,
+        qty: String,
+        /// Unit price (default: the supplier price in the order currency)
+        #[arg(long)]
+        price: Option<String>,
+    },
+    /// Mark a draft order as ordered
+    Send { order: String },
+    /// Receive goods: NUMBER=QTY per article, booked into stock in one transaction
+    Receive {
+        order: String,
+        /// Location code to book into
+        #[arg(long)]
+        to: String,
+        /// Allow receiving more than ordered
+        #[arg(long)]
+        confirm_over: bool,
+        #[arg(long, default_value = "")]
+        reference: String,
+        #[arg(required = true)]
+        lines: Vec<String>,
+    },
+    /// Cancel an order (its history is kept)
+    Cancel {
+        order: String,
+        #[arg(long, default_value = "")]
+        note: String,
+    },
+    /// List orders
+    List {
+        /// Only ordered and partially received orders
+        #[arg(long)]
+        open: bool,
+    },
+    /// Show an order with its lines and history
+    Show { order: String },
 }
 
 fn default_data() -> PathBuf {
@@ -180,6 +319,90 @@ impl Ctx {
             .and_then(|l| l["id"].as_i64())
             .with_context(|| format!("location {code} not found"))
     }
+    fn supplier(&self, name: &str) -> anyhow::Result<i64> {
+        let v = self.call("list_suppliers", json!({}))?;
+        v.as_array()
+            .into_iter()
+            .flatten()
+            .find(|s| {
+                s["name"]
+                    .as_str()
+                    .is_some_and(|c| c.eq_ignore_ascii_case(name))
+            })
+            .and_then(|s| s["id"].as_i64())
+            .with_context(|| format!("supplier {name} not found"))
+    }
+    fn order(&self, number: &str) -> anyhow::Result<Value> {
+        let v = self.call("orders", json!({}))?;
+        let id = v
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|o| {
+                o["number"]
+                    .as_str()
+                    .is_some_and(|c| c.eq_ignore_ascii_case(number))
+            })
+            .and_then(|o| o["id"].as_i64())
+            .with_context(|| format!("order {number} not found"))?;
+        self.call("order", json!({ "id": id }))
+    }
+}
+
+fn date_arg(s: &Option<String>, end: bool) -> anyhow::Result<Option<i64>> {
+    match s {
+        None => Ok(None),
+        Some(d) => match openparts_core::date_ms(d) {
+            Some(ms) => Ok(Some(if end { ms + 86_400_000 } else { ms })),
+            None => bail!("{d}: expected a date as YYYY-MM-DD"),
+        },
+    }
+}
+
+fn print_order(v: &Value) {
+    let o = &v["order"];
+    println!(
+        "{} {} {} {} total {}",
+        o["number"].as_str().unwrap_or(""),
+        o["supplier"].as_str().unwrap_or(""),
+        o["status"].as_str().unwrap_or(""),
+        o["currency"].as_str().unwrap_or(""),
+        money(&o["total"])
+    );
+    for l in v["lines"].as_array().into_iter().flatten() {
+        println!(
+            "  {:<16} {:<30} ordered {:>8} received {:>8} {} {}",
+            l["number"].as_str().unwrap_or(""),
+            l["name"]
+                .as_str()
+                .unwrap_or("")
+                .chars()
+                .take(30)
+                .collect::<String>(),
+            num(&l["qty"]),
+            num(&l["received"]),
+            l["unit"].as_str().unwrap_or(""),
+            if l["unit_price"].is_null() {
+                "no price".to_string()
+            } else {
+                money(&l["unit_price"])
+            }
+        );
+    }
+    for e in v["events"].as_array().into_iter().flatten() {
+        println!(
+            "  {} {} {}",
+            openparts_core::iso(e["at"].as_i64().unwrap_or(0)),
+            e["kind"].as_str().unwrap_or(""),
+            e["note"].as_str().unwrap_or("")
+        );
+    }
+}
+
+fn money(v: &Value) -> String {
+    v.as_f64()
+        .map(|f| format!("{f:.2}"))
+        .unwrap_or_else(|| "-".into())
 }
 
 fn num(v: &Value) -> String {
@@ -227,7 +450,14 @@ fn main() -> anyhow::Result<()> {
     };
     match cli.cmd {
         Cmd::Ipc { cmd, args } => {
-            let args: Value = serde_json::from_str(&args).context("ipc arguments must be JSON")?;
+            let text = if args == "-" {
+                let mut s = String::new();
+                std::io::Read::read_to_string(&mut std::io::stdin(), &mut s)?;
+                s
+            } else {
+                args
+            };
+            let args: Value = serde_json::from_str(&text).context("ipc arguments must be JSON")?;
             let out = match service::dispatch(&ctx.data, &cmd, &args) {
                 Ok(v) => json!({ "ok": v }),
                 Err(e) => json!({ "err": e }),
@@ -255,6 +485,7 @@ fn main() -> anyhow::Result<()> {
             min_stock,
             price,
             currency,
+            gtin,
         } => {
             let loc = match location {
                 Some(l) => Some(ctx.location(&l)?),
@@ -263,12 +494,333 @@ fn main() -> anyhow::Result<()> {
             let a = ctx.call(
                 "save_article",
                 json!({ "article": { "number": number, "name": name, "unit": unit, "category": category, "location_id": loc,
-                    "min_stock": min_stock, "price": price, "currency": currency } }),
+                    "min_stock": min_stock, "price": price, "currency": currency, "gtin": gtin } }),
             )?;
             println!(
                 "article {} added (id {})",
                 a["number"].as_str().unwrap_or(""),
                 a["id"]
+            );
+        }
+        Cmd::Scan { code } => {
+            let v = ctx.call("scan", json!({ "code": code }))?;
+            if v.is_null() {
+                bail!("no article with barcode, GTIN or number {code}");
+            }
+            print_articles(&json!([v]));
+        }
+        Cmd::Ean { code } => {
+            let digits: String = code.chars().filter(|c| !matches!(c, ' ' | '-')).collect();
+            if digits.len() == 12 || digits.len() == 7 {
+                let v = ctx.call("ean_complete", json!({ "body": digits }))?;
+                println!("{}", v["code"].as_str().unwrap_or(""));
+            } else {
+                let v = ctx.call("ean_check", json!({ "code": digits }))?;
+                println!(
+                    "{} is a valid {}",
+                    v["code"].as_str().unwrap_or(""),
+                    if v["kind"] == "ean8" {
+                        "EAN-8"
+                    } else {
+                        "EAN-13"
+                    }
+                );
+            }
+        }
+        Cmd::Suppliers => {
+            let v = ctx.call("list_suppliers", json!({}))?;
+            println!(
+                "{:<30} {:<24} {:<16} ARTICLES",
+                "NAME", "CONTACT", "CUSTOMER NO."
+            );
+            for s in v.as_array().into_iter().flatten() {
+                println!(
+                    "{:<30} {:<24} {:<16} {}",
+                    s["name"].as_str().unwrap_or(""),
+                    s["contact"].as_str().unwrap_or(""),
+                    s["customer_number"].as_str().unwrap_or(""),
+                    s["articles"]
+                );
+            }
+        }
+        Cmd::AddSupplier {
+            name,
+            contact,
+            customer_number,
+            notes,
+        } => {
+            let v = ctx.call(
+                "save_supplier",
+                json!({ "supplier": { "name": name, "contact": contact, "customer_number": customer_number, "notes": notes } }),
+            )?;
+            println!("supplier {name} added (id {})", v["id"]);
+        }
+        Cmd::SupplierPrice {
+            number,
+            supplier,
+            supplier_number,
+            price,
+            currency,
+            date,
+        } => {
+            let a = ctx.article(&number)?;
+            let s = ctx.supplier(&supplier)?;
+            let existing = ctx.call(
+                "supplier_articles",
+                json!({ "article_id": a.id, "supplier_id": s }),
+            )?;
+            let id = existing.get(0).and_then(|x| x["id"].as_i64());
+            ctx.call(
+                "save_supplier_article",
+                json!({ "item": { "id": id, "article_id": a.id, "supplier_id": s, "supplier_number": supplier_number,
+                    "price": price, "currency": currency, "price_date": date } }),
+            )?;
+            println!("{number} at {supplier} saved");
+        }
+        Cmd::Order(oc) => match oc {
+            OrderCmd::New {
+                supplier,
+                currency,
+                reference,
+            } => {
+                let s = ctx.supplier(&supplier)?;
+                let v = ctx.call(
+                    "save_order",
+                    json!({ "order": { "supplier_id": s, "currency": currency, "reference": reference } }),
+                )?;
+                println!("{}", v["number"].as_str().unwrap_or(""));
+            }
+            OrderCmd::Line {
+                order,
+                number,
+                qty,
+                price,
+            } => {
+                let o = ctx.order(&order)?;
+                let a = ctx.article(&number)?;
+                ctx.call(
+                    "save_order_line",
+                    json!({ "line": { "order_id": o["order"]["id"], "article_id": a.id, "qty": qty, "unit_price": price } }),
+                )?;
+                println!("{qty} {} {number} added to {order}", a.unit);
+            }
+            OrderCmd::Send { order } => {
+                let o = ctx.order(&order)?;
+                ctx.call(
+                    "order_status",
+                    json!({ "id": o["order"]["id"], "status": "ordered" }),
+                )?;
+                println!("{order} ordered");
+            }
+            OrderCmd::Receive {
+                order,
+                to,
+                confirm_over,
+                reference,
+                lines,
+            } => {
+                let o = ctx.order(&order)?;
+                let loc = ctx.location(&to)?;
+                let mut list = vec![];
+                for l in &lines {
+                    let (n, q) = l
+                        .split_once('=')
+                        .with_context(|| format!("{l}: expected NUMBER=QTY"))?;
+                    let line = o["lines"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .find(|x| {
+                            x["number"]
+                                .as_str()
+                                .is_some_and(|c| c.eq_ignore_ascii_case(n))
+                        })
+                        .with_context(|| format!("{n} is not on order {order}"))?;
+                    list.push(json!({ "line_id": line["id"], "qty": q, "location_id": loc }));
+                }
+                let v = ctx.call(
+                    "receive_order",
+                    json!({ "order_id": o["order"]["id"], "lines": list, "confirm_over": confirm_over, "reference": reference }),
+                )?;
+                println!(
+                    "{} movements booked; {order} is now {}",
+                    v["movements"].as_array().map_or(0, |m| m.len()),
+                    v["order"]["status"].as_str().unwrap_or("")
+                );
+            }
+            OrderCmd::Cancel { order, note } => {
+                let o = ctx.order(&order)?;
+                ctx.call(
+                    "order_status",
+                    json!({ "id": o["order"]["id"], "status": "cancelled", "note": note }),
+                )?;
+                println!("{order} cancelled");
+            }
+            OrderCmd::List { open } => {
+                let v = ctx.call("orders", json!({ "open": open }))?;
+                println!(
+                    "{:<14} {:<24} {:<10} {:>6} {:>10} TOTAL",
+                    "NUMBER", "SUPPLIER", "STATUS", "LINES", "OPEN QTY"
+                );
+                for o in v.as_array().into_iter().flatten() {
+                    println!(
+                        "{:<14} {:<24} {:<10} {:>6} {:>10} {} {}",
+                        o["number"].as_str().unwrap_or(""),
+                        o["supplier"].as_str().unwrap_or(""),
+                        o["status"].as_str().unwrap_or(""),
+                        o["lines"],
+                        num(&o["open_qty"]),
+                        o["currency"].as_str().unwrap_or(""),
+                        money(&o["total"])
+                    );
+                }
+            }
+            OrderCmd::Show { order } => print_order(&ctx.order(&order)?),
+        },
+        Cmd::Attach {
+            number,
+            file,
+            kind,
+            note,
+        } => {
+            let a = ctx.article(&number)?;
+            let v = ctx.call(
+                "add_attachment",
+                json!({ "article_id": a.id, "path": file, "kind": kind, "note": note }),
+            )?;
+            println!(
+                "attachment {} copied as {} (sha256 {})",
+                v["id"],
+                v["stored"].as_str().unwrap_or(""),
+                v["sha256"].as_str().unwrap_or("")
+            );
+        }
+        Cmd::Attachments { number } => {
+            let a = ctx.article(&number)?;
+            let v = ctx.call("attachments", json!({ "article_id": a.id }))?;
+            for x in v.as_array().into_iter().flatten() {
+                println!(
+                    "{:>5} {:<10} {:>10} {}  {}",
+                    x["id"],
+                    x["kind"].as_str().unwrap_or(""),
+                    x["size"],
+                    x["sha256"].as_str().unwrap_or(""),
+                    x["name"].as_str().unwrap_or("")
+                );
+            }
+        }
+        Cmd::Detach { id } => {
+            let v = ctx.call("remove_attachment", json!({ "id": id }))?;
+            println!(
+                "attachment {id} removed; the copy {} was deleted",
+                v["stored"].as_str().unwrap_or("")
+            );
+        }
+        Cmd::VerifyAttachments => {
+            let v = ctx.call("verify_attachments", json!({}))?;
+            println!(
+                "{} checked, {} missing, {} changed",
+                v["checked"], v["missing"], v["changed"]
+            );
+            if v["ok"] != json!(true) {
+                bail!("attachment verification failed");
+            }
+        }
+        Cmd::Report {
+            kind,
+            dir,
+            from,
+            to,
+            days,
+            lang,
+            delimiter,
+        } => {
+            let mut args = json!({ "kind": kind, "days": days, "lang": lang, "delimiter": delimiter,
+                "from_ms": date_arg(&from, false)?, "to_ms": date_arg(&to, true)? });
+            match (kind.as_str(), dir) {
+                ("pdf", Some(dir)) => {
+                    args["format"] = json!("pdf");
+                    args["dir"] = json!(dir);
+                    let v = ctx.call("export_report", args)?;
+                    println!("{}", v["path"].as_str().unwrap_or(""));
+                }
+                ("pdf", None) => bail!("the PDF report needs --dir"),
+                (_, Some(dir)) => {
+                    args["format"] = json!("csv");
+                    args["dir"] = json!(dir);
+                    let v = ctx.call("export_report", args)?;
+                    println!(
+                        "{} rows written to {}",
+                        v["rows"],
+                        v["path"].as_str().unwrap_or("")
+                    );
+                }
+                (_, None) => {
+                    let v = ctx.call("report_csv", args)?;
+                    print!("{}", v["text"].as_str().unwrap_or(""));
+                }
+            }
+        }
+        Cmd::Templates => {
+            let v = ctx.call("label_templates", json!({}))?;
+            for t in v.as_array().into_iter().flatten() {
+                println!(
+                    "{:>3}  {:<40} {} x {} mm  {}  {} dpi",
+                    t["id"],
+                    t["name"].as_str().unwrap_or(""),
+                    num(&t["width"]),
+                    num(&t["height"]),
+                    t["code"].as_str().unwrap_or(""),
+                    t["dpi"]
+                );
+            }
+        }
+        Cmd::Labels {
+            template,
+            dir,
+            skip,
+            lang,
+            numbers,
+        } => {
+            let v = ctx.call("label_templates", json!({}))?;
+            let t = v
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|t| {
+                    t["name"]
+                        .as_str()
+                        .is_some_and(|n| n.eq_ignore_ascii_case(&template))
+                        || t["id"].as_i64().is_some_and(|i| template.parse() == Ok(i))
+                })
+                .with_context(|| format!("label template {template} not found"))?;
+            let mut items = vec![];
+            for n in &numbers {
+                let (num, copies) = match n.rsplit_once('*') {
+                    Some((a, c)) => (
+                        a,
+                        c.parse::<usize>()
+                            .with_context(|| format!("{n}: copies must be a number"))?,
+                    ),
+                    None => (n.as_str(), 1),
+                };
+                items.push(json!({ "id": ctx.article(num)?.id, "copies": copies }));
+            }
+            let v = ctx.call(
+                "export_labels",
+                json!({ "template_id": t["id"], "items": items, "skip": skip, "lang": lang, "dir": dir }),
+            )?;
+            for p in v["problems"].as_array().into_iter().flatten() {
+                eprintln!(
+                    "{}: {}",
+                    p["number"].as_str().unwrap_or(""),
+                    p["message"].as_str().unwrap_or("")
+                );
+            }
+            println!(
+                "{} labels written to {}",
+                v["labels"],
+                v["path"].as_str().unwrap_or("")
             );
         }
         Cmd::Receive {

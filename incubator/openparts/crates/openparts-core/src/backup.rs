@@ -1,3 +1,4 @@
+use crate::attachments::{self, sha256_bytes};
 use crate::csvio::new_file;
 use crate::{db, now_ms, stamp, stock, Error, Result};
 use rusqlite::backup::{Backup, StepResult};
@@ -12,6 +13,9 @@ pub struct Summary {
     pub articles: i64,
     pub locations: i64,
     pub movements: i64,
+    pub schema: i32,
+    pub attachments: i64,
+    pub attachments_missing: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -21,6 +25,9 @@ pub struct Restored {
     pub articles: i64,
     pub locations: i64,
     pub movements: i64,
+    pub attachments: i64,
+    pub attachments_written: i64,
+    pub attachments_missing: i64,
 }
 
 fn copy_db(from: &Connection, to: &mut Connection) -> Result<()> {
@@ -96,16 +103,86 @@ pub fn check(path: &Path) -> Result<Summary> {
         .with("count", v.differences.len()));
     }
     let q = |sql: &str| -> Result<i64> { Ok(c.query_row(sql, [], |r| r.get(0))?) };
+    let (files, missing) = check_files(&c, path)?;
     Ok(Summary {
         path: path.display().to_string(),
         bytes: std::fs::metadata(path).map(|m| m.len()).unwrap_or(0),
         articles: q("SELECT count(*) FROM articles")?,
         locations: q("SELECT count(*) FROM locations")?,
         movements: q("SELECT count(*) FROM movements")?,
+        schema: ver,
+        attachments: files,
+        attachments_missing: missing,
     })
 }
 
-pub fn backup(live: &Connection, dir: &Path) -> Result<Summary> {
+fn check_files(c: &Connection, path: &Path) -> Result<(i64, i64)> {
+    if !db::has_table(c, "attachments")? {
+        return Ok((0, 0));
+    }
+    let total: i64 = c.query_row("SELECT count(*) FROM attachments", [], |r| r.get(0))?;
+    if !db::has_table(c, "backup_files")? {
+        return Ok((total, total));
+    }
+    let mut st = c.prepare(
+        "SELECT a.name, a.sha256, f.sha256, f.data FROM attachments a JOIN backup_files f ON f.stored = a.stored",
+    )?;
+    let mut rows = st.query([])?;
+    let mut present = 0;
+    while let Some(r) = rows.next()? {
+        let name: String = r.get(0)?;
+        let want: String = r.get(1)?;
+        let listed: String = r.get(2)?;
+        let data: Vec<u8> = r.get(3)?;
+        if want != listed || sha256_bytes(&data) != want {
+            return Err(Error::new(
+                "backup_attachment_corrupt",
+                format!(
+                    "{}: the attachment {name} in the backup does not match its SHA-256",
+                    path.display()
+                ),
+            )
+            .with("path", path.display().to_string())
+            .with("name", name));
+        }
+        present += 1;
+    }
+    Ok((total, total - present))
+}
+
+fn embed_files(dst: &Connection, data: &Path) -> Result<()> {
+    if !db::has_table(dst, "attachments")? {
+        return Ok(());
+    }
+    dst.execute_batch(
+        "CREATE TABLE backup_files (stored TEXT PRIMARY KEY, sha256 TEXT NOT NULL, data BLOB NOT NULL)",
+    )?;
+    let list: Vec<(String, String)> = {
+        let mut st = dst.prepare("SELECT stored, sha256 FROM attachments ORDER BY id")?;
+        let r = st
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        r
+    };
+    for (stored, sha) in list {
+        let Ok(p) = attachments::stored_path(data, &stored) else {
+            continue;
+        };
+        let Ok(bytes) = std::fs::read(&p) else {
+            continue;
+        };
+        if sha256_bytes(&bytes) != sha {
+            continue;
+        }
+        dst.execute(
+            "INSERT INTO backup_files (stored, sha256, data) VALUES (?1, ?2, ?3)",
+            rusqlite::params![stored, sha, bytes],
+        )?;
+    }
+    Ok(())
+}
+
+pub fn backup(live: &Connection, data: &Path, dir: &Path) -> Result<Summary> {
     let (final_path, reserved) = new_file(
         dir,
         &format!("openparts-backup-{}", stamp(now_ms())),
@@ -122,6 +199,7 @@ pub fn backup(live: &Connection, dir: &Path) -> Result<Summary> {
             let mut dst = Connection::open(&partial)?;
             copy_db(live, &mut dst)?;
             dst.pragma_update(None, "journal_mode", "DELETE")?;
+            embed_files(&dst, data)?;
         }
         check(&partial)?;
         std::fs::rename(&partial, &final_path)?;
@@ -186,36 +264,81 @@ fn restore_from(data: &Path, src: &Path, temp: &Path) -> Result<Restored> {
             .replace(&temp.display().to_string(), &src.display().to_string());
         e
     })?;
-    {
-        let t = Connection::open(temp)?;
-        t.pragma_update(None, "journal_mode", "DELETE")?;
-        let mut live = db::open(data)?;
-        let ps_live: i64 = live.pragma_query_value(None, "page_size", |r| r.get(0))?;
-        let ps_src: i64 = t.pragma_query_value(None, "page_size", |r| r.get(0))?;
-        if ps_live != ps_src {
-            t.pragma_update(None, "page_size", ps_live)?;
-            t.execute_batch("VACUUM")?;
-        }
-        let dir = data.join("backups");
-        std::fs::create_dir_all(&dir)?;
-        let safety = backup(&live, &dir)?;
-        copy_db(&t, &mut live)?;
-        let after = stock::verify(&live)?;
-        if !after.ok {
+    let t = Connection::open(temp)?;
+    t.pragma_update(None, "journal_mode", "DELETE")?;
+    let mut live = db::open(data)?;
+    let dir = data.join("backups");
+    std::fs::create_dir_all(&dir)?;
+    let safety = backup(&live, data, &dir)?;
+    let written = extract_files(&t, data)?;
+    if db::has_table(&t, "backup_files")? {
+        t.execute_batch("DROP TABLE backup_files; VACUUM;")?;
+    }
+    let ps_live: i64 = live.pragma_query_value(None, "page_size", |r| r.get(0))?;
+    let ps_src: i64 = t.pragma_query_value(None, "page_size", |r| r.get(0))?;
+    if ps_live != ps_src {
+        t.pragma_update(None, "page_size", ps_live)?;
+        t.execute_batch("VACUUM")?;
+    }
+    copy_db(&t, &mut live)?;
+    drop(t);
+    drop(live);
+    let checked = db::open(data).and_then(|c| {
+        let v = stock::verify(&c)?;
+        Ok((c, v))
+    });
+    let live = match checked {
+        Ok((c, v)) if v.ok => c,
+        _ => {
             let s = Connection::open(&safety.path)?;
+            let mut live = Connection::open(db::path(data))?;
+            live.busy_timeout(std::time::Duration::from_secs(10))?;
             copy_db(&s, &mut live)?;
+            if db::has_table(&live, "backup_files")? {
+                live.execute_batch("DROP TABLE backup_files")?;
+            }
             return Err(Error::new(
                 "restore_failed",
                 "the restored database failed its check; the previous state was put back",
             ));
         }
-        let q = |sql: &str| -> Result<i64> { Ok(live.query_row(sql, [], |r| r.get(0))?) };
-        Ok(Restored {
-            from: src.display().to_string(),
-            safety_copy: safety.path,
-            articles: q("SELECT count(*) FROM articles")?,
-            locations: q("SELECT count(*) FROM locations")?,
-            movements: q("SELECT count(*) FROM movements")?,
-        })
+    };
+    let files = attachments::verify(&live, data, None)?;
+    let q = |sql: &str| -> Result<i64> { Ok(live.query_row(sql, [], |r| r.get(0))?) };
+    Ok(Restored {
+        from: src.display().to_string(),
+        safety_copy: safety.path,
+        articles: q("SELECT count(*) FROM articles")?,
+        locations: q("SELECT count(*) FROM locations")?,
+        movements: q("SELECT count(*) FROM movements")?,
+        attachments: files.checked as i64,
+        attachments_written: written,
+        attachments_missing: (files.missing + files.changed) as i64,
+    })
+}
+
+fn extract_files(t: &Connection, data: &Path) -> Result<i64> {
+    if !db::has_table(t, "backup_files")? {
+        return Ok(0);
     }
+    let d = attachments::dir(data);
+    std::fs::create_dir_all(&d)?;
+    let mut st = t.prepare("SELECT stored, sha256, data FROM backup_files")?;
+    let mut rows = st.query([])?;
+    let mut n = 0;
+    while let Some(r) = rows.next()? {
+        let stored: String = r.get(0)?;
+        let sha: String = r.get(1)?;
+        let bytes: Vec<u8> = r.get(2)?;
+        let target = attachments::stored_path(data, &stored)?;
+        if attachments::sha256_file(&target).is_ok_and(|(h, _)| h == sha) {
+            continue;
+        }
+        let part = d.join(format!(".{stored}.partial"));
+        std::fs::write(&part, &bytes)?;
+        std::fs::File::open(&part)?.sync_all()?;
+        std::fs::rename(&part, &target)?;
+        n += 1;
+    }
+    Ok(n)
 }

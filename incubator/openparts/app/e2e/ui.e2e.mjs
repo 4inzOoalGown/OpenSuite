@@ -370,6 +370,316 @@ await check('locations and suppliers views', async () => {
   await nav('Articles').click();
 });
 
+await check('GTIN: wrong check digits are refused, scanning an EAN finds the article', async () => {
+  await selectArticle('B-1001');
+  await page.keyboard.press('F2');
+  await dialog('article').waitFor();
+  await page.fill('dialog[open] input[aria-label="GTIN / EAN"]', '4006381333932');
+  assert((await page.locator('dialog[open] .ou-error-text').innerText()) === 'Wrong check digit: the last digit is 2, it must be 1', 'live check');
+  assert(await page.locator('dialog[open] button:has-text("Save")').isDisabled(), 'save disabled');
+  await page.fill('dialog[open] input[aria-label="GTIN / EAN"]', '400 6381 33393');
+  assert((await page.locator('dialog[open] .ou-error-text').innerText()).includes('8 or 13 digits, not 12'), 'length');
+  await page.fill('dialog[open] input[aria-label="GTIN / EAN"]', '4006381333931');
+  await page.locator('dialog[open] .ou-hint', { hasText: 'Valid EAN-13' }).waitFor();
+  await page.click('dialog[open] button:has-text("Save")');
+  await toast('B-1001 saved').waitFor();
+  assert(ipc('scan', { code: '4006381333931' }).ok.number === 'B-1001', 'stored GTIN');
+  await tab('Details').click();
+  assert((await page.locator('[data-testid="gtin"]').innerText()) === '4006381333931', 'details');
+  await selectArticle('B-1002');
+  await page.locator('.op-head-text').click();
+  await page.keyboard.type('4006381333931\n', { delay: 3 });
+  await page.locator('.op-dhead', { hasText: 'B-1001' }).waitFor();
+  await page.keyboard.type('4006381333938\n', { delay: 3 });
+  await page.locator('.ou-toast.ou-error', { hasText: 'Wrong check digit in 4006381333938: the last digit is 8, it must be 1' }).waitFor();
+  const e = JSON.parse(ipc('scan', { code: '4006381333938' }).err);
+  assert(e.code === 'gtin_check' && e.params.expected === 1, JSON.stringify(e));
+  await clearToasts();
+});
+
+await check('suppliers: customer number, supplier article numbers and dated prices', async () => {
+  await nav('Suppliers').click();
+  await page.locator('.op-suppliers tbody tr', { hasText: 'Bossard' }).dblclick();
+  await dialog('supplier').waitFor();
+  await page.fill('dialog[open] input[aria-label="Customer number"]', 'K-4711');
+  await page.click('dialog[open] button:has-text("Save")');
+  await page.locator('.op-suppliers tbody tr', { hasText: 'K-4711' }).waitFor();
+  assert(ipc('list_suppliers').ok.find((s) => s.name === 'Bossard').customer_number === 'K-4711', 'stored');
+  await nav('Articles').click();
+  await selectArticle('B-1001');
+  await tab('Suppliers').click();
+  await page.locator('.op-supprices tr[data-supplier="Moto Parts AG"]').waitFor();
+  await page.click('.op-details button:has-text("Add supplier")');
+  await dialog('supplier-article').waitFor();
+  await page.selectOption('dialog[open] select[aria-label="Supplier"]', { label: 'Bossard' });
+  await page.fill('dialog[open] input[aria-label="Supplier order number"]', 'BN 4711-8');
+  await page.fill('dialog[open] input[aria-label="Price"]', '7.95');
+  assert((await page.locator('dialog[open] .ou-error-text').innerText()) === 'A price needs the date of the offer', 'date needed');
+  assert(await page.locator('dialog[open] button:has-text("Save")').isDisabled(), 'save disabled');
+  await page.fill('dialog[open] input[aria-label="Price date"]', '2026-12-01');
+  await page.click('dialog[open] button:has-text("Save")');
+  const r = page.locator('.op-supprices tr[data-supplier="Bossard"]');
+  await r.waitFor();
+  const text = await r.innerText();
+  assert(text.includes('BN 4711-8') && text.includes('CHF 7.95') && text.includes('01/12/2026'), text);
+  const id = ipc('scan', { code: 'B-1001' }).ok.id;
+  const sa = ipc('supplier_articles', { article_id: id }).ok.find((x) => x.supplier === 'Bossard');
+  assert(sa.price === 7.95 && sa.price_date === '2026-12-01' && sa.currency === 'CHF' && !sa.main, JSON.stringify(sa));
+});
+
+let po;
+await check('purchase order: lines, ordered, partial receipt, over-receipt only with confirmation', async () => {
+  await nav('Purchase orders').click();
+  await page.locator('.ou-empty', { hasText: 'No purchase orders yet' }).waitFor();
+  await page.click('.op-head button:has-text("New order")');
+  await dialog('order').waitFor();
+  await page.selectOption('dialog[open] select[aria-label="Supplier"]', { label: 'Bossard' });
+  await page.fill('dialog[open] input[aria-label="Reference"]', 'Offer 2026-118');
+  await page.click('dialog[open] button:has-text("Create order")');
+  const head = page.locator('.op-details [data-order-detail]');
+  await head.waitFor();
+  po = await head.getAttribute('data-order-detail');
+  assert(/^PO-\d{4}-0001$/.test(po), po);
+  assert((await head.locator('.op-dhead').innerText()).includes('Draft'), 'draft');
+  await page.click('.op-details button:has-text("Add line")');
+  await dialog('line').waitFor();
+  await page.fill('dialog[open] input[aria-label="Article number"]', 'B-1001');
+  await page.fill('dialog[open] input[aria-label="Quantity"]', '10');
+  await page.locator('dialog[open] .ou-hint', { hasText: 'Empty: supplier price CHF 7.95 from 2026-12-01' }).waitFor();
+  await page.click('dialog[open] footer button:has-text("Add line")');
+  await page.locator('.op-lines tr[data-line="B-1001"]').waitFor();
+  await page.click('.op-details button:has-text("Add line")');
+  await page.fill('dialog[open] input[aria-label="Article number"]', 'F-4003');
+  await page.fill('dialog[open] input[aria-label="Quantity"]', '200');
+  await page.fill('dialog[open] input[aria-label="Unit price"]', '0.025');
+  assert(await page.locator('dialog[open] footer button:has-text("Add line")').isDisabled(), 'price with 3 decimals');
+  await page.fill('dialog[open] input[aria-label="Unit price"]', '0.03');
+  await page.click('dialog[open] footer button:has-text("Add line")');
+  await page.locator('.op-lines tr[data-line="F-4003"]').waitFor();
+  assert((await page.locator('.op-details .op-props').innerText()).includes('CHF 85.50'), 'total 10 x 7.95 + 200 x 0.03');
+  await page.click('.op-details button:has-text("Mark as ordered")');
+  await toast(`${po} marked as ordered`).waitFor();
+  await page.locator('.op-orders tr[data-order] [data-status="ordered"]').waitFor();
+  const b1001 = ipc('scan', { code: 'B-1001' }).ok;
+  assert(b1001.on_order === 10 && b1001.stock === 12, JSON.stringify(b1001));
+  assert(!(await page.locator('.op-details button:has-text("Add line")').count()), 'lines are fixed once ordered');
+
+  const moves = count('movements');
+  await page.click('.op-details button:has-text("Receive goods")');
+  await dialog('receive').waitFor();
+  assert((await page.inputValue('dialog[open] input[aria-label="Quantity to receive for B-1001"]')) === '10', 'open qty prefilled');
+  await page.fill('dialog[open] input[aria-label="Quantity to receive for B-1001"]', '4');
+  await page.fill('dialog[open] input[aria-label="Quantity to receive for F-4003"]', '');
+  await page.fill('dialog[open] input[aria-label="Delivery note"]', 'LS 9001');
+  await page.click('dialog[open] button:has-text("Book receipt")');
+  await toast(`1 lines booked; ${po} is now Partially received.`).waitFor();
+  assert(stockOf('B-1001') === 16 && count('movements') === moves + 1, 'one receipt booked');
+  const rec = ipc('movements', { limit: 1 }).ok[0];
+  assert(rec.kind === 'receipt' && rec.reference === `${po} / LS 9001` && rec.unit_price === 7.95, JSON.stringify(rec));
+
+  await page.click('.op-details button:has-text("Receive goods")');
+  await dialog('receive').waitFor();
+  await page.fill('dialog[open] input[aria-label="Quantity to receive for B-1001"]', '8');
+  await page.locator('dialog[open] .op-over', { hasText: 'More than ordered: B-1001 (+2 pcs).' }).waitFor();
+  assert(await page.locator('dialog[open] button:has-text("Book receipt")').isDisabled(), 'needs confirmation');
+  await page.check('[data-testid="confirm-over"]');
+  await page.click('dialog[open] button:has-text("Book receipt")');
+  await toast(`2 lines booked; ${po} is now Received.`).waitFor();
+  assert(stockOf('B-1001') === 24 && stockOf('F-4003') === 620, 'both lines received');
+  const d = ipc('order', { id: ipc('orders').ok.find((o) => o.number === po).id }).ok;
+  assert(d.order.status === 'received' && d.lines[0].received === 12 && d.events.map((e) => e.kind).join() === 'created,ordered,received,received,over_confirmed', JSON.stringify(d.events));
+  assert(ipc('scan', { code: 'B-1001' }).ok.on_order === 0, 'nothing on order');
+  const ev = await page.locator('.op-events').innerText();
+  assert(ev.includes('Over-receipt confirmed') && ev.includes('B-1001'), ev);
+  assert(ipc('verify').ok.ok === true, 'journal and order lines agree');
+  if (shots) { await clearToasts(); await page.screenshot({ path: join(shots, 'openparts-orders-light-1280.png') }); }
+});
+
+await check('open orders count in the low-stock report; a cancelled order keeps its history', async () => {
+  await page.click('.op-head button:has-text("New order")');
+  await page.selectOption('dialog[open] select[aria-label="Supplier"]', { label: 'Moto Parts AG' });
+  await page.click('dialog[open] button:has-text("Create order")');
+  await page.locator('.op-details [data-order-detail]:not([data-order-detail="' + po + '"])').waitFor();
+  const po2 = await page.locator('.op-details [data-order-detail]').getAttribute('data-order-detail');
+  await page.click('.op-details button:has-text("Add line")');
+  await page.fill('dialog[open] input[aria-label="Article number"]', 'M-6002');
+  await page.fill('dialog[open] input[aria-label="Quantity"]', '5');
+  await page.click('dialog[open] footer button:has-text("Add line")');
+  await page.locator('.op-lines tr[data-line="M-6002"]').waitFor();
+  await page.click('.op-details button:has-text("Mark as ordered")');
+  await toast(`${po2} marked as ordered`).waitFor();
+  await nav('Reports').click();
+  await page.click('.op-report-tabs [role="tab"]:has-text("Low stock")');
+  const low = page.locator('.op-report[data-report="low"] tr[data-number="M-6002"]');
+  await low.waitFor();
+  const lt = await low.innerText();
+  assert(lt.includes('5') && lt.includes('covered'), lt);
+  await nav('Purchase orders').click();
+  await page.locator(`.op-orders tr[data-order="${po2}"]`).click();
+  await page.click('.op-details button:has-text("Cancel order")');
+  await page.locator('dialog[open] header', { hasText: `Cancel order ${po2}?` }).waitFor();
+  await page.click('dialog[open] footer .ou-danger');
+  await toast(`${po2} cancelled`).waitFor();
+  await page.locator(`.op-orders tr[data-order="${po2}"] [data-status="cancelled"]`).waitFor();
+  assert((await page.locator('.op-lines tr[data-line="M-6002"]').count()) === 1, 'lines kept');
+  assert(!(await page.locator('.op-details button:has-text("Receive goods")').count()), 'no receipt on a cancelled order');
+  const d = ipc('order', { id: ipc('orders').ok.find((o) => o.number === po2).id }).ok;
+  assert(d.order.status === 'cancelled' && d.lines.length === 1 && d.events.map((e) => e.kind).join() === 'created,ordered,cancelled', JSON.stringify(d.events));
+  assert(ipc('scan', { code: 'M-6002' }).ok.on_order === 0, 'cancelled orders are not open');
+  const e = JSON.parse(ipc('receive_order', { order_id: d.order.id, lines: [{ line_id: d.lines[0].id, qty: 1, location_id: 1 }] }).err);
+  assert(e.code === 'order_state', JSON.stringify(e));
+  await page.selectOption('select[aria-label="Filter by status"]', 'open');
+  await page.locator('.ou-empty', { hasText: 'No orders match the filter' }).waitFor();
+  await page.selectOption('select[aria-label="Filter by status"]', '');
+});
+
+await check('reports: value by location and category, movements in a period, slow movers, CSV and PDF', async () => {
+  await nav('Reports').click();
+  await page.click('.op-report-tabs [role="tab"]:has-text("Value by location")');
+  await page.locator('.op-report[data-report="value_location"] tfoot').waitFor();
+  const api = ipc('report', { kind: 'value_location' }).ok;
+  const chf = api.filter((r) => r.currency === 'CHF').reduce((s, r) => s + r.value, 0);
+  const total = await page.locator('.op-report [data-total]').innerText();
+  assert(total.includes(`CHF ${chf.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`) && total.includes('EUR'), `${total} vs ${chf}`);
+  assert(await page.locator('.op-report tbody tr').count() === api.length, 'one row per location and currency');
+  await page.click('.op-report-tabs [role="tab"]:has-text("Value by category")');
+  await page.locator('.op-report[data-report="value_category"] tbody tr', { hasText: 'Ignition' }).first().waitFor();
+  await page.click('.op-report-tabs [role="tab"]:has-text("Movements")');
+  await page.selectOption('select[aria-label="Period…"]', 'month');
+  const mv = ipc('report', { kind: 'movements', from_ms: Date.now() - 86_400_000, to_ms: Date.now() + 86_400_000 }).ok;
+  await page.locator('.op-report-sub', { hasText: `${mv.count} movements from` }).waitFor();
+  const b1 = await page.locator('.op-report[data-report="movements"] tr[data-number="B-1001"]').innerText();
+  assert(b1.includes('24') && b1.includes('3'), `B-1001: opening stock 12 plus 4 and 8 received: ${b1}`);
+  await page.fill('input[aria-label="From"]', '2020-01-01');
+  await page.fill('input[aria-label="To"]', '2020-01-31');
+  await page.locator('.ou-empty', { hasText: 'No movements in this period' }).waitFor();
+  await page.selectOption('select[aria-label="Period…"]', 'd30');
+  await page.click('.op-report-tabs [role="tab"]:has-text("Slow movers")');
+  await page.locator('.op-report[data-report="slow"] tbody tr').first().waitFor();
+  assert(await page.locator('.op-report[data-report="slow"] tbody tr').count() === ipc('report', { kind: 'slow', days: 180 }).ok.length, 'slow movers');
+  const rep = join(out, 'reports');
+  mkdirSync(rep);
+  await page.fill('[data-testid="report-dir"]', rep);
+  await page.click('.op-details button:has-text("Save CSV")');
+  await toast('rows written').waitFor();
+  await page.click('.op-details button:has-text("Save PDF")');
+  await toast('PDF report written').waitFor();
+  const files = readdirSync(rep).sort();
+  assert(files.length === 2 && files[0].endsWith('.pdf') && files[1].startsWith('openparts-report-slow-'), files.join());
+  assert(readFileSync(join(rep, files[0])).subarray(0, 5).toString() === '%PDF-', 'pdf');
+  const csv = readFileSync(join(rep, files[1]), 'utf8').replace(/\r\n$/, '').split(/\r\n/);
+  assert(csv.length === 1 + ipc('report', { kind: 'slow', days: 180 }).ok.length && csv[0].startsWith('﻿number,name'), csv[0]);
+  if (shots) { await clearToasts(); await page.click('.op-report-tabs [role="tab"]:has-text("Value by location")'); await page.locator('.op-report tfoot').waitFor(); await page.screenshot({ path: join(shots, 'openparts-reports-light-1280.png') }); }
+});
+
+await check('attachments: copied with SHA-256, original untouched, verify, remove only the copy, in the backup', async () => {
+  const orig = join(dir, 'originals');
+  mkdirSync(orig);
+  const pdf = Buffer.concat([Buffer.from('%PDF-1.4\n% synthetic datasheet\n'), Buffer.alloc(3000, 0x41)]);
+  const png = readFileSync(join(out, 'labels', 'label-B-1002.png'));
+  writeFileSync(join(orig, 'NGK BR8ES datasheet.pdf'), pdf);
+  writeFileSync(join(orig, 'spark-plug.png'), png);
+  await nav('Articles').click();
+  await selectArticle('B-1001');
+  await tab('Files').click();
+  await page.locator('.op-details', { hasText: 'No datasheets or images.' }).waitFor();
+  await page.fill('[data-testid="attach-path"]', join(orig, 'NGK BR8ES datasheet.pdf'));
+  await page.click('.op-details button:has-text("Copy in")');
+  await toast('NGK BR8ES datasheet.pdf copied in').waitFor();
+  await page.fill('[data-testid="attach-path"]', join(orig, 'spark-plug.png'));
+  await page.click('.op-details button:has-text("Copy in")');
+  await page.locator('.op-files tr[data-file="spark-plug.png"]').waitFor();
+  const list = ipc('attachments', { article_id: ipc('scan', { code: 'B-1001' }).ok.id }).ok;
+  const sha = (b) => require('node:crypto').createHash('sha256').update(b).digest('hex');
+  assert(list.length === 2 && list.find((a) => a.kind === 'datasheet').sha256 === sha(pdf) && list.find((a) => a.kind === 'image').sha256 === sha(png), JSON.stringify(list));
+  assert(readdirSync(join(data, 'attachments')).length === 2, 'two copies');
+  assert(readFileSync(join(orig, 'NGK BR8ES datasheet.pdf')).equals(pdf), 'original unchanged');
+  await page.click('.op-files tr[data-file="spark-plug.png"] button[aria-label="Preview"]');
+  await page.waitForFunction(() => document.querySelector('.op-file-preview')?.naturalWidth > 0);
+  await page.click('.op-details button:has-text("Verify")');
+  await toast('All files unchanged').waitFor();
+  const copy = join(data, 'attachments', list.find((a) => a.kind === 'datasheet').stored);
+  writeFileSync(copy, Buffer.concat([pdf, Buffer.from('x')]));
+  await page.click('.op-details button:has-text("Verify")');
+  await toast('Files missing or changed').waitFor();
+  await page.locator('.op-files tr[data-file="NGK BR8ES datasheet.pdf"] .ou-badge', { hasText: 'changed' }).waitFor();
+  await page.click('.op-files tr[data-file="NGK BR8ES datasheet.pdf"] button[aria-label^="Open"]');
+  await page.locator('.ou-toast.ou-error', { hasText: 'has changed' }).waitFor();
+  await page.click('.op-files tr[data-file="NGK BR8ES datasheet.pdf"] button[aria-label^="Remove"]');
+  await page.click('dialog[open] footer .ou-danger');
+  await toast('Copy of NGK BR8ES datasheet.pdf removed').waitFor();
+  assert(!existsSync(copy) && readdirSync(join(data, 'attachments')).length === 1, 'app copy removed');
+  assert(readFileSync(join(orig, 'NGK BR8ES datasheet.pdf')).equals(pdf), 'original kept');
+  await page.locator('.op-details [role="tab"]', { hasText: 'Files (1)' }).waitFor();
+  const b = ipc('backup', { dir: out }).ok;
+  assert(b.attachments === 1 && b.attachments_missing === 0 && b.schema === 2, JSON.stringify(b));
+  if (shots) { await clearToasts(); await page.screenshot({ path: join(shots, 'openparts-files-light-1280.png') }); }
+});
+
+await check('label sheets: A4 EAN template, printed module width, PDF and PNG, narrow-bar warning', async () => {
+  await nav('Label sheets').click();
+  await page.selectOption('select[aria-label="Template"]', { label: 'A4 3 x 8, 70 x 37 mm, EAN' });
+  await page.locator('.ou-empty', { hasText: 'No labels to print' }).waitFor();
+  await page.fill('input[aria-label="Article number or code"]', '4006381333931');
+  await page.press('input[aria-label="Article number or code"]', 'Enter');
+  await page.locator('.op-queue tr[data-queue="B-1001"]').waitFor();
+  await page.fill('input[aria-label="Copies of B-1001"]', '30');
+  await page.fill('input[aria-label="Skip"]', '2');
+  await page.waitForFunction(() => document.querySelector('.op-pages')?.getAttribute('data-pages') === '2');
+  const info = await page.locator('[data-testid="sheet-info"]').innerText();
+  const tpl = ipc('label_templates').ok.find((t) => t.name === 'A4 3 x 8, 70 x 37 mm, EAN');
+  const r = ipc('render_labels', { template_id: tpl.id, items: [{ id: ipc('scan', { code: 'B-1001' }).ok.id, copies: 30 }], skip: 2 }).ok;
+  const mm = r.bars.module_mm.toFixed(3);
+  assert(info.includes('30 labels on 2 pages of 210 × 297 mm') && info.includes(`EAN-13: module ${mm} mm = ${r.bars.dots} dots at 300 dpi, 95 modules`) && info.includes('check digit 1'), info);
+  assert(Math.abs(r.bars.dots * 25.4 / 300 - r.bars.module_mm) < 0.001 && !r.bars.narrow, JSON.stringify(r.bars));
+  assert(!(await page.locator('[data-testid="module-warn"]').count()), 'no warning at this size');
+  await page.waitForFunction(() => [...document.querySelectorAll('.op-page img')].every((i) => i.naturalWidth > 0));
+  await page.fill('input[aria-label="Article number or code"]', 'B-1002');
+  await page.press('input[aria-label="Article number or code"]', 'Enter');
+  await page.locator('[data-testid="sheet-problems"]', { hasText: 'B-1002 has no GTIN for an EAN barcode' }).waitFor();
+  await page.click('button[aria-label="Remove B-1002"]');
+  await page.locator('[data-testid="sheet-problems"]').waitFor({ state: 'detached' });
+  const sheets = join(out, 'sheets');
+  mkdirSync(sheets);
+  await page.fill('[data-testid="labels-dir"]', sheets);
+  await page.click('.op-head button:has-text("Save PDF")');
+  await toast('PDF with 30 labels written').waitFor();
+  await page.click('.op-head button:has-text("Save PNG")');
+  await toast('2 PNG pages written at 300 dpi').waitFor();
+  const files = readdirSync(sheets).sort();
+  assert(files.length === 3 && files[0].endsWith('.pdf') && files[1] === 'openparts-labels-p1.png' && files[2] === 'openparts-labels-p2.png', files.join());
+  const pdfText = readFileSync(join(sheets, files[0])).toString('latin1');
+  assert(pdfText.startsWith('%PDF-') && pdfText.split('(006381) Tj').length - 1 === 30, 'one EAN text per label');
+  const pngBuf = readFileSync(join(sheets, files[1]));
+  assert(pngBuf.readUInt32BE(16) === 2480 && pngBuf.readUInt32BE(20) === 3508, `png ${pngBuf.readUInt32BE(16)}x${pngBuf.readUInt32BE(20)}`);
+  if (shots) { await clearToasts(); await page.screenshot({ path: join(shots, 'openparts-labels-light-1280.png') }); }
+  await page.evaluate(() => { window.__printed = 0; window.print = () => { window.__printed++; }; });
+  await page.click('.op-head button:has-text("Print")');
+  await page.waitForFunction(() => window.__printed === 1 && document.querySelectorAll('.op-print-sheet img').length === 2);
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+
+  await page.click('.op-details button:has-text("New template")');
+  await dialog('template').waitFor();
+  await page.fill('dialog[open] input[aria-label="Template name"]', 'Small EAN 22 x 12 mm');
+  await page.fill('dialog[open] input[aria-label="Label width (mm)"]', '22');
+  await page.fill('dialog[open] input[aria-label="Label height (mm)"]', '12');
+  await page.selectOption('dialog[open] select[aria-label="Barcode"]', 'ean');
+  await page.selectOption('dialog[open] select[aria-label="Printer resolution"]', '203');
+  await page.selectOption('dialog[open] select[aria-label="Paper"]', 'a4');
+  await page.fill('dialog[open] input[aria-label="Columns"]', '12');
+  await page.click('dialog[open] button:has-text("Save")');
+  await page.locator('dialog[open] [role="alert"]', { hasText: 'The labels need 264 × ' }).waitFor();
+  await page.selectOption('dialog[open] select[aria-label="Paper"]', 'single');
+  await page.click('dialog[open] button:has-text("Save")');
+  await page.locator('[data-testid="module-warn"]').waitFor();
+  const w = await page.locator('[data-testid="module-warn"]').innerText();
+  assert(/The narrowest bar is 0\.\d+ mm, below the minimum of 0\.264 mm/.test(w), w);
+  const small = ipc('label_templates').ok.find((t) => t.name === 'Small EAN 22 x 12 mm');
+  assert(small && small.width === 22 && small.dpi === 203 && small.code === 'ean' && small.sheet === 'single', JSON.stringify(small));
+  await page.locator('.op-pages[data-pages="30"]').waitFor();
+  await nav('Articles').click();
+});
+
 if (shots) {
   await selectArticle('B-1002');
   await tab('History').click();
@@ -384,7 +694,7 @@ await check('German and dark theme with Swiss number formats', async () => {
   await page.keyboard.press('Escape');
   assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'dark');
   const s = await sb();
-  assert(s.includes('25 Artikel') && s.includes('6 unter Minimum') && /Lagerwert: CHF \d+\.\d\d · EUR 145\.80/.test(s), s);
+  assert(s.includes('25 Artikel') && s.includes('6 unter Minimum') && /Lagerwert: CHF [\d’]+\.\d\d · EUR 145\.80/.test(s), s);
   assert((await row('F-4001').innerText()).includes('CHF 0.32'), 'price');
   assert((await page.locator('.op-articles thead').innerText()).includes('Bezeichnung'), 'German header');
   await row('C-2003').click();
@@ -415,6 +725,34 @@ for (const [w, h] of [[1280, 720], [1920, 1080], [2560, 1440], [3440, 1440], [38
     if (shots) { await clearToasts(); await page.screenshot({ path: join(shots, `openparts-dark-${w}.png`) }); }
   });
 }
+
+await check('purchase orders, reports and label sheets in German fit at 1280x720 and 3840x2160', async () => {
+  for (const [w, h] of [[1280, 720], [3840, 2160]]) {
+    await page.setViewportSize({ width: w, height: h });
+    for (const v of ['Bestellungen', 'Berichte', 'Etikettenbogen']) {
+      await nav(v).click();
+      await page.waitForTimeout(250);
+      const m = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight, iw: innerWidth, ih: innerHeight }));
+      assert(m.sw <= m.iw && m.sh <= m.ih, `${v} overflows: ${JSON.stringify(m)}`);
+      for (const sel of ['.op-toolbar', '.op-head', '.op-details .ou-panel-head', '.ou-statusbar']) {
+        const o = await page.locator(sel).first().evaluate((e) => ({ s: e.scrollWidth, c: e.clientWidth }));
+        assert(o.s <= o.c, `${v} ${sel} overflows: ${JSON.stringify(o)}`);
+      }
+    }
+    const st = await page.locator('.op-head').first().innerText();
+    assert(st.includes('Etikettenbogen'), st);
+  }
+  await nav('Bestellungen').click();
+  await page.locator('.op-orders [data-status="received"]', { hasText: 'Geliefert' }).waitFor();
+  await page.locator('.op-orders [data-status="cancelled"]', { hasText: 'Storniert' }).waitFor();
+  if (shots) { await page.locator('.op-orders tr[data-order]').first().click(); await clearToasts(); await page.screenshot({ path: join(shots, 'openparts-orders-dark-3840.png') }); }
+  await nav('Berichte').click();
+  await page.locator('.op-report-tabs [role="tab"]', { hasText: 'Wert nach Lagerort' }).click();
+  const total = await page.locator('.op-report [data-total]').innerText();
+  assert(/CHF \d{1,3}(’\d{3})*\.\d\d · EUR 145\.80/.test(total), total);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await nav('Artikel').click();
+});
 
 await check('no console or page errors', async () => assert(errors.length === 0, errors.join('\n')));
 

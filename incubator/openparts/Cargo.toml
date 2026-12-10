@@ -22,8 +22,14 @@ clap = { version = "4", features = ["derive", "env"] }
 anyhow = "1"
 tempfile = "3"
 rqrr = { version = "0.11", default-features = false }
+sha2 = "0.10"
+pdf-writer = "0.15"
+open = "5"
 
 [profile.release]
 lto = "thin"
 codegen-units = 1
 strip = true
+
+[profile.dev.package.sha2]
+opt-level = 3

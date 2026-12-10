@@ -127,6 +127,66 @@ body { background: var(--ou-bg); }
 .op-radios legend { padding: 0; margin-bottom: 4px; }
 .op-settings { width: min(560px, calc(100vw - 32px)); }
 .op-dbpath p { overflow-wrap: anywhere; }
+.op-dim { color: var(--ou-text-3); }
+.op-grow { flex: 1 1 auto; min-width: 0; }
+.op-tabpad { display: grid; gap: 10px; padding: 10px 12px 16px; min-width: 0; align-content: start; }
+.op-tabpad > .op-row { min-height: 28px; }
+.op-flat { margin: 0 !important; }
+.op-rowacts { white-space: nowrap; text-align: right; }
+.op-rowbtn { width: 22px; height: 22px; font-size: 15px; line-height: 1; }
+.op-rowbtn .ou-icon { width: 14px; height: 14px; }
+.op-main-badge { margin-left: 6px; }
+.op-filestate { margin-right: 6px; }
+.op-supprices, .op-files, .op-art-orders, .op-lines, .op-queue, .op-receipts { table-layout: fixed; }
+.op-supprices th:nth-child(2) { width: 26%; } .op-supprices th:nth-child(3) { width: 24%; } .op-supprices th:nth-child(4) { width: 34%; }
+.op-files th:nth-child(2) { width: 22%; } .op-files th:nth-child(3) { width: 18%; } .op-files th:nth-child(4) { width: 104px; }
+.op-files td:first-child, .op-lines td:first-child, .op-queue td:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.op-lines th:nth-child(2), .op-lines th:nth-child(3) { width: 22%; } .op-lines th:nth-child(4) { width: 24%; } .op-lines th:nth-child(5) { width: 30px; }
+.op-queue th:nth-child(2) { width: 76px; } .op-queue th:nth-child(3) { width: 30px; }
+.op-copies { width: 64px; height: 22px; }
+.op-file-preview { max-width: 100%; max-height: 260px; object-fit: contain; border: 1px solid var(--ou-line); background: #fff; justify-self: start; }
+.op-addfile { border-top: 1px solid var(--ou-line); padding-top: 10px; }
+.op-addfile .ou-select { width: auto; flex: none; }
+.op-receive { table-layout: fixed; }
+.op-receive th:nth-child(1) { width: 110px; } .op-receive th:nth-child(3), .op-receive th:nth-child(4) { width: 96px; } .op-receive th:nth-child(5) { width: 110px; } .op-receive th:nth-child(6) { width: 120px; }
+.op-receive .ou-input, .op-receive .ou-select { width: 100%; height: 24px; }
+.op-over-row td { background: var(--ou-warn-soft); }
+.op-over .op-section { gap: 6px; }
+.op-events { margin: 0; padding: 0 0 0 18px; display: grid; gap: 4px; font-size: var(--ou-fs-sm); }
+.op-events li span:first-child { color: var(--ou-text-2); }
+.op-c-po { width: 124px; }
+.op-orders col.op-c-status { width: 150px; }
+.op-orders col.op-c-date { width: 104px; }
+.op-orders col.op-c-lines { width: 92px; }
+.op-receipts td:first-child { width: 108px; }
+.op-report-head { padding-top: 0; padding-bottom: 0; align-items: stretch; flex-wrap: wrap; row-gap: 4px; }
+.op-report-tabs { background: none; border-bottom: 0; padding: 0; }
+.op-report-head .op-row { align-self: center; }
+.op-period .ou-input { width: 136px; }
+.op-period .ou-select { width: auto; }
+.op-days { gap: 6px; color: var(--ou-text-2); white-space: nowrap; }
+.op-days .ou-input, .op-skip .ou-input { width: 64px; }
+.op-skip { gap: 6px; color: var(--ou-text-2); white-space: nowrap; flex: none; }
+.op-report { table-layout: fixed; }
+.op-report td:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.op-report th:first-child { width: 130px; }
+.op-report[data-report="low"] th:nth-child(n+3), .op-report[data-report="movements"] th:nth-child(n+3) { width: 104px; }
+.op-report[data-report^="value"] th:nth-child(3) { width: 180px; } .op-report[data-report^="value"] th:nth-child(4) { width: 90px; }
+.op-report[data-report="slow"] th:nth-child(3), .op-report[data-report="slow"] th:nth-child(4), .op-report[data-report="slow"] th:nth-child(5) { width: 124px; }
+.op-report tfoot td { font-weight: 600; border-bottom: 0; }
+.op-report-sub { margin: 0; padding: 6px 12px; color: var(--ou-text-2); font-size: var(--ou-fs-sm); border-bottom: 1px solid var(--ou-line); }
+.op-report-err, .op-sheet-warn { margin: 8px 12px 0; }
+.op-head .op-tpl-select { flex: 0 1 auto; width: auto; min-width: 150px; max-width: 280px; }
+.op-head-text:has(+ .op-tpl-select) { min-width: 96px; }
+.op-sheetwrap { background: var(--ou-surface-2); }
+.op-sheet-info { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 6px 12px; font-size: var(--ou-fs-sm); color: var(--ou-text-2); border-bottom: 1px solid var(--ou-line); background: var(--ou-surface); }
+.op-pages { display: flex; flex-wrap: wrap; gap: 16px; padding: 12px; align-items: flex-start; }
+.op-page { margin: 0; display: grid; gap: 4px; justify-items: center; }
+.op-page img { display: block; width: min(460px, 100%); height: auto; background: #fff; border: 1px solid var(--ou-line-strong); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
+.op-page figcaption { font-size: var(--ou-fs-xs); color: var(--ou-text-3); }
+.op-tpl-props { grid-template-columns: minmax(100px, max-content) minmax(0, 1fr); }
+.op-fieldset { display: grid; gap: 6px; }
+.op-checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 14px; }
 .op-print { display: none; }
 @media print {
   @page { margin: 8mm; }
@@ -135,6 +195,8 @@ body { background: var(--ou-bg); }
   .op-app { display: block !important; height: auto !important; }
   .op-print { display: flex !important; flex-wrap: wrap; gap: 3mm; }
   .op-print img { break-inside: avoid; }
+  .op-print.op-print-sheet { display: block !important; }
+  .op-print-sheet img { display: block; break-after: page; }
 }
 @container (max-width: 760px) {
   .op-articles col.op-c-sup, .op-articles col.op-c-cat { width: 0; }
@@ -154,3 +216,14 @@ body { background: var(--ou-bg); }
   .op-search kbd { display: none; }
   .op-search .ou-input { padding-right: 8px; }
 }
+.op-detail > .ou-tabs { overflow-x: auto; scrollbar-width: none; }
+.op-detail > .ou-tabs [role="tab"] { white-space: nowrap; padding-left: 8px; padding-right: 8px; flex: none; }
+.op-label-bar { flex-wrap: wrap; }
+.op-label-bar .ou-select { flex: none; }
+@container (max-width: 760px) {
+  .op-orders col.op-c-date:nth-of-type(4) { width: 0; }
+  .op-orders td:nth-child(4), .op-orders th:nth-child(4) { padding: 0; }
+  .op-orders col.op-c-lines { width: 0; }
+  .op-orders td:nth-child(6), .op-orders th:nth-child(6) { padding: 0; }
+}
+.op-supprices .op-rowacts { float: right; }

@@ -1,5 +1,5 @@
 use crate::qty::{self, MONEY_SCALE, QTY_SCALE};
-use crate::{now_ms, Error, Result};
+use crate::{ean, now_ms, Error, Result};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -29,12 +29,18 @@ pub struct Article {
     pub updated_at: i64,
     pub stock: f64,
     pub low: bool,
+    pub gtin: Option<String>,
+    pub on_order: f64,
+    pub attachments: i64,
 }
 
 const ARTICLE_SELECT: &str = "SELECT a.id, a.number, a.name, a.category, a.manufacturer, a.manufacturer_number,
   a.supplier_id, s.name, a.supplier_number, a.unit, a.location_id, l.code, a.bin, a.min_stock, a.price, a.currency,
   a.barcode, a.notes, a.archived, a.created_at, a.updated_at,
-  (SELECT COALESCE(SUM(qty), 0) FROM stock WHERE article_id = a.id)
+  (SELECT COALESCE(SUM(qty), 0) FROM stock WHERE article_id = a.id), a.gtin,
+  (SELECT COALESCE(SUM(ol.qty - ol.received), 0) FROM order_lines ol JOIN purchase_orders po ON po.id = ol.order_id
+     WHERE ol.article_id = a.id AND po.status IN ('ordered', 'partial') AND ol.qty > ol.received),
+  (SELECT count(*) FROM attachments x WHERE x.article_id = a.id)
   FROM articles a
   LEFT JOIN suppliers s ON s.id = a.supplier_id
   LEFT JOIN locations l ON l.id = a.location_id";
@@ -68,6 +74,9 @@ fn article_row(r: &Row) -> rusqlite::Result<Article> {
         updated_at: r.get(20)?,
         stock: qty::to_f64(total, QTY_SCALE),
         low: min > 0 && total < min,
+        gtin: r.get(22)?,
+        on_order: qty::to_f64(r.get(23)?, QTY_SCALE),
+        attachments: r.get(24)?,
     })
 }
 
@@ -96,7 +105,7 @@ pub fn list_articles(c: &Connection, f: &Filter) -> Result<Vec<Article>> {
         sql += &format!(
             " AND (a.number LIKE ?{n} ESCAPE '\\' OR a.name LIKE ?{n} ESCAPE '\\' OR a.manufacturer LIKE ?{n} ESCAPE '\\'
               OR a.manufacturer_number LIKE ?{n} ESCAPE '\\' OR a.supplier_number LIKE ?{n} ESCAPE '\\'
-              OR a.barcode LIKE ?{n} ESCAPE '\\' OR a.category LIKE ?{n} ESCAPE '\\' OR a.notes LIKE ?{n} ESCAPE '\\')"
+              OR a.barcode LIKE ?{n} ESCAPE '\\' OR a.gtin LIKE ?{n} ESCAPE '\\' OR a.category LIKE ?{n} ESCAPE '\\' OR a.notes LIKE ?{n} ESCAPE '\\')"
         );
     }
     if let Some(cat) = &f.category {
@@ -154,22 +163,58 @@ pub fn find_by_number(c: &Connection, number: &str) -> Result<Option<Article>> {
     .optional()?)
 }
 
+pub fn find_by_barcode(c: &Connection, code: &str) -> Result<Option<Article>> {
+    Ok(c.query_row(
+        &format!("{ARTICLE_SELECT} WHERE a.barcode = ?1"),
+        [code],
+        article_row,
+    )
+    .optional()?)
+}
+
+pub fn find_by_gtin(c: &Connection, gtin: &str) -> Result<Option<Article>> {
+    Ok(c.query_row(
+        &format!("{ARTICLE_SELECT} WHERE a.gtin = ?1"),
+        [gtin],
+        article_row,
+    )
+    .optional()?)
+}
+
 pub fn find_code(c: &Connection, code: &str) -> Result<Option<Article>> {
     let code = code.trim().trim_matches(|ch: char| ch.is_control());
     if code.is_empty() {
         return Ok(None);
     }
-    if let Some(a) = c
-        .query_row(
-            &format!("{ARTICLE_SELECT} WHERE a.barcode = ?1"),
-            [code],
+    let by = |col: &str, v: &str| -> Result<Option<Article>> {
+        Ok(c.query_row(
+            &format!("{ARTICLE_SELECT} WHERE a.{col} = ?1"),
+            [v],
             article_row,
         )
-        .optional()?
-    {
+        .optional()?)
+    };
+    if let Some(a) = by("barcode", code)? {
         return Ok(Some(a));
     }
-    find_by_number(c, code)
+    let numeric = code.bytes().all(|b| b.is_ascii_digit());
+    let gtin = match code.len() {
+        8 | 13 if numeric => Some(ean::validate(code).map(|(_, g)| g)),
+        12 if numeric => Some(ean::validate(&format!("0{code}")).map(|(_, g)| g)),
+        _ => None,
+    };
+    if let Some(Ok(g)) = &gtin {
+        if let Some(a) = by("gtin", g)? {
+            return Ok(Some(a));
+        }
+    }
+    if let Some(a) = find_by_number(c, code)? {
+        return Ok(Some(a));
+    }
+    match gtin {
+        Some(Err(e)) if code.len() != 12 => Err(e),
+        _ => Ok(None),
+    }
 }
 
 pub fn text(v: &Value, key: &str, max: usize) -> Result<String> {
@@ -248,6 +293,15 @@ pub struct ArticleInput {
     pub currency: String,
     pub barcode: Option<String>,
     pub notes: String,
+    pub gtin: Option<String>,
+}
+
+pub fn gtin_input(s: &str) -> Result<Option<String>> {
+    let t: String = s.chars().filter(|c| !matches!(c, ' ' | '-')).collect();
+    if t.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(ean::validate(&t)?.1))
 }
 
 impl ArticleInput {
@@ -294,6 +348,7 @@ impl ArticleInput {
             currency: currency(&text(v, "currency", 8)?)?,
             barcode: (!barcode.is_empty()).then_some(barcode),
             notes: text(v, "notes", 4000)?,
+            gtin: gtin_input(&text(v, "gtin", 32)?)?,
         })
     }
 }
@@ -332,6 +387,23 @@ fn duplicate(c: &Connection, a: &ArticleInput, id: Option<i64>) -> Result<()> {
             .with("other", n));
         }
     }
+    if let Some(g) = &a.gtin {
+        let other: Option<String> = c
+            .query_row(
+                "SELECT number FROM articles WHERE gtin = ?1 AND id IS NOT ?2",
+                params![g, id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(n) = other {
+            return Err(
+                Error::new("duplicate_gtin", format!("GTIN {g} is already used by {n}"))
+                    .with("field", "gtin")
+                    .with("value", g.clone())
+                    .with("other", n),
+            );
+        }
+    }
     for (key, table, v) in [
         ("supplier_id", "suppliers", a.supplier_id),
         ("location_id", "locations", a.location_id),
@@ -355,12 +427,25 @@ pub fn insert_article(c: &Connection, a: &ArticleInput) -> Result<i64> {
     let now = now_ms();
     c.execute(
         "INSERT INTO articles (number, name, category, manufacturer, manufacturer_number, supplier_id, supplier_number, unit,
-          location_id, bin, min_stock, price, currency, barcode, notes, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?16)",
+          location_id, bin, min_stock, price, currency, barcode, notes, created_at, updated_at, gtin)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?16, ?17)",
         params![a.number, a.name, a.category, a.manufacturer, a.manufacturer_number, a.supplier_id, a.supplier_number,
-            a.unit, a.location_id, a.bin, a.min_stock, a.price, a.currency, a.barcode, a.notes, now],
+            a.unit, a.location_id, a.bin, a.min_stock, a.price, a.currency, a.barcode, a.notes, now, a.gtin],
     )?;
-    Ok(c.last_insert_rowid())
+    let id = c.last_insert_rowid();
+    sync_main_supplier(c, id, a)?;
+    Ok(id)
+}
+
+fn sync_main_supplier(c: &Connection, id: i64, a: &ArticleInput) -> Result<()> {
+    if let Some(s) = a.supplier_id {
+        c.execute(
+            "INSERT INTO supplier_articles (article_id, supplier_id, supplier_number, currency) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (article_id, supplier_id) DO UPDATE SET supplier_number = excluded.supplier_number",
+            params![id, s, a.supplier_number, a.currency],
+        )?;
+    }
+    Ok(())
 }
 
 pub fn update_article(c: &Connection, id: i64, a: &ArticleInput) -> Result<()> {
@@ -368,14 +453,14 @@ pub fn update_article(c: &Connection, id: i64, a: &ArticleInput) -> Result<()> {
     let n = c.execute(
         "UPDATE articles SET number = ?1, name = ?2, category = ?3, manufacturer = ?4, manufacturer_number = ?5,
           supplier_id = ?6, supplier_number = ?7, unit = ?8, location_id = ?9, bin = ?10, min_stock = ?11, price = ?12,
-          currency = ?13, barcode = ?14, notes = ?15, updated_at = ?16 WHERE id = ?17",
+          currency = ?13, barcode = ?14, notes = ?15, updated_at = ?16, gtin = ?18 WHERE id = ?17",
         params![a.number, a.name, a.category, a.manufacturer, a.manufacturer_number, a.supplier_id, a.supplier_number,
-            a.unit, a.location_id, a.bin, a.min_stock, a.price, a.currency, a.barcode, a.notes, now_ms(), id],
+            a.unit, a.location_id, a.bin, a.min_stock, a.price, a.currency, a.barcode, a.notes, now_ms(), id, a.gtin],
     )?;
     if n == 0 {
         return Err(Error::not_found("article", id));
     }
-    Ok(())
+    sync_main_supplier(c, id, a)
 }
 
 pub fn save_article(c: &mut Connection, v: &Value) -> Result<Article> {
@@ -422,6 +507,24 @@ pub fn delete_article(c: &mut Connection, id: i64) -> Result<()> {
         .with("count", moves)
         .with("number", a.number));
     }
+    let (lines, files): (i64, i64) = tx.query_row(
+        "SELECT (SELECT count(*) FROM order_lines WHERE article_id = ?1), (SELECT count(*) FROM attachments WHERE article_id = ?1)",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if lines > 0 || files > 0 {
+        return Err(Error::new(
+            "article_in_use",
+            format!(
+                "{} is used by {lines} order lines and has {files} attachments; archive it instead",
+                a.number
+            ),
+        )
+        .with("number", a.number)
+        .with("orders", lines)
+        .with("files", files));
+    }
+    tx.execute("DELETE FROM supplier_articles WHERE article_id = ?1", [id])?;
     tx.execute("DELETE FROM stock WHERE article_id = ?1", [id])?;
     tx.execute("DELETE FROM articles WHERE id = ?1", [id])?;
     tx.commit()?;
@@ -546,12 +649,17 @@ pub struct Supplier {
     pub website: String,
     pub notes: String,
     pub articles: i64,
+    pub customer_number: String,
+    pub orders: i64,
 }
 
 pub fn list_suppliers(c: &Connection) -> Result<Vec<Supplier>> {
     let mut st = c.prepare(
         "SELECT s.id, s.name, s.contact, s.email, s.phone, s.website, s.notes,
-           (SELECT count(*) FROM articles a WHERE a.supplier_id = s.id)
+           (SELECT count(DISTINCT a.id) FROM articles a WHERE a.supplier_id = s.id
+              OR EXISTS (SELECT 1 FROM supplier_articles x WHERE x.article_id = a.id AND x.supplier_id = s.id)),
+           s.customer_number,
+           (SELECT count(*) FROM purchase_orders o WHERE o.supplier_id = s.id)
          FROM suppliers s ORDER BY s.name COLLATE NOCASE",
     )?;
     let rows = st
@@ -565,6 +673,8 @@ pub fn list_suppliers(c: &Connection) -> Result<Vec<Supplier>> {
                 website: r.get(5)?,
                 notes: r.get(6)?,
                 articles: r.get(7)?,
+                customer_number: r.get(8)?,
+                orders: r.get(9)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -591,6 +701,7 @@ pub fn save_supplier(c: &Connection, v: &Value) -> Result<i64> {
         text(v, "phone", 100)?,
         text(v, "website", 300)?,
         text(v, "notes", 4000)?,
+        text(v, "customer_number", 100)?,
     ];
     let id = opt_id(v, "id")?;
     let other: Option<i64> = c
@@ -610,8 +721,8 @@ pub fn save_supplier(c: &Connection, v: &Value) -> Result<i64> {
     match id {
         Some(id) => {
             if c.execute(
-                "UPDATE suppliers SET name = ?1, contact = ?2, email = ?3, phone = ?4, website = ?5, notes = ?6 WHERE id = ?7",
-                params![name, f[0], f[1], f[2], f[3], f[4], id],
+                "UPDATE suppliers SET name = ?1, contact = ?2, email = ?3, phone = ?4, website = ?5, notes = ?6, customer_number = ?8 WHERE id = ?7",
+                params![name, f[0], f[1], f[2], f[3], f[4], id, f[5]],
             )? == 0
             {
                 return Err(Error::not_found("supplier", id));
@@ -620,8 +731,8 @@ pub fn save_supplier(c: &Connection, v: &Value) -> Result<i64> {
         }
         None => {
             c.execute(
-                "INSERT INTO suppliers (name, contact, email, phone, website, notes) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![name, f[0], f[1], f[2], f[3], f[4]],
+                "INSERT INTO suppliers (name, contact, email, phone, website, notes, customer_number) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![name, f[0], f[1], f[2], f[3], f[4], f[5]],
             )?;
             Ok(c.last_insert_rowid())
         }
@@ -629,11 +740,19 @@ pub fn save_supplier(c: &Connection, v: &Value) -> Result<i64> {
 }
 
 pub fn delete_supplier(c: &Connection, id: i64) -> Result<()> {
-    let n: i64 = c.query_row(
-        "SELECT count(*) FROM articles WHERE supplier_id = ?1",
+    let (n, orders): (i64, i64) = c.query_row(
+        "SELECT (SELECT count(*) FROM articles WHERE supplier_id = ?1) + (SELECT count(*) FROM supplier_articles WHERE supplier_id = ?1),
+                (SELECT count(*) FROM purchase_orders WHERE supplier_id = ?1)",
         [id],
-        |r| r.get(0),
+        |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
+    if orders > 0 {
+        return Err(Error::new(
+            "supplier_has_orders",
+            format!("the supplier has {orders} purchase orders and cannot be deleted"),
+        )
+        .with("count", orders));
+    }
     if n > 0 {
         return Err(
             Error::new("in_use", format!("the supplier is used by {n} articles"))

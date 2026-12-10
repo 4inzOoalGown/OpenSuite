@@ -189,12 +189,13 @@ fn file_level_errors() {
 fn export_round_trips_and_guards_formulas() {
     let mut f = fx();
     f.mv(receipt(f.a, 12_500, f.shelf)).unwrap();
+    catalog::save_article(&mut f.c, &serde_json::json!({ "id": f.a, "number": "P-1001", "name": "Hex bolt M8x40", "min_stock": 10, "price": "0.35", "location_id": f.shelf, "gtin": "4006381333931" })).unwrap();
     catalog::save_article(&mut f.c, &serde_json::json!({ "number": "=X1", "name": "+cmd|' /C calc'!A0", "notes": "line1\nline2" })).unwrap();
     let (text, n) = csvio::export_text(&f.c, ExportKind::Articles, b',').unwrap();
     assert_eq!(n, 3);
     assert!(text.contains("'=X1,'+cmd|"), "{text}");
     assert!(
-        text.contains("P-1001,Hex bolt M8x40,,,,,,pcs,SHELF-A,,10,0.35,CHF,,,,12.5"),
+        text.contains("P-1001,Hex bolt M8x40,,,,,,pcs,SHELF-A,,10,0.35,CHF,,4006381333931,,,12.5"),
         "{text}"
     );
 
@@ -215,6 +216,8 @@ fn export_round_trips_and_guards_formulas() {
         (x.name.as_str(), x.notes.as_str()),
         ("+cmd|' /C calc'!A0", "line1\nline2")
     );
+    let g = catalog::find_by_number(&oc, "P-1001").unwrap().unwrap();
+    assert_eq!(g.gtin.as_deref(), Some("4006381333931"));
 
     let out = f.dir.path().join("out");
     fs::create_dir(&out).unwrap();

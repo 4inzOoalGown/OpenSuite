@@ -1,7 +1,10 @@
 use crate::catalog::{self, Filter};
 use crate::csvio::{self, ExportKind};
 use crate::stock::{self, Kind, MoveFilter, MoveInput};
-use crate::{backup, code128, db, labels, Error, Result};
+use crate::{
+    attachments, backup, code128, db, ean, labels, now_ms, purchasing, reports, sheets, stamp,
+    Error, Result,
+};
 use base64::Engine;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
@@ -193,6 +196,7 @@ pub fn run(data: &Path, cmd: &str, args: &Value) -> Result<Value> {
                     let m = labels::module_mm(size, b);
                     json!({
                         "text": b.text,
+                        "set": b.set.to_string(),
                         "values": b.values,
                         "check": b.check,
                         "modules": b.modules.len(),
@@ -247,6 +251,20 @@ pub fn run(data: &Path, cmd: &str, args: &Value) -> Result<Value> {
                         "png",
                     )
                 }
+                "ean_png" => {
+                    let g = a.gtin.as_deref().ok_or_else(|| {
+                        Error::new("no_gtin", format!("{} has no GTIN", a.number))
+                            .with("number", a.number.clone())
+                    })?;
+                    stem.push_str("-ean");
+                    (
+                        labels::ean_png(
+                            &crate::ean::encode(g)?,
+                            arg(args, "module_px")?.unwrap_or(3),
+                        )?,
+                        "png",
+                    )
+                }
                 f => {
                     return Err(Error::invalid(
                         "format",
@@ -275,9 +293,249 @@ pub fn run(data: &Path, cmd: &str, args: &Value) -> Result<Value> {
         }
         "backup" => {
             let c = db::open(data)?;
-            json!(backup::backup(&c, &path_arg(args, "dir")?)?)
+            json!(backup::backup(&c, data, &path_arg(args, "dir")?)?)
         }
         "restore" => json!(backup::restore(data, &path_arg(args, "path")?)?),
+        _ => return run2(data, cmd, args),
+    };
+    Ok(v)
+}
+
+fn lang(args: &Value) -> Result<String> {
+    Ok(match arg::<String>(args, "lang")?.as_deref() {
+        Some("de") => "de".into(),
+        _ => "en".into(),
+    })
+}
+
+fn report_params(args: &Value) -> Result<reports::Params> {
+    let now = arg::<i64>(args, "now")?.unwrap_or_else(now_ms);
+    let to = arg::<i64>(args, "to_ms")?.unwrap_or(now);
+    Ok(reports::Params {
+        from: arg::<i64>(args, "from_ms")?.unwrap_or(to - 30 * 86_400_000),
+        to,
+        days: arg::<i64>(args, "days")?.unwrap_or(180),
+        now,
+        offset_min: arg::<i64>(args, "offset_min")?
+            .unwrap_or(0)
+            .clamp(-14 * 60, 14 * 60),
+        lang: lang(args)?,
+    })
+}
+
+fn order_filter(args: &Value) -> Result<purchasing::OrderFilter> {
+    Ok(purchasing::OrderFilter {
+        status: arg(args, "status")?,
+        article_id: arg(args, "article_id")?,
+        supplier_id: arg(args, "supplier_id")?,
+        open: arg(args, "open")?.unwrap_or(false),
+    })
+}
+
+fn run2(data: &Path, cmd: &str, args: &Value) -> Result<Value> {
+    let v = match cmd {
+        "ean_check" => {
+            let code: String = need(args, "code")?;
+            let (k, g) = ean::validate(&code)?;
+            json!({ "kind": k, "code": g })
+        }
+        "ean_complete" => json!({ "code": ean::complete(&need::<String>(args, "body")?)? }),
+        "supplier_articles" => json!(purchasing::supplier_articles(
+            &db::open(data)?,
+            arg(args, "article_id")?,
+            arg(args, "supplier_id")?
+        )?),
+        "save_supplier_article" => {
+            let mut c = db::open(data)?;
+            json!(purchasing::save_supplier_article(
+                &mut c,
+                args.get("item").unwrap_or(args)
+            )?)
+        }
+        "delete_supplier_article" => {
+            purchasing::delete_supplier_article(&db::open(data)?, need(args, "id")?)?;
+            Value::Null
+        }
+        "orders" => json!(purchasing::list_orders(
+            &db::open(data)?,
+            &order_filter(args)?
+        )?),
+        "order" => json!(purchasing::detail(&db::open(data)?, need(args, "id")?)?),
+        "save_order" => {
+            let mut c = db::open(data)?;
+            json!(purchasing::save_order(
+                &mut c,
+                args.get("order").unwrap_or(args)
+            )?)
+        }
+        "save_order_line" => {
+            let mut c = db::open(data)?;
+            json!(purchasing::save_line(
+                &mut c,
+                args.get("line").unwrap_or(args)
+            )?)
+        }
+        "delete_order_line" => {
+            let mut c = db::open(data)?;
+            purchasing::delete_line(&mut c, need(args, "id")?)?;
+            Value::Null
+        }
+        "order_status" => {
+            let mut c = db::open(data)?;
+            json!(purchasing::set_status(
+                &mut c,
+                need(args, "id")?,
+                &need::<String>(args, "status")?,
+                &arg::<String>(args, "note")?.unwrap_or_default()
+            )?)
+        }
+        "receive_order" => {
+            let mut c = db::open(data)?;
+            json!(purchasing::receive_json(&mut c, args)?)
+        }
+        "attachments" => json!(attachments::list(
+            &db::open(data)?,
+            arg(args, "article_id")?
+        )?),
+        "add_attachment" => {
+            let mut c = db::open(data)?;
+            json!(attachments::add(
+                &mut c,
+                data,
+                need(args, "article_id")?,
+                &path_arg(args, "path")?,
+                arg::<String>(args, "kind")?.as_deref(),
+                &arg::<String>(args, "note")?.unwrap_or_default()
+            )?)
+        }
+        "remove_attachment" => {
+            let mut c = db::open(data)?;
+            json!(attachments::remove(&mut c, data, need(args, "id")?)?)
+        }
+        "verify_attachments" => json!(attachments::verify(
+            &db::open(data)?,
+            data,
+            arg(args, "article_id")?
+        )?),
+        "attachment_path" => json!(
+            attachments::path(&db::open(data)?, data, need(args, "id")?)?
+                .display()
+                .to_string()
+        ),
+        "attachment_data" => {
+            let (a, b) = attachments::read(&db::open(data)?, data, need(args, "id")?)?;
+            json!({
+                "name": a.name,
+                "mime": attachments::mime(&a.name),
+                "data": format!(
+                    "data:{};base64,{}",
+                    attachments::mime(&a.name),
+                    base64::engine::general_purpose::STANDARD.encode(&b)
+                ),
+            })
+        }
+        "label_templates" => json!(sheets::list(&db::open(data)?)?),
+        "save_label_template" => json!(sheets::save(
+            &db::open(data)?,
+            args.get("template").unwrap_or(args)
+        )?),
+        "delete_label_template" => {
+            sheets::delete(&db::open(data)?, need(args, "id")?)?;
+            Value::Null
+        }
+        "render_labels" => {
+            let c = db::open(data)?;
+            let t = sheets::get(&c, need(args, "template_id")?)?;
+            let items = sheets::items_from_json(&c, args)?;
+            json!(sheets::render(
+                &t,
+                &items,
+                arg(args, "skip")?.unwrap_or(0),
+                &lang(args)?,
+                arg(args, "outline")?.unwrap_or(false)
+            )?)
+        }
+        "export_labels" => {
+            let c = db::open(data)?;
+            let t = sheets::get(&c, need(args, "template_id")?)?;
+            let items = sheets::items_from_json(&c, args)?;
+            let (bytes, n, problems) =
+                sheets::pdf_bytes(&t, &items, arg(args, "skip")?.unwrap_or(0), &lang(args)?)?;
+            let p = csvio::write_new(
+                &path_arg(args, "dir")?,
+                &format!("openparts-labels-{}", stamp(now_ms())),
+                "pdf",
+                &bytes,
+            )?;
+            json!({ "path": p.display().to_string(), "bytes": bytes.len(), "labels": n, "problems": problems })
+        }
+        "save_png" => {
+            let raw: String = need(args, "data")?;
+            let b64 = raw.strip_prefix("data:image/png;base64,").unwrap_or(&raw);
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(b64.trim())
+                .map_err(|_| Error::invalid("data", "data: not base64"))?;
+            if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+                return Err(Error::invalid("data", "data: not a PNG image"));
+            }
+            let stem: String = arg::<String>(args, "stem")?
+                .unwrap_or_else(|| "openparts-labels".into())
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+                .take(80)
+                .collect();
+            let stem = if stem.is_empty() {
+                "openparts-labels".into()
+            } else {
+                stem
+            };
+            let p = csvio::write_new(&path_arg(args, "dir")?, &stem, "png", &bytes)?;
+            json!({ "path": p.display().to_string(), "bytes": bytes.len() })
+        }
+        "report" => {
+            let c = db::open(data)?;
+            let p = report_params(args)?;
+            match need::<String>(args, "kind")?.as_str() {
+                "value_location" => json!(reports::value_by(&c, true)?),
+                "value_category" => json!(reports::value_by(&c, false)?),
+                "low" => json!(reports::low(&c)?),
+                "movements" => json!(reports::movements(&c, p.from, p.to)?),
+                "slow" => json!(reports::slow(&c, p.days, p.now)?),
+                k => return Err(Error::invalid("kind", format!("unknown report {k}"))),
+            }
+        }
+        "report_csv" => {
+            let c = db::open(data)?;
+            let (text, rows) = reports::csv_text(
+                &c,
+                &need::<String>(args, "kind")?,
+                &report_params(args)?,
+                delimiter(args)?,
+            )?;
+            json!({ "text": text.trim_start_matches('\u{feff}'), "rows": rows })
+        }
+        "export_report" => {
+            let c = db::open(data)?;
+            let p = report_params(args)?;
+            let dir = path_arg(args, "dir")?;
+            match arg::<String>(args, "format")?.as_deref().unwrap_or("csv") {
+                "pdf" => {
+                    let path = reports::export_pdf(&c, &p, &dir)?;
+                    json!({ "path": path.display().to_string() })
+                }
+                "csv" => {
+                    let (path, rows) = reports::export_csv(
+                        &c,
+                        &need::<String>(args, "kind")?,
+                        &p,
+                        &dir,
+                        delimiter(args)?,
+                    )?;
+                    json!({ "path": path.display().to_string(), "rows": rows })
+                }
+                f => return Err(Error::invalid("format", format!("unknown format {f}"))),
+            }
+        }
         _ => {
             return Err(
                 Error::new("unknown_command", format!("unknown command {cmd}"))

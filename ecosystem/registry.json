@@ -2317,26 +2317,36 @@
         "Receipts, issues, adjustments and transfers; journal of all movements with a check, low-stock list, per-article history, stock value in CHF/EUR",
         "CSV import with preview and per-row errors (all rows or none) and export, QR labels as SVG/PNG, keyboard-wedge scanning",
         "Backup and verified restore, CLI and desktop app, EN/DE",
-        "Code128-B labels (own encoder, check value, quiet zones, module width warning below 0.19 mm, PNG export); non-ASCII article numbers get QR only with a reason"
+        "Code128 sets B and C (set C for even-length digit strings; no switching inside one barcode); EAN-13/EAN-8 with check digits (wrong check digits refused, never corrected), unique GTINs found by scanning, GTIN column validated in CSV import",
+        "Label templates (four built-in, editable) for A4 sheets or single labels at 203/300/600 dpi, bars snapped to the printer dot grid, skip used labels, output as PDF, PNG per page or print dialog",
+        "Purchase orders (draft, ordered, partial, received, cancelled) with receipts in one transaction, over-receipt only with confirmation and an event, history, on-order quantities in articles and the low-stock report",
+        "Suppliers with customer numbers, per-article supplier numbers and dated prices",
+        "Reports: value by location and by category, low stock with open orders, movements in a period, slow movers; CSV or one PDF (EN/DE)",
+        "Attachments copied into the data folder with SHA-256 (50 MiB limit), verified, carried in backups; open refused for changed copies and for types other than PDF, images, TXT and CSV",
+        "Schema 2 migration in one transaction after a checked VACUUM INTO copy of the schema 1 database"
       ],
       "missing": [
-        "EAN barcodes and Code128 code sets A/C",
-        "Purchase orders",
+        "Code128 set A and set switching, UPC and EAN add-ons, GS1-128",
+        "Sending orders to suppliers, cancelling single order lines, camera scanning",
         "Users and permissions",
-        "Code128-B labels not verified with a real scanner or label printer",
+        "Barcodes not read by a real scanner and labels not printed on a real printer; EAN sources and examples cited from memory (not re-checked online)",
+        "Opening attachments with the real system program not run (mock runtime with a recording opener only)",
         "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)"
       ],
       "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408531 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138.",
-      "tests": "Session 5 Linux local: rust 38 (incl. 2 mock-runtime, not GUI tests), vitest 11, browser e2e 23 (2 runs), native GUI 6 (2 runs). Earlier CI: Linux: rust 30, vitest 11, browser e2e 22, native GUI 5; Windows runner: rust 30, vitest 11, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408531 on bf8edd7 (success).",
-      "knownBugs": [],
+      "tests": "Session 5 Linux local after the purchase order, EAN, label sheet, report and attachment work: rust 63 (incl. 3 mock-runtime, not GUI tests), vitest 20, browser e2e 31 (2 runs), native GUI 10 (2 runs); clippy with Rust 1.97 and 1.100 clean. Earlier CI run 48631121209 on 0980224 (success, Linux and Windows runner). CI for the latest changes: see build.",
+      "knownBugs": [
+        "Native test under WebKitGTK/WebDriver: Enter did not submit the label queue input (with a datalist), so the test clicks Add; whether Enter works for a real user is not known",
+        "On-screen label sheet preview aliases thin Code128 bars at small zoom; PDF and PNG output are dot-exact"
+      ],
       "securityIssues": [],
-      "nextMilestone": "Code128 labels; test with a real scanner and printer",
+      "nextMilestone": "Test barcodes with a real scanner and labels on a real printer; Windows run of the new native checks",
       "existingSeed": null,
       "nameCheck": {
         "status": "unchecked",
         "note": "No conflict known; not verified against trademark databases"
       },
-      "notes": "Session 5: Code128-B check values checked by hand and the pattern table against the standard table by the lead; no independent barcode decoder was available. CI for the session-5 changes pending."
+      "notes": "Session 5: Code128-B check values checked by hand earlier; set C, EAN and label sheets checked only by the tests' own decoders. Benchmarks with 10,000 generated articles in the README (debug build, cloud VM)."
     },
     {
       "id": "H01",

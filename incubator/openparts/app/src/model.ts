@@ -124,3 +124,84 @@ export function basename(p: string) {
   const s = p.replace(/[\\/]+$/, '');
   return s.slice(Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\')) + 1) || p;
 }
+
+export function gtinCheckDigit(body: string): number {
+  let sum = 0;
+  for (let i = 0; i < body.length; i++) {
+    const d = body.charCodeAt(body.length - 1 - i) - 48;
+    sum += i % 2 === 0 ? d * 3 : d;
+  }
+  return (10 - (sum % 10)) % 10;
+}
+
+export type GtinState = { state: 'empty' } | { state: 'ok'; code: string } | { state: 'format'; length: number } | { state: 'check'; got: number; expected: number };
+
+export function checkGtin(input: string): GtinState {
+  const s = input.replace(/[\s-]/g, '');
+  if (!s) return { state: 'empty' };
+  if (!/^\d+$/.test(s) || (s.length !== 8 && s.length !== 13)) return { state: 'format', length: s.length };
+  const expected = gtinCheckDigit(s.slice(0, -1));
+  const got = Number(s[s.length - 1]);
+  return got === expected ? { state: 'ok', code: s } : { state: 'check', got, expected };
+}
+
+export type OrderStatus = 'draft' | 'ordered' | 'partial' | 'received' | 'cancelled';
+export const ORDER_STATUSES: OrderStatus[] = ['draft', 'ordered', 'partial', 'received', 'cancelled'];
+export type OrderAction = 'edit' | 'order' | 'receive' | 'cancel';
+
+export function orderAllows(s: OrderStatus, a: OrderAction): boolean {
+  if (s === 'draft') return a === 'edit' || a === 'order' || a === 'cancel';
+  if (s === 'ordered' || s === 'partial') return a === 'receive' || a === 'cancel';
+  return false;
+}
+
+export const isOpenOrder = (s: OrderStatus) => s === 'ordered' || s === 'partial';
+
+export function overReceipt(line: { qty: number; received: number }, add: number) {
+  return Math.max(0, Math.round((line.received + add - line.qty) * 1000) / 1000);
+}
+
+export function dayInput(ms: number) {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function dayStart(s: string): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return null;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return d.getFullYear() === Number(m[1]) && d.getMonth() === Number(m[2]) - 1 && d.getDate() === Number(m[3]) ? d.getTime() : null;
+}
+
+export function dayEnd(s: string): number | null {
+  const start = dayStart(s);
+  if (start == null) return null;
+  const d = new Date(start);
+  d.setDate(d.getDate() + 1);
+  return d.getTime();
+}
+
+export type Preset = 'month' | 'lastMonth' | 'd30' | 'year';
+export function presetRange(p: Preset, now: number): { from: string; to: string } {
+  const d = new Date(now);
+  const y = d.getFullYear();
+  const m = d.getMonth();
+  if (p === 'month') return { from: dayInput(new Date(y, m, 1).getTime()), to: dayInput(now) };
+  if (p === 'lastMonth') return { from: dayInput(new Date(y, m - 1, 1).getTime()), to: dayInput(new Date(y, m, 0).getTime()) };
+  if (p === 'year') return { from: dayInput(new Date(y, 0, 1).getTime()), to: dayInput(now) };
+  const f = new Date(y, m, d.getDate() - 29);
+  return { from: dayInput(f.getTime()), to: dayInput(now) };
+}
+
+export const fmtMm = (n: number, locale: Locale) => `${fmtNumber(n, locale, 0, 2)} mm`;
+
+export function sheetCount(perPage: number, labels: number, skip: number) {
+  if (labels <= 0) return 0;
+  return Math.ceil((labels + Math.min(skip, Math.max(0, perPage - 1))) / Math.max(1, perPage));
+}
+
+export function fmtBytes(n: number, locale: Locale) {
+  if (n < 1024) return `${fmtCount(n, locale)} B`;
+  if (n < 1024 * 1024) return `${fmtNumber(n / 1024, locale, 0, 1)} KB`;
+  return `${fmtNumber(n / 1048576, locale, 0, 1)} MB`;
+}

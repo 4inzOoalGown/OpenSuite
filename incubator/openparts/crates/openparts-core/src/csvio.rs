@@ -50,7 +50,8 @@ const COLUMNS: &[(&str, &[&str])] = &[
     ),
     ("price", &["price", "preis"]),
     ("currency", &["currency", "währung", "waehrung"]),
-    ("barcode", &["barcode", "ean", "gtin"]),
+    ("barcode", &["barcode", "code", "strichcode"]),
+    ("gtin", &["gtin", "ean", "ean13", "ean_13", "ean8", "ean_8"]),
     ("notes", &["notes", "note", "notizen", "bemerkungen"]),
     (
         "stock",
@@ -257,6 +258,7 @@ pub fn parse(c: &Connection, text: &str) -> Result<Preview> {
     }
     let mut seen: HashMap<String, u64> = HashMap::new();
     let mut seen_barcode: HashMap<String, u64> = HashMap::new();
+    let mut seen_gtin: HashMap<String, u64> = HashMap::new();
     let mut new_loc: BTreeMap<String, String> = BTreeMap::new();
     let mut new_sup: BTreeMap<String, String> = BTreeMap::new();
     for rec in rd.records() {
@@ -334,6 +336,7 @@ pub fn parse(c: &Connection, text: &str) -> Result<Preview> {
                 currency: a.currency.clone(),
                 barcode: a.barcode.clone(),
                 notes: a.notes.clone(),
+                gtin: a.gtin.clone(),
             },
             None => ArticleInput {
                 unit: "pcs".into(),
@@ -450,9 +453,7 @@ pub fn parse(c: &Connection, text: &str) -> Result<Preview> {
                 );
             } else {
                 seen_barcode.insert(b.clone(), line);
-                if let Some(other) =
-                    catalog::find_code(c, &b)?.filter(|o| o.barcode.as_deref() == Some(b.as_str()))
-                {
+                if let Some(other) = catalog::find_by_barcode(c, &b)? {
                     if !other.number.eq_ignore_ascii_case(&number) {
                         push(
                             Error::new(
@@ -466,6 +467,40 @@ pub fn parse(c: &Connection, text: &str) -> Result<Preview> {
                     }
                 }
                 input.barcode = Some(b);
+            }
+        }
+        if let Some(g) = get("gtin") {
+            match catalog::gtin_input(&g) {
+                Err(e) => push(e),
+                Ok(None) => input.gtin = None,
+                Ok(Some(g)) => {
+                    if let Some(first) = seen_gtin.get(&g) {
+                        push(
+                            Error::new(
+                                "duplicate_in_file",
+                                format!("GTIN {g} already appears in line {first}"),
+                            )
+                            .with("field", "gtin")
+                            .with("line", *first),
+                        );
+                    } else {
+                        seen_gtin.insert(g.clone(), line);
+                        if let Some(other) = catalog::find_by_gtin(c, &g)? {
+                            if !other.number.eq_ignore_ascii_case(&number) {
+                                push(
+                                    Error::new(
+                                        "duplicate_gtin",
+                                        format!("GTIN {g} is already used by {}", other.number),
+                                    )
+                                    .with("field", "gtin")
+                                    .with("value", g.clone())
+                                    .with("other", other.number),
+                                );
+                            }
+                        }
+                    }
+                    input.gtin = Some(g);
+                }
             }
         }
         if let Some(s) = get("supplier") {
@@ -640,7 +675,7 @@ impl ExportKind {
     }
 }
 
-fn guard(s: &str) -> String {
+pub fn guard(s: &str) -> String {
     if s.starts_with(['=', '+', '-', '@', '\t', '\r']) {
         format!("'{s}")
     } else {
@@ -648,7 +683,7 @@ fn guard(s: &str) -> String {
     }
 }
 
-fn num(v: f64) -> String {
+pub fn num(v: f64) -> String {
     let s = format!("{v:.3}");
     let s = s.trim_end_matches('0').trim_end_matches('.');
     if s == "-0" {
@@ -681,6 +716,7 @@ pub fn export_text(c: &Connection, kind: ExportKind, delimiter: u8) -> Result<(S
                 "price",
                 "currency",
                 "barcode",
+                "gtin",
                 "notes",
                 "archived",
                 "stock_total",
@@ -709,6 +745,7 @@ pub fn export_text(c: &Connection, kind: ExportKind, delimiter: u8) -> Result<(S
                         a.price.map(|p| format!("{p:.2}")).unwrap_or_default(),
                         a.currency.clone(),
                         guard(a.barcode.as_deref().unwrap_or("")),
+                        a.gtin.clone().unwrap_or_default(),
                         guard(&a.notes),
                         if a.archived {
                             "yes".into()

@@ -1,4 +1,5 @@
-import { mkdtempSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,6 +48,26 @@ const fill = async (css, value) => {
       return;
     }
   }
+};
+
+const selectByText = (css, label) => s.exec(`const e = document.querySelector(arguments[0]); const o = [...e.options].find((x) => x.text.replace(/×/g, 'x') === arguments[1]); if (!o) return 'missing: ' + [...e.options].map((x) => x.text).join('|'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(e, o.value); e.dispatchEvent(new Event('change', { bubbles: true })); return e.value`, [css, label]);
+const ipc = async (cmd, args = {}) => {
+  const key = `k${Date.now()}${Math.random()}`;
+  await s.exec("const a = arguments; window.__ipc = window.__ipc || {}; window.__TAURI_INTERNALS__.invoke('call', { cmd: a[0], args: a[1] }).then((v) => { window.__ipc[a[2]] = { ok: v }; }, (e) => { window.__ipc[a[2]] = { err: String(e) }; }); return null", [cmd, args, key]);
+  await waitFor(`return !!window.__ipc?.[${JSON.stringify(key)}]`);
+  const r = await s.exec(`return window.__ipc[${JSON.stringify(key)}]`);
+  if (r.err) throw new Error(`${cmd}: ${r.err}`);
+  return r.ok;
+};
+const toast = (t) => waitFor(`return [...document.querySelectorAll('.ou-toast')].some((e) => e.innerText.includes(${JSON.stringify(t)}))`);
+const nav = async (name) => {
+  const ok = await s.exec("const b = [...document.querySelectorAll('.ou-nav button')].find((e) => e.textContent.includes(arguments[0])); if (b) b.click(); return !!b", [name]);
+  if (!ok) throw new Error(`no navigation entry ${name}: ${await s.exec("return [...document.querySelectorAll('.ou-nav button')].map((e) => e.textContent).join('|') + ' dialogs=' + document.querySelectorAll('dialog[open]').length + ' w=' + innerWidth")}`);
+};
+const waitFile = async (file) => {
+  const end = Date.now() + 15000;
+  while (!existsSync(file) && Date.now() < end) await new Promise((r) => setTimeout(r, 200));
+  assert(existsSync(file), `missing ${file}`);
 };
 
 await check('native window starts with Tauri IPC and an empty database in OPENPARTS_DATA', async () => {
@@ -127,6 +148,100 @@ await check('backup is created and verified through the native command', async (
   const f = readdirSync(out).filter((n) => n.endsWith('.sqlite'));
   assert(f.length === 1 && readFileSync(join(out, f[0])).subarray(0, 15).toString() === 'SQLite format 3', f.join());
   await s.exec("document.querySelector('dialog[open]')?.close(); return null");
+});
+
+await check('purchase order through the native commands: partial receipt, over-receipt only with confirmation', async () => {
+  await nav('Purchase orders');
+  await (await button('.op-head', 'New order')).click();
+  await s.find('dialog[open][data-dialog="order"]');
+  await selectByText('dialog[open] select[aria-label="Supplier"]', 'Moto Parts AG');
+  await (await button('dialog[open]', 'Create order')).click();
+  await waitFor("return !!document.querySelector('.op-details [data-order-detail]')");
+  const po = await s.exec("return document.querySelector('.op-details [data-order-detail]').getAttribute('data-order-detail')");
+  assert(/^PO-\d{4}-0001$/.test(po), po);
+  await (await button('.op-details', 'Add line')).click();
+  await s.find('dialog[open][data-dialog="line"]');
+  await fill('dialog[open] input[aria-label="Article number"]', 'B-1001');
+  await fill('dialog[open] input[aria-label="Quantity"]', '10');
+  await (await button('dialog[open] footer', 'Add line')).click();
+  await waitFor("return !!document.querySelector('.op-lines tr[data-line=\"B-1001\"]')");
+  await (await button('.op-details', 'Mark as ordered')).click();
+  await toast(`${po} marked as ordered`);
+  await (await button('.op-details', 'Receive goods')).click();
+  await s.find('dialog[open][data-dialog="receive"]');
+  await fill('dialog[open] input[aria-label="Quantity to receive for B-1001"]', '4');
+  await (await button('dialog[open] footer', 'Book receipt')).click();
+  await toast(`is now Partially received`);
+  assert((await ipc('scan', { code: 'B-1001' })).stock === 16, 'stock 12 + 4');
+  await (await button('.op-details', 'Receive goods')).click();
+  await s.find('dialog[open][data-dialog="receive"]');
+  await fill('dialog[open] input[aria-label="Quantity to receive for B-1001"]', '8');
+  await waitFor("return document.querySelector('dialog[open] .op-over')?.innerText.includes('More than ordered: B-1001 (+2 pcs).')");
+  assert(await s.exec("return [...document.querySelectorAll('dialog[open] footer button')].find((b) => b.innerText.includes('Book receipt')).disabled"), 'needs confirmation');
+  await (await s.find('[data-testid="confirm-over"]')).click();
+  await (await button('dialog[open] footer', 'Book receipt')).click();
+  await toast(`${po} is now Received`);
+  const id = (await ipc('orders')).find((o) => o.number === po).id;
+  const d = await ipc('order', { id });
+  const kinds = d.events.map((e) => e.kind).join();
+  assert(d.order.status === 'received' && d.lines[0].received === 12 && kinds === 'created,ordered,received,received,over_confirmed', kinds);
+  const a = await ipc('scan', { code: 'B-1001' });
+  assert(a.stock === 24 && a.on_order === 0, JSON.stringify(a));
+});
+
+await check('attachment is copied in with its SHA-256 through the native command', async () => {
+  const src = join(dir, 'datasheet.pdf');
+  const body = Buffer.concat([Buffer.from('%PDF-1.4\n% synthetic\n'), Buffer.alloc(2000, 0x42)]);
+  writeFileSync(src, body);
+  await nav('Articles');
+  await fill('input[aria-label="Search or scan"]', 'B-1001\uE007');
+  await waitFor("return document.querySelector('.op-dhead')?.innerText.includes('B-1001')");
+  await (await s.findText('.op-details [role="tab"]', 'Files')).click();
+  await fill('[data-testid="attach-path"]', src);
+  await (await button('.op-details', 'Copy in')).click();
+  await toast('datasheet.pdf copied in');
+  const list = await ipc('attachments', { article_id: (await ipc('scan', { code: 'B-1001' })).id });
+  assert(list.length === 1 && list[0].kind === 'datasheet' && list[0].sha256 === createHash('sha256').update(body).digest('hex'), JSON.stringify(list));
+  assert(readFileSync(join(data, 'attachments', list[0].stored)).equals(body) && readFileSync(src).equals(body), 'copy and original');
+  await (await button('.op-details', 'Verify')).click();
+  await toast('All files unchanged');
+});
+
+await check('PDF report is written through the native command', async () => {
+  const rep = join(out, 'reports');
+  mkdirSync(rep);
+  await nav('Reports');
+  await waitFor("return !!document.querySelector('.op-report tfoot')");
+  await fill('[data-testid="report-dir"]', rep);
+  await (await button('.op-details', 'Save PDF')).click();
+  await toast('PDF report written');
+  const f = readdirSync(rep);
+  assert(f.length === 1 && f[0].endsWith('.pdf'), f.join());
+  const pdf = readFileSync(join(rep, f[0])).toString('latin1');
+  assert(pdf.startsWith('%PDF-') && pdf.includes('(B-1001) Tj'), 'pdf with the articles');
+});
+
+await check('A4 Code 128 label sheet is written as PDF through the native command', async () => {
+  const sheets = join(out, 'sheets');
+  mkdirSync(sheets);
+  await nav('Label sheets');
+  await waitFor("return document.querySelector('select[aria-label=\"Template\"]')?.options.length >= 4");
+  const v = await selectByText('select[aria-label="Template"]', 'A4 4 x 10, 48.5 x 25.4 mm, Code 128');
+  assert(!String(v).startsWith('missing'), v);
+  await waitFor("return document.querySelector('.op-details')?.innerText.includes('48.5')");
+  await fill('input[aria-label="Article number or code"]', 'B-1002');
+  await (await button('.op-details form', 'Add')).click();
+  await waitFor("return !!document.querySelector('.op-queue tr[data-queue=\"B-1002\"]')");
+  await fill('input[aria-label="Copies of B-1002"]', '5');
+  await waitFor("return document.querySelector('[data-testid=\"sheet-info\"]')?.innerText.includes('5 labels on 1 page of 210 × 297 mm')");
+  assert((await text('.op-details')).includes('5 labels, 1 page'), 'queue summary');
+  await fill('[data-testid="labels-dir"]', sheets);
+  await (await button('.op-head', 'Save PDF')).click();
+  await toast('PDF with 5 labels written');
+  const f = readdirSync(sheets);
+  assert(f.length === 1 && f[0].endsWith('.pdf'), f.join());
+  const pdf = readFileSync(join(sheets, f[0])).toString('latin1');
+  assert(pdf.startsWith('%PDF-') && pdf.split('(B-1002) Tj').length - 1 === 5, 'five labels in the PDF');
 });
 
 await s.exec("document.querySelectorAll('.ou-toast button').forEach((b) => b.click()); return null");

@@ -49,4 +49,13 @@ describe('i18n', () => {
     expect(translate('en', 'code128Unavailable', { r: 'x' })).toBe('Code128 unavailable for this article: x. The label has the QR code only.');
     expect(translate('de', 'countOf', { n: '1’024' })).toBe('1’024 Einträge');
   });
+
+  it('translates purchasing, GTIN and label errors', () => {
+    const over = { code: 'over_receive', message: 'x', params: { field: 'qty', number: 'P-1', order: 'PO-2026-0001', unit: 'pcs', ordered: 1500, received: 1000, requested: 600 } };
+    expect(translateError('de', over, 'de-CH')).toBe('600 pcs von P-1 ist mehr als in PO-2026-0001 bestellt (bestellt 1’500, geliefert 1’000). Bestätigen Sie die Mehrlieferung.');
+    expect(translateError('en', { code: 'order_state', message: '', params: { number: 'PO-1', status: 'cancelled', action: 'receive' } }, 'en-GB')).toBe('Order PO-1 is Cancelled; this is not possible');
+    expect(translateError('de', { code: 'gtin_check', message: '', params: { field: 'gtin', value: '4006381333932', got: 2, expected: 1 } }, 'de-CH')).toBe('Falsche Prüfziffer in 4006381333932: Die letzte Ziffer ist 2, sie muss 1 sein');
+    expect(translateError('en', { code: 'out_of_range', message: '', params: { field: 'width', min: 10, max: 210 } }, 'en-GB')).toBe('Label width must be between 10 and 210');
+    expect(translate('de', 'moduleInfo', { k: 'EAN-13', m: '0.339', d: 4, r: 300, n: 95 })).toBe('EAN-13: Modul 0.339 mm = 4 Punkte bei 300 dpi, 95 Module');
+  });
 });

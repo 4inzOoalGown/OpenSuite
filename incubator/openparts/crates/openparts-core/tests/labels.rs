@@ -162,16 +162,43 @@ fn decode_code128(png_bytes: &[u8]) -> String {
         .map(|c| lookup(&widths(c)))
         .collect();
     assert_eq!(widths(&bars[bars.len() - 7..]), "2331112", "stop");
-    assert_eq!(syms[0], 104, "start B");
+    let start = syms[0];
+    assert!(start == 104 || start == 105, "start B or C");
     let data = &syms[1..syms.len() - 1];
-    let sum: u32 = 104
+    let sum: u32 = start
         + data
             .iter()
             .enumerate()
             .map(|(i, v)| (i as u32 + 1) * v)
             .sum::<u32>();
     assert_eq!(sum % 103, *syms.last().unwrap(), "check symbol");
-    data.iter().map(|v| char::from((v + 32) as u8)).collect()
+    if start == 105 {
+        data.iter().map(|v| format!("{v:02}")).collect()
+    } else {
+        data.iter().map(|v| char::from((v + 32) as u8)).collect()
+    }
+}
+
+#[test]
+fn even_digit_numbers_use_set_c_and_decode_back() {
+    let mut f = fx();
+    let a = catalog::save_article(
+        &mut f.c,
+        &json!({ "number": "00123456", "name": "Numeric" }),
+    )
+    .unwrap();
+    let code = code128::encode(&labels::payload(&a)).unwrap();
+    assert_eq!((code.set, code.modules.len()), ('C', 79));
+    assert_eq!(
+        decode_code128(&labels::code128_png(&code, 2).unwrap()),
+        "00123456"
+    );
+    let odd = code128::encode("1234567").unwrap();
+    assert_eq!(odd.set, 'B');
+    assert_eq!(
+        decode_code128(&labels::code128_png(&odd, 2).unwrap()),
+        "1234567"
+    );
 }
 
 #[test]

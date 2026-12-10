@@ -132,6 +132,18 @@ fn import_dry_run_writes_nothing_and_ipc_returns_json() {
         serde_json::from_str::<Value>(v["err"].as_str().unwrap()).unwrap()["code"],
         "insufficient_stock"
     );
+    let mut child = Command::new(env!("CARGO_BIN_EXE_openparts"))
+        .arg("--data")
+        .arg(d)
+        .args(["ipc", "scan", "-"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(child.stdin.as_mut().unwrap(), br#"{"code":"A-2"}"#).unwrap();
+    let o = child.wait_with_output().unwrap();
+    let v: Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(v["ok"]["name"], "Oil filter");
     let exp = dir.path().join("exp");
     std::fs::create_dir(&exp).unwrap();
     assert!(ok(d, &["export", "stock", "--dir", exp.to_str().unwrap()]).contains("2 rows written"));
@@ -163,4 +175,141 @@ fn label_with_code128() {
         String::from_utf8_lossy(&r.stderr)
     );
     assert_eq!(std::fs::read_dir(&out).unwrap().count(), 2);
+}
+
+#[test]
+fn ean_suppliers_orders_reports_attachments_and_label_sheets() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = &dir.path().join("data");
+    let out = dir.path().join("out");
+    std::fs::create_dir(&out).unwrap();
+    let o = out.to_str().unwrap();
+    assert_eq!(ok(d, &["ean", "400638133393"]).trim(), "4006381333931");
+    assert!(ok(d, &["ean", "4006381333931"]).contains("valid EAN-13"));
+    let r = run(d, &["ean", "4006381333932"]);
+    assert!(!r.status.success());
+    assert!(
+        String::from_utf8_lossy(&r.stderr).contains("check digit"),
+        "{}",
+        String::from_utf8_lossy(&r.stderr)
+    );
+    ok(d, &["add-location", "A1"]);
+    ok(
+        d,
+        &[
+            "add-article",
+            "P-1",
+            "Hex bolt M8x40",
+            "--location",
+            "A1",
+            "--min-stock",
+            "10",
+            "--gtin",
+            "4006381333931",
+        ],
+    );
+    assert!(
+        !run(d, &["add-article", "P-2", "Nut", "--gtin", "4006381333939"])
+            .status
+            .success()
+    );
+    assert!(ok(d, &["scan", "4006381333931"]).contains("Hex bolt M8x40"));
+    ok(
+        d,
+        &["add-supplier", "Bossard", "--customer-number", "K-4711"],
+    );
+    assert!(ok(d, &["suppliers"]).contains("K-4711"));
+    ok(
+        d,
+        &[
+            "supplier-price",
+            "P-1",
+            "Bossard",
+            "--supplier-number",
+            "BN-933",
+            "--price",
+            "0.30",
+            "--date",
+            "2026-12-01",
+        ],
+    );
+    assert!(
+        !run(d, &["supplier-price", "P-1", "Bossard", "--price", "0.30"])
+            .status
+            .success()
+    );
+    let po = ok(d, &["order", "new", "Bossard"]).trim().to_string();
+    assert!(po.starts_with("PO-") && po.ends_with("-0001"), "{po}");
+    ok(d, &["order", "line", &po, "P-1", "5"]);
+    ok(d, &["order", "send", &po]);
+    assert!(ok(d, &["report", "low"]).contains("P-1,Hex bolt M8x40,pcs,,0,10,5,10,5"));
+    let r = run(d, &["order", "receive", &po, "--to", "A1", "P-1=7"]);
+    assert!(!r.status.success());
+    assert!(
+        String::from_utf8_lossy(&r.stderr).contains("more than ordered"),
+        "{}",
+        String::from_utf8_lossy(&r.stderr)
+    );
+    assert!(ok(d, &["order", "receive", &po, "--to", "A1", "P-1=3"]).contains("now partial"));
+    assert!(ok(
+        d,
+        &[
+            "order",
+            "receive",
+            &po,
+            "--to",
+            "A1",
+            "--confirm-over",
+            "P-1=3"
+        ]
+    )
+    .contains("now received"));
+    let show = ok(d, &["order", "show", &po]);
+    assert!(
+        show.contains("ordered        5 received        6") && show.contains("0.30"),
+        "{show}"
+    );
+    assert!(
+        ok(d, &["list"]).contains("Hex bolt M8x40")
+            && ok(d, &["list", "--json"]).contains("\"stock\": 6.0")
+    );
+    let po2 = ok(d, &["order", "new", "Bossard"]).trim().to_string();
+    ok(d, &["order", "cancel", &po2, "--note", "not needed"]);
+    assert!(ok(d, &["order", "list"]).contains("cancelled"));
+    assert!(!ok(d, &["order", "list", "--open"]).contains(&po2));
+
+    let file = dir.path().join("ds.pdf");
+    std::fs::write(&file, b"%PDF-1.4 synthetic").unwrap();
+    assert!(ok(d, &["attach", "P-1", file.to_str().unwrap()]).contains("sha256 "));
+    assert!(ok(d, &["attachments", "P-1"]).contains("datasheet"));
+    assert!(ok(d, &["verify-attachments"]).contains("1 checked, 0 missing, 0 changed"));
+    let back = ok(d, &["backup", "--dir", o]);
+    assert!(back.contains("verified backup"), "{back}");
+    assert!(ok(d, &["detach", "1"]).contains("removed"));
+    assert!(file.exists());
+
+    assert!(ok(
+        d,
+        &["report", "movements", "--from", "2000-01-01", "--dir", o]
+    )
+    .contains("1 rows written"));
+    let pdf = ok(d, &["report", "pdf", "--dir", o, "--lang", "de"]);
+    assert!(std::fs::read(pdf.trim()).unwrap().starts_with(b"%PDF-"));
+    assert!(!run(d, &["report", "movements", "--from", "2026-02-30"])
+        .status
+        .success());
+    assert!(ok(d, &["templates"]).contains("A4 3 x 8"));
+    let l = ok(
+        d,
+        &[
+            "labels",
+            "A4 3 x 8, 70 x 37 mm, EAN",
+            "--dir",
+            o,
+            "--skip",
+            "2",
+            "P-1*3",
+        ],
+    );
+    assert!(l.contains("3 labels written"), "{l}");
 }

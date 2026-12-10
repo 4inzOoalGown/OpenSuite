@@ -8,7 +8,8 @@ export function handle(cmd, args) {
   if (cmd === 'pick_file' || cmd === 'pick_folder') return Promise.reject(new Error(desktopOnly));
   if (cmd !== 'call') return Promise.reject(new Error(`unknown bridge command ${cmd}`));
   return new Promise((resolve, reject) => {
-    const c = spawn(BIN, ['--data', DATA, 'ipc', String(args.cmd), JSON.stringify(args.args ?? {})], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const c = spawn(BIN, ['--data', DATA, 'ipc', String(args.cmd), '-'], { stdio: ['pipe', 'pipe', 'pipe'] });
+    c.stdin.end(JSON.stringify(args.args ?? {}));
     let out = '';
     let err = '';
     c.stdout.on('data', (d) => (out += d));

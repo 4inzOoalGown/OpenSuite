@@ -21,6 +21,9 @@ export interface Article {
   price: number | null;
   currency: Currency;
   barcode: string | null;
+  gtin: string | null;
+  on_order: number;
+  attachments: number;
   notes: string;
   archived: boolean;
   created_at: number;
@@ -30,7 +33,7 @@ export interface Article {
 }
 
 export interface Location { id: number; code: string; name: string; notes: string; articles: number; movements: number }
-export interface Supplier { id: number; name: string; contact: string; email: string; phone: string; website: string; notes: string; articles: number }
+export interface Supplier { id: number; name: string; contact: string; email: string; phone: string; website: string; notes: string; articles: number; customer_number: string; orders: number }
 export interface StockLine { location_id: number; code: string; name: string; qty: number }
 
 export interface Movement {
@@ -66,6 +69,8 @@ export interface Totals {
   movements: number;
   value: [Currency, number][];
   unpriced: number;
+  open_orders: number;
+  attachments: number;
 }
 
 export interface Info { version: string; database: string; schema: number; totals: Totals; label_sizes: { id: string; w: number; h: number }[] }
@@ -97,11 +102,57 @@ export interface ImportPreview {
 }
 export interface Imported { created: number; updated: number; opening_stock: number; locations: number; suppliers: number }
 export type LabelCode = 'qr' | 'qr_code128';
-export interface Code128Info { text: string; values: number[]; check: number; modules: number; module_mm: number; narrow: boolean; png: string }
+export interface Code128Info { text: string; set: 'B' | 'C'; values: number[]; check: number; modules: number; module_mm: number; narrow: boolean; png: string }
 export interface Label { content: string; size: string; code: LabelCode; svg: string; png: string; code128: Code128Info | null; code128_error: Pick<ApiError, 'code' | 'message' | 'params'> | null }
 export interface Written { path: string; rows?: number; bytes?: number }
-export interface BackupSummary { path: string; bytes: number; articles: number; locations: number; movements: number }
-export interface Restored { from: string; safety_copy: string; articles: number; locations: number; movements: number }
+export interface BackupSummary { path: string; bytes: number; articles: number; locations: number; movements: number; schema: number; attachments: number; attachments_missing: number }
+export interface Restored { from: string; safety_copy: string; articles: number; locations: number; movements: number; attachments: number; attachments_written: number; attachments_missing: number }
+
+export interface SupplierArticle {
+  id: number; article_id: number; number: string; name: string; supplier_id: number; supplier: string; supplier_number: string;
+  price: number | null; currency: Currency; price_date: string | null; notes: string; main: boolean;
+}
+export type OrderStatus = 'draft' | 'ordered' | 'partial' | 'received' | 'cancelled';
+export interface Order {
+  id: number; number: string; supplier_id: number; supplier: string; customer_number: string; status: OrderStatus; currency: Currency;
+  reference: string; notes: string; created_at: number; ordered_at: number | null; closed_at: number | null; updated_at: number;
+  lines: number; open_qty: number; total: number; unpriced: number;
+}
+export interface OrderLine {
+  id: number; order_id: number; article_id: number; number: string; name: string; unit: string; location_id: number | null;
+  qty: number; received: number; open: number; unit_price: number | null; supplier_number: string;
+}
+export interface OrderEvent { id: number; at: number; kind: string; note: string }
+export interface OrderDetail { order: Order; lines: OrderLine[]; events: OrderEvent[]; receipts: Movement[] }
+export interface OrderFilter { status?: OrderStatus | null; article_id?: number | null; supplier_id?: number | null; open?: boolean }
+export interface Received { order: Order; movements: number[]; over: string[] }
+export interface ReceiveLine { line_id: number; qty: string; location_id: number }
+
+export type AttachmentKind = 'datasheet' | 'image' | 'other';
+export interface Attachment { id: number; article_id: number; number: string; kind: AttachmentKind; name: string; stored: string; size: number; sha256: string; added_at: number; note: string }
+export interface AttachmentCheck { id: number; number: string; name: string; status: 'ok' | 'missing' | 'changed'; expected_sha256: string; actual_sha256: string | null }
+export interface AttachmentReport { ok: boolean; checked: number; missing: number; changed: number; items: AttachmentCheck[] }
+
+export type CodeKind = 'qr' | 'code128' | 'ean' | 'none';
+export const LABEL_FIELDS = ['number', 'name', 'location', 'category', 'manufacturer', 'gtin', 'supplier_number', 'price'] as const;
+export type LabelField = typeof LABEL_FIELDS[number];
+export interface Template {
+  id: number; name: string; width: number; height: number; code: CodeKind; fields: LabelField[]; sheet: 'single' | 'a4';
+  cols: number; rows: number; margin_top: number; margin_left: number; gap_x: number; gap_y: number; dpi: number;
+}
+export interface Bars { kind: string; text: string; modules: number; module_mm: number; dots: number; min_mm: number; narrow: boolean; check: number | null }
+export interface SheetProblem { number: string; code: string; message: string; params: Record<string, unknown> }
+export interface Sheet { template: Template; page_mm: [number, number]; pages: string[]; labels: number; bars: Bars | null; narrowest: Bars | null; qr_module_mm: number | null; problems: SheetProblem[] }
+export interface LabelItem { id: number; copies: number }
+
+export type ReportKind = 'value_location' | 'value_category' | 'low' | 'movements' | 'slow';
+export const REPORT_KINDS: ReportKind[] = ['value_location', 'value_category', 'low', 'movements', 'slow'];
+export interface ValueRow { group: string; label: string; currency: Currency | null; value: number; articles: number; unpriced: number }
+export interface LowRow { id: number; number: string; name: string; unit: string; supplier: string | null; stock: number; min_stock: number; on_order: number; shortfall: number; after_orders: number; covered: boolean }
+export interface MoveRow { id: number; number: string; name: string; unit: string; receipts: number; issues: number; adjustments: number; transfers: number; net: number; count: number }
+export interface MovementReport { from_ms: number; to_ms: number; count: number; by_kind: [MoveKind, number][]; rows: MoveRow[] }
+export interface SlowRow { id: number; number: string; name: string; unit: string; stock: number; last_issue: number | null; last_movement: number | null; value: number | null; currency: Currency }
+export interface ReportParams { from_ms?: number; to_ms?: number; days?: number; offset_min?: number; lang?: string }
 
 export interface ArticleFilter { q?: string; category?: string | null; location_id?: number | null; supplier_id?: number | null; low?: boolean; archived?: boolean }
 
@@ -185,12 +236,40 @@ export const api = {
   verify: () => call<Verification>('verify'),
   scan: (code: string) => call<Article | null>('scan', { code }),
   label: (id: number, size: string, code: LabelCode = 'qr') => call<Label>('label', { id, size, code }),
-  saveLabel: (id: number, size: string, format: 'svg' | 'png' | 'code128_png', dir: string, code: LabelCode = 'qr') => call<Written>('save_label', { id, size, format, dir, code }),
+  saveLabel: (id: number, size: string, format: 'svg' | 'png' | 'code128_png' | 'ean_png', dir: string, code: LabelCode = 'qr') => call<Written>('save_label', { id, size, format, dir, code }),
   importPreview: (path: string) => call<ImportPreview>('import_preview', { path }),
   importCommit: (path: string) => call<Imported>('import_commit', { path }),
   exportCsv: (kind: ExportKind, dir: string, delimiter: string) => call<Written>('export_csv', { kind, dir, delimiter }),
   backup: (dir: string) => call<BackupSummary>('backup', { dir }),
   restore: (path: string) => call<Restored>('restore', { path }),
-  pickFile: (kind: 'csv' | 'backup') => raw<string | null>('pick_file', { kind }).catch((e) => { throw parseError(e); }),
+  eanCheck: (code: string) => call<{ kind: 'ean8' | 'ean13'; code: string }>('ean_check', { code }),
+  supplierArticles: (f: { article_id?: number; supplier_id?: number }) => call<SupplierArticle[]>('supplier_articles', f),
+  saveSupplierArticle: (item: Record<string, unknown>) => call<SupplierArticle>('save_supplier_article', { item }),
+  deleteSupplierArticle: (id: number) => call<null>('delete_supplier_article', { id }),
+  orders: (f: OrderFilter = {}) => call<Order[]>('orders', { ...f }),
+  order: (id: number) => call<OrderDetail>('order', { id }),
+  saveOrder: (order: Record<string, unknown>) => call<Order>('save_order', { order }),
+  saveOrderLine: (line: Record<string, unknown>) => call<OrderLine>('save_order_line', { line }),
+  deleteOrderLine: (id: number) => call<null>('delete_order_line', { id }),
+  orderStatus: (id: number, status: 'ordered' | 'cancelled', note = '') => call<Order>('order_status', { id, status, note }),
+  receiveOrder: (order_id: number, lines: ReceiveLine[], confirm_over: boolean, reference: string, note: string) =>
+    call<Received>('receive_order', { order_id, lines, confirm_over, reference, note }),
+  attachments: (article_id?: number) => call<Attachment[]>('attachments', { article_id }),
+  addAttachment: (article_id: number, path: string, kind: AttachmentKind | null, note: string) => call<Attachment>('add_attachment', { article_id, path, kind, note }),
+  removeAttachment: (id: number) => call<Attachment>('remove_attachment', { id }),
+  verifyAttachments: (article_id?: number) => call<AttachmentReport>('verify_attachments', { article_id }),
+  attachmentData: (id: number) => call<{ data: string; mime: string }>('attachment_data', { id }),
+  openAttachment: (id: number) => (isDesktop() ? raw<string>('open_attachment', { id }) : call<string>('attachment_path', { id })).catch((e) => { throw parseError(e); }),
+  templates: () => call<Template[]>('label_templates'),
+  saveTemplate: (template: Record<string, unknown>) => call<Template>('save_label_template', { template }),
+  deleteTemplate: (id: number) => call<null>('delete_label_template', { id }),
+  renderLabels: (template_id: number, items: LabelItem[], skip: number, lang: string) => call<Sheet>('render_labels', { template_id, items, skip, lang }),
+  exportLabels: (template_id: number, items: LabelItem[], skip: number, lang: string, dir: string) =>
+    call<{ path: string; bytes: number; labels: number; problems: SheetProblem[] }>('export_labels', { template_id, items, skip, lang, dir }),
+  savePng: (dir: string, stem: string, data: string) => call<Written>('save_png', { dir, stem, data }),
+  report: <T>(kind: ReportKind, p: ReportParams = {}) => call<T>('report', { kind, ...p }),
+  exportReport: (format: 'csv' | 'pdf', kind: ReportKind, dir: string, delimiter: string, p: ReportParams = {}) =>
+    call<Written>('export_report', { format, kind, dir, delimiter, ...p }),
+  pickFile: (kind: 'csv' | 'backup' | 'attachment') => raw<string | null>('pick_file', { kind }).catch((e) => { throw parseError(e); }),
   pickFolder: () => raw<string | null>('pick_folder', {}).catch((e) => { throw parseError(e); }),
 };

@@ -274,6 +274,16 @@ pub fn png(content: &str, module_px: usize) -> Result<Vec<u8>> {
 pub fn code128_png(code: &Code, module_px: usize) -> Result<Vec<u8>> {
     let px = module_px.clamp(1, 64);
     let (w, h, buf) = code128::pixels(code, px, 40 * px);
+    gray_png(w, h, &buf)
+}
+
+pub fn ean_png(e: &crate::ean::Ean, module_px: usize) -> Result<Vec<u8>> {
+    let px = module_px.clamp(1, 64);
+    let (w, h, buf) = crate::ean::pixels(e, px, 60 * px);
+    gray_png(w, h, &buf)
+}
+
+pub fn gray_png(w: usize, h: usize, buf: &[u8]) -> Result<Vec<u8>> {
     let mut out = vec![];
     {
         let mut enc = png::Encoder::new(&mut out, w as u32, h as u32);
@@ -287,7 +297,7 @@ pub fn code128_png(code: &Code, module_px: usize) -> Result<Vec<u8>> {
         let mut wr = enc
             .write_header()
             .map_err(|e| Error::new("png", e.to_string()))?;
-        wr.write_image_data(&buf)
+        wr.write_image_data(buf)
             .map_err(|e| Error::new("png", e.to_string()))?;
     }
     Ok(out)

@@ -1,16 +1,45 @@
 use openparts_core::service;
-use serde_json::Value;
-use std::path::PathBuf;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use tauri::{AppHandle, Manager, Runtime, State};
+
+pub type Opener = dyn Fn(&Path) -> Result<(), String> + Send + Sync;
 
 pub struct Ctx {
     pub data: PathBuf,
+    opener: Arc<Opener>,
 }
 
 impl Ctx {
     pub fn new(data: PathBuf) -> Ctx {
-        Ctx { data }
+        Ctx {
+            data,
+            opener: Arc::new(|p: &Path| {
+                open::that_detached(p).map_err(|e| format!("cannot open {}: {e}", p.display()))
+            }),
+        }
     }
+    pub fn with_opener(
+        mut self,
+        f: impl Fn(&Path) -> Result<(), String> + Send + Sync + 'static,
+    ) -> Ctx {
+        self.opener = Arc::new(f);
+        self
+    }
+}
+
+#[tauri::command]
+async fn open_attachment(ctx: State<'_, Ctx>, id: i64) -> Result<Value, String> {
+    let data = ctx.data.clone();
+    let p = tauri::async_runtime::spawn_blocking(move || {
+        service::dispatch(&data, "attachment_path", &json!({ "id": id }))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let p = PathBuf::from(p.as_str().unwrap_or_default());
+    (ctx.opener)(&p)?;
+    Ok(json!(p))
 }
 
 #[tauri::command]
@@ -29,6 +58,10 @@ async fn pick_file<R: Runtime>(app: AppHandle<R>, kind: String) -> Result<Option
     let d = match kind.as_str() {
         "csv" => d.add_filter("CSV", &["csv", "txt"]),
         "backup" => d.add_filter("OpenParts backup", &["sqlite", "db"]),
+        "attachment" => d.add_filter(
+            "Datasheets and images",
+            &["pdf", "png", "jpg", "jpeg", "webp", "gif", "svg", "txt"],
+        ),
         _ => d,
     };
     Ok(d.add_filter("All files", &["*"])
@@ -49,7 +82,12 @@ async fn pick_folder<R: Runtime>(app: AppHandle<R>) -> Result<Option<String>, St
 }
 
 pub fn with_commands<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
-    b.invoke_handler(tauri::generate_handler![call, pick_file, pick_folder])
+    b.invoke_handler(tauri::generate_handler![
+        call,
+        pick_file,
+        pick_folder,
+        open_attachment
+    ])
 }
 
 pub fn run() {
