@@ -1,0 +1,23 @@
+[package]
+name = "opensync-cli"
+description = "Command line interface and background service of OpenSync"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+fault-injection = ["opensync-core/fault-injection"]
+
+[[bin]]
+name = "opensync"
+path = "src/main.rs"
+
+[dependencies]
+opensync-core.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+serde_json.workspace = true
