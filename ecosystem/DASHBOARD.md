@@ -4,8 +4,8 @@ Generated from [registry.json](registry.json) by `node ecosystem/tools/registry.
 
 | Stage | Projects |
 |---|---|
-| Not started | 32 |
-| Functional prototype | 31 |
+| Not started | 31 |
+| Functional prototype | 32 |
 | Alpha | 1 |
 | Beta | 1 |
 | **Total** | **65** |
@@ -68,7 +68,7 @@ Repositories that exist: 41. Names with a potential conflict to resolve before p
 
 | ID | Project | Phase | Stage | Version | Stack | Licence | Build | Tests | Repository | Next milestone |
 |---|---|---|---|---|---|---|---|---|---|---|
-| D02 | OpenVault | 4 | Not started | – | Rust (RustCrypto: XChaCha20-Poly1305, Argon2id) + Tauri | GPL-3.0-or-later (proposed) | none | none | [repo](https://github.com/4inzOoalGown/OpenVault) | – |
+| D02 | OpenVault | 4 | Functional prototype | 0.1.0 | Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); Argon2id + XChaCha20-Poly1305 (RustCrypto), zeroize; single encrypted vault file with documented versioned format | GPL-3.0-or-later (proposed) | Linux local build and tests (session 5); CI pending | Linux local: rust 64 (incl. 5 fault-injection save tests and 3 mock-runtime, not GUI tests), vitest 14, browser e2e 16 (3 consecutive runs), native GUI 6 | [repo](https://github.com/4inzOoalGown/OpenVault) | External security review of the file format and lock handling; Windows CI run; KDBX import decision |
 | D03 | OpenWall ⚠ | 4 | Not started | – | C#/.NET 8 + Avalonia; Windows Filtering Platform / INetFwPolicy2 COM API | GPL-3.0-or-later (proposed) | none | none | not found | – |
 | D07 | OpenPrivacy ⚠ | 2 | Functional prototype | 0.1.0 | Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); read-only WMI/registry | Apache-2.0 (proposed) | Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408636 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138. | Linux: rust 24, vitest 8, browser e2e 11, native GUI 5; Windows runner: rust 25, vitest 8, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408636 on bf8edd7 (success). | [repo](https://github.com/4inzOoalGown/OpenPrivacy) | Check against a real Windows 11 desktop with known settings |
 | D08 | OpenSandbox | 3 | Not started | – | C#/.NET 8; Windows Sandbox (.wsb), Hyper-V/OpenVM integration | Apache-2.0 (proposed) | none | none | not found | – |

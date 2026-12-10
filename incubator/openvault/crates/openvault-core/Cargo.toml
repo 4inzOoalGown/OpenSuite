@@ -1,0 +1,25 @@
+[package]
+name = "openvault-core"
+description = "Local encrypted password vault: format, crypto, TOTP, generator, import and service for OpenVault"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+chacha20poly1305.workspace = true
+argon2.workspace = true
+getrandom.workspace = true
+rand.workspace = true
+zeroize.workspace = true
+subtle.workspace = true
+hmac.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+data-encoding.workspace = true
+csv.workspace = true
+zxcvbn.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

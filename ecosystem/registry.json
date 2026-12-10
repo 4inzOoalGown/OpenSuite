@@ -1037,31 +1037,48 @@
       "phase": 4,
       "repository": "https://github.com/4inzOoalGown/OpenVault.git",
       "repositoryStatus": "exists",
-      "location": "planned-repository",
-      "stack": "Rust (RustCrypto: XChaCha20-Poly1305, Argon2id) + Tauri",
+      "location": "OpenSuite/incubator/openvault",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); Argon2id + XChaCha20-Poly1305 (RustCrypto), zeroize; single encrypted vault file with documented versioned format",
       "license": "GPL-3.0-or-later",
       "licenseStatus": "proposed",
       "dependencies": [
         "OpenUI",
         "OpenHub"
       ],
-      "version": null,
-      "stage": "Not started",
-      "implemented": [],
-      "missing": [
-        "Everything in the assignment feature list"
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Vault file: Argon2id (default 64 MiB, 3 passes; weaker values need confirmation), random vault key wrapped with XChaCha20-Poly1305, payload sealed with the full header as associated data, new random nonce on every save; distinct errors for wrong password and damaged file; password change re-wraps the key",
+        "Atomic save: temp file, fsync, read back and verify, .bak of the previous version, rename, directory fsync; refuses to overwrite a file changed by another program",
+        "Logins and secure notes, folders, tags, favourites, search, password history (5)",
+        "Generator from the OS random source without modulo bias (characters or passphrase from an own 1,500-word list) with entropy; zxcvbn strength; local security report (weak, reused, old, http); no online breach lookup",
+        "TOTP (RFC 6238, tested with the RFC vectors)",
+        "Auto-lock on inactivity, after sleep (clock jump) and on exit, keys zeroized; clipboard cleared after a set time only if it still holds the copied value; secrets reach the UI only on Show/Copy",
+        "Encrypted backup; plaintext CSV export only after explicit confirmation; CSV import (generic, Bitwarden, KeePassXC, KeePass 2) with preview",
+        "CLI (init, list, show, get, add, totp, generate, report, import, backup, export-csv, passwd, bench); EN/DE (de-CH), light/dark"
       ],
-      "build": "none",
-      "tests": "none",
-      "knownBugs": [],
-      "securityIssues": [],
-      "nextMilestone": "",
+      "missing": [
+        "KDBX import, browser integration, sync, screen-lock detection, QR codes, HOTP",
+        "Independent security audit (an AI-agent review is not an audit)",
+        "Windows run; release-build performance"
+      ],
+      "build": "Linux local build and tests (session 5); CI pending",
+      "tests": "Linux local: rust 64 (incl. 5 fault-injection save tests and 3 mock-runtime, not GUI tests), vitest 14, browser e2e 16 (3 consecutive runs), native GUI 6",
+      "knownBugs": [
+        "Whole vault is rewritten on every change: with 10,000 items a save takes about 2-3 s in a debug build",
+        "CSV export does not neutralise spreadsheet formulas (changing values would corrupt passwords); documented"
+      ],
+      "securityIssues": [
+        "OPENVAULT_TEST_MODE=1 in the environment enables test-only IPC commands (read the clipboard, idle override) in every build; documented, needed by the native CI test against the release exe"
+      ],
+      "nextMilestone": "External security review of the file format and lock handling; Windows CI run; KDBX import decision",
       "existingSeed": "OpenSuite 'NAS & Daten' encrypted credential vault (src/modules/storage/vault.ts)",
       "nameCheck": {
         "status": "unchecked",
         "note": "No conflict known; not verified against trademark databases"
       },
-      "notes": null
+      "notes": null,
+      "licenseNote": "Code is currently licensed Apache-2.0; registry proposal is GPL-3.0-or-later. Owner decision needed."
     },
     {
       "id": "D03",
