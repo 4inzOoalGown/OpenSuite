@@ -158,13 +158,18 @@ await check('develop waits for the opened photo instead of showing the previous 
   await until(async () => (await page.locator('.op-insp').innerText()).includes('gradient.jpg'), 'gradient selected');
   let release;
   const held = new Promise((r) => { release = r; });
-  await page.route('**/__bridge/photo', async (route) => { await held; await route.continue(); });
+  let heldCalls = 0;
+  await page.route('**/__bridge/call', async (route) => {
+    if (route.request().postDataJSON()?.cmd === 'photo') { heldCalls++; await held; }
+    await route.continue();
+  });
   await cell('warm-cast.tif').dblclick();
   await page.getByText('Loading photo…').waitFor();
+  assert(heldCalls > 0, 'the photo request was not held');
   assert((await page.locator('.op-slider').count()) === 0, 'sliders of the previous photo are shown while the opened one loads');
   release();
   await page.locator('.op-slider[data-ctl="exposure"]').waitFor();
-  await page.unroute('**/__bridge/photo');
+  await page.unroute('**/__bridge/call');
   await library();
 });
 
@@ -297,6 +302,31 @@ await check('German UI uses de-CH formats', async () => {
 
 await check('originals are never modified', async () => {
   assert(hashes() === before, 'fixture files changed');
+});
+
+await check('a long catalogue path never pushes the toolbar out of a 1024 px window', async () => {
+  const long = `C:\\Users\\someone\\AppData\\Local\\${'a-long-folder-name\\'.repeat(12)}catalog.sqlite`;
+  await page.route('**/__bridge/call', async (route) => {
+    if (route.request().postDataJSON()?.cmd !== 'info') return route.continue();
+    const r = await route.fetch();
+    const j = await r.json();
+    j.ok.catalog = long;
+    await route.fulfill({ response: r, json: j });
+  });
+  try {
+    await page.setViewportSize({ width: 1024, height: 600 });
+    await page.reload();
+    await page.locator('.op-sb-path').filter({ hasText: 'a-long-folder-name' }).waitFor();
+    const m = await page.evaluate(() => {
+      const right = (sel) => document.querySelector(sel).getBoundingClientRect().right;
+      return { vw: innerWidth, top: document.querySelector('.op-top').scrollWidth, exp: right('.op-top .ou-primary'), gear: right('.op-top .ou-icon-btn'), bar: document.querySelector('.ou-statusbar').scrollWidth };
+    });
+    assert(m.top <= m.vw && m.exp <= m.vw && m.gear <= m.vw && m.bar <= m.vw, JSON.stringify(m));
+  } finally {
+    await page.unroute('**/__bridge/call');
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.reload();
+  }
 });
 
 await check('no console errors', async () => { assert(errors.length === 0, errors.join(' | ')); });

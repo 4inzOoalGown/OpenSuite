@@ -559,10 +559,11 @@
         "Real camera RAW files; Windows run (CI pending); macOS"
       ],
       "build": "Linux local build and tests (session 5); CI pending",
-      "tests": "Linux local: rust 49 (13 unit, 20 pipeline, 2 raw, 9 service, 2 CLI, 3 Tauri mock-runtime, not GUI tests; core also passes without the raw feature), vitest 21, browser e2e 18 (2 consecutive runs after the stale-photo fix), native GUI 5 (3 consecutive runs after the fix); originals checked byte-identical after import, edit, export and XMP. Benchmark 6000x4000 synthetic, release, shared VM: preview 175-280 ms, full-size typical edit 2.4-3.0 s",
+      "tests": "Linux local: rust 50 (14 unit, 20 pipeline, 2 raw, 9 service, 2 CLI, 3 Tauri mock-runtime, not GUI tests; core also passes without the raw feature), vitest 21, browser e2e 19 (2 consecutive runs after the toolbar fix; the new long-path check fails without the fix), native GUI 5 (3 consecutive runs); originals checked byte-identical after import, edit, export and XMP. Benchmark 6000x4000 synthetic, release, shared VM: preview 175-280 ms, full-size typical edit 2.4-3.0 s",
       "knownBugs": [
         "Synthetic fixtures are small (about 90x60), so native screenshots show an upscaled preview",
-        "Intermittent test failures on 2026-12-10 (cause not found): the browser keyboard rating/label/flag check timed out once in 4 runs; the native GUI test failed once in 9 runs on 'rating stored' and once on an unnamed check while three other builds ran on the same VM; all other runs passed"
+        "Intermittent test failures on 2026-12-10: the browser check for the opened photo routed a URL the bridge never uses, so it depended on timing (fixed: it now holds the real request); the browser keyboard rating/label/flag check timed out once in 4 runs and the native GUI test failed once in 9 runs on 'rating stored' (cause not found)",
+        "Fixed 2026-12-10: a long catalogue path in the status bar widened the whole window grid, so Import, Export and Settings were pushed out of the window (seen on the Windows runner); the grid column is now limited and a browser check fakes a long path at 1024 px"
       ],
       "securityIssues": [],
       "nextMilestone": "Licence decision for the RAW decoder (rawler LGPL-2.1, statically linked, optional); Windows CI; tests with real camera files",

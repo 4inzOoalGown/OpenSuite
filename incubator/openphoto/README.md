@@ -111,7 +111,7 @@ The browser e2e talks to the real core through a development-only Vite middlewar
 
 | Suite | Command | Result |
 |---|---|---|
-| Core unit tests | `cargo test --workspace` (lib) | 13 passed |
+| Core unit tests | `cargo test --workspace` (lib) | 14 passed |
 | Pipeline (numeric checks per adjustment on synthetic images) | `tests/pipeline.rs` | 20 passed |
 | RAW (synthetic DNG) | `tests/raw.rs` | 2 passed |
 | Catalogue, import, export round trip, XMP, presets | `tests/service.rs` | 9 passed |
@@ -119,7 +119,7 @@ The browser e2e talks to the real core through a development-only Vite middlewar
 | Tauri mock runtime (IPC commands, progress events; not a GUI test) | `app/src-tauri/tests/commands.rs` | 3 passed |
 | Core without RAW feature | `cargo test -p openphoto-core --no-default-features` | 42 passed |
 | Frontend unit (vitest) | `npm test` | 21 passed |
-| Browser e2e (Chromium, Playwright 1.63.0) | `node e2e/ui.e2e.mjs` | 17 passed |
+| Browser e2e (Chromium, Playwright 1.63.0) | `node e2e/ui.e2e.mjs` | 19 passed |
 | Native GUI (Linux, WebKitGTK via tauri-driver, Xvfb) | `node e2e/native.e2e.mjs` | 5 passed |
 | Windows | `cargo check --target x86_64-pc-windows-msvc` | not verified: the bundled SQLite C code needs the MSVC tools (`lib.exe`), which are not available for cross-compilation here. The Windows CI job builds and runs the native test. |
 

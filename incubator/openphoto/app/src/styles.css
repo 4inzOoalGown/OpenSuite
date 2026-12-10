@@ -1,6 +1,6 @@
 html, body, #root { height: 100%; margin: 0; }
 body { background: var(--ou-bg); overflow: hidden; }
-.op-app { grid-template-rows: auto minmax(0, 1fr) auto auto; --op-canvas: #1b1b1d; }
+.op-app { grid-template-rows: auto minmax(0, 1fr) auto auto; grid-template-columns: minmax(0, 1fr); --op-canvas: #1b1b1d; }
 [data-theme="light"] .op-app { --op-canvas: #8a8a8e; }
 .op-brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: var(--ou-fs-title); padding: 0 6px 0 2px; white-space: nowrap; }
 .op-brand svg { width: 18px; height: 18px; }
@@ -240,7 +240,7 @@ body { background: var(--ou-bg); overflow: hidden; }
 .op-crop-grid .ou-select { height: 22px; width: auto; min-width: 110px; }
 
 .op-sb { white-space: nowrap; }
-.op-sb-path { max-width: 34%; overflow: hidden; text-overflow: ellipsis; }
+.op-sb-path { flex: 0 1 auto; min-width: 0; max-width: 34%; overflow: hidden; text-overflow: ellipsis; }
 
 .op-dialog { width: min(520px, calc(100vw - 32px)); }
 .op-export-dlg { width: min(720px, calc(100vw - 32px)); }
