@@ -4,8 +4,8 @@ Generated from [registry.json](registry.json) by `node ecosystem/tools/registry.
 
 | Stage | Projects |
 |---|---|
-| Not started | 26 |
-| Functional prototype | 37 |
+| Not started | 25 |
+| Functional prototype | 38 |
 | Alpha | 1 |
 | Beta | 1 |
 | **Total** | **65** |
@@ -34,7 +34,7 @@ Repositories that exist: 41. Names with a potential conflict to resolve before p
 |---|---|---|---|---|---|---|---|---|---|---|
 | B01 | OpenCAD ⚠ | 9 | Not started | – | C++20 + Open CASCADE (LGPL-2.1 with exception) + Qt 6 | LGPL-2.1-or-later (proposed) | none | none | not found | – |
 | B02 | OpenServer ⚠ | 9 | Not started | – | Go (privileged agent + API) + React/TS web UI; SQLite | AGPL-3.0-or-later (proposed) | none | none | not found | – |
-| B03 | OpenPhoto ⚠ | 9 | Not started | – | Rust + LibRaw (LGPL-2.1/CDDL) + wgpu; Tauri UI | GPL-3.0-or-later (proposed) | none | none | [repo](https://github.com/4inzOoalGown/OpenPhoto) | – |
+| B03 | OpenPhoto ⚠ | 9 | Functional prototype | 0.1.0 | Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); SQLite catalogue, CPU pipeline with rayon in linear light, kamadak-exif, image/png/tiff/jpeg encoders, rawler 0.8 (LGPL-2.1, optional cargo feature 'raw', on by default) | GPL-3.0-or-later (proposed) | Linux local build and tests (session 5); CI pending | Linux local: rust 49 (13 unit, 20 pipeline, 2 raw, 9 service, 2 CLI, 3 Tauri mock-runtime, not GUI tests; core also passes without the raw feature), vitest 21, browser e2e 17 (2 consecutive runs), native GUI 5 (2 consecutive runs); originals checked byte-identical after import, edit, export and XMP. Benchmark 6000x4000 synthetic, release, shared VM: preview 175-280 ms, full-size typical edit 2.4-3.0 s | [repo](https://github.com/4inzOoalGown/OpenPhoto) | Licence decision for the RAW decoder (rawler LGPL-2.1, statically linked, optional); Windows CI; tests with real camera files |
 | B04 | OpenStudio ⚠ | 9 | Not started | – | C++20 + FFmpeg (LGPL build) + Qt 6 | GPL-3.0-or-later (proposed) | none | none | not found | – |
 | B05 | OpenScan ⚠ | 9 | Not started | – | C++/Python; COLMAP + OpenMVS (already bundled in OpenSuite desktop build) | GPL-3.0-or-later (proposed) | none | none | not found | – |
 

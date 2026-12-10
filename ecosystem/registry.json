@@ -528,31 +528,45 @@
       "phase": 9,
       "repository": "https://github.com/4inzOoalGown/OpenPhoto.git",
       "repositoryStatus": "exists",
-      "location": "planned-repository",
-      "stack": "Rust + LibRaw (LGPL-2.1/CDDL) + wgpu; Tauri UI",
+      "location": "OpenSuite/incubator/openphoto",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); SQLite catalogue, CPU pipeline with rayon in linear light, kamadak-exif, image/png/tiff/jpeg encoders, rawler 0.8 (LGPL-2.1, optional cargo feature 'raw', on by default)",
       "license": "GPL-3.0-or-later",
       "licenseStatus": "proposed",
       "dependencies": [
         "OpenUI",
         "OpenHub"
       ],
-      "version": null,
-      "stage": "Not started",
-      "implemented": [],
-      "missing": [
-        "Everything in the assignment feature list"
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Catalogue by reference (originals never written): folders, ratings, colour labels, flags, title, caption, keywords, collections, EXIF; search, filters, sorting; XMP sidecar only on request, replacing one needs confirmation",
+        "Non-destructive edit stack (JSON) with history, undo/redo, virtual copies, presets (save/apply/import/export), copy/paste of settings groups; lens correction from user-entered values (no lens profiles)",
+        "CPU rendering in linear light, sRGB or Display P3 output with embedded ICC profile; histogram and clipping from the rendered preview; 'Auto' labelled as a heuristic, not AI",
+        "Export JPEG/PNG/TIFF (16-bit PNG/TIFF), resize, output sharpening, metadata options with 'remove location' on by default, name templates, batch with progress and cancel; conflicts checked first (skip, rename, overwrite); no catalogued original can be a target, compared as the same file",
+        "RAW decoding through rawler (only a synthetic DNG tested; no camera support claims)",
+        "Library (grid/list, filmstrip, inspector), Develop (before/after/split, crop, white-balance picker, clipping overlay), EN/DE (de-CH), light/dark"
       ],
-      "build": "none",
-      "tests": "none",
-      "knownBugs": [],
+      "missing": [
+        "GPU processing",
+        "Source ICC profiles other than sRGB",
+        "Local (masked) adjustments; highlights/shadows are global",
+        "EXIF in TIFF exports; keywords/ratings in exported files; reading XMP back",
+        "Real camera RAW files; Windows run (CI pending); macOS"
+      ],
+      "build": "Linux local build and tests (session 5); CI pending",
+      "tests": "Linux local: rust 49 (13 unit, 20 pipeline, 2 raw, 9 service, 2 CLI, 3 Tauri mock-runtime, not GUI tests; core also passes without the raw feature), vitest 21, browser e2e 17 (2 consecutive runs), native GUI 5 (2 consecutive runs); originals checked byte-identical after import, edit, export and XMP. Benchmark 6000x4000 synthetic, release, shared VM: preview 175-280 ms, full-size typical edit 2.4-3.0 s",
+      "knownBugs": [
+        "Synthetic fixtures are small (about 90x60), so native screenshots show an upscaled preview"
+      ],
       "securityIssues": [],
-      "nextMilestone": "",
+      "nextMilestone": "Licence decision for the RAW decoder (rawler LGPL-2.1, statically linked, optional); Windows CI; tests with real camera files",
       "existingSeed": null,
       "nameCheck": {
         "status": "potential-conflict",
         "note": "OpenPhoto/Trovebox (discontinued)"
       },
-      "notes": null
+      "notes": null,
+      "licenseNote": "Code is currently licensed Apache-2.0; registry proposal is GPL-3.0-or-later. The optional RAW decoder rawler is LGPL-2.1 and statically linked when the default 'raw' feature is on (a build without it: --no-default-features). Owner decision needed."
     },
     {
       "id": "B04",

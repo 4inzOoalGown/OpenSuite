@@ -1,0 +1,24 @@
+[package]
+name = "openphoto-core"
+description = "Photo catalogue and non-destructive raster pipeline for OpenPhoto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["raw"]
+raw = ["dep:rawler"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+rusqlite.workspace = true
+image.workspace = true
+kamadak-exif.workspace = true
+rayon.workspace = true
+moxcms.workspace = true
+base64.workspace = true
+rawler = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true

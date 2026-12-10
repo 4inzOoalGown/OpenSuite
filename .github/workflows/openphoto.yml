@@ -1,0 +1,24 @@
+name: OpenPhoto
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['incubator/openphoto/**', 'incubator/openui/**', '.github/workflows/openphoto.yml', '.github/workflows/incubator-app.yml', '.github/scripts/**']
+  pull_request:
+    paths: ['incubator/openphoto/**', 'incubator/openui/**', '.github/workflows/openphoto.yml', '.github/workflows/incubator-app.yml', '.github/scripts/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openphoto-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: openphoto
+      native: true
+      cli_smoke: cargo run --locked -q -p openphoto-cli -- --help
