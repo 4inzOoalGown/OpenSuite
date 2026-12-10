@@ -1,5 +1,5 @@
 import { createServer } from 'vite';
-import { mkdtempSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -200,20 +200,26 @@ await check('history: search, context menu, compare two runs', async () => {
   await page.locator('.ob-compare').waitFor();
   await page.selectOption('select[aria-label="Compared run"]', { index: 2 });
   await page.locator('.ob-compare tbody tr').first().waitFor();
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.ob-compare');
+    return el && el.querySelectorAll('tbody tr').length === 9 && el.innerText.includes('Too few samples');
+  }, null, { timeout: 10000 }).catch(() => {});
   const n = await page.locator('.ob-compare tbody tr').count();
   assert(n === 9, `rows ${n}`);
   const t = await page.locator('.ob-compare').innerText();
   assert(t.includes('Not in both runs'), 'missing verdict');
+  assert(t.includes('Too few samples'), 'two repetitions per run are too few for a verdict: ' + t.replace(/\s+/g, ' ').slice(0, 300));
+  assert(await page.locator('.ob-basis-msg').isVisible(), 'within-run note');
   const fit = await page.locator('.ob-compare').evaluate((e) => ({ t: e.getBoundingClientRect().right, w: e.parentElement.getBoundingClientRect().right, s: e.parentElement.scrollWidth, c: e.parentElement.clientWidth }));
   assert(fit.t <= fit.w + 1 && fit.s <= fit.c + 1, `compare table overflows: ${JSON.stringify(fit)}`);
   const warn = await page.locator('.ob-main .ob-msg').allInnerTexts();
   assert(warn.some((w) => w.includes('Not all runs completed')), warn.join('|'));
   assert(await page.locator('.ob-bars .ob-bar-base').count() > 0, 'base bars');
-  await page.click('.ob-compare tr[data-id="storage.rand_read"]');
-  assert((await page.locator('.ob-inspector').innerText()).includes('Noise threshold'), 'inspector');
+  await page.locator('.ob-compare tbody tr', { hasText: 'Too few samples' }).first().click();
+  const insp = await page.locator('.ob-inspector').innerText();
+  assert(insp.includes('at least 3 samples') && insp.includes('95 % confidence interval of Δ') && insp.includes('Repetitions (spread within runs only)'), insp.replace(/\n/g, ' | ').slice(0, 900));
   await page.click('button[aria-label="Swap"]');
   await page.waitForTimeout(300);
-  await shot('openbench-compare-light-1280.png');
 });
 
 await check('delete a run from the history with confirmation', async () => {
@@ -225,6 +231,52 @@ await check('delete a run from the history with confirmation', async () => {
   await page.waitForFunction(() => document.querySelectorAll('.ob-history tbody tr').length === 2);
   assert(readdirSync(join(data, 'results')).length === 2, 'file removed');
   await shot('openbench-history-light-1280.png');
+});
+
+await check('run sets: comparison on the spread between runs (synthetic results)', async () => {
+  const src = JSON.parse(readFileSync(join(data, 'results', `${first.id}.json`), 'utf8'));
+  const stats = (v) => {
+    const n = v.length; const mean = v.reduce((a, b) => a + b, 0) / n; const s = [...v].sort((a, b) => a - b);
+    const sd = Math.sqrt(v.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1));
+    return { n, mean, min: s[0], max: s[n - 1], median: s[1], stdev: sd, cv_percent: sd / mean * 100 };
+  };
+  const make = (id, center, i) => {
+    const t = structuredClone(src.tests.find((x) => x.id === 'cpu.integer.single'));
+    t.samples = [0, 1, 2].map((k) => ({ value: center * (1 + 0.002 * k), seconds: 1 }));
+    t.stats = stats(t.samples.map((x) => x.value));
+    const r = { ...structuredClone(src), id, label: `synthetic ${id}`, started: src.started + 1000 + i, finished: src.finished + 1000 + i, tests: [t], storage: null, outcome: 'completed' };
+    writeFileSync(join(data, 'results', `${id}.json`), JSON.stringify(r));
+  };
+  [100, 130, 85].forEach((c, i) => make(`synth-a-${i}`, c, i));
+  [125, 90, 140].forEach((c, i) => make(`synth-b-${i}`, c, i + 3));
+  await page.reload();
+  await nav('History');
+  await page.waitForFunction(() => document.querySelectorAll('.ob-history tbody tr').length === 8);
+  await page.keyboard.press('Alt+4');
+  const verdict = () => page.locator('.ob-compare tr[data-id="cpu.integer.single"] .ou-badge').innerText();
+  await page.selectOption('select[aria-label="Base"]', 'synth-a-0');
+  await page.selectOption('select[aria-label="Compared run"]', 'synth-b-0');
+  await page.locator('.ob-compare tr[data-id="cpu.integer.single"]').waitFor();
+  assert(await verdict() === 'Better', `one run each: ${await verdict()}`);
+  assert(await page.locator('.ob-basis-msg').isVisible(), 'within-run note for single runs');
+  for (const id of ['synth-a-1', 'synth-a-2']) await page.selectOption('select[aria-label="Add a run to Base"]', id);
+  for (const id of ['synth-b-1', 'synth-b-2']) await page.selectOption('select[aria-label="Add a run to Compared run"]', id);
+  await page.waitForFunction(() => !document.querySelector('.ob-basis-msg'));
+  assert(await page.locator('.ob-sets .ob-chip').count() === 4, 'chips for the extra runs');
+  assert(await verdict() === 'Within noise', `three runs each: ${await verdict()}`);
+  const rowText = await page.locator('.ob-compare tr[data-id="cpu.integer.single"]').innerText();
+  assert(rowText.includes('(n 3)') && rowText.includes('…'), rowText);
+  await page.click('.ob-compare tr[data-id="cpu.integer.single"]');
+  const insp = await page.locator('.ob-inspector').innerText();
+  assert(insp.includes('Run means (spread between runs)') && insp.includes('(3 runs)') && insp.includes('IQR'), insp.slice(0, 600));
+  await shot('openbench-compare-light-1280.png');
+  await page.locator('.ob-chip[data-side="base"] button').first().click();
+  await page.locator('.ob-basis-msg').waitFor();
+  assert(await page.locator('.ob-sets .ob-chip').count() === 3, 'chip removed');
+  const fit = await page.locator('.ob-compare').evaluate((e) => ({ s: e.parentElement.scrollWidth, c: e.parentElement.clientWidth }));
+  assert(fit.s <= fit.c + 1, `compare table overflows: ${JSON.stringify(fit)}`);
+  const badge = await page.locator('.ob-compare tr[data-id="cpu.integer.single"] .ou-badge').evaluate((e) => { const b = e.getBoundingClientRect(); const c = e.closest('td').getBoundingClientRect(); return { w: b.width, r: b.right, cr: c.right, cw: c.width }; });
+  assert(badge.w > 40 && badge.r <= badge.cr + 1, `assessment not fully visible: ${JSON.stringify(badge)}`);
 });
 
 await check('system view and methodology', async () => {

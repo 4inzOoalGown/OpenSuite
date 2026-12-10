@@ -68,6 +68,14 @@ fn run_history_show_compare_export() {
         cmp.contains("cpu.integer.single") && cmp.contains("Missing"),
         "{cmp}"
     );
+    assert!(cmp.contains("rule 2: at least 3 samples per side"), "{cmp}");
+    let set: Value = serde_json::from_str(&ok(bin(&data)
+        .args(["compare", &format!("{ia},{ib}"), &ib, "--json"])
+        .output()
+        .unwrap()))
+    .unwrap();
+    assert_eq!(set["base"].as_array().unwrap().len(), 2);
+    assert_eq!(set["rows"][0]["basis"], "repetitions");
 
     let csv = d.path().join("r.csv");
     ok(bin(&data)

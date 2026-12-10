@@ -510,3 +510,96 @@ fn check_folder_reports_target_and_io_mode() {
     .unwrap_err();
     assert!(e.contains("never opens raw devices"), "{e}");
 }
+
+#[test]
+fn run_sets_use_the_spread_between_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = Env {
+        data: dir.path().join("data"),
+        temp: no_sensor(),
+    };
+    let c = AtomicBool::new(false);
+    let call = |cmd: &str, a: Value| service::dispatch(&env, cmd, &a, &c, &mut |_| {});
+    let mut cfg = tiny(None, &[TestId::IntegerSingle]);
+    cfg.repetitions = 3;
+    let r: RunResult =
+        serde_json::from_value(call("run", json!({ "config": cfg })).unwrap()).unwrap();
+    let make = |id: &str, center: f64| {
+        let mut x = r.clone();
+        x.id = id.into();
+        let t = &mut x.tests[0];
+        for (i, s) in t.samples.iter_mut().enumerate() {
+            s.value = center * (1.0 + 0.002 * i as f64);
+        }
+        let v: Vec<f64> = t.samples.iter().map(|s| s.value).collect();
+        t.stats = openbench_core::stats::summarize(&v);
+        history::save(&env.data, &x).unwrap();
+        x
+    };
+    let base: Vec<RunResult> = [100.0, 130.0, 85.0]
+        .iter()
+        .enumerate()
+        .map(|(i, v)| make(&format!("base-{i}"), *v))
+        .collect();
+    let other: Vec<RunResult> = [125.0, 90.0, 140.0]
+        .iter()
+        .enumerate()
+        .map(|(i, v)| make(&format!("other-{i}"), *v))
+        .collect();
+
+    let one = call("compare", json!({ "base": "base-0", "other": "other-0" })).unwrap();
+    let row = &one["rows"][0];
+    assert_eq!(row["basis"], "repetitions");
+    assert_eq!(row["verdict"], "better");
+    assert_eq!(row["base"]["n"], 3);
+
+    let sets = call(
+        "compare",
+        json!({ "base": ["base-0", "base-1", "base-2"], "other": ["other-0", "other-1", "other-2"] }),
+    )
+    .unwrap();
+    let row = &sets["rows"][0];
+    assert_eq!(row["basis"], "runs");
+    assert_eq!(
+        (row["base_runs"].as_u64(), row["other_runs"].as_u64()),
+        (Some(3), Some(3))
+    );
+    assert_eq!(row["verdict"], "noise");
+    let ci = row["ci_percent"].as_array().unwrap();
+    assert!(ci[0].as_f64().unwrap() < 0.0 && ci[1].as_f64().unwrap() > 0.0);
+    assert_eq!(sets["base"].as_array().unwrap().len(), 3);
+    assert_eq!(sets["rule"]["min_samples"], 3);
+
+    let two = call(
+        "compare",
+        json!({ "base": ["base-0", "base-1"], "other": ["other-0", "other-1"] }),
+    )
+    .unwrap();
+    assert_eq!(two["rows"][0]["basis"], "repetitions");
+    assert_eq!(two["rows"][0]["base"]["n"], 6);
+
+    let shifted: Vec<RunResult> = [150.0, 152.0, 149.0]
+        .iter()
+        .enumerate()
+        .map(|(i, v)| make(&format!("fast-{i}"), *v))
+        .collect();
+    let tight: Vec<RunResult> = [100.0, 101.0, 99.0]
+        .iter()
+        .enumerate()
+        .map(|(i, v)| make(&format!("slow-{i}"), *v))
+        .collect();
+    fn refs(v: &[RunResult]) -> Vec<&RunResult> {
+        v.iter().collect()
+    }
+    let clear = openbench_core::compare::compare_sets(&refs(&tight), &refs(&shifted));
+    assert_eq!(
+        clear.rows[0].verdict,
+        openbench_core::compare::Verdict::Better
+    );
+    let noisy = openbench_core::compare::compare_sets(&refs(&base), &refs(&other));
+    assert_eq!(
+        noisy.rows[0].verdict,
+        openbench_core::compare::Verdict::Noise
+    );
+    assert!(call("compare", json!({ "base": [], "other": "other-0" })).is_err());
+}

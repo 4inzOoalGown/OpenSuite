@@ -107,7 +107,7 @@ enum Cmd {
         #[arg(long, default_value = ",")]
         delimiter: String,
     },
-    /// Write a QR label (svg or png) for an article into a folder
+    /// Write a label (svg, png = QR code, code128_png = Code128-B barcode) for an article into a folder
     Label {
         number: String,
         #[arg(long)]
@@ -116,6 +116,9 @@ enum Cmd {
         format: String,
         #[arg(long, default_value = "62x29")]
         size: String,
+        /// Add a Code128-B barcode below the QR code (svg)
+        #[arg(long)]
+        code128: bool,
     },
     /// Copy the database into a new verified backup file in a folder
     Backup {
@@ -391,11 +394,13 @@ fn main() -> anyhow::Result<()> {
             dir,
             format,
             size,
+            code128,
         } => {
             let a = ctx.article(&number)?;
+            let code = if code128 { "qr_code128" } else { "qr" };
             let v = ctx.call(
                 "save_label",
-                json!({ "id": a.id, "dir": dir, "format": format, "size": size }),
+                json!({ "id": a.id, "dir": dir, "format": format, "size": size, "code": code }),
             )?;
             println!("{}", v["path"].as_str().unwrap_or(""));
         }

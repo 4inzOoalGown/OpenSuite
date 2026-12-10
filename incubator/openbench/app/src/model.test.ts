@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Defaults, Summary } from './api';
-import { ALL_TESTS, bucketPosition, DEFAULT_CUSTOM, effectiveConfig, filterRuns, fmtBytes, fmtDate, fmtDuration, fmtNum, fmtPct, niceMax, parts, percentile, rowMax, summarize, ticks } from './model';
+import { ALL_TESTS, bucketPosition, DEFAULT_CUSTOM, effectiveConfig, filterRuns, fmtBytes, fmtCi, fmtDate, fmtDuration, fmtNum, fmtPct, niceMax, parts, percentile, rowMax, summarize, ticks } from './model';
 
 describe('formatting', () => {
   it('formats numbers with locale grouping and adaptive digits', () => {
@@ -17,6 +17,9 @@ describe('formatting', () => {
     expect(fmtPct(3.14159, 'en-GB')).toBe('3.1 %');
     expect(fmtPct(-2.5, 'en-GB', true)).toBe('-2.5 %');
     expect(fmtPct(2.5, 'en-GB', true)).toBe('+2.5 %');
+    expect(fmtCi([-1.25, 8.5], 'en-GB')).toBe('-1.3 … +8.5 %');
+    expect(fmtCi([1234.5, 2000], 'de-CH')).toBe('+1’234.5 … +2’000.0 %');
+    expect(fmtCi(null, 'en-GB')).toBe('–');
     expect(fmtBytes(16 * 1024 ** 3, 'en-GB')).toBe('16.0 GiB');
     expect(fmtBytes(1536, 'de-CH')).toBe('1.5 KiB');
     expect(fmtDuration(32_700, 'en-GB')).toBe('32.7 s');

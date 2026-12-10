@@ -62,8 +62,8 @@ export function App() {
   const [histSel, setHistSel] = useState<string | null>(null);
   const [histRun, setHistRun] = useState<RunResult | null>(null);
   const [query, setQuery] = useState('');
-  const [base, setBase] = useState('');
-  const [other, setOther] = useState('');
+  const [base, setBase] = useState<string[]>([]);
+  const [other, setOther] = useState<string[]>([]);
   const [cmp, setCmp] = useState<Comparison | null>(null);
   const [cmpSel, setCmpSel] = useState<TestId | null>(null);
   const [sys, setSys] = useState<Inventory | null>(null);
@@ -121,11 +121,11 @@ export function App() {
   }, [histSel]);
 
   useEffect(() => {
-    if (!base || !other) { setCmp(null); return; }
+    if (!base.length || !other.length) { setCmp(null); return; }
     let live = true;
     api.compare(base, other).then((c) => { if (live) { setCmp(c); setCmpSel((s) => s ?? c.rows[0]?.id ?? null); } }, (e) => { if (live) { setCmp(null); fail(e); } });
     return () => { live = false; };
-  }, [base, other, fail]);
+  }, [base.join(','), other.join(','), fail]);
 
   const storageReady = !!folder.trim() && !folderErr;
   const effSelected = useMemo(() => selected.filter((x) => storageReady || categoryOf(x) !== 'storage'), [selected, storageReady]);
@@ -205,8 +205,8 @@ export function App() {
       try {
         await api.deleteRun(id);
         if (run?.id === id) setRun(null);
-        if (base === id) setBase('');
-        if (other === id) setOther('');
+        setBase((l) => l.filter((x) => x !== id));
+        setOther((l) => l.filter((x) => x !== id));
         setHistSel(null);
         await refreshHistory();
       } catch (e) { fail(e); }
@@ -222,14 +222,20 @@ export function App() {
     } catch (e) { fail(e); }
   };
 
-  const pickBase = (id: string) => { setBase(id); if (!other || other === id) setOther(history.find((h) => h.id !== id)?.id ?? ''); setView('compare'); };
-  const pickOther = (id: string) => { setOther(id); if (!base || base === id) setBase(history.find((h) => h.id !== id)?.id ?? ''); setView('compare'); };
+  const firstOther = (id: string) => { const h = history.find((x) => x.id !== id); return h ? [h.id] : []; };
+  const pickBase = (id: string) => { setBase([id]); if (!other.length || other.includes(id)) setOther(firstOther(id)); setView('compare'); };
+  const pickOther = (id: string) => { setOther([id]); if (!base.length || base.includes(id)) setBase(firstOther(id)); setView('compare'); };
+  const addTo = (side: 'base' | 'other', id: string) => {
+    (side === 'base' ? setBase : setOther)((l) => (l.includes(id) ? l : [...l, id]));
+    (side === 'base' ? setOther : setBase)((l) => l.filter((x) => x !== id));
+    setView('compare');
+  };
 
   const browse = async () => {
     try { const p = await api.pickFolder(); if (p) { setFolder(p); void checkFolder(p); void refreshSys(p); } } catch (e) { fail(e); }
   };
 
-  const exportIds = view === 'history' ? (histSel ? [histSel] : []) : view === 'compare' ? [base, other].filter(Boolean) : run ? [run.id] : [];
+  const exportIds = view === 'history' ? (histSel ? [histSel] : []) : view === 'compare' ? [...new Set([...base, ...other])] : run ? [run.id] : [];
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -308,7 +314,7 @@ export function App() {
               {view === 'results' && <ResultsView t={t} locale={locale} run={run} sel={selTest} setSel={(id) => { setSelTest(id); setInspTab('test'); }} />}
               {view === 'history' && <HistoryView t={t} locale={locale} runs={runs} sel={histSel} setSel={setHistSel} open={(id) => void openRun(id)} query={query} setQuery={setQuery}
                 menu={(e, id) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, id }); }} remove={remove} setBase={pickBase} setOther={pickOther} />}
-              {view === 'compare' && <CompareView t={t} locale={locale} runs={history} base={base} other={other} setBase={setBase} setOther={setOther} cmp={cmp} sel={cmpSel} setSel={setCmpSel} />}
+              {view === 'compare' && <CompareView t={t} locale={locale} runs={history} base={base} other={other} setBase={setBase} setOther={setOther} addTo={addTo} cmp={cmp} sel={cmpSel} setSel={setCmpSel} />}
               {view === 'system' && <SystemView t={t} locale={locale} sys={sys} refresh={() => void refreshSys(folder || undefined)} loading={sysLoading} />}
               {view === 'method' && <MethodologyView t={t} text={method} />}
             </>
@@ -367,8 +373,8 @@ export function App() {
         <span className={`ob-sb-item ob-state${running ? ' ob-busy' : ''}`}>{running ? t('state.running') : t('state.ready')}</span>
       </footer>
       {menu && (
-        <div className="ou-menu ob-ctx" role="menu" style={{ left: Math.min(menu.x, window.innerWidth - 220), top: Math.min(menu.y, window.innerHeight - 220) }} onClick={(e) => e.stopPropagation()}>
-          {([['open', () => void openRun(menu.id)], ['useAsBase', () => pickBase(menu.id)], ['compareWith', () => pickOther(menu.id)], ['exportJson', () => void doExport([menu.id], 'json')], ['exportCsv', () => void doExport([menu.id], 'csv')], ['delete', () => remove(menu.id)]] as [Key, () => void][]).map(([k, f]) => (
+        <div className="ou-menu ob-ctx" role="menu" style={{ left: Math.min(menu.x, window.innerWidth - 220), top: Math.min(menu.y, window.innerHeight - 280) }} onClick={(e) => e.stopPropagation()}>
+          {([['open', () => void openRun(menu.id)], ['useAsBase', () => pickBase(menu.id)], ['compareWith', () => pickOther(menu.id)], ['addToBase', () => addTo('base', menu.id)], ['addToOther', () => addTo('other', menu.id)], ['exportJson', () => void doExport([menu.id], 'json')], ['exportCsv', () => void doExport([menu.id], 'csv')], ['delete', () => remove(menu.id)]] as [Key, () => void][]).map(([k, f]) => (
             <button key={k} role="menuitem" onClick={() => { setMenu(null); f(); }}>{t(k)}</button>
           ))}
         </div>

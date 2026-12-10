@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Category, Comparison, Defaults, FolderInfo, Inventory, Progress, ProfileName, RunResult, Summary, TestId, TestResult } from './api';
+import type { Category, Comparison, CompareRow, Defaults, FolderInfo, Inventory, Progress, ProfileName, RunResult, Summary, TestId, TestResult } from './api';
 import { BarChart, LatencyChart, type BarRow } from './charts';
 import type { Key } from './i18n';
 import { fullName, modeName, testName, trError, unitLabel, workText, type Tr } from './labels';
-import { ALL_TESTS, CATEGORIES, categoryOf, type CustomSettings, fmtBytes, fmtDate, fmtDuration, fmtInt, fmtNum, fmtPct, fmtTemp, parts } from './model';
+import { ALL_TESTS, CATEGORIES, categoryOf, type CustomSettings, fmtBytes, fmtDate, fmtCi, fmtDuration, fmtInt, fmtNum, fmtPct, fmtTemp, parts } from './model';
 import { Icon } from './ui';
 
 export interface L { t: Tr; locale: string }
@@ -387,43 +387,75 @@ export function HistoryView({ t, locale, runs, sel, setSel, open, menu, query, s
   );
 }
 
-export function CompareView({ t, locale, runs, base, other, setBase, setOther, cmp, sel, setSel }: L & {
-  runs: Summary[]; base: string; other: string; setBase: (s: string) => void; setOther: (s: string) => void; cmp: Comparison | null; sel: TestId | null; setSel: (id: TestId) => void;
+function RunSet({ t, label, ids, runs, name, set, add }: Pick<L, 't'> & {
+  label: string; ids: string[]; runs: Summary[]; name: (id: string) => string; set: (ids: string[]) => void; add: (id: string) => void;
+}) {
+  const rest = runs.filter((r) => !ids.includes(r.id));
+  return (
+    <div className="ob-field ob-set">
+      <span>{label}</span>
+      <select className="ou-select" aria-label={label} value={ids[0] ?? ''} onChange={(e) => set(e.target.value ? [e.target.value, ...ids.slice(1).filter((x) => x !== e.target.value)] : ids.slice(1))}>
+        <option value="">{t('chooseRun')}</option>
+        {runs.map((r) => <option key={r.id} value={r.id}>{name(r.id)}</option>)}
+      </select>
+      <select className="ou-select ob-add" aria-label={t('addRunTo', { side: label })} title={t('addRunTo', { side: label })} value="" disabled={!ids.length || !rest.length} onChange={(e) => e.target.value && add(e.target.value)}>
+        <option value="">+</option>
+        {rest.map((r) => <option key={r.id} value={r.id}>{name(r.id)}</option>)}
+      </select>
+    </div>
+  );
+}
+
+export function CompareView({ t, locale, runs, base, other, setBase, setOther, addTo, cmp, sel, setSel }: L & {
+  runs: Summary[]; base: string[]; other: string[]; setBase: (ids: string[]) => void; setOther: (ids: string[]) => void; addTo: (side: 'base' | 'other', id: string) => void;
+  cmp: Comparison | null; sel: TestId | null; setSel: (id: TestId) => void;
 }) {
   const name = (id: string) => { const r = runs.find((x) => x.id === id); return r ? `${fmtDate(r.started, locale)}${r.label ? ` · ${r.label}` : ''}` : id; };
   const rows: BarRow[] = useMemo(() => (cmp?.rows ?? []).map((r) => ({ key: r.id, label: fullName(t, r.id), unit: unitLabel(t, r.unit), stats: r.other, base: r.base })), [cmp, t]);
-  const opts = runs.map((r) => <option key={r.id} value={r.id}>{name(r.id)}</option>);
+  const setName = (ids: string[]) => (ids.length > 1 ? t('runsCount', { n: ids.length }) : name(ids[0] ?? ''));
+  const extras = (ids: string[], side: 'base' | 'other', set: (ids: string[]) => void) => ids.slice(1).map((id) => (
+    <span key={id} className="ou-badge ob-chip" data-side={side}>{name(id)}<button className="ob-chip-x" aria-label={t('removeRun', { run: name(id) })} title={t('removeRun', { run: name(id) })} onClick={() => set(ids.filter((x) => x !== id))}><Icon name="x" /></button></span>
+  ));
+  const byReps = cmp?.rows.some((r) => r.basis === 'repetitions');
   return (
     <>
       <div className="ob-head">
-        <label className="ob-field"><span>{t('base')}</span><select className="ou-select" aria-label={t('base')} value={base} onChange={(e) => setBase(e.target.value)}><option value="">{t('chooseRun')}</option>{opts}</select></label>
-        <button className="ou-icon-btn" aria-label={t('swap')} title={t('swap')} disabled={!base || !other} onClick={() => { setBase(other); setOther(base); }}><Icon name="refresh" /></button>
-        <label className="ob-field"><span>{t('other')}</span><select className="ou-select" aria-label={t('other')} value={other} onChange={(e) => setOther(e.target.value)}><option value="">{t('chooseRun')}</option>{opts}</select></label>
+        <RunSet t={t} label={t('base')} ids={base} runs={runs} name={name} set={setBase} add={(id) => addTo('base', id)} />
+        <button className="ou-icon-btn" aria-label={t('swap')} title={t('swap')} disabled={!base.length || !other.length} onClick={() => { setBase(other); setOther(base); }}><Icon name="refresh" /></button>
+        <RunSet t={t} label={t('other')} ids={other} runs={runs} name={name} set={setOther} add={(id) => addTo('other', id)} />
       </div>
+      {(base.length > 1 || other.length > 1) && (
+        <div className="ob-sets">
+          <div><span className="ob-sets-label">{t('base')}: {t('runsCount', { n: base.length })}</span>{extras(base, 'base', setBase)}</div>
+          <div><span className="ob-sets-label">{t('other')}: {t('runsCount', { n: other.length })}</span>{extras(other, 'other', setOther)}</div>
+        </div>
+      )}
       {cmp?.warnings.map((w) => (
-        <div key={w.code} className="ou-inline-msg ou-warn ob-msg"><Icon name="alert" /><span>{t(`warn.${w.code}` as Key)}: {w.code === 'outcome' ? `${t(`outcome.${w.base}` as Key)} → ${t(`outcome.${w.other}` as Key)}` : `${w.base || '–'} → ${w.other || '–'}`}</span></div>
+        <div key={w.code} className="ou-inline-msg ou-warn ob-msg"><Icon name="alert" /><span>{t(`warn.${w.code}` as Key)}: {w.code === 'outcome' ? `${w.base.split(', ').map((x) => t(`outcome.${x}` as Key)).join(', ')} → ${w.other.split(', ').map((x) => t(`outcome.${x}` as Key)).join(', ')}` : `${w.base || '–'} → ${w.other || '–'}`}</span></div>
       ))}
+      {cmp && byReps && <div className="ou-inline-msg ob-msg ob-basis-msg"><Icon name="alert" /><span>{t('basisRepsNote', { n: cmp.rule.min_samples })}</span></div>}
       <div className="ou-panel-body ob-tablewrap" tabIndex={0} aria-label={t('comparison')} onKeyDown={(e) => moveSel((cmp?.rows ?? []).map((r) => r.id), sel, e, setSel)}>
         {!cmp ? <div className="ou-empty"><Icon name="filter" /><b>{t('compareEmpty')}</b><span>{t('compareHint')}</span></div> : (
           <>
             <table className="ou-table ob-compare">
-              <colgroup><col className="ob-c-name2" /><col className="ob-c-unit" /><col className="ob-c-num2" /><col className="ob-c-num2" /><col className="ob-c-num" /><col className="ob-c-verdict" /></colgroup>
-              <thead><tr><th>{t('colTest')}</th><th>{t('colUnit')}</th><th className="ou-num">{t('base')}</th><th className="ou-num">{t('other')}</th><th className="ou-num">Δ</th><th>{t('verdict')}</th></tr></thead>
+              <colgroup><col className="ob-c-name2" /><col className="ob-c-unit" /><col className="ob-c-num2" /><col className="ob-c-num2" /><col className="ob-c-num" /><col className="ob-c-ci" /><col className="ob-c-verdict" /></colgroup>
+              <thead><tr><th>{t('colTest')}</th><th>{t('colUnit')}</th><th className="ou-num">{t('base')}</th><th className="ou-num">{t('other')}</th><th className="ou-num">Δ</th><th className="ou-num" title={t('ciLong')}>{t('ciShort')}</th><th>{t('verdict')}</th></tr></thead>
               <tbody>
                 {cmp.rows.map((r) => (
                   <tr key={r.id} data-id={r.id} aria-selected={sel === r.id} onClick={() => setSel(r.id)}>
                     <td>{fullName(t, r.id)}</td>
                     <td>{unitLabel(t, r.unit)}</td>
-                    <td className="ou-num">{r.base ? `${fmtNum(r.base.mean, locale)} ± ${fmtPct(r.base.cv_percent, locale)}` : '–'}</td>
-                    <td className="ou-num">{r.other ? `${fmtNum(r.other.mean, locale)} ± ${fmtPct(r.other.cv_percent, locale)}` : '–'}</td>
+                    <td className="ou-num">{r.base ? `${fmtNum(r.base.mean, locale)} (n ${r.base.n})` : '–'}</td>
+                    <td className="ou-num">{r.other ? `${fmtNum(r.other.mean, locale)} (n ${r.other.n})` : '–'}</td>
                     <td className="ou-num">{fmtPct(r.delta_percent, locale, true)}</td>
-                    <td><span className={`ou-badge ${r.verdict === 'better' ? 'ou-ok' : r.verdict === 'worse' ? 'ou-error' : ''}`}>{t(`verdict.${r.verdict}` as Key)}</span></td>
+                    <td className="ou-num">{fmtCi(r.ci_percent, locale)}</td>
+                    <td><span className={`ou-badge ${r.verdict === 'better' ? 'ou-ok' : r.verdict === 'worse' ? 'ou-error' : r.verdict === 'insufficient' ? 'ou-warn' : ''}`}>{t(`verdict.${r.verdict}` as Key)}</span></td>
                   </tr>
                 ))}
               </tbody>
             </table>
             <div className="ob-chart-head"><b>{t('compareChart')}</b><span>{t('chartHint')}</span></div>
-            <BarChart rows={rows} locale={locale} selected={sel} onSelect={(k) => setSel(k as TestId)} legend={{ base: `${t('base')}: ${name(base)}`, other: `${t('other')}: ${name(other)}` }} />
+            <BarChart rows={rows} locale={locale} selected={sel} onSelect={(k) => setSel(k as TestId)} legend={{ base: `${t('base')}: ${setName(base)}`, other: `${t('other')}: ${setName(other)}` }} />
           </>
         )}
       </div>
@@ -433,17 +465,22 @@ export function CompareView({ t, locale, runs, base, other, setBase, setOther, c
 
 export function CompareInspector({ t, locale, cmp, sel }: L & { cmp: Comparison | null; sel: TestId | null }) {
   const r = cmp?.rows.find((x) => x.id === sel);
+  const rule = cmp?.rule;
+  const side = (st: CompareRow['base'], q: CompareRow['base_iqr'], runsN: number) => st
+    ? `${fmtNum(st.mean, locale)} · ${t('median')} ${fmtNum(st.median, locale)} · IQR ${q ? `${fmtNum(q[0], locale)} – ${fmtNum(q[1], locale)}` : '–'} · n ${st.n}${runsN > 1 ? ` (${t('runsCount', { n: runsN })})` : ''}`
+    : '–';
   return (
     <div className="ob-insp">
-      <p className="ob-hint">{t('noiseRule')}</p>
+      <p className="ob-hint">{t('noiseRule', { n: rule?.min_samples ?? 3, c: rule?.confidence_percent ?? 95, e: rule?.min_effect_percent ?? 3 })}</p>
       {r && (
         <>
           <h3>{fullName(t, r.id)}</h3>
           <div className="ou-props ob-props">
-            <span className="ou-key">{t('base')}</span><span className="ou-val">{r.base ? `${fmtNum(r.base.mean, locale)} (${fmtNum(r.base.min, locale)} – ${fmtNum(r.base.max, locale)}, n ${r.base.n})` : '–'}</span>
-            <span className="ou-key">{t('other')}</span><span className="ou-val">{r.other ? `${fmtNum(r.other.mean, locale)} (${fmtNum(r.other.min, locale)} – ${fmtNum(r.other.max, locale)}, n ${r.other.n})` : '–'}</span>
+            <span className="ou-key">{t('base')}</span><span className="ou-val">{side(r.base, r.base_iqr, r.base_runs)}</span>
+            <span className="ou-key">{t('other')}</span><span className="ou-val">{side(r.other, r.other_iqr, r.other_runs)}</span>
+            <span className="ou-key">{t('basis')}</span><span className="ou-val">{r.basis ? t(`basis.${r.basis}` as Key) : '–'}</span>
             <span className="ou-key">Δ</span><span className="ou-val">{fmtPct(r.delta_percent, locale, true)}</span>
-            <span className="ou-key">{t('threshold')}</span><span className="ou-val">{fmtPct(r.threshold_percent, locale)}</span>
+            <span className="ou-key">{t('ciLong')}</span><span className="ou-val">{fmtCi(r.ci_percent, locale)}</span>
             <span className="ou-key">{t('better')}</span><span className="ou-val">{r.higher_is_better ? t('higherBetter') : t('lowerBetter')}</span>
             <span className="ou-key">{t('verdict')}</span><span className="ou-val">{t(`verdict.${r.verdict}` as Key)}</span>
           </div>

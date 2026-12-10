@@ -1,6 +1,6 @@
 # OpenBench methodology, version 1.0
 
-Every result stores the methodology version it was measured with (`methodology_version`). Any change to a workload, its work size, its seed, the timing rules or the statistics below requires a new version number. Results with different versions are not comparable; the comparison view says so.
+Every result stores the methodology version it was measured with (`methodology_version`). Any change to a workload, its work size, its seed, the timing rules or the statistics below requires a new version number. The comparison rule only evaluates stored results and has its own version (see Comparisons). Results with different versions are not comparable; the comparison view says so.
 
 ## General rules
 
@@ -59,9 +59,22 @@ The random offsets come from a seed that depends on the repetition number, so a 
 
 If a CPU temperature sensor is readable, it is read at the start and every 500 ms during the run. Above the limit (default 90 °C, configurable 40 to 110 °C) the run stops at the next check point (between rounds of a workload, at most a fraction of a second) and the result is marked "thermal stop". If no sensor is readable, the temperature is reported as unavailable with the reason, and no safeguard is active. Durations are bounded in any case: fixed work for CPU and memory tests, at most 60 s per random storage repetition, at most 300 s per sequential storage repetition, at most 20 repetitions.
 
-## Comparisons
+## Comparisons (comparison rule 2)
 
-Two runs are compared test by test: Δ = (other − base) / base × 100 %. A difference is reported as better or worse only if |Δ| is larger than the noise threshold max(3 %, 2 × the larger CV of the two runs); otherwise it is "within noise". The comparison lists differences in methodology version, CPU, thread count, build profile, OS, memory buffer, storage I/O mode and storage settings, and non-completed outcomes.
+The comparison rule is applied when two results are compared; it does not change any measured or stored value, so it has its own version (`rule.version` in every comparison, currently **2**) instead of changing the methodology version. Rule 1 (until OpenBench 0.1.0) reported a difference when |Δ| > max(3 %, 2 × the larger CV of the two runs). It only saw the variation inside each run and called differences of 27–37 % "better" between unchanged runs on a shared VM.
+
+A comparison has a **base set** and a **compared set** of one or more saved runs each. Per test:
+
+1. **Samples.** If both sets contain the test in at least 3 runs, the samples are the run means, one per run, so the spread *between* runs is measured (basis "runs"). Otherwise the samples are all repetitions of the runs in the set (basis "repetitions"); then only the spread *within* runs is measured, and the comparison says so.
+2. **Enough samples.** Each side needs at least 3 samples. With fewer, the verdict is "too few samples" and no interval is computed (Δ is still shown).
+3. **Numbers per side.** n, mean, median, interquartile range (IQR, 25th to 75th percentile with linear interpolation), min, max, sample standard deviation.
+4. **Δ** = (mean of compared − mean of base) / mean of base × 100 %.
+5. **95 % confidence interval of Δ** (Welch): (x̄₂ − x̄₁) ± t · √(s₁²/n₁ + s₂²/n₂), divided by x̄₁, with t the two-sided 97.5 % quantile of Student's t for the Welch–Satterthwaite degrees of freedom, rounded down (conservative; table for 1–30, interpolated in 1/df up to 120, 1.96 beyond). The uncertainty of the base mean in the denominator is not included.
+6. **Verdict.** "Better" or "worse" only if **both** hold: the whole confidence interval lies beyond ±3 % (lower bound > +3 % or upper bound < −3 %), **and** the IQRs of the two sides do not overlap in the same direction. The direction is mapped to better or worse by whether higher values are better for the test. Everything else is "within noise". A test that is missing or has no valid result on one side is "not in both runs".
+
+With n = 3 per side the t quantile is large (4.30 for 2 degrees of freedom), so only clear, consistent differences pass. The comparison also lists differences in methodology version, CPU, thread count, build profile, OS, work size, memory buffer, storage I/O mode and storage settings across all runs of both sets, and runs that did not complete.
+
+**Recommendation.** On shared, virtual or busy machines, compare sets of at least 3 runs per side. A comparison of single runs can still call a difference "better" when whole runs differ for reasons that do not show inside a run (other load, frequency, cache state).
 
 ## What the numbers do not mean
 

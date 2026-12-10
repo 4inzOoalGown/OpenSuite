@@ -137,6 +137,14 @@ fn run_history_compare_export_and_delete() {
             .count(),
         2
     );
+    let set = call(w, "compare", json!({ "base": [ia, ib], "other": [ib] })).unwrap();
+    assert_eq!(set["base"].as_array().unwrap().len(), 2);
+    assert_eq!(set["rule"]["min_samples"], 3);
+    assert!(set["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r["basis"] == "repetitions"));
     let e = call(w, "export", json!({ "ids": [ia], "format": "csv" })).unwrap();
     assert_eq!(e["content"].as_str().unwrap().lines().count(), 5);
     let out = a.dir.path().join("out.json");

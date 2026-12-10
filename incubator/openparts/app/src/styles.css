@@ -70,6 +70,9 @@ body { background: var(--ou-bg); }
 .op-label-svg { width: 100%; max-width: 420px; height: auto; border: 1px solid var(--ou-line-strong); background: #fff; }
 .op-label-png { width: 112px; height: 112px; image-rendering: pixelated; border: 1px solid var(--ou-line); background: #fff; }
 .op-label-note { margin: 0 !important; }
+.op-label-warn { margin: 0 !important; color: var(--ou-warn); }
+.op-label-save { flex-wrap: wrap; }
+.op-label-save .ou-input { flex: 1 1 120px; min-width: 120px; width: 120px; }
 .ou-badge.op-k-receipt { background: var(--ou-ok-soft); color: var(--ou-ok); }
 .ou-badge.op-k-issue { background: var(--ou-info-soft); color: var(--ou-info); }
 .ou-badge.op-k-adjustment { background: var(--ou-warn-soft); color: var(--ou-warn); }

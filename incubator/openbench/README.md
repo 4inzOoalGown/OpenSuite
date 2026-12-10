@@ -29,7 +29,7 @@ The full rules are in [`METHODOLOGY.md`](METHODOLOGY.md); `openbench tests` prin
   | Custom | 1 to 20 | 16 to 4096 MiB | 16 MiB to 32 GiB | 0.1 to 60 s |
 
   Custom can also set threads, warm-up, temperature limit, direct I/O and the test selection. The fixed work of the CPU tests is the same in all profiles.
-- **Comparisons.** Two runs are compared test by test. A difference counts only if it exceeds max(3 %, 2 × the larger CV of the two); otherwise it is "within noise". Warnings appear when methodology, CPU, threads, build type, OS, work, memory size, I/O mode, storage settings or outcome differ.
+- **Comparisons (rule 2).** A base set and a compared set of one or more runs each are compared test by test. Each side needs at least 3 samples, otherwise the verdict is "too few samples". With 3 or more runs per side the samples are the run means (spread *between* runs); otherwise they are the repetitions (spread *within* runs only, and the app and CLI say so). A difference is "better" or "worse" only if the 95 % confidence interval of Δ (Welch t interval of the difference of means, relative to the base mean) lies entirely beyond ±3 % **and** the interquartile ranges of the two sides do not overlap; otherwise it is "within noise". The app shows the rule, n, mean, median, IQR, Δ and the interval per test; the CLI prints the rule and the interval. Full rule in [`METHODOLOGY.md`](METHODOLOGY.md#comparisons-comparison-rule-2). Warnings appear when methodology, CPU, threads, build type, OS, work, memory size, I/O mode, storage settings or outcome differ between any of the runs.
 
 ## Storage safety
 
@@ -56,7 +56,7 @@ openbench tests
 openbench run [--profile quick|standard] [--tests cpu,memory,storage | ids] [--reps N] [--threads N]
               [--memory-mib N] [--folder DIR] [--file-mib N] [--duration S] [--no-direct] [--no-warmup]
               [--temp-limit C] [--label TEXT] [--json]
-openbench history | show ID | compare BASE OTHER | export --format csv|json --out FILE [IDS…] [--force] | delete ID
+openbench history | show ID | compare BASE[,BASE…] OTHER[,OTHER…] | export --format csv|json --out FILE [IDS…] [--force] | delete ID
 ```
 
 Storage tests run only with `--folder`. Any option besides `--profile` makes the run "Custom".
@@ -135,25 +135,25 @@ Means of the three runs (runs 2 and 3 completed in 58.3 s and 53.9 s; every run 
 
 Random 4 KiB latency p99 was 141–267 µs for reads and 167–369 µs for writes across the three runs; p50 stayed at 69–75 µs.
 
-What this shows: single-thread CPU tests with little memory traffic (integer, compression, decompression, SHA-256) were within about 4 % between runs. Multi-core tests, memory bandwidth and storage moved by 10–31 % between runs on this shared VM, often more than their within-run CV suggests. `openbench compare` run 1 → run 3 marked `cpu.sha256.multi` (+27 %), `cpu.blake3.multi` (+37 %), `memory.read`, `memory.write` and `storage.rand_read` as "better" although nothing changed except the load from other processes: the noise rule only sees the variation inside each run. On a shared or busy machine, repeat whole runs and compare their spread before drawing conclusions.
+What this shows: single-thread CPU tests with little memory traffic (integer, compression, decompression, SHA-256) were within about 4 % between runs. Multi-core tests, memory bandwidth and storage moved by 10–31 % between runs on this shared VM, often more than their within-run CV suggests. With the comparison rule of that version (rule 1: max(3 %, 2 × CV)), `openbench compare` run 1 → run 3 marked `cpu.sha256.multi` (+27 %), `cpu.blake3.multi` (+37 %), `memory.read`, `memory.write` and `storage.rand_read` as "better" although nothing changed except the load from other processes: that rule only saw the variation inside each run. Rule 2 (above) replaces it: compare sets of at least 3 runs per side so the spread between runs is measured. Rule 2 has been tested with synthetic sample sets only (see Verification); these three VM runs were not repeated with it, and no hardware numbers have been measured for it.
 
 The browser and native screenshots and the e2e runs use the **debug** build with small custom settings; their numbers are not measurements and the app says so ("Measured with a debug build of OpenBench").
 
 ## Verification
 
-All on the VM above, 2026-12-09, Node 22.23.5, Playwright 1.63.0, WebKitGTK through `tauri-driver`.
+All on the VM above, 2026-12-09, Node 22.23.5, Playwright 1.63.0, WebKitGTK through `tauri-driver`. Re-run on 2026-12-10 after comparison rule 2 (same VM type, debug builds with `CARGO_TARGET_DIR=/home/user/cargo-target-new`): the counts below are from that re-run; the Windows type check was not repeated (the change has no platform-specific code).
 
 | Kind | Command | Result |
 |---|---|---|
-| Rust unit tests (statistics, PRNG test vector, workload determinism and checksums, memory plans and pointer chain, storage device refusal, temp file removal on drop, sensor selection) | `cargo test --locked --workspace` | core unit 23 passed |
-| Rust integration (short runs of all 20 tests through the service, CPU repeatability, cancel during prepare and measure of storage tests deletes the file, injected I/O error deletes the file, cached-mode labelling, direct I/O on Linux, thermal stop with a fixed and a rising simulated sensor, invalid configs, history/compare/export, folder check) | same | core integration 11 passed |
-| CLI (run, history, show, compare, export; storage run leaves no file; device refused; thermal limit; `ipc` cancel through stdin) | same | 4 passed |
-| Tauri commands on the **mock runtime** (not a GUI test): run, history, compare, export, delete, device refusal, stale cancel, thermal stop | same | 4 passed |
+| Rust unit tests (statistics, comparison rule 2 with synthetic sample sets: clear improvement, clear regression, noisy overlap, overlapping IQR, too few samples, no spread, t quantiles; PRNG test vector, workload determinism and checksums, memory plans and pointer chain, storage device refusal, temp file removal on drop, sensor selection) | `cargo test --locked --workspace` | core unit 28 passed |
+| Rust integration (short runs of all 20 tests through the service, CPU repeatability, cancel during prepare and measure of storage tests deletes the file, injected I/O error deletes the file, cached-mode labelling, direct I/O on Linux, thermal stop with a fixed and a rising simulated sensor, invalid configs, history/compare/export, run sets with synthetic runs: one run each says "better", three runs each with the same values says "within noise", folder check) | same | core integration 12 passed |
+| CLI (run, history, show, compare incl. rule line and a comma-separated run set, export; storage run leaves no file; device refused; thermal limit; `ipc` cancel through stdin) | same | 4 passed |
+| Tauri commands on the **mock runtime** (not a GUI test): run, history, compare (single runs and a run set), export, delete, device refusal, stale cancel, thermal stop | same | 4 passed |
 | Lint and format | `cargo clippy --locked --workspace --all-targets -- -D warnings`, `cargo fmt --all --check` | clean |
-| Windows type check | `cargo check --locked --target x86_64-pc-windows-msvc -p openbench-core -p openbench-cli --features blake3/pure`, clippy for the core on that target | passed (type check only; `blake3/pure` because the BLAKE3 assembly needs `ml64.exe`, which this Linux host lacks) |
-| Frontend | `npm run typecheck`, `npm test`, `npm run build` | passed; vitest 13 passed (formatting incl. de-CH, statistics, chart scales, histogram positions, config, estimates, filters, CSV; dictionary completeness) |
-| Browser e2e (Chromium through the dev-only CLI bridge) | `node e2e/ui.e2e.mjs` | 19 passed, 0 failed: device folder refused, folder info, custom settings, a 9-test run with live progress and file deleted, inspector with latency distribution, label edit, JSON and CSV download, cancel during a 20 s random read with the file deleted, thermal stop (simulated 97 °C), history search and context menu, compare, delete, system and methodology views, German + dark + de-CH formats, no overflow at 1280×720, 1920×1080, 2560×1440, 3440×1440, 3840×2160, no console errors |
-| **Native GUI** (Tauri app, WebKitGTK, Xvfb) | `npx tauri build --debug --no-bundle`, then `NATIVE_APP=…/debug/openbench-app xvfb-run -a -s "-screen 0 1280x800x24" node e2e/native.e2e.mjs` | 5 passed, 0 failed: Tauri IPC and inventory, device refusal, 5-test run with `O_DIRECT` and file deleted, cancel with file deleted, history and comparison |
+| Windows type check (2026-12-09 only) | `cargo check --locked --target x86_64-pc-windows-msvc -p openbench-core -p openbench-cli --features blake3/pure`, clippy for the core on that target | passed (type check only; `blake3/pure` because the BLAKE3 assembly needs `ml64.exe`, which this Linux host lacks) |
+| Frontend | `npm run typecheck`, `npm test`, `npm run build` | passed; vitest 13 passed (formatting incl. de-CH and the confidence interval, statistics, chart scales, histogram positions, config, estimates, filters, CSV; dictionary completeness) |
+| Browser e2e (Chromium through the dev-only CLI bridge) | `node e2e/ui.e2e.mjs` | 20 passed, 0 failed: device folder refused, folder info, custom settings, a 9-test run with live progress and file deleted, inspector with latency distribution, label edit, JSON and CSV download, cancel during a 20 s random read with the file deleted, thermal stop (simulated 97 °C), history search and context menu, compare (2 repetitions give "too few samples", rule text in the inspector), delete, run sets with six synthetic results (one run each: "better"; three runs each: "within noise", run-mean basis, chips, removal brings back the within-run note, assessment column fully visible), system and methodology views, German + dark + de-CH formats, no overflow at 1280×720, 1920×1080, 2560×1440, 3440×1440, 3840×2160, no console errors |
+| **Native GUI** (Tauri app, WebKitGTK, Xvfb) | `npx tauri build --debug --no-bundle`, then `NATIVE_APP=…/debug/openbench-app xvfb-run -a -s "-screen 0 1280x800x24" node e2e/native.e2e.mjs` | 5 passed, 0 failed: Tauri IPC and inventory, device refusal, 5-test run with `O_DIRECT` and file deleted, cancel with file deleted, history and comparison with the rule text |
 | CLI smoke | `cargo run --locked -q -p openbench-cli -- --help` | exit 0 |
 | Release quick profile | see above | 3 runs completed |
 
@@ -166,6 +166,8 @@ All on the VM above, 2026-12-09, Node 22.23.5, Playwright 1.63.0, WebKitGTK thro
 - The random storage tests use queue depth 1 and one thread; there is no queue-depth or multi-thread storage test.
 - Memory tests use one thread, so they do not show the full memory bandwidth of multi-channel systems.
 - The methodology text in the app is English in both languages.
+- Comparison rule 2 is verified with synthetic sample sets and synthetic runs only. Whether 3 runs per side are enough on a given machine depends on how much whole runs vary there; this has not been measured on physical hardware. A comparison of single runs still sees only the variation inside each run (the app and CLI show a note).
+- The 95 % interval treats the base mean as exact (no uncertainty in the denominator) and assumes roughly normal samples; with 3 samples per side the IQR is a coarse spread measure.
 - Native screenshots are 1280×800 only; the browser screenshots cover the other sizes.
 
 ## Layout
@@ -201,6 +203,7 @@ Browser screenshots (Chromium through the CLI bridge, debug build, small custom 
 
 Last verified run before this section was written: [48395454279](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48395454279) on commit 4ddb047, conclusion success.
 
+- (CI run before comparison rule 2; the local re-run after it: 48 Rust tests, 13 vitest, 20 browser e2e, 5 native GUI; CI not yet re-run.)
 - Linux (ubuntu-latest): 42 Rust tests, 13 vitest tests, 19 browser end-to-end tests, 5 native GUI tests (tauri-driver, Xvfb)
 - Windows (windows-latest runner): 41 Rust tests, 13 vitest tests, 5 native GUI tests (msedgedriver, WebView2); NSIS and MSI installers installed, started and uninstalled by the installer smoke test
 - Rust counts include Tauri mock-runtime tests; those are not GUI tests.

@@ -33,6 +33,12 @@ export function fmtPct(v: number | null | undefined, locale: string, signed = fa
   return `${s} %`;
 }
 
+export function fmtCi(ci: [number, number] | null | undefined, locale: string): string {
+  if (!ci || !ci.every(Number.isFinite)) return '–';
+  const f = (v: number) => fmt(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: 'exceptZero' }, v);
+  return `${f(ci[0])} … ${f(ci[1])} %`;
+}
+
 export function fmtBytes(b: number | null | undefined, locale: string): string {
   if (b == null || !Number.isFinite(b)) return '–';
   const u = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];

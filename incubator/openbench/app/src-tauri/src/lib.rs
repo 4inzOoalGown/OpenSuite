@@ -107,7 +107,7 @@ fn set_label(ctx: State<Ctx>, id: String, label: Option<String>) -> Result<Value
 }
 
 #[tauri::command]
-fn compare(ctx: State<Ctx>, base: String, other: String) -> Result<Value, String> {
+fn compare(ctx: State<Ctx>, base: Value, other: Value) -> Result<Value, String> {
     call(&ctx, "compare", json!({ "base": base, "other": other }))
 }
 

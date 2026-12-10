@@ -99,7 +99,7 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// Compare two saved runs (OTHER against BASE)
+    /// Compare saved runs (OTHER against BASE); each side may list several ids separated by commas
     Compare {
         base: String,
         other: String,
@@ -558,9 +558,24 @@ fn main() -> anyhow::Result<()> {
             }
         }
         Cmd::Compare { base, other, json } => {
-            let a = history::load(&data, &base).map_err(anyhow::Error::msg)?;
-            let b = history::load(&data, &other).map_err(anyhow::Error::msg)?;
-            let c = compare::compare(&a, &b);
+            let ids = |v: &str| -> Vec<String> {
+                v.split(',')
+                    .map(|x| x.trim().to_string())
+                    .filter(|x| !x.is_empty())
+                    .collect()
+            };
+            let load = |v: &str| -> anyhow::Result<Vec<RunResult>> {
+                let v = ids(v);
+                if v.is_empty() {
+                    bail!("choose at least one run per side");
+                }
+                v.iter()
+                    .map(|id| history::load(&data, id).map_err(anyhow::Error::msg))
+                    .collect()
+            };
+            let (a, b) = (load(&base)?, load(&other)?);
+            let c =
+                compare::compare_sets(&a.iter().collect::<Vec<_>>(), &b.iter().collect::<Vec<_>>());
             if json {
                 println!("{}", serde_json::to_string_pretty(&c)?);
             } else {
@@ -568,30 +583,48 @@ fn main() -> anyhow::Result<()> {
                     println!("note: {} differs: {} / {}", w.code, w.base, w.other);
                 }
                 println!(
-                    "{:<22} {:>8} {:>11} {:>11} {:>9} {:>8}  verdict",
-                    "test", "unit", "base", "other", "delta %", "noise %"
+                    "rule {}: at least {} samples per side; better/worse only if the {} % confidence interval (Welch) of the difference lies beyond ±{} % and the interquartile ranges do not overlap",
+                    c.rule.version, c.rule.min_samples, c.rule.confidence_percent, c.rule.min_effect_percent
+                );
+                println!(
+                    "{:<22} {:>8} {:>11} {:>11} {:>9} {:>19} {:>11} {:>7}  verdict",
+                    "test", "unit", "base", "other", "delta %", "95% CI %", "basis", "n"
                 );
                 for r in &c.rows {
+                    let m = |s: &Option<openbench_core::stats::Stats>| {
+                        s.as_ref()
+                            .map(|s| fmt(s.mean))
+                            .unwrap_or_else(|| "-".into())
+                    };
+                    let n = |s: &Option<openbench_core::stats::Stats>| {
+                        s.as_ref()
+                            .map(|s| s.n.to_string())
+                            .unwrap_or_else(|| "-".into())
+                    };
                     println!(
-                        "{:<22} {:>8} {:>11} {:>11} {:>9} {:>8}  {:?}",
+                        "{:<22} {:>8} {:>11} {:>11} {:>9} {:>19} {:>11} {:>7}  {:?}",
                         r.id.id(),
                         r.unit,
-                        r.base
-                            .as_ref()
-                            .map(|s| fmt(s.mean))
-                            .unwrap_or_else(|| "-".into()),
-                        r.other
-                            .as_ref()
-                            .map(|s| fmt(s.mean))
-                            .unwrap_or_else(|| "-".into()),
+                        m(&r.base),
+                        m(&r.other),
                         r.delta_percent
                             .map(|d| format!("{d:+.2}"))
                             .unwrap_or_else(|| "-".into()),
-                        r.threshold_percent
-                            .map(|d| format!("{d:.1}"))
+                        r.ci_percent
+                            .map(|[a, b]| format!("{a:+.1} … {b:+.1}"))
                             .unwrap_or_else(|| "-".into()),
+                        r.basis
+                            .map(|b| format!("{b:?}").to_lowercase())
+                            .unwrap_or_else(|| "-".into()),
+                        format!("{}/{}", n(&r.base), n(&r.other)),
                         r.verdict
                     );
+                }
+                if c.rows
+                    .iter()
+                    .any(|r| r.basis == Some(compare::Basis::Repetitions))
+                {
+                    println!("basis repetitions: between-run variation is not measured; give at least {} runs per side (comma-separated ids) for a run-level comparison", c.rule.min_samples);
                 }
             }
         }

@@ -232,7 +232,8 @@
         "CPU single- and multi-core (integer sort, f64 matrix multiply, DEFLATE, SHA-256, BLAKE3) with checksum validation, memory (sequential read/write/copy, latency by pointer chasing) and storage (sequential and random 4 KiB with p50/p95/p99, direct I/O with fallback)",
         "Quick/Standard/Custom profiles, repetitions with mean, median and CV, history, comparison of two runs with methodology warnings, export",
         "Thermal safeguard and bounded durations; storage tests only in a chosen folder with a size limit and cleanup",
-        "CLI and desktop app, EN/DE, light/dark"
+        "CLI and desktop app, EN/DE, light/dark",
+        "Comparison rule 2: at least 3 samples per side, Welch 95 % confidence interval of the difference; 'better'/'worse' only if the whole interval is beyond ±3 % and the IQRs do not overlap, else 'within noise' or 'too few samples'; sets of runs per side"
       ],
       "missing": [
         "GPU workloads (wgpu)",
@@ -242,10 +243,8 @@
         "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)"
       ],
       "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408570 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138.",
-      "tests": "Linux: rust 42, vitest 13, browser e2e 19, native GUI 5; Windows runner: rust 41, vitest 13, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408570 on bf8edd7 (success).",
-      "knownBugs": [
-        "Cross-run spread up to 31 % on the shared CI VM; the comparison noise rule is too permissive"
-      ],
+      "tests": "Session 5 Linux local: rust 48 (incl. 4 mock-runtime, not GUI tests), vitest 13, browser e2e 20 (3 consecutive runs after a test-timing fix), native GUI 5 (2 runs). Earlier CI: Linux: rust 42, vitest 13, browser e2e 19, native GUI 5; Windows runner: rust 41, vitest 13, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408570 on bf8edd7 (success).",
+      "knownBugs": [],
       "securityIssues": [],
       "nextMilestone": "Measure on physical Windows/Linux machines; tighten the comparison rule",
       "existingSeed": null,
@@ -253,7 +252,7 @@
         "status": "potential-conflict",
         "note": "OpenBench (chess engine testing framework)"
       },
-      "notes": null
+      "notes": "Session 5: comparison noise rule replaced (rule 2, METHODOLOGY.md); validated on synthetic samples only, not on real hardware. Fixed: Tauri compare command took String arguments. CI for the session-5 changes pending."
     },
     {
       "id": "A06",
@@ -2255,17 +2254,18 @@
         "Articles, locations, stock bookings in transactions; negative stock refused in code and by a CHECK constraint",
         "Receipts, issues, adjustments and transfers; journal of all movements with a check, low-stock list, per-article history, stock value in CHF/EUR",
         "CSV import with preview and per-row errors (all rows or none) and export, QR labels as SVG/PNG, keyboard-wedge scanning",
-        "Backup and verified restore, CLI and desktop app, EN/DE"
+        "Backup and verified restore, CLI and desktop app, EN/DE",
+        "Code128-B labels (own encoder, check value, quiet zones, module width warning below 0.19 mm, PNG export); non-ASCII article numbers get QR only with a reason"
       ],
       "missing": [
-        "Code128/EAN barcodes",
+        "EAN barcodes and Code128 code sets A/C",
         "Purchase orders",
         "Users and permissions",
-        "Tests with real scanners and label printers",
+        "Code128-B labels not verified with a real scanner or label printer",
         "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)"
       ],
       "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408531 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138.",
-      "tests": "Linux: rust 30, vitest 11, browser e2e 22, native GUI 5; Windows runner: rust 30, vitest 11, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408531 on bf8edd7 (success).",
+      "tests": "Session 5 Linux local: rust 38 (incl. 2 mock-runtime, not GUI tests), vitest 11, browser e2e 23 (2 runs), native GUI 6 (2 runs). Earlier CI: Linux: rust 30, vitest 11, browser e2e 22, native GUI 5; Windows runner: rust 30, vitest 11, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408531 on bf8edd7 (success).",
       "knownBugs": [],
       "securityIssues": [],
       "nextMilestone": "Code128 labels; test with a real scanner and printer",
@@ -2274,7 +2274,7 @@
         "status": "unchecked",
         "note": "No conflict known; not verified against trademark databases"
       },
-      "notes": "LICENSE file is Apache-2.0; the registry had proposed GPL-3.0-or-later. Owner to decide."
+      "notes": "Session 5: Code128-B check values checked by hand and the pattern table against the standard table by the lead; no independent barcode decoder was available. CI for the session-5 changes pending."
     },
     {
       "id": "H01",

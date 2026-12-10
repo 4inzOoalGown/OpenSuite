@@ -1,4 +1,5 @@
 use crate::catalog::Article;
+use crate::code128::{self, Code};
 use crate::{Error, Result};
 use qrcode::{Color, EcLevel, QrCode};
 
@@ -125,17 +126,60 @@ fn wrap(s: &str, max: usize, lines: usize) -> Vec<String> {
     out
 }
 
-pub fn svg(a: &Article, s: Size) -> Result<String> {
+pub fn bars_height(s: Size) -> f64 {
+    s.h * 0.26
+}
+
+pub fn module_mm(s: Size, code: &Code) -> f64 {
+    let pad = (s.h * 0.06).max(1.0);
+    (s.w - 2.0 * pad) / (code.modules.len() + 2 * code128::QUIET) as f64
+}
+
+fn bars_path(code: &Code) -> String {
+    let mut d = String::new();
+    let m = &code.modules;
+    let mut x = 0;
+    while x < m.len() {
+        if m[x] {
+            let start = x;
+            while x < m.len() && m[x] {
+                x += 1;
+            }
+            d += &format!("M{} 0h{}v1h-{}z", start, x - start, x - start);
+        } else {
+            x += 1;
+        }
+    }
+    d
+}
+
+pub fn svg(a: &Article, s: Size, bars: Option<&Code>) -> Result<String> {
     let code = qr(&payload(a))?;
     let n = code.width() + 2 * QUIET;
     let pad = (s.h * 0.06).max(1.0);
-    let side = s.h - 2.0 * pad;
+    let (hh, bars_svg) = match bars {
+        Some(b) => {
+            let bh = bars_height(s);
+            let m = module_mm(s, b);
+            let x0 = pad + code128::QUIET as f64 * m;
+            let y0 = s.h - pad - bh;
+            (
+                s.h - bh - pad * 0.5,
+                format!(
+                    r##"<g transform="translate({x0:.3} {y0:.3}) scale({m:.5} {bh:.3})"><path fill="#000" d="{}"/></g>"##,
+                    bars_path(b)
+                ),
+            )
+        }
+        None => (s.h, String::new()),
+    };
+    let side = hh - 2.0 * pad;
     let scale = side / n as f64;
     let tx = pad + side + pad * 0.6;
     let tw = s.w - tx - pad;
-    let big = s.h * 0.17;
-    let mid = s.h * 0.115;
-    let small = s.h * 0.095;
+    let big = hh * 0.17;
+    let mid = hh * 0.115;
+    let small = hh * 0.095;
     let chars = |fs: f64| ((tw / (fs * 0.56)).floor() as usize).max(4);
     let mut text = String::new();
     let mut y = pad + big * 0.95;
@@ -146,7 +190,7 @@ pub fn svg(a: &Article, s: Size) -> Result<String> {
         );
         y += big * 1.15;
     }
-    for line in wrap(&a.name, chars(mid), if s.h >= 40.0 { 3 } else { 2 }) {
+    for line in wrap(&a.name, chars(mid), if hh >= 40.0 { 3 } else { 2 }) {
         text += &format!(
             r#"<text x="{tx:.2}" y="{y:.2}" font-size="{mid:.2}">{}</text>"#,
             esc(&line)
@@ -159,7 +203,7 @@ pub fn svg(a: &Article, s: Size) -> Result<String> {
         .collect::<Vec<_>>()
         .join(" / ");
     if !place.is_empty() {
-        let py = s.h - pad;
+        let py = hh - pad;
         for line in wrap(&place, chars(small), 1) {
             text += &format!(
                 r#"<text x="{tx:.2}" y="{py:.2}" font-size="{small:.2}">{}</text>"#,
@@ -171,7 +215,7 @@ pub fn svg(a: &Article, s: Size) -> Result<String> {
         concat!(
             r##"<svg xmlns="http://www.w3.org/2000/svg" width="{w}mm" height="{h}mm" viewBox="0 0 {w} {h}" role="img" aria-label="{label}">"##,
             r##"<rect width="{w}" height="{h}" fill="#fff"/>"##,
-            r##"<g transform="translate({pad:.3} {pad:.3}) scale({scale:.5})"><path fill="#000" shape-rendering="crispEdges" d="{d}"/></g>"##,
+            r##"<g transform="translate({pad:.3} {pad:.3}) scale({scale:.5})"><path fill="#000" shape-rendering="crispEdges" d="{d}"/></g>{bars}"##,
             r##"<g font-family="DejaVu Sans, Arial, Helvetica, sans-serif" fill="#000">{text}</g></svg>"##
         ),
         w = s.w,
@@ -180,6 +224,7 @@ pub fn svg(a: &Article, s: Size) -> Result<String> {
         pad = pad,
         scale = scale,
         d = modules_path(&code),
+        bars = bars_svg,
         text = text
     ))
 }
@@ -221,6 +266,28 @@ pub fn png(content: &str, module_px: usize) -> Result<Vec<u8>> {
             .write_header()
             .map_err(|e| Error::new("png", e.to_string()))?;
         w.write_image_data(&buf)
+            .map_err(|e| Error::new("png", e.to_string()))?;
+    }
+    Ok(out)
+}
+
+pub fn code128_png(code: &Code, module_px: usize) -> Result<Vec<u8>> {
+    let px = module_px.clamp(1, 64);
+    let (w, h, buf) = code128::pixels(code, px, 40 * px);
+    let mut out = vec![];
+    {
+        let mut enc = png::Encoder::new(&mut out, w as u32, h as u32);
+        enc.set_color(png::ColorType::Grayscale);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.set_pixel_dims(Some(png::PixelDimensions {
+            xppu: 11811,
+            yppu: 11811,
+            unit: png::Unit::Meter,
+        }));
+        let mut wr = enc
+            .write_header()
+            .map_err(|e| Error::new("png", e.to_string()))?;
+        wr.write_image_data(&buf)
             .map_err(|e| Error::new("png", e.to_string()))?;
     }
     Ok(out)

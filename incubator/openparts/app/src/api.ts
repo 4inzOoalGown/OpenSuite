@@ -96,7 +96,9 @@ export interface ImportPreview {
   new_suppliers: string[];
 }
 export interface Imported { created: number; updated: number; opening_stock: number; locations: number; suppliers: number }
-export interface Label { content: string; size: string; svg: string; png: string }
+export type LabelCode = 'qr' | 'qr_code128';
+export interface Code128Info { text: string; values: number[]; check: number; modules: number; module_mm: number; narrow: boolean; png: string }
+export interface Label { content: string; size: string; code: LabelCode; svg: string; png: string; code128: Code128Info | null; code128_error: Pick<ApiError, 'code' | 'message' | 'params'> | null }
 export interface Written { path: string; rows?: number; bytes?: number }
 export interface BackupSummary { path: string; bytes: number; articles: number; locations: number; movements: number }
 export interface Restored { from: string; safety_copy: string; articles: number; locations: number; movements: number }
@@ -182,8 +184,8 @@ export const api = {
   movements: (f: { article_id?: number; location_id?: number; kind?: MoveKind | null; limit?: number } = {}) => call<Movement[]>('movements', f),
   verify: () => call<Verification>('verify'),
   scan: (code: string) => call<Article | null>('scan', { code }),
-  label: (id: number, size: string) => call<Label>('label', { id, size }),
-  saveLabel: (id: number, size: string, format: 'svg' | 'png', dir: string) => call<Written>('save_label', { id, size, format, dir }),
+  label: (id: number, size: string, code: LabelCode = 'qr') => call<Label>('label', { id, size, code }),
+  saveLabel: (id: number, size: string, format: 'svg' | 'png' | 'code128_png', dir: string, code: LabelCode = 'qr') => call<Written>('save_label', { id, size, format, dir, code }),
   importPreview: (path: string) => call<ImportPreview>('import_preview', { path }),
   importCommit: (path: string) => call<Imported>('import_commit', { path }),
   exportCsv: (kind: ExportKind, dir: string, delimiter: string) => call<Written>('export_csv', { kind, dir, delimiter }),

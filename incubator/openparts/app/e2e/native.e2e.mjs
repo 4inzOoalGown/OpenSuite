@@ -107,6 +107,17 @@ await check('QR label is written as PNG through the native command', async () =>
   assert(existsSync(file) && readFileSync(file).subarray(1, 4).toString() === 'PNG', file);
 });
 
+await check('Code128 label: barcode shown and written as PNG through the native command', async () => {
+  await s.exec(`const e = document.querySelector('select[aria-label="Codes on the label"]'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(e, 'qr_code128'); e.dispatchEvent(new Event('change', { bubbles: true })); return e.value`);
+  await waitFor("return document.querySelector('[data-code128]')?.getAttribute('data-code128') === '55'");
+  await (await button('.op-label-save', 'Save barcode PNG')).click();
+  const file = join(out, 'label-B-1002-code128.png');
+  const end = Date.now() + 15000;
+  while (!existsSync(file) && Date.now() < end) await new Promise((r) => setTimeout(r, 200));
+  const png = readFileSync(file);
+  assert(png.subarray(1, 4).toString() === 'PNG' && png.readUInt32BE(16) === (101 + 20) * 3, file);
+});
+
 await check('backup is created and verified through the native command', async () => {
   await (await s.find('.op-toolbar button[aria-label="Backup"]')).click();
   await s.find('dialog[open][data-dialog="backup"]');

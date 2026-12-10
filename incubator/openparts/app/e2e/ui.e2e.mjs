@@ -266,6 +266,47 @@ await check('QR label: preview, SVG and PNG files, print layout', async () => {
   await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
 });
 
+await check('Code128 label: bars in the SVG, barcode PNG, unavailable for a non-ASCII number (synthetic articles)', async () => {
+  await clearToasts();
+  await page.selectOption('select[aria-label="Codes on the label"]', 'qr_code128');
+  await page.waitForFunction(() => document.querySelector('[data-code128]')?.getAttribute('data-code128') === '55');
+  const info = await page.locator('[data-code128]').innerText();
+  assert(info.includes('Code128-B with the article number B-1002: check value 55, 101 modules') && info.includes('Not verified with a real barcode scanner'), info);
+  const labels = join(out, 'labels');
+  await page.click('button:has-text("Save SVG")');
+  await page.click('button:has-text("Save barcode PNG")');
+  for (let i = 0; i < 100 && readdirSync(labels).length < 4; i++) await page.waitForTimeout(50);
+  const files = readdirSync(labels).sort();
+  assert(files.join() === 'label-B-1002-2.svg,label-B-1002-code128.png,label-B-1002.png,label-B-1002.svg', files.join());
+  assert(readFileSync(join(labels, 'label-B-1002-2.svg'), 'utf8').split('<g transform=').length === 3, 'bars group');
+  const png = readFileSync(join(labels, 'label-B-1002-code128.png'));
+  assert(png.subarray(1, 4).toString() === 'PNG' && png.readUInt32BE(16) === (101 + 20) * 3 && png.readUInt32BE(20) === 120, 'barcode png size');
+  if (shots) { await clearToasts(); await page.screenshot({ path: join(shots, 'openparts-code128-light-1280.png') }); }
+  const id = ipc('save_article', { article: { number: 'ÖL-5W40', name: 'Motor oil 5W-40' } }).ok.id;
+  await page.fill('input[aria-label="Search or scan"]', '5W40');
+  await selectArticle('ÖL-5W40');
+  await tab('Label').click();
+  await page.locator('[data-code128-error]').waitFor();
+  const msg = await page.locator('[data-code128-error]').innerText();
+  assert(msg === 'Code128 unavailable for this article: character Ö at position 1 is not printable ASCII (Code128-B). The label has the QR code only.', msg);
+  assert(!(await page.locator('button:has-text("Save barcode PNG")').count()), 'no barcode file without a barcode');
+  await page.click('.op-label-bar button:has-text("Print")');
+  await toast('Labels without Code128 (article number not printable ASCII), QR code only: 1').waitFor();
+  await page.waitForFunction(() => window.__printed === 2);
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await clearToasts();
+  await page.fill('input[aria-label="Search or scan"]', '');
+  await selectArticle('B-1002');
+  await page.selectOption('select[aria-label="Codes on the label"]', 'qr');
+  await page.locator('[data-code128]').waitFor({ state: 'detached' });
+  ipc('delete_article', { id });
+  await page.fill('input[aria-label="Search or scan"]', 'b-1002');
+  await row('ÖL-5W40').waitFor({ state: 'detached' });
+  await page.fill('input[aria-label="Search or scan"]', '');
+  await row('B-1001').waitFor();
+  assert(!(await row('ÖL-5W40').count()), 'deleted article gone');
+});
+
 await check('CSV export writes a new file and never overwrites', async () => {
   await page.click('.op-toolbar button[aria-label="Export"]');
   await dialog('export').waitFor();

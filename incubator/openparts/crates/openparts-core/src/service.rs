@@ -1,7 +1,7 @@
 use crate::catalog::{self, Filter};
 use crate::csvio::{self, ExportKind};
 use crate::stock::{self, Kind, MoveFilter, MoveInput};
-use crate::{backup, db, labels, Error, Result};
+use crate::{backup, code128, db, labels, Error, Result};
 use base64::Engine;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
@@ -14,6 +14,21 @@ fn arg<T: DeserializeOwned>(args: &Value, key: &str) -> Result<Option<T>> {
             .map(Some)
             .map_err(|e| Error::invalid(key, format!("{key}: {e}"))),
     }
+}
+
+fn with_code128(args: &Value) -> Result<bool> {
+    match arg::<String>(args, "code")?.as_deref() {
+        None | Some("qr") => Ok(false),
+        Some("qr_code128") => Ok(true),
+        Some(c) => Err(Error::invalid("code", format!("unknown label code {c}"))),
+    }
+}
+
+fn data_png(bytes: &[u8]) -> String {
+    format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    )
 }
 
 fn need<T: DeserializeOwned>(args: &Value, key: &str) -> Result<T> {
@@ -170,11 +185,36 @@ pub fn run(data: &Path, cmd: &str, args: &Value) -> Result<Value> {
             let size =
                 labels::size(&arg::<String>(args, "size")?.unwrap_or_else(|| "62x29".into()))?;
             let png = labels::png(&labels::payload(&a), 8)?;
+            let want = with_code128(args)?;
+            let enc = want.then(|| code128::encode(&labels::payload(&a)));
+            let bars = enc.as_ref().and_then(|r| r.as_ref().ok());
+            let info = match bars {
+                Some(b) => {
+                    let m = labels::module_mm(size, b);
+                    json!({
+                        "text": b.text,
+                        "values": b.values,
+                        "check": b.check,
+                        "modules": b.modules.len(),
+                        "module_mm": (m * 1000.0).round() / 1000.0,
+                        "narrow": m < code128::MIN_MODULE_MM,
+                        "png": data_png(&labels::code128_png(b, 2)?),
+                    })
+                }
+                None => Value::Null,
+            };
+            let err = match &enc {
+                Some(Err(e)) => json!({ "code": e.code, "message": e.message, "params": e.params }),
+                _ => Value::Null,
+            };
             json!({
                 "content": labels::payload(&a),
                 "size": size.id,
-                "svg": labels::svg(&a, size)?,
-                "png": format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)),
+                "code": if want { "qr_code128" } else { "qr" },
+                "svg": labels::svg(&a, size, bars)?,
+                "png": data_png(&png),
+                "code128": info,
+                "code128_error": err,
             })
         }
         "save_label" => {
@@ -184,12 +224,29 @@ pub fn run(data: &Path, cmd: &str, args: &Value) -> Result<Value> {
             let format: String = arg(args, "format")?.unwrap_or_else(|| "svg".into());
             let size =
                 labels::size(&arg::<String>(args, "size")?.unwrap_or_else(|| "62x29".into()))?;
+            let bars = if with_code128(args)? {
+                Some(code128::encode(&labels::payload(&a))?)
+            } else {
+                None
+            };
+            let mut stem = labels::file_stem(&a);
             let (bytes, ext) = match format.as_str() {
-                "svg" => (labels::svg(&a, size)?.into_bytes(), "svg"),
+                "svg" => (labels::svg(&a, size, bars.as_ref())?.into_bytes(), "svg"),
                 "png" => (
                     labels::png(&labels::payload(&a), arg(args, "module_px")?.unwrap_or(10))?,
                     "png",
                 ),
+                "code128_png" => {
+                    let b = match bars {
+                        Some(b) => b,
+                        None => code128::encode(&labels::payload(&a))?,
+                    };
+                    stem.push_str("-code128");
+                    (
+                        labels::code128_png(&b, arg(args, "module_px")?.unwrap_or(3))?,
+                        "png",
+                    )
+                }
                 f => {
                     return Err(Error::invalid(
                         "format",
@@ -197,7 +254,7 @@ pub fn run(data: &Path, cmd: &str, args: &Value) -> Result<Value> {
                     ))
                 }
             };
-            let p = csvio::write_new(&dir, &labels::file_stem(&a), ext, &bytes)?;
+            let p = csvio::write_new(&dir, &stem, ext, &bytes)?;
             json!({ "path": p.display().to_string(), "bytes": bytes.len() })
         }
         "import_preview" => {

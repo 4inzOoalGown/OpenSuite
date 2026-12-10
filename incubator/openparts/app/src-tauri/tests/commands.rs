@@ -97,6 +97,9 @@ fn articles_and_movements_through_tauri_ipc() {
     assert_eq!(call(w, "scan", json!({ "code": "p-1" })).unwrap()["id"], id);
     let l = call(w, "label", json!({ "id": id })).unwrap();
     assert!(l["svg"].as_str().unwrap().contains("Hex bolt"));
+    let l = call(w, "label", json!({ "id": id, "code": "qr_code128" })).unwrap();
+    assert_eq!(l["code128"]["text"], "P-1");
+    assert!(l["code128_error"].is_null());
     let e = call(w, "frobnicate", json!({})).unwrap_err();
     assert_eq!(err_code(e), "unknown_command");
 }

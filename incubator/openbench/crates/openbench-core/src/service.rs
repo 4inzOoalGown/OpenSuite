@@ -141,6 +141,21 @@ pub fn export(data: &Path, args: &Value) -> Result<Value> {
     Ok(json!({ "filename": export::filename(&runs, &format), "content": content, "path": path }))
 }
 
+fn runs(data: &Path, args: &Value, key: &str) -> Result<Vec<run::RunResult>> {
+    let ids: Vec<String> = match args.get(key) {
+        Some(Value::String(one)) => vec![one.clone()],
+        _ => need(args, key)?,
+    };
+    if ids.is_empty() {
+        return Err(format!("{key}: choose at least one run"));
+    }
+    let mut seen = std::collections::HashSet::new();
+    ids.iter()
+        .filter(|id| seen.insert(id.as_str()))
+        .map(|id| history::load(data, id))
+        .collect()
+}
+
 pub fn dispatch(
     env: &Env,
     cmd: &str,
@@ -174,9 +189,10 @@ pub fn dispatch(
             arg(args, "label")?
         )?),
         "compare" => {
-            let a = history::load(data, &need::<String>(args, "base")?)?;
-            let b = history::load(data, &need::<String>(args, "other")?)?;
-            json!(compare::compare(&a, &b))
+            let a = runs(data, args, "base")?;
+            let b = runs(data, args, "other")?;
+            let (a, b): (Vec<_>, Vec<_>) = (a.iter().collect(), b.iter().collect());
+            json!(compare::compare_sets(&a, &b))
         }
         "export" => export(data, args)?,
         other => return Err(format!("unknown command {other}")),

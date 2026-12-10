@@ -24,7 +24,7 @@ describe('i18n', () => {
   });
 
   it('every error code of the core has a translation', () => {
-    const codes = new Set([...core.matchAll(/(?:Error::new|file_error)\(\s*"([a-z_]+)"/g)].map((m) => m[1]));
+    const codes = new Set([...core.matchAll(/(?:Error::new|file_error)\(\s*"([a-z_0-9]+)"/g)].map((m) => m[1]));
     for (const c of ['required', 'invalid', 'not_found', 'busy', 'db', 'io']) codes.add(c);
     expect(codes.size).toBeGreaterThan(30);
     for (const c of codes) expect(`err.${c}` in dicts.en, c).toBe(true);
@@ -45,6 +45,8 @@ describe('i18n', () => {
     expect(translateError('de', { code: 'missing_column', message: '', params: { column: 'number' } }, 'de-CH')).toBe('Die Spalte number (Artikelnummer) fehlt');
     expect(translateError('en', { code: 'not_found', message: '', params: { what: 'location', key: '9' } }, 'en-GB')).toBe('Location not found (9)');
     expect(translateError('de', { code: 'something_new', message: 'raw text', params: {} }, 'de-CH')).toBe('raw text');
+    expect(translateError('de', { code: 'code128', message: '', params: { char: 'Ö', position: 1, text: 'ÖL-1' } }, 'de-CH')).toBe('Zeichen Ö an Position 1 ist kein druckbares ASCII (Code128-B)');
+    expect(translate('en', 'code128Unavailable', { r: 'x' })).toBe('Code128 unavailable for this article: x. The label has the QR code only.');
     expect(translate('de', 'countOf', { n: '1’024' })).toBe('1’024 Einträge');
   });
 });

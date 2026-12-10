@@ -105,6 +105,7 @@ await check('history lists both runs and opens a comparison', async () => {
   await (await s.find('.ob-history tbody tr:nth-child(2) td')).click();
   await (await s.findText('.ob-head button', 'Compare with base')).click();
   await waitFor('return document.querySelectorAll(".ob-compare tbody tr").length === 5');
+  await waitFor('return !!document.querySelector(".ob-inspector")?.innerText.includes("at least 3 samples")');
   const w = await s.exec('return [...document.querySelectorAll(".ob-main .ob-msg")].map((e) => e.innerText).join("|")');
   assert(w.includes('Not all runs completed'), w);
   await nav('history');

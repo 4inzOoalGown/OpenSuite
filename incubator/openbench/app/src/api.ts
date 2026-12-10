@@ -9,7 +9,8 @@ export type ProfileName = 'quick' | 'standard' | 'custom';
 export type Outcome = 'completed' | 'cancelled' | 'thermal_stop' | 'failed';
 export type TestStatus = 'completed' | 'cancelled' | 'stopped' | 'failed' | 'not_run';
 export type Phase = 'prepare' | 'warmup' | 'measure' | 'cleanup' | 'done';
-export type Verdict = 'better' | 'worse' | 'noise' | 'missing';
+export type Verdict = 'better' | 'worse' | 'noise' | 'insufficient' | 'missing';
+export type Basis = 'runs' | 'repetitions';
 
 export interface Stats { n: number; mean: number; min: number; max: number; median: number; stdev: number; cv_percent: number }
 export interface Bucket { le_us: number; count: number }
@@ -91,11 +92,13 @@ export interface Progress {
 }
 
 export interface CompareRow {
-  id: TestId; unit: string; higher_is_better: boolean; base: Stats | null; other: Stats | null;
-  delta_percent: number | null; threshold_percent: number | null; verdict: Verdict;
+  id: TestId; unit: string; higher_is_better: boolean; basis: Basis | null; base_runs: number; other_runs: number;
+  base: Stats | null; other: Stats | null; base_iqr: [number, number] | null; other_iqr: [number, number] | null;
+  delta_percent: number | null; ci_percent: [number, number] | null; verdict: Verdict;
 }
 export interface Warning { code: string; base: string; other: string }
-export interface Comparison { base: string; other: string; rows: CompareRow[]; warnings: Warning[] }
+export interface Rule { version: number; min_samples: number; min_effect_percent: number; confidence_percent: number }
+export interface Comparison { base: string[]; other: string[]; rule: Rule; rows: CompareRow[]; warnings: Warning[] }
 
 export interface TestInfo { id: TestId; category: Category; unit: string; higher_is_better: boolean; multi: boolean; spec: Spec }
 export interface Defaults {
@@ -133,7 +136,7 @@ export const api = {
   loadRun: (id: string) => call<RunResult>('load_run', { id }),
   deleteRun: (id: string) => call<null>('delete_run', { id }),
   setLabel: (id: string, label: string) => call<RunResult>('set_label', { id, label: label || null }),
-  compare: (base: string, other: string) => call<Comparison>('compare', { base, other }),
+  compare: (base: string[], other: string[]) => call<Comparison>('compare', { base, other }),
   exportRuns: (ids: string[], format: 'json' | 'csv', path?: string) => call<Exported>('export', { ids, format, path: path ?? null }),
   pickFolder: () => call<string | null>('pick_folder'),
   pickSave: (name: string, format: string) => call<string | null>('pick_save', { name, format }),

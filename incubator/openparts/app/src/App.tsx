@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  api, parseError, type Article, type ArticleDetail, type Info, type Location, type MoveKind, type Movement, type Supplier, type Verification,
+  api, parseError, type Article, type ArticleDetail, type Info, type Label, type LabelCode, type Location, type MoveKind, type Movement, type Supplier, type Verification,
 } from './api';
 import { ArticleDialog, BackupDialog, ExportDialog, ImportDialog, LocationDialog, MoveDialog, SettingsDialog, SupplierDialog, type Notify } from './dialogs';
 import { initialLang, translate, translateError, type Key, type Lang, type Tr } from './i18n';
 import {
-  fmtCount, fmtDate, fmtDay, fmtDelta, fmtMoney, fmtQty, isEditable, nextSort, place, ScanBuffer, shortfall, sortArticles, stockValue, svgDataUrl,
+  fmtCount, fmtDate, fmtDay, fmtDelta, fmtMoney, fmtNumber, fmtQty, isEditable, nextSort, place, ScanBuffer, shortfall, sortArticles, stockValue, svgDataUrl,
   type Locale, type Sort, type SortKey,
 } from './model';
 import { Confirm, Icon, Toasts, useSplitter, type ConfirmSpec, type Toast } from './ui';
@@ -45,6 +45,7 @@ export function App() {
   const [theme, setTheme] = useState(() => localStorage.getItem('openparts.theme') ?? 'system');
   const [delimiter, setDelimiter] = useState(() => localStorage.getItem('openparts.delimiter') ?? (initialLang() === 'de' ? ';' : ','));
   const [labelSize, setLabelSize] = useState(() => localStorage.getItem('openparts.labelSize') ?? '62x29');
+  const [labelCode, setLabelCode] = useState<LabelCode>(() => localStorage.getItem('openparts.labelCode') === 'qr_code128' ? 'qr_code128' : 'qr');
   const t = useCallback<Tr>((k, v) => translate(lang, k, v), [lang]);
   const locale: Locale = lang === 'de' ? 'de-CH' : 'en-GB';
   const tErr = useCallback((e: unknown) => translateError(lang, parseError(e), locale), [lang, locale]);
@@ -69,7 +70,7 @@ export function App() {
   const [selLoc, setSelLoc] = useState<number | null>(null);
   const [selSup, setSelSup] = useState<number | null>(null);
   const [related, setRelated] = useState<Article[]>([]);
-  const [label, setLabel] = useState<{ id: number; size: string; svg: string; png: string } | null>(null);
+  const [label, setLabel] = useState<(Label & { id: number }) | null>(null);
   const [labelDir, setLabelDir] = useState(() => localStorage.getItem('openparts.labelDir') ?? '');
   const [printing, setPrinting] = useState<string[]>([]);
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -143,12 +144,13 @@ export function App() {
   useEffect(() => { localStorage.setItem('openparts.delimiter', delimiter); }, [delimiter]);
   useEffect(() => { localStorage.setItem('openparts.labelSize', labelSize); }, [labelSize]);
   useEffect(() => { localStorage.setItem('openparts.labelDir', labelDir); }, [labelDir]);
+  useEffect(() => { localStorage.setItem('openparts.labelCode', labelCode); }, [labelCode]);
   useEffect(() => {
     if (tab !== 'label' || !detail) return;
     let live = true;
-    api.label(detail.article.id, labelSize).then((l) => live && setLabel({ id: detail.article.id, ...l }), (e) => live && fail(e));
+    api.label(detail.article.id, labelSize, labelCode).then((l) => live && setLabel({ id: detail.article.id, ...l }), (e) => live && fail(e));
     return () => { live = false; };
-  }, [tab, detail?.article.id, detail?.article.updated_at, labelSize]);
+  }, [tab, detail?.article.id, detail?.article.updated_at, labelSize, labelCode]);
   useEffect(() => {
     let live = true;
     const f = view === 'locations' && selLoc != null ? api.articles({ location_id: selLoc }) : view === 'suppliers' && selSup != null ? api.articles({ supplier_id: selSup }) : null;
@@ -236,14 +238,20 @@ export function App() {
     run: () => void api.deleteArticle(a.id).then(() => { toast('ok', t('deletedMsg', { n: a.number })); select(null); return refresh(); }, fail),
   });
 
-  const saveLabel = async (format: 'svg' | 'png') => {
+  const saveLabel = async (format: 'svg' | 'png' | 'code128_png') => {
     if (!article) return;
-    try { const r = await api.saveLabel(article.id, labelSize, format, labelDir.trim()); toast('ok', t('labelSaved'), r.path); } catch (e) { fail(e); }
+    try { const r = await api.saveLabel(article.id, labelSize, format, labelDir.trim(), labelCode); toast('ok', t('labelSaved'), r.path); } catch (e) { fail(e); }
   };
   const printLabels = async (list: Article[]) => {
     try {
       const svgs = [];
-      for (const a of list.slice(0, 200)) svgs.push((await api.label(a.id, labelSize)).svg);
+      const missing: string[] = [];
+      for (const a of list.slice(0, 200)) {
+        const l = await api.label(a.id, labelSize, labelCode);
+        if (l.code128_error) missing.push(a.number);
+        svgs.push(l.svg);
+      }
+      if (missing.length) toast('warn', t('code128Missing', { n: missing.length }), missing.slice(0, 10).join(', ') + (missing.length > 10 ? ', …' : ''));
       setPrinting(svgs);
     } catch (e) { fail(e); }
   };
@@ -536,16 +544,27 @@ export function App() {
                 <select className="ou-select" aria-label={t('labelSize')} value={labelSize} onChange={(e) => setLabelSize(e.target.value)}>
                   {(info?.label_sizes ?? []).map((s) => <option key={s.id} value={s.id}>{s.w} × {s.h} mm</option>)}
                 </select>
+                <select className="ou-select" aria-label={t('labelCode')} value={labelCode} onChange={(e) => setLabelCode(e.target.value as LabelCode)}>
+                  {(['qr', 'qr_code128'] as LabelCode[]).map((c) => <option key={c} value={c}>{t(`code.${c}` as Key)}</option>)}
+                </select>
                 <button className="ou-btn" onClick={() => void printLabels([article])}><Icon name="copy" />{t('print')}</button>
               </div>
               {label && label.id === article.id ? (
                 <>
                   <img className="op-label-svg" src={svgDataUrl(label.svg)} alt={t('labelAlt', { n: article.number })} />
                   <p className="op-side-note op-label-note">{t('labelNote', { c: article.number })}</p>
+                  {label.code128 && (
+                    <p className="op-side-note op-label-note" data-code128={label.code128.check}>
+                      {t('code128Info', { c: label.code128.text, k: label.code128.check, n: label.code128.modules, m: fmtNumber(label.code128.module_mm, locale, 2, 3) })} {t('code128Untested')}
+                    </p>
+                  )}
+                  {label.code128?.narrow && <p className="op-side-note op-label-warn">{t('code128Narrow')}</p>}
+                  {label.code128_error && <p className="op-side-note op-label-warn" data-code128-error>{t('code128Unavailable', { r: tErr(label.code128_error) })}</p>}
                   <div className="op-label-save">
                     <input className="ou-input ou-mono" aria-label={t('labelFolder')} placeholder={t('labelFolder')} value={labelDir} onChange={(e) => setLabelDir(e.target.value)} spellCheck={false} />
                     <button className="ou-btn" disabled={!labelDir.trim()} onClick={() => void saveLabel('svg')}>{t('saveSvg')}</button>
                     <button className="ou-btn" disabled={!labelDir.trim()} onClick={() => void saveLabel('png')}>{t('savePng')}</button>
+                    {label.code128 && <button className="ou-btn" disabled={!labelDir.trim()} onClick={() => void saveLabel('code128_png')}>{t('saveCode128Png')}</button>}
                   </div>
                   <img className="op-label-png" src={label.png} alt={t('qrAlt', { n: article.number })} />
                 </>

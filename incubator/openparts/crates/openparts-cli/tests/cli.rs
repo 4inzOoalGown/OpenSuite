@@ -137,3 +137,30 @@ fn import_dry_run_writes_nothing_and_ipc_returns_json() {
     assert!(ok(d, &["export", "stock", "--dir", exp.to_str().unwrap()]).contains("2 rows written"));
     assert!(ok(d, &["backup", "--dir", exp.to_str().unwrap()]).contains("verified backup"));
 }
+
+#[test]
+fn label_with_code128() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = &dir.path().join("data");
+    let out = dir.path().join("labels");
+    std::fs::create_dir(&out).unwrap();
+    let o = out.to_str().unwrap();
+    ok(d, &["add-article", "P-2001", "Hex bolt M8"]);
+    ok(d, &["add-article", "ÖL-1", "Motor oil"]);
+    let svg = ok(d, &["label", "P-2001", "--dir", o, "--code128"]);
+    let text = std::fs::read_to_string(svg.trim()).unwrap();
+    assert_eq!(text.matches("<g transform=").count(), 2);
+    let png = ok(
+        d,
+        &["label", "P-2001", "--dir", o, "--format", "code128_png"],
+    );
+    assert!(png.trim().ends_with("label-P-2001-code128.png"), "{png}");
+    let r = run(d, &["label", "ÖL-1", "--dir", o, "--code128"]);
+    assert!(!r.status.success());
+    assert!(
+        String::from_utf8_lossy(&r.stderr).contains("is not printable ASCII"),
+        "{}",
+        String::from_utf8_lossy(&r.stderr)
+    );
+    assert_eq!(std::fs::read_dir(&out).unwrap().count(), 2);
+}

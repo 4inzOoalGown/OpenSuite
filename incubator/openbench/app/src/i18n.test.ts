@@ -24,7 +24,7 @@ describe('i18n', () => {
     for (const s of ['completed', 'cancelled', 'stopped', 'failed', 'not_run']) expect(keys).toContain(`status.${s}`);
     for (const o of ['completed', 'cancelled', 'thermal_stop', 'failed']) expect(keys).toContain(`outcome.${o}`);
     for (const p of ['prepare', 'warmup', 'measure', 'cleanup', 'done']) expect(keys).toContain(`phase.${p}`);
-    for (const v of ['better', 'worse', 'noise', 'missing']) expect(keys).toContain(`verdict.${v}`);
+    for (const v of ['better', 'worse', 'noise', 'insufficient', 'missing']) expect(keys).toContain(`verdict.${v}`);
     for (const w of ['methodology', 'cpu', 'threads', 'build', 'os', 'work', 'memory', 'io_mode', 'storage', 'outcome']) expect(keys).toContain(`warn.${w}`);
     for (const k of ['ssd', 'hdd', 'unknown']) expect(keys).toContain(`kind.${k}`);
   });

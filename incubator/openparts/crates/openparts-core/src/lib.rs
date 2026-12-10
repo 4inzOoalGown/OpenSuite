@@ -1,5 +1,6 @@
 pub mod backup;
 pub mod catalog;
+pub mod code128;
 pub mod csvio;
 pub mod db;
 pub mod labels;
