@@ -25,7 +25,11 @@ const s = await openSession(driver, appBin);
 const waitFor = async (script, timeout = 30000) => {
   const end = Date.now() + timeout;
   while (!(await s.exec(script))) {
-    if (Date.now() > end) throw new Error(`timed out: ${script}`);
+    if (Date.now() > end) {
+      const ui = await s.exec("return [...document.querySelectorAll('.ou-toast, [role=alert], .ou-statusbar, [data-result]')].map((e) => e.innerText.replace(/\\s+/g, ' ').slice(0, 300)).join(' | ')").catch((e) => String(e));
+      console.log(`     ui: ${ui}`);
+      throw new Error(`timed out: ${script}`);
+    }
     await new Promise((r) => setTimeout(r, 200));
   }
 };

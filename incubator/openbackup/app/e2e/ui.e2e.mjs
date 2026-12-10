@@ -310,7 +310,7 @@ await check('schedule: custom interval and sampled verification are saved and th
   await page.locator('.ob-profiles tbody tr', { hasText: 'Every 90 min' }).waitFor();
   if (shots) await page.screenshot({ path: join(shots, 'openbackup-profile-schedule-light-1280.png') });
   await nav('Schedule');
-  const row = page.locator('.ob-schedule tbody tr', { hasText: 'Documents' });
+  const row = page.locator('.ob-schedule tbody tr', { hasText: 'Documents' }).filter({ hasText: 'Every 90 min' });
   await row.waitFor();
   const text = await row.innerText();
   assert(text.includes('Every 90 min') && text.includes('25 % sample') && /\d{2}\/\d{2}\/\d{4}/.test(text), text);
