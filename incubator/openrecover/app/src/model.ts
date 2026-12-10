@@ -110,11 +110,12 @@ export function formatStamp(sec: number | null | undefined, local: boolean, loca
   return new Date(sec * 1000).toLocaleString(locale, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: seconds ? '2-digit' : undefined, timeZone: local ? 'UTC' : undefined });
 }
 
-export interface EntryFilter { query: string; confidence: Confidence | 'all'; overwrite: Overwrite | 'all'; folders: boolean }
+export interface EntryFilter { query: string; confidence: Confidence | 'all'; overwrite: Overwrite | 'all'; folders: boolean; live?: boolean }
 
 export function filterEntries(entries: FsEntry[], f: EntryFilter): FsEntry[] {
   const q = f.query.trim().toLowerCase();
   return entries.filter((e) => (f.folders || !e.dir)
+    && (f.live || !e.live)
     && (f.confidence === 'all' || e.confidence === f.confidence)
     && (f.overwrite === 'all' || e.overwritten === f.overwrite)
     && (!q || (e.path ?? e.name).toLowerCase().includes(q)));
@@ -127,12 +128,18 @@ export function folderOf(e: { path: string | null; name: string }): string {
 }
 
 export function entryCounts(entries: FsEntry[]) {
-  const c = { files: 0, high: 0, medium: 0, low: 0, overwritten: 0 };
+  const c = { files: 0, high: 0, medium: 0, low: 0, overwritten: 0, live: 0 };
   for (const e of entries) {
     if (e.dir) continue;
+    if (e.live) { c.live++; continue; }
     c.files++;
     c[e.confidence]++;
     if (e.overwritten !== 'none') c.overwritten++;
   }
   return c;
+}
+
+export function imagingSummary(r: { outcome: string; verified: boolean | null; bad: unknown[] }): 'ok' | 'warn' | 'error' {
+  if (r.outcome === 'completed') return r.verified && !r.bad.length ? 'ok' : r.verified ? 'warn' : 'error';
+  return r.outcome === 'cancelled' ? 'warn' : 'error';
 }

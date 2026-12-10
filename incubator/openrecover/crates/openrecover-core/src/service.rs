@@ -198,6 +198,27 @@ pub fn dispatch(
             json!({ "hex": output::hex(&b), "length": b.len() })
         }
         "fs_recover" => fs_run(data, args, cancel, free, &mut fs_tick)?,
+        "image_create" => {
+            let s: PathBuf = need(args, "source")?;
+            let d: PathBuf = need(args, "destination")?;
+            let resume: bool = arg(args, "resume")?.unwrap_or(false);
+            json!(
+                crate::imaging::create(&s, &d, resume, cancel, free, &mut |p| tick(&json!(p)))
+                    .map_err(|e| e.to_string())?
+            )
+        }
+        "image_status" => {
+            let d: PathBuf = need(args, "destination")?;
+            json!(crate::imaging::status(&d))
+        }
+        "image_source" => {
+            let s: PathBuf = need(args, "source")?;
+            json!(
+                crate::imaging::open_source(&s)
+                    .map_err(|e| e.to_string())?
+                    .1
+            )
+        }
         "defaults" => defaults(),
         "check_source" => {
             let p: PathBuf = need(args, "path")?;

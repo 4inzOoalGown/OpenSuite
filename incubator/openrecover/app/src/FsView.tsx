@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, watchFsProgress, type Analysis, type FsEntry, type FsProgress, type FsRecovered, type FsReport, type HistoryEntry, type OutputInfo, type Partition, type SourceInfo } from './api';
+import { api, watchFsProgress, type Analysis, type FsEntry, type Integrity, type FsProgress, type FsRecovered, type FsReport, type HistoryEntry, type OutputInfo, type Partition, type SourceInfo } from './api';
 import type { Key } from './i18n';
 import { basename, entryCounts, filterEntries, folderOf, formatBytes, formatCount, formatOffset, formatStamp, formatTime, hexRows, joinPath, percent, shortHash, type EntryFilter } from './model';
 import { Icon, useSplitter, type Toast } from './ui';
@@ -33,10 +33,27 @@ function ConfBadge({ c, t }: { c: FsEntry['confidence']; t: Tr }) {
 const layoutText = (e: { layout: FsEntry['layout']; runs: unknown[] }, t: Tr) =>
   e.layout === 'runs' ? (e.runs.length === 1 ? t('layout.run') : t('layout.runs', { n: e.runs.length })) : t(`layout.${e.layout}` as Key);
 
-const owText = (e: { overwritten: FsEntry['overwritten'] }, t: Tr) => t(`ow.${e.overwritten}` as Key);
+const owText = (e: { overwritten: FsEntry['overwritten']; live?: boolean }, t: Tr) => (e.live ? '–' : t(`ow.${e.overwritten}` as Key));
+const integClass: Record<Integrity, string> = { verified: 'ou-ok', structure_valid: 'ou-info', unverified: '', partial: 'ou-warn', fragmented_unknown: 'ou-warn' };
+
+export function IntegrityBadge({ i, t }: { i: Integrity | null | undefined; t: Tr }) {
+  if (!i) return <span>–</span>;
+  return <span className={`ou-badge ${integClass[i]} or-integ`} data-integrity={i} title={t(`integ.${i}.why` as Key)}>{t(`integ.${i}` as Key)}</span>;
+}
+
+function entryText(e: FsEntry, fs: Partition['fs'], t: Tr) {
+  if (fs === 'ntfs') return t('entry.ntfs', { n: e.id });
+  if (fs === 'exfat') return t('entry.exfat', { n: formatOffset(e.id) });
+  if (fs === 'ext') return t('entry.offset', { n: formatOffset(e.id) });
+  return t('entry.fat', { n: formatOffset(e.id) });
+}
 
 function partTitle(p: Partition, t: Tr) {
   return `#${p.index} ${t(`fs.${p.fs}` as Key)}${p.label ? ` · ${p.label}` : ''}`;
+}
+
+function partHint(p: Partition, t: Tr) {
+  return [p.note ?? `${p.type_name}${p.name ? ` · ${p.name}` : ''}`, p.found_by === 'signature' ? t('foundBySignature') : ''].filter(Boolean).join('\n');
 }
 
 function EntryDetails({ e, part, source, fsName, t, locale, width }: { e: FsEntry; part: Partition; source: string; fsName: string; t: Tr; locale: string; width: number }) {
@@ -57,7 +74,9 @@ function EntryDetails({ e, part, source, fsName, t, locale, width }: { e: FsEntr
       <div className="ou-props or-props">
         <span className="ou-key">{t('file')}</span><span className="ou-val">{e.name}</span>
         <span className="ou-key">{t('fullPath')}</span><span className="ou-val ou-mono">{e.path ?? `?/${e.name}`}</span>
-        <span className="ou-key">{t('entryId')}</span><span className="ou-val ou-mono">{part.fs === 'ntfs' ? t('entry.ntfs', { n: e.id }) : t('entry.fat', { n: formatOffset(e.id) })}</span>
+        <span className="ou-key">{t('colState')}</span><span className="ou-val">{e.live ? t('state.live.long') : t('state.deleted')}</span>
+        <span className="ou-key">{t('entryId')}</span><span className="ou-val ou-mono">{entryText(e, part.fs, t)}</span>
+        {e.inode != null && <><span className="ou-key">{t('inode')}</span><span className="ou-val ou-mono">{formatCount(e.inode, locale)}</span></>}
         <span className="ou-key">{t('length')}</span><span className="ou-val">{formatBytes(e.size, locale)} ({formatCount(e.size, locale)} B)</span>
         <span className="ou-key">{t('created')}</span><span className="ou-val">{formatStamp(e.created, e.local_time, locale)}{e.created !== null ? tz : ''}</span>
         <span className="ou-key">{t('modified')}</span><span className="ou-val">{formatStamp(e.modified, e.local_time, locale)}{e.modified !== null ? tz : ''}</span>
@@ -65,7 +84,7 @@ function EntryDetails({ e, part, source, fsName, t, locale, width }: { e: FsEntr
         <span className="ou-key">{t('method')}</span><span className="ou-val">{t('method.fs', { fs: fsName })}</span>
         <span className="ou-key">{t('layout')}</span><span className="ou-val">{layoutText(e, t)}</span>
         <span className="ou-key">{t('confidence')}</span><span className="ou-val"><span className="or-conf"><ConfBadge c={e.confidence} t={t} />{t(`conf.${e.confidence}.why` as Key)}</span></span>
-        <span className="ou-key">{t('overwritten')}</span><span className="ou-val">{t(`ow.${e.overwritten}.long` as Key, { a: formatCount(e.allocated, locale), c: formatCount(e.clusters, locale) })}</span>
+        {!e.live && <><span className="ou-key">{t('overwritten')}</span><span className="ou-val">{t(`ow.${e.overwritten}.long` as Key, { a: formatCount(e.allocated, locale), c: formatCount(e.clusters, locale) })}</span></>}
       </div>
       {e.notes.length > 0 && (
         <section className="or-notes" aria-label={t('notes')}>
@@ -114,7 +133,9 @@ function RunDetails({ f, report, t, locale }: { f: FsRecovered; report: FsReport
         <span className="ou-key">{t('method')}</span><span className="ou-val">{t('method.fs', { fs: t(`fs.${report.fs}` as Key) })}</span>
         <span className="ou-key">{t('layout')}</span><span className="ou-val">{layoutText(f, t)}</span>
         <span className="ou-key">{t('confidence')}</span><span className="ou-val"><span className="or-conf"><ConfBadge c={f.confidence} t={t} />{t(`conf.${f.confidence}.why` as Key)}</span></span>
-        <span className="ou-key">{t('overwritten')}</span><span className="ou-val">{t(`ow.${f.overwritten}.long` as Key, { a: formatCount(f.allocated, locale), c: formatCount(f.clusters, locale) })}</span>
+        {!f.live && <><span className="ou-key">{t('overwritten')}</span><span className="ou-val">{t(`ow.${f.overwritten}.long` as Key, { a: formatCount(f.allocated, locale), c: formatCount(f.clusters, locale) })}</span></>}
+        {f.live && <><span className="ou-key">{t('colState')}</span><span className="ou-val">{t('state.live.long')}</span></>}
+        <span className="ou-key">{t('integrity')}</span><span className="ou-val"><span className="or-conf"><IntegrityBadge i={f.integrity} t={t} />{f.integrity ? t(`integ.${f.integrity}.why` as Key) : ''}</span></span>
         {f.error && <><span className="ou-key">{t('colResult')}</span><span className="ou-val or-bad">{f.error}</span></>}
       </div>
       {f.sha256 && <div className="or-hash"><span>{t('sha256')}</span><code className="ou-mono">{f.sha256}</code></div>}
@@ -132,7 +153,7 @@ export function FsView(props: FsViewProps) {
   const { t, locale, source, output, checkSrc, checkOut, busy, setBusy, toast, fail, history, refreshHistory, onStatus, toasts } = props;
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [part, setPart] = useState<number | null>(null);
-  const [filter, setFilter] = useState<EntryFilter>({ query: '', confidence: 'all', overwrite: 'all', folders: false });
+  const [filter, setFilter] = useState<EntryFilter>({ query: '', confidence: 'all', overwrite: 'all', folders: false, live: false });
   const [checked, setChecked] = useState<Set<number>>(new Set());
   const [sel, setSel] = useState<number | null>(null);
   const [progress, setProgress] = useState<FsProgress | null>(null);
@@ -246,7 +267,7 @@ export function FsView(props: FsViewProps) {
                 <>
                   <p className="or-side-note or-table-info" title={analysis.table.disk_id ?? ''}>{t('tableInfo', { s: t(`scheme.${analysis.table.scheme}` as Key) })}</p>
                   {analysis.table.partitions.map((p) => (
-                    <button key={p.index} className="or-run" aria-current={part === p.index && !run ? 'page' : undefined} title={p.note ?? `${p.type_name}${p.name ? ` · ${p.name}` : ''}`} onClick={() => choosePart(p.index)}>
+                    <button key={p.index} className="or-run" aria-current={part === p.index && !run ? 'page' : undefined} title={partHint(p, t)} onClick={() => choosePart(p.index)}>
                       <span className="or-run-text">
                         <b>{partTitle(p, t)}</b>
                         <span>{formatBytes(p.length, locale)} · {p.supported ? t('deletedCount', { n: formatCount(p.deleted ?? 0, locale) }) : t('unsupported')}</span>
@@ -283,14 +304,15 @@ export function FsView(props: FsViewProps) {
               </div>
               <div className="ou-panel-body or-tablewrap" ref={tableRef} tabIndex={0} onKeyDown={onKey} aria-label={t('recoveredFiles')}>
                 <table className="ou-table or-results or-fsrun-table">
-                  <colgroup><col /><col className="or-c-size" /><col className="or-c-conf" /><col className="or-c-ow" /><col className="or-c-hash" /></colgroup>
-                  <thead><tr><th>{t('fullPath')}</th><th className="ou-num">{t('colSize')}</th><th>{t('colConfidence')}</th><th>{t('colOverwritten')}</th><th>{t('colHash')}</th></tr></thead>
+                  <colgroup><col /><col className="or-c-size" /><col className="or-c-conf" /><col className="or-c-integ" /><col className="or-c-ow" /><col className="or-c-hash" /></colgroup>
+                  <thead><tr><th>{t('fullPath')}</th><th className="ou-num">{t('colSize')}</th><th>{t('colConfidence')}</th><th>{t('colIntegrity')}</th><th>{t('colOverwritten')}</th><th>{t('colHash')}</th></tr></thead>
                   <tbody>
                     {run.files.map((f) => (
                       <tr key={f.id} data-id={f.id} aria-selected={f.id === runSel} onClick={() => setRunSel(f.id)}>
                         <td className="ou-mono" title={f.path ?? f.name}>{f.path ?? `?/${f.name}`}</td>
                         <td className="ou-num">{formatBytes(f.size, locale)}</td>
                         <td><ConfBadge c={f.confidence} t={t} /></td>
+                        <td><IntegrityBadge i={f.integrity} t={t} /></td>
                         <td>{owText(f, t)}</td>
                         <td className={f.sha256 ? 'ou-mono' : 'or-bad'} title={f.sha256 ?? f.error ?? ''}>{f.sha256 ? shortHash(f.sha256) : f.error}</td>
                       </tr>
@@ -298,7 +320,7 @@ export function FsView(props: FsViewProps) {
                   </tbody>
                 </table>
               </div>
-              <p className="or-note">{t('fsNote')}</p>
+              <p className="or-note">{t('integrityNote')}</p>
             </>
           ) : !analysis || !partition ? (
             <div className="ou-empty or-intro">
@@ -335,9 +357,11 @@ export function FsView(props: FsViewProps) {
                   {(['none', 'partial', 'full'] as const).map((c) => <option key={c} value={c}>{t(`ow.${c}`)}</option>)}
                 </select>
                 <label className="ou-check or-folders"><input type="checkbox" checked={filter.folders} onChange={(e) => setFilter({ ...filter, folders: e.target.checked })} />{t('showFolders')}</label>
+                <label className="ou-check or-live" title={t('filterLive')}><input type="checkbox" aria-label={t('filterLive')} checked={!!filter.live} onChange={(e) => setFilter({ ...filter, live: e.target.checked })} />{t('showLive')} ({formatCount(cnt.live, locale)})</label>
               </div>
               {!partition.supported && <div className="ou-inline-msg ou-warn or-msg"><Icon name="alert" /><span>{t('partitionNote', { r: partition.note ?? '' })}</span></div>}
               {volume?.error && <div className="ou-inline-msg ou-error or-msg" role="alert"><Icon name="alert" /><span>{t('volumeError', { e: volume.error })}</span></div>}
+              {volume?.warnings?.map((w) => <div key={w} className="ou-inline-msg ou-warn or-msg or-volwarn"><Icon name="alert" /><span>{w}</span></div>)}
               {volume?.truncated && <div className="ou-inline-msg ou-warn or-msg"><Icon name="alert" /><span>{t('truncatedList', { n: formatCount(all.length, locale) })}</span></div>}
               <div className="ou-panel-body or-tablewrap" ref={tableRef} tabIndex={0} onKeyDown={onKey} aria-label={t('deletedFiles')}>
                 {!shown.length ? <div className="ou-empty"><Icon name="filter" /><b>{all.length ? t('noMatches') : t('noDeleted')}</b></div> : (
@@ -351,7 +375,7 @@ export function FsView(props: FsViewProps) {
                       {shown.map((e) => (
                         <tr key={e.id} data-id={e.id} aria-selected={e.id === sel} onClick={() => setSel(e.id)}>
                           <td><input type="checkbox" aria-label={e.name} checked={checked.has(e.id)} disabled={!e.recoverable || e.dir} onClick={(x) => x.stopPropagation()} onChange={(x) => toggle(e.id, x.target.checked)} /></td>
-                          <td title={e.name}>{e.dir && <Icon name="folder" />}{e.name}</td>
+                          <td title={e.name}>{e.dir && <Icon name="folder" />}{e.name}{e.live && <span className="ou-badge or-live-badge" title={t('state.live.long')}>{t('state.live')}</span>}</td>
                           <td className="ou-mono" title={folderOf(e)}>{folderOf(e)}</td>
                           <td className="ou-num">{e.dir ? '–' : formatBytes(e.size, locale)}</td>
                           <td>{formatStamp(e.modified, e.local_time, locale, false)}</td>

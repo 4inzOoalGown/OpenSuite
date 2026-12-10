@@ -1,3 +1,5 @@
+pub mod exfat;
+pub mod ext4;
 pub mod fat;
 pub mod ntfs;
 pub mod part;
@@ -11,7 +13,7 @@ use std::fs::File;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-pub use part::{FsType, Partition, Scheme, Table};
+pub use part::{Found, FsType, Partition, Scheme, Table};
 pub use recover::{fs_recover, FsRecovered, FsReport};
 
 pub const MAX_ENTRIES: usize = 200_000;
@@ -57,6 +59,7 @@ pub enum Layout {
     ContiguousAssumed,
     Empty,
     Unreadable,
+    ChainLost,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,6 +94,16 @@ pub enum Note {
     RunsIncomplete,
     NamedStreams,
     FolderOverwritten,
+    ChainLost,
+    ChainFromFreedFat,
+    ChecksumMismatch,
+    BeyondValidLength,
+    ExtentsCleared,
+    InodeReused,
+    Uninitialized,
+    InlineData,
+    AttributeList,
+    AttributeListUnreadable,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -122,6 +135,10 @@ pub struct Entry {
     pub confidence: Confidence,
     pub recoverable: bool,
     pub notes: Vec<Note>,
+    #[serde(default)]
+    pub live: bool,
+    #[serde(default)]
+    pub inode: Option<u64>,
     #[serde(skip)]
     pub resident: Option<Vec<u8>>,
     #[serde(skip)]
@@ -155,6 +172,7 @@ impl Entry {
         self.confidence = if !self.recoverable
             || self.overwritten != Overwrite::None
             || self.notes.contains(&Note::RunsIncomplete)
+            || self.notes.contains(&Note::ChecksumMismatch)
         {
             Confidence::Low
         } else if multi_cluster_medium && self.clusters > 1 {
@@ -177,6 +195,8 @@ pub struct Volume {
     pub entries: Vec<Entry>,
     pub truncated: bool,
     pub error: Option<String>,
+    #[serde(default)]
+    pub warnings: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -333,9 +353,10 @@ pub fn analyze(
                 entries: vec![],
                 truncated: false,
                 error: Some(e.to_string()),
+                warnings: vec![],
             },
         };
-        p.deleted = Some(v.entries.iter().filter(|e| !e.dir).count());
+        p.deleted = Some(v.entries.iter().filter(|e| !e.dir && !e.live).count());
         if p.label.is_none() {
             p.label = v.label.clone();
         }
@@ -386,6 +407,8 @@ pub fn scan_partition(
     match p.fs {
         FsType::Fat12 | FsType::Fat16 | FsType::Fat32 => fat::scan(disk, p, tick),
         FsType::Ntfs => ntfs::scan(disk, p, tick),
+        FsType::Exfat => exfat::scan(disk, p, tick),
+        FsType::Ext => ext4::scan(disk, p, tick),
         _ => Err(Error::Refused("file system not supported".into())),
     }
 }
@@ -401,7 +424,14 @@ pub fn preview(
     let (disk, p) = open_partition(&file, &info, partition, cancel)?;
     let e = match p.fs {
         FsType::Ntfs => ntfs::entry_at(&disk, &p, id)?,
-        _ => fat::entry_at(&disk, &p, id)?,
+        FsType::Fat12 | FsType::Fat16 | FsType::Fat32 => fat::entry_at(&disk, &p, id)?,
+        _ => scan_partition(&disk, &p, &mut |_| {})?
+            .entries
+            .into_iter()
+            .find(|e| e.id == id)
+            .ok_or_else(|| {
+                Error::Refused(format!("no deleted entry {id} in partition {partition}"))
+            })?,
     };
     if !e.recoverable || e.dir {
         return Ok(vec![]);

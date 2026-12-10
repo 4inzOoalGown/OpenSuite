@@ -75,9 +75,9 @@ body { background: var(--ou-bg); }
 .or-caps-grid label { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; align-items: center; gap: 8px; }
 .or-caps-grid .ou-input { width: 100%; text-align: right; }
 .or-unit { color: var(--ou-text-3); font-size: var(--ou-fs-sm); }
-@container (max-width: 720px) {
+@container (max-width: 820px) {
   .or-c-end { width: 0; }
-  .or-results td:nth-child(5), .or-results th:nth-child(5) { padding: 0; }
+  .or-carve-table td:nth-child(6), .or-carve-table th:nth-child(6) { padding: 0; }
 }
 @media (max-width: 1500px) {
   .or-browse { padding: 0 8px; }
@@ -130,3 +130,26 @@ body { background: var(--ou-bg); }
   .or-c-time { width: 0; }
   .or-fs-table td:nth-child(5), .or-fs-table th:nth-child(5) { padding: 0; }
 }
+.or-c-integ { width: 132px; }
+.or-integ { white-space: nowrap; }
+.or-live-badge { margin-left: 6px; }
+.or-live { white-space: nowrap; }
+.or-img-body { padding: 14px 18px; display: flex; flex-direction: column; gap: 16px; overflow: auto; }
+.or-img-form { display: flex; flex-direction: column; gap: 10px; max-width: 900px; }
+.or-img-form h3 { margin: 0; font-size: var(--ou-fs-title); }
+.or-img-text { margin: 0; color: var(--ou-text-2); }
+.or-img-kind { border: 1px solid var(--ou-line); border-radius: 6px; padding: 6px 12px 8px; margin: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: center; }
+.or-img-kind legend { color: var(--ou-text-2); font-size: var(--ou-fs-sm); padding: 0 4px; }
+.or-img-device { color: var(--ou-text-3); }
+.or-img-why { flex-basis: 100%; margin: 2px 0 0; display: flex; gap: 6px; align-items: flex-start; }
+.or-img-why .ou-icon, .or-img-limits .ou-icon { flex: none; }
+.or-img-grid { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 10px; align-items: center; }
+.or-img-grid > label { color: var(--ou-text-2); font-size: var(--ou-fs-sm); }
+.or-img-grid .or-path { max-width: none; }
+.or-img-srcinfo { margin: -2px 0 0; min-height: 1em; }
+.or-img-resume { margin-left: 12px; display: inline-flex; }
+.or-img-result { max-width: 900px; }
+.or-img-result h4 { margin: 12px 0 6px; display: flex; align-items: center; gap: 8px; }
+.or-img-result .or-side-note { margin-left: 0; }
+.or-img-limits { margin: 10px 12px; padding: 0; text-align: left; }
+.or-img-limits li { margin-bottom: 10px; }

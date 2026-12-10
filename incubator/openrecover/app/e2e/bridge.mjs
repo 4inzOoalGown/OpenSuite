@@ -11,8 +11,8 @@ export function handle(cmd, args) {
     return Promise.resolve(null);
   }
   if (cmd === 'progress') return Promise.resolve(progress);
-  if (cmd === 'pick_image' || cmd === 'pick_folder') return Promise.reject(new Error('Only available in the desktop app'));
-  if (cmd === 'recover' || cmd === 'fs_analyze' || cmd === 'fs_recover') progress = null;
+  if (cmd.startsWith('pick_')) return Promise.reject(new Error('Only available in the desktop app'));
+  if (cmd === 'recover' || cmd === 'fs_analyze' || cmd === 'fs_recover' || cmd === 'image_create') progress = null;
   return new Promise((resolve, reject) => {
     const c = spawn(BIN, ['--data', DATA, 'ipc', cmd, JSON.stringify(args ?? {})], { stdio: ['pipe', 'pipe', 'pipe'] });
     running.add(c);

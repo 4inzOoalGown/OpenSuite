@@ -42,6 +42,18 @@ pub struct Partition {
     pub supported: bool,
     pub note: Option<String>,
     pub deleted: Option<usize>,
+    #[serde(default)]
+    pub declared_length: u64,
+    #[serde(default)]
+    pub found_by: Found,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Found {
+    #[default]
+    Table,
+    Signature,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -209,12 +221,42 @@ pub fn probe(disk: &Disk, start: u64, length: u64) -> (FsType, Option<String>, O
     (FsType::Unknown, None, None)
 }
 
+pub fn volume_size(disk: &Disk, start: u64, fs: FsType) -> Option<u64> {
+    let b = disk.read(start, 512).ok()?;
+    let v = match fs {
+        FsType::Ntfs => u64le(&b, 0x28).checked_add(1)? * u64::from(u16le(&b, 11)),
+        FsType::Exfat => u64le(&b, 72).checked_mul(1u64.checked_shl(u32::from(b[108]))?)?,
+        FsType::Fat12 | FsType::Fat16 | FsType::Fat32 => {
+            let t = match u16le(&b, 19) {
+                0 => u64::from(u32le(&b, 32)),
+                t => u64::from(t),
+            };
+            t * u64::from(u16le(&b, 11))
+        }
+        FsType::Ext => {
+            let s = disk.read(start + 1024, 1024).ok()?;
+            let lo = u64::from(u32le(&s, 4));
+            let hi = if u32le(&s, 0x60) & 0x80 != 0 {
+                u64::from(u32le(&s, 0x150))
+            } else {
+                0
+            };
+            (lo | hi << 32).checked_mul(1024u64 << u32le(&s, 24).min(6))?
+        }
+        _ => return None,
+    };
+    (v > 0).then_some(v)
+}
+
 fn support(fs: FsType) -> (bool, Option<String>) {
     let no = |s: &str| (false, Some(s.to_string()));
     match fs {
-        FsType::Fat12 | FsType::Fat16 | FsType::Fat32 | FsType::Ntfs => (true, None),
-        FsType::Exfat => no("exFAT: deleted-file listing is not implemented yet; use signature carving"),
-        FsType::Ext => no("ext2/3/4: not supported (ext4 clears the block map of deleted files); use signature carving"),
+        FsType::Fat12
+        | FsType::Fat16
+        | FsType::Fat32
+        | FsType::Ntfs
+        | FsType::Exfat
+        | FsType::Ext => (true, None),
         FsType::Bitlocker => no("BitLocker encrypted: OpenRecover does not decrypt. Unlock the volume and image the unlocked volume"),
         FsType::Luks => no("LUKS encrypted: OpenRecover does not decrypt. Open the volume and image the opened mapping"),
         FsType::Apfs => no("APFS: not supported (and usually encrypted with FileVault); use signature carving"),
@@ -235,6 +277,7 @@ fn make(
     type_name: String,
     name: Option<String>,
 ) -> Partition {
+    let declared_length = length;
     let length = length.min(disk.size.saturating_sub(start));
     let (fs, label, cs) = if length > 0 {
         probe(disk, start, length)
@@ -245,6 +288,18 @@ fn make(
         (false, Some("lies outside the image".to_string()))
     } else {
         support(fs)
+    };
+    let note = if length > 0 && length < declared_length {
+        let missing = format!(
+            "extends {} bytes beyond the end of the image (truncated image?); data there is missing",
+            declared_length - length
+        );
+        Some(match note {
+            Some(n) => format!("{n}; {missing}"),
+            None => missing,
+        })
+    } else {
+        note
     };
     Partition {
         index,
@@ -260,7 +315,77 @@ fn make(
         supported,
         note,
         deleted: None,
+        declared_length,
+        found_by: Found::Table,
     }
+}
+
+fn check_layout(parts: &[Partition], warnings: &mut Vec<String>) {
+    for p in parts {
+        if p.length == 0 {
+            warnings.push(format!(
+                "partition {} starts beyond the end of the image",
+                p.index
+            ));
+        } else if p.length < p.declared_length {
+            warnings.push(format!(
+                "partition {} extends {} bytes beyond the end of the image",
+                p.index,
+                p.declared_length - p.length
+            ));
+        }
+    }
+    for (i, a) in parts.iter().enumerate() {
+        for b in &parts[i + 1..] {
+            if a.start < b.start + b.declared_length && b.start < a.start + a.declared_length {
+                warnings.push(format!("partitions {} and {} overlap", a.index, b.index));
+            }
+        }
+    }
+}
+
+const SEARCH_LIMIT: u64 = 1 << 20;
+
+fn search(disk: &Disk, warnings: &mut Vec<String>) -> Vec<Partition> {
+    let mut out = Vec::new();
+    let mut cands: Vec<u64> = vec![63 * 512, 128 * 512];
+    let step = 1u64 << 20;
+    let mut at = step;
+    while at < disk.size && cands.len() as u64 <= SEARCH_LIMIT {
+        cands.push(at);
+        at += step;
+    }
+    let mut next_free = 0u64;
+    for start in cands {
+        if start < next_free || start + 2048 > disk.size {
+            continue;
+        }
+        let (fs, _, _) = probe(disk, start, disk.size - start);
+        if matches!(fs, FsType::Unknown | FsType::Empty) {
+            continue;
+        }
+        let len = volume_size(disk, start, fs).unwrap_or(disk.size - start);
+        let mut p = make(
+            disk,
+            out.len() as u32 + 1,
+            Scheme::None,
+            start,
+            len,
+            String::new(),
+            "Found by signature".into(),
+            None,
+        );
+        p.found_by = Found::Signature;
+        next_free = start + len.max(512);
+        out.push(p);
+    }
+    if !out.is_empty() {
+        warnings.push(format!(
+            "no partition table; {} file system(s) found by searching for boot sectors at 1 MiB boundaries and sectors 63 and 128",
+            out.len()
+        ));
+    }
+    out
 }
 
 fn gpt(disk: &Disk, ss: u64, warnings: &mut Vec<String>) -> Option<Table> {
@@ -279,13 +404,28 @@ fn gpt(disk: &Disk, ss: u64, warnings: &mut Vec<String>) -> Option<Table> {
     };
     let last = disk.size / ss - 1;
     let h = match try_header(1) {
-        Some(h) => h,
+        Some(h) => {
+            let alt = u64le(&h, 32);
+            if alt != last || try_header(alt).is_none() {
+                if alt > last {
+                    warnings.push(format!(
+                        "the backup GPT header should be at sector {alt}, beyond the end of the image (sector {last}): the image is probably truncated"
+                    ));
+                } else if try_header(alt).is_none() {
+                    warnings.push(format!(
+                        "the backup GPT header at sector {alt} is missing or damaged"
+                    ));
+                }
+            }
+            h
+        }
         None => {
             let h = try_header(last)?;
             warnings.push("the primary GPT header is damaged; the backup header at the end of the image was used".into());
             h
         }
     };
+    let (first_usable, last_usable) = (u64le(&h, 40), u64le(&h, 48));
     let entries_lba = u64le(&h, 72);
     let count = u32le(&h, 80).min(1024) as usize;
     let esize = u32le(&h, 84) as usize;
@@ -307,7 +447,17 @@ fn gpt(disk: &Disk, ss: u64, warnings: &mut Vec<String>) -> Option<Table> {
         let first = u64le(e, 32);
         let lastlba = u64le(e, 40);
         if lastlba < first {
+            warnings.push(format!(
+                "GPT entry {} ends before it starts and is ignored",
+                i + 1
+            ));
             continue;
+        }
+        if first < first_usable || lastlba > last_usable {
+            warnings.push(format!(
+                "GPT entry {} lies outside the usable area of the disk (sectors {first_usable} to {last_usable})",
+                i + 1
+            ));
         }
         let name = utf16(&e[56..128]);
         parts.push(make(
@@ -321,6 +471,7 @@ fn gpt(disk: &Disk, ss: u64, warnings: &mut Vec<String>) -> Option<Table> {
             (!name.is_empty()).then_some(name),
         ));
     }
+    check_layout(&parts, warnings);
     Some(Table {
         scheme: Scheme::Gpt,
         sector_size: ss as u32,
@@ -393,8 +544,15 @@ pub fn read_table(disk: &Disk) -> Result<Table> {
     }
     let sig = b0[510] == 0x55 && b0[511] == 0xAA;
     if sig && mbr_entries(&b0).iter().any(|e| e.0 == 0xEE) {
+        let others = mbr_entries(&b0)
+            .iter()
+            .filter(|e| e.0 != 0 && e.0 != 0xEE)
+            .count();
         for ss in [512u64, 4096] {
-            if let Some(t) = gpt(disk, ss, &mut warnings) {
+            if let Some(mut t) = gpt(disk, ss, &mut warnings) {
+                if others > 0 {
+                    t.warnings.push(format!("hybrid MBR: besides the protective entry it has {others} more entr{}; the GPT entries are shown", if others == 1 { "y" } else { "ies" }));
+                }
                 return Ok(t);
             }
         }
@@ -406,6 +564,16 @@ pub fn read_table(disk: &Disk) -> Result<Table> {
             warnings.push("the MBR signature is present but its entries are not valid".into());
         } else {
             warnings.push("no partition table found".into());
+        }
+        let found = search(disk, &mut warnings);
+        if !found.is_empty() {
+            return Ok(Table {
+                scheme: Scheme::None,
+                sector_size: 512,
+                disk_id: None,
+                partitions: found,
+                warnings,
+            });
         }
         return Ok(whole(disk, warnings));
     }
@@ -433,7 +601,14 @@ pub fn read_table(disk: &Disk) -> Result<Table> {
     if let Some(base) = ext_base {
         let mut ebr = base;
         let mut n = 5;
+        let mut seen = std::collections::HashSet::new();
         for _ in 0..128 {
+            if !seen.insert(ebr) {
+                warnings.push(format!(
+                    "the extended partition chain loops back to sector {ebr}"
+                ));
+                break;
+            }
             let Ok(b) = disk.read(ebr * 512, 512) else {
                 warnings.push(format!(
                     "extended partition table at sector {ebr} is outside the image"
@@ -469,6 +644,7 @@ pub fn read_table(disk: &Disk) -> Result<Table> {
         }
     }
     parts.sort_by_key(|p| p.index);
+    check_layout(&parts, &mut warnings);
     Ok(Table {
         scheme: Scheme::Mbr,
         sector_size: 512,

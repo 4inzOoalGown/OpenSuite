@@ -7,10 +7,10 @@ pub const JSON: &str = "manifest.json";
 pub const CSV: &str = "manifest.csv";
 
 pub fn csv(r: &Report) -> String {
-    let mut s = String::from("offset,offset_hex,length,type,status,end,sha256,file\n");
+    let mut s = String::from("offset,offset_hex,length,type,status,end,sha256,file,integrity\n");
     for f in &r.files {
         s.push_str(&format!(
-            "{},0x{:x},{},{},{},{},{},{}\n",
+            "{},0x{:x},{},{},{},{},{},{},{}\n",
             f.offset,
             f.offset,
             f.length,
@@ -21,7 +21,8 @@ pub fn csv(r: &Report) -> String {
             },
             f.end.id(),
             f.sha256,
-            f.file
+            f.file,
+            f.integrity.map(|i| i.id()).unwrap_or("")
         ));
     }
     s

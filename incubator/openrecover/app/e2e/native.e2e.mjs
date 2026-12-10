@@ -32,7 +32,7 @@ const waitFor = async (script, timeout = 30000) => {
 };
 
 await check('native window starts with Tauri IPC and the safety notes', async () => {
-  await s.find('.or-intro', 20000);
+  await s.find('.or-tabs', 20000);
   await s.exec('localStorage.clear(); location.reload(); return null');
   await new Promise((r) => setTimeout(r, 500));
   await s.find('.or-intro', 20000);
@@ -112,6 +112,33 @@ await check('file system view: NTFS analysis and recovery through Tauri IPC', as
   const f = m.files[0];
   assert(f.path === '/frag.txt' && f.confidence === 'high', JSON.stringify(f));
   assert(sha256(readFileSync(join(fsOut, runs[0], f.file))) === 'fb14b35223cedb70262620579f9f2dff4efc6f67f8b22cc33a9e569078027343', 'frag.txt content');
+  assert(f.integrity === 'unverified', `integrity ${f.integrity}`);
+  assert(await s.exec("return document.querySelector('.or-fsrun-table [data-integrity]').dataset.integrity") === 'unverified', 'integrity shown');
+});
+
+const imgDest = join(dir, 'native-copy.img');
+await check('imaging through Tauri IPC: devices disabled, copy verified, source unchanged', async () => {
+  await s.exec("[...document.querySelectorAll('[role=tab]')][2].click(); return null");
+  await waitFor("return !!document.querySelector('.or-img-form')");
+  assert(await s.exec("return document.querySelector('.or-img-device input').disabled"), 'device option disabled');
+  const lim = await s.exec("return document.querySelector('.or-img-limits').innerText");
+  assert(lim.includes('TRIM') && lim.includes('BitLocker'), lim);
+  const setInput = (sel, value) => s.exec(`const i = document.querySelector(${JSON.stringify(sel)});
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(value)});
+    i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); return i.value`);
+  await setInput('#img-src', process.platform === 'win32' ? '\\\\.\\PhysicalDrive0' : '/dev/sda');
+  await waitFor("return document.querySelector('.or-img-srcinfo')?.innerText.includes('physical devices is disabled')");
+  await setInput('#img-src', fx.path);
+  await waitFor("return document.querySelector('.or-img-srcinfo')?.innerText.includes('MiB')");
+  await setInput('#img-dest', imgDest);
+  await waitFor("return !document.querySelector('button.or-img-start').disabled");
+  await (await s.find('button.or-img-start')).click();
+  await waitFor("return !!document.querySelector('.or-img-sha')");
+  assert(await s.exec("return document.querySelector('.or-img-sha').innerText") === before.hash, 'hash shown');
+  assert(sha256(readFileSync(imgDest)) === before.hash, 'image content');
+  assert(readFileSync(`${imgDest}.sha256`, 'utf8') === `${before.hash}  native-copy.img\n`, 'hash file');
+  const rep = JSON.parse(readFileSync(`${imgDest}.imaging.json`, 'utf8'));
+  assert(rep.verified === true && rep.source_unchanged === true && rep.bad.length === 0, JSON.stringify(rep).slice(0, 200));
 });
 
 await check('the images were not modified', async () => {

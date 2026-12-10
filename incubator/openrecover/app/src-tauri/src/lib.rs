@@ -144,6 +144,29 @@ async fn fs_preview(
 }
 
 #[tauri::command]
+async fn image_create<R: Runtime>(
+    app: AppHandle<R>,
+    ctx: State<'_, Ctx>,
+    source: String,
+    destination: String,
+    resume: Option<bool>,
+) -> Result<Value, String> {
+    let args =
+        json!({ "source": source, "destination": destination, "resume": resume.unwrap_or(false) });
+    job(app, &ctx, "image_create", args, "image_progress").await
+}
+
+#[tauri::command]
+fn image_status(ctx: State<Ctx>, destination: String) -> Result<Value, String> {
+    call(&ctx, "image_status", json!({ "destination": destination }))
+}
+
+#[tauri::command]
+fn image_source(ctx: State<Ctx>, source: String) -> Result<Value, String> {
+    call(&ctx, "image_source", json!({ "source": source }))
+}
+
+#[tauri::command]
 fn cancel(ctx: State<Ctx>) {
     ctx.cancel.store(true, Ordering::SeqCst);
 }
@@ -185,6 +208,19 @@ async fn pick_image<R: Runtime>(app: AppHandle<R>) -> Result<Option<String>, Str
 }
 
 #[tauri::command]
+async fn pick_save<R: Runtime>(app: AppHandle<R>) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    Ok(app
+        .dialog()
+        .file()
+        .add_filter("Disk image", &["img"])
+        .set_file_name("image.img")
+        .blocking_save_file()
+        .and_then(|p| p.into_path().ok())
+        .map(|p| p.display().to_string()))
+}
+
+#[tauri::command]
 async fn pick_folder<R: Runtime>(app: AppHandle<R>) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
     Ok(app
@@ -209,7 +245,11 @@ pub fn with_commands<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         fs_analyze,
         fs_recover,
         fs_preview,
+        image_create,
+        image_status,
+        image_source,
         pick_image,
+        pick_save,
         pick_folder
     ])
 }

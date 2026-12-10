@@ -410,14 +410,14 @@ fn manifest_lists_every_file_in_json_and_csv() {
     let lines: Vec<&str> = csv.lines().collect();
     assert_eq!(
         lines[0],
-        "offset,offset_hex,length,type,status,end,sha256,file"
+        "offset,offset_hex,length,type,status,end,sha256,file,integrity"
     );
     assert_eq!(lines.len(), 5);
     let (off, _, b) = &img.placed[1];
     assert_eq!(
         lines[2],
         format!(
-            "{off},0x{off:x},{},jpeg,complete,footer,{},{off:012x}.jpg",
+            "{off},0x{off:x},{},jpeg,complete,footer,{},{off:012x}.jpg,structure_valid",
             b.len(),
             sha(b)
         )

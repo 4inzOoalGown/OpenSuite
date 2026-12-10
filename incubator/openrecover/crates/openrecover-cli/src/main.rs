@@ -66,6 +66,19 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Copy a disk image file read-only into a new image file with SHA-256, verification and a read-error map (physical devices are disabled)
+    Image {
+        source: PathBuf,
+        /// New image file to create (never overwritten)
+        #[arg(long, short)]
+        out: PathBuf,
+        /// Continue an interrupted image (OUT.part and OUT.part.json)
+        #[arg(long)]
+        resume: bool,
+        /// Print the report as JSON
+        #[arg(long)]
+        json: bool,
+    },
     /// List earlier runs
     History,
     #[command(hide = true)]
@@ -166,19 +179,27 @@ fn main() -> anyhow::Result<()> {
             }
             for v in &a.volumes {
                 println!(
-                    "\npartition {}: {} deleted entries{}",
+                    "\npartition {}: {} deleted entries{}{}",
                     v.partition,
-                    v.entries.len(),
+                    v.entries.iter().filter(|e| !e.live).count(),
+                    match v.entries.iter().filter(|e| e.live).count() {
+                        0 => String::new(),
+                        n => format!(", {n} live entries"),
+                    },
                     v.error
                         .as_ref()
                         .map(|e| format!(", error: {e}"))
                         .unwrap_or_default()
                 );
+                for w in &v.warnings {
+                    println!("warning: {w}");
+                }
                 for e in &v.entries {
                     println!(
-                        "  {:>10} {:<4} {:>10} {:<7} {:<8} {:>3}/{:<3} {}",
+                        "  {:>10} {:<4} {:<7} {:>10} {:<7} {:<8} {:>3}/{:<3} {}",
                         e.id,
                         if e.dir { "dir" } else { "file" },
+                        if e.live { "live" } else { "deleted" },
                         e.size,
                         fs::recover::id(&e.confidence),
                         fs::recover::id(&e.overwritten),
@@ -206,7 +227,7 @@ fn main() -> anyhow::Result<()> {
                     .flat_map(|v| {
                         v.entries
                             .iter()
-                            .filter(|e| !e.dir && e.recoverable)
+                            .filter(|e| !e.dir && !e.live && e.recoverable)
                             .map(|e| e.id)
                     })
                     .collect()
@@ -251,6 +272,67 @@ fn main() -> anyhow::Result<()> {
                     bail!("cancelled; files recovered so far are listed in the manifest")
                 }
                 _ => bail!("{}", rep.error.unwrap_or_default()),
+            }
+        }
+        Cmd::Image {
+            source,
+            out,
+            resume,
+            json,
+        } => {
+            ctrlc::set_handler(|| CANCEL.store(true, Ordering::SeqCst))?;
+            let tty = std::io::stderr().is_terminal();
+            let r =
+                openrecover_core::imaging::create(&source, &out, resume, &CANCEL, free, &mut |p| {
+                    if tty {
+                        eprint!(
+                            "\rcopied {} of {} ({:.1} %), {} read errors   ",
+                            mib(p.copied),
+                            mib(p.total),
+                            p.copied as f64 * 100.0 / p.total.max(1) as f64,
+                            p.bad
+                        );
+                        if p.done {
+                            eprintln!();
+                        }
+                    }
+                })
+                .map_err(|e| anyhow!("{e}"))?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&r)?);
+            } else {
+                println!(
+                    "source {} ({} bytes, device {:?}, inode {:?}) opened read-only",
+                    r.source.path, r.source.size, r.source.device, r.source.inode
+                );
+                for b in &r.bad {
+                    println!(
+                        "read error at {} ({} bytes, written as zeros): {}",
+                        b.offset, b.length, b.error
+                    );
+                }
+                match &r.sha256 {
+                    Some(h) => println!(
+                        "{} bytes written to {}, SHA-256 {h}, verified by re-reading: {}, source unchanged: {}",
+                        r.copied,
+                        r.destination,
+                        r.verified == Some(true),
+                        r.source_unchanged == Some(true)
+                    ),
+                    None => println!(
+                        "{} of {} bytes in {}; resume with --resume",
+                        r.copied,
+                        r.size,
+                        r.part.clone().unwrap_or_default()
+                    ),
+                }
+            }
+            match r.outcome {
+                Outcome::Completed => {}
+                Outcome::Cancelled => {
+                    bail!("cancelled; the partial image was kept and can be resumed with --resume")
+                }
+                _ => bail!("{}", r.error.unwrap_or_default()),
             }
         }
         Cmd::History => {

@@ -3,6 +3,7 @@ use super::{
     Overwrite, Run,
 };
 use crate::carve::Outcome;
+use crate::integrity::{self, FormatCheck, Integrity};
 use crate::output::{self, write_new, FreeSpace};
 use crate::{now_secs, source, stamp, Error, Result};
 use serde::{Deserialize, Serialize};
@@ -30,6 +31,12 @@ pub struct FsRecovered {
     pub sha256: Option<String>,
     pub file: Option<String>,
     pub error: Option<String>,
+    #[serde(default)]
+    pub live: bool,
+    #[serde(default)]
+    pub integrity: Option<Integrity>,
+    #[serde(default)]
+    pub format: Option<FormatCheck>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -125,6 +132,9 @@ fn record(e: &Entry) -> FsRecovered {
         sha256: None,
         file: None,
         error: None,
+        live: e.live,
+        integrity: None,
+        format: None,
     }
 }
 
@@ -137,10 +147,10 @@ pub fn id<T: Serialize>(v: &T) -> String {
 
 pub fn csv(r: &FsReport) -> String {
     let q = |s: &str| format!("\"{}\"", s.replace('"', "\"\""));
-    let mut s = String::from("id,path,size,method,layout,confidence,overwritten,clusters,allocated_clusters,runs,notes,sha256,file,error\n");
+    let mut s = String::from("id,path,size,method,layout,confidence,overwritten,clusters,allocated_clusters,runs,notes,sha256,file,error,integrity,format,live\n");
     for f in &r.files {
         s.push_str(&format!(
-            "{},{},{},{},{},{},{},{},{},{},{},{},{},{}\n",
+            "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}\n",
             f.id,
             q(&f.path.clone().unwrap_or_else(|| format!("?/{}", f.name))),
             f.size,
@@ -155,6 +165,15 @@ pub fn csv(r: &FsReport) -> String {
             f.sha256.clone().unwrap_or_default(),
             q(&f.file.clone().unwrap_or_default()),
             q(&f.error.clone().unwrap_or_default()),
+            f.integrity.map(|i| i.id()).unwrap_or(""),
+            f.format
+                .map(|c| format!(
+                    "{}{}",
+                    c.kind.id(),
+                    if c.complete { "" } else { " (broken)" }
+                ))
+                .unwrap_or_default(),
+            f.live,
         ));
     }
     s
@@ -222,8 +241,11 @@ pub fn fs_recover(
                 sha256: None,
                 file: None,
                 error: Some(format!(
-                    "entry {want} is not a deleted entry of partition {partition}"
+                    "entry {want} is not an entry of partition {partition}"
                 )),
+                live: false,
+                integrity: None,
+                format: None,
             });
             continue;
         };
@@ -257,6 +279,11 @@ pub fn fs_recover(
         used.insert(rel.to_lowercase());
         match output::copy_segments(&file, &segs, &dir, &rel, cancel, &mut |_| {}) {
             Ok(sha) => {
+                let check = integrity::check_file(&dir.join(&rel), cancel)
+                    .ok()
+                    .flatten();
+                r.integrity = Some(integrity::fs_file(e, check.as_ref()));
+                r.format = check;
                 r.sha256 = Some(sha);
                 r.file = Some(rel);
             }

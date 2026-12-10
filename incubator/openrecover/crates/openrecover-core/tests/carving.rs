@@ -1,7 +1,7 @@
 mod fixtures;
 
 use fixtures::*;
-use openrecover_core::{End, Kind, Options, Outcome, Recovered, Report, Status};
+use openrecover_core::{End, Integrity, Kind, Options, Outcome, Recovered, Report, Status};
 use std::collections::BTreeMap;
 
 fn by_offset(r: &Report, off: u64) -> &Recovered {
@@ -26,6 +26,12 @@ fn assert_exact(fx: &Fx, r: &Report, img: &Image) {
         assert_eq!(f.kind, *k, "{off}");
         assert_eq!(f.length, bytes.len() as u64, "{k:?} at {off}");
         assert_eq!(f.status, Status::Complete, "{k:?} at {off}");
+        let want = if *k == Kind::Png {
+            Integrity::Verified
+        } else {
+            Integrity::StructureValid
+        };
+        assert_eq!(f.integrity, Some(want), "{k:?} at {off}");
         assert_eq!(f.sha256, sha(bytes));
         let on_disk = std::fs::read(std::path::Path::new(&r.output).join(&f.file)).unwrap();
         assert_eq!(&on_disk, bytes);
@@ -147,6 +153,7 @@ fn truncated_files_are_reported_as_truncated() {
     assert_eq!(r.files.len(), 3, "{:#?}", r.files);
     let png = by_offset(&r, png_at);
     assert_eq!((png.status, png.end), (Status::Truncated, End::InvalidData));
+    assert_eq!(png.integrity, Some(Integrity::Partial));
     assert!(png.length < 20_000 && png.length > 8_000, "{}", png.length);
     let pdf = by_offset(&r, pdf_at);
     assert_eq!(

@@ -1,0 +1,7 @@
+built 2026-12-10T19:22:24Z on Linux 6.18.44-fc-v1478
+e2fsprogs 1.47.0-2.4~exp1ubuntu4.1
+exfat-fuse 1.4.0-2
+exfatprogs 1.2.2-1build1
+fdisk 2.39.3-9ubuntu6.7
+gdisk 1.0.10-1build1
+ntfs-3g 1:2022.10.3-1.2ubuntu3.2

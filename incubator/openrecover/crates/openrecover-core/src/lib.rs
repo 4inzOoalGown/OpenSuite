@@ -2,6 +2,8 @@ pub mod carve;
 pub mod formats;
 pub mod fs;
 pub mod history;
+pub mod imaging;
+pub mod integrity;
 pub mod manifest;
 pub mod output;
 pub mod service;
@@ -9,6 +11,7 @@ pub mod source;
 
 pub use carve::{recover, Options, Outcome, Progress, Recovered, Report, Status};
 pub use formats::{End, Kind};
+pub use integrity::Integrity;
 
 use std::fmt;
 

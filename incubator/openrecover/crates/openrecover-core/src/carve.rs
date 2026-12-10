@@ -69,6 +69,8 @@ pub struct Recovered {
     pub end: End,
     pub sha256: String,
     pub file: String,
+    #[serde(default)]
+    pub integrity: Option<crate::Integrity>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -215,6 +217,7 @@ impl Run<'_> {
             end: f.end,
             sha256: sha,
             file: name,
+            integrity: Some(crate::integrity::carved(k, f.complete)),
         });
         Ok(())
     }

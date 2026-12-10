@@ -203,3 +203,40 @@ fn fs_lists_and_undelete_recovers_through_metadata() {
     assert!(String::from_utf8_lossy(&o.stderr).contains("raw device"));
     assert_eq!(sha(&std::fs::read(&fx.image).unwrap()), sha(&b));
 }
+
+#[test]
+fn image_command_copies_and_refuses_devices() {
+    let (fx, img) = image();
+    let dest = fx.dir.path().join("copy.img");
+    let o = bin()
+        .arg("image")
+        .arg(&fx.image)
+        .arg("--out")
+        .arg(&dest)
+        .arg("--json")
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(v["sha256"], sha(&img.data));
+    assert_eq!(v["verified"], true);
+    assert_eq!(std::fs::read(&dest).unwrap(), img.data);
+    let o = bin()
+        .arg("image")
+        .arg(&fx.image)
+        .arg("--out")
+        .arg(&dest)
+        .output()
+        .unwrap();
+    assert!(!o.status.success());
+    assert!(String::from_utf8_lossy(&o.stderr).contains("never overwrites"));
+    for dev in ["/dev/sda", r"\\.\PhysicalDrive0"] {
+        let o = bin()
+            .args(["image", dev, "--out"])
+            .arg(fx.dir.path().join("dev.img"))
+            .output()
+            .unwrap();
+        assert!(!o.status.success());
+        assert!(String::from_utf8_lossy(&o.stderr).contains("Imaging physical devices is disabled"));
+    }
+}

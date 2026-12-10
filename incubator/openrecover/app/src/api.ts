@@ -13,7 +13,11 @@ export interface Recovered {
   end: End;
   sha256: string;
   file: string;
+  integrity?: Integrity | null;
 }
+
+export type Integrity = 'verified' | 'structure_valid' | 'unverified' | 'partial' | 'fragmented_unknown';
+export const INTEGRITY: Integrity[] = ['verified', 'structure_valid', 'unverified', 'partial', 'fragmented_unknown'];
 
 export interface Report {
   id: string;
@@ -61,15 +65,17 @@ export interface Progress {
 
 export type FsType = 'fat12' | 'fat16' | 'fat32' | 'ntfs' | 'exfat' | 'ext' | 'bitlocker' | 'luks' | 'apfs' | 'hfs' | 'empty' | 'unknown';
 export type Scheme = 'mbr' | 'gpt' | 'none';
-export type Layout = 'runs' | 'resident' | 'contiguous_assumed' | 'empty' | 'unreadable';
+export type Layout = 'runs' | 'resident' | 'contiguous_assumed' | 'empty' | 'unreadable' | 'chain_lost';
 export type Overwrite = 'none' | 'partial' | 'full';
 export type Confidence = 'high' | 'medium' | 'low';
 export type Note = 'contiguity_assumed' | 'first_char_unknown' | 'short_name_only' | 'in_deleted_folder' | 'path_unknown' | 'compressed' | 'encrypted' | 'sparse'
-  | 'outside_volume' | 'record_damaged' | 'runs_incomplete' | 'named_streams' | 'folder_overwritten';
+  | 'outside_volume' | 'record_damaged' | 'runs_incomplete' | 'named_streams' | 'folder_overwritten' | 'chain_lost' | 'chain_from_freed_fat'
+  | 'checksum_mismatch' | 'beyond_valid_length' | 'extents_cleared' | 'inode_reused' | 'uninitialized' | 'inline_data' | 'attribute_list' | 'attribute_list_unreadable';
 
 export interface Partition {
   index: number; scheme: Scheme; start: number; length: number; type_id: string; type_name: string; name: string | null;
   fs: FsType; label: string | null; cluster_size: number | null; supported: boolean; note: string | null; deleted: number | null;
+  declared_length?: number; found_by?: 'table' | 'signature';
 }
 export interface PartitionTable { scheme: Scheme; sector_size: number; disk_id: string | null; partitions: Partition[]; warnings: string[] }
 export interface FsRun { vcn: number; lcn: number | null; clusters: number }
@@ -77,22 +83,33 @@ export interface FsEntry {
   id: number; partition: number; name: string; path: string | null; dir: boolean; size: number;
   created: number | null; modified: number | null; accessed: number | null; local_time: boolean;
   layout: Layout; runs: FsRun[]; run_offset: number; cluster_size: number; clusters: number; allocated: number;
-  overwritten: Overwrite; confidence: Confidence; recoverable: boolean; notes: Note[];
+  overwritten: Overwrite; confidence: Confidence; recoverable: boolean; notes: Note[]; live?: boolean; inode?: number | null;
 }
 export interface Volume {
   partition: number; fs: FsType; label: string | null; cluster_size: number; total_clusters: number; free_clusters: number | null;
-  scanned_records: number; entries: FsEntry[]; truncated: boolean; error: string | null;
+  scanned_records: number; entries: FsEntry[]; truncated: boolean; error: string | null; warnings?: string[];
 }
 export interface Analysis { source: string; source_size: number; table: PartitionTable; volumes: Volume[]; duration_ms: number }
 export interface FsRecovered {
   id: number; name: string; path: string | null; size: number; method: string; layout: Layout; confidence: Confidence; overwritten: Overwrite;
   clusters: number; allocated: number; notes: Note[]; runs: FsRun[]; sha256: string | null; file: string | null; error: string | null;
+  live?: boolean; integrity?: Integrity | null; format?: { kind: Kind; complete: boolean; length: number } | null;
 }
 export interface FsReport {
   id: string; mode: 'filesystem'; source: string; source_size: number; output: string; partition: number; fs: FsType;
   started: number; finished: number; duration_ms: number; outcome: Outcome; error: string | null; files: FsRecovered[]; history_error?: string;
 }
 export interface FsProgress { stage: string; partition: number; done: number; total: number; found: number }
+
+export interface Identity { path: string; size: number; device: number | null; inode: number | null; modified: number | null }
+export interface BadRange { offset: number; length: number; error: string }
+export interface ImagingReport {
+  mode: 'imaging'; source: Identity; destination: string; size: number; copied: number; sha256: string | null; verified: boolean | null;
+  source_unchanged: boolean | null; bad: BadRange[]; bad_bytes: number; resumed_from: number | null; outcome: Outcome; error: string | null;
+  started: number; finished: number; duration_ms: number; part: string | null; log: string | null; report: string | null;
+}
+export interface ImagingStatus { source: Identity; destination: string; chunk: number; copied: number; bad: BadRange[]; started: number; updated: number }
+export interface ImagingProgress { copied: number; total: number; bad: number; elapsed_ms: number; done: boolean }
 
 export interface Defaults {
   kinds: { id: Kind; cap: number }[];
@@ -131,7 +148,11 @@ export const api = {
   fsPreview: (source: string, partition: number, id: number) => call<{ hex: string; length: number }>('fs_preview', { source, partition, id }),
   fsRecover: (source: string, output: string, partition: number, ids: number[]) => call<FsReport>('fs_recover', { source, output, partition, ids }),
   loadFsRun: (id: string) => call<FsReport>('load_run', { id }),
+  imageSource: (source: string) => call<Identity>('image_source', { source }),
+  imageStatus: (destination: string) => call<ImagingStatus | null>('image_status', { destination }),
+  imageCreate: (source: string, destination: string, resume: boolean) => call<ImagingReport>('image_create', { source, destination, resume }),
   pickImage: () => call<string | null>('pick_image'),
+  pickSave: () => call<string | null>('pick_save'),
   pickFolder: () => call<string | null>('pick_folder'),
 };
 
@@ -152,4 +173,5 @@ export async function watchProgress(fn: (p: Progress) => void, event = 'progress
   return () => { live = false; };
 }
 
+export const watchImageProgress = (fn: (p: ImagingProgress) => void) => watchProgress(fn as unknown as (p: Progress) => void, 'image_progress');
 export const watchFsProgress = (fn: (p: FsProgress) => void) => watchProgress(fn as unknown as (p: Progress) => void, 'fs_progress');

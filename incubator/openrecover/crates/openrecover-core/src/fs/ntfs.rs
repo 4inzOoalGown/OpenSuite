@@ -42,9 +42,18 @@ pub struct Rec {
     pub name: Option<(String, u64, u16)>,
     pub times: [Option<i64>; 3],
     pub data: Vec<Data>,
-    pub attr_list: bool,
+    pub attr_list: Option<ListData>,
     pub streams: usize,
 }
+
+#[derive(Debug, Clone)]
+pub enum ListData {
+    Resident(Vec<u8>),
+    Runs(Vec<Run>, u64),
+    Damaged,
+}
+
+const MAX_LIST: u64 = 1 << 20;
 
 fn filetime(v: u64) -> Option<i64> {
     (v != 0).then(|| (v / 10_000_000) as i64 - 11_644_473_600)
@@ -161,7 +170,20 @@ pub fn parse(r: &[u8]) -> Option<Rec> {
                     ];
                 }
             }
-            0x20 => rec.attr_list = true,
+            0x20 => {
+                rec.attr_list = Some(match value {
+                    Some(Some(v)) => ListData::Resident(v.to_vec()),
+                    Some(None) => ListData::Damaged,
+                    None if len >= 64 => {
+                        let ro = u16le(a, 32) as usize;
+                        match a.get(ro..).and_then(|b| decode_runs(b, 0)) {
+                            Some(runs) => ListData::Runs(runs, u64le(a, 48)),
+                            None => ListData::Damaged,
+                        }
+                    }
+                    None => ListData::Damaged,
+                })
+            }
             0x30 => {
                 if let Some(Some(v)) = value {
                     if v.len() >= 66 {
@@ -329,6 +351,50 @@ impl<'a> Ntfs<'a> {
         Ok(Some(r))
     }
 
+    fn list_bytes(&self, l: &ListData) -> Option<Vec<u8>> {
+        match l {
+            ListData::Resident(v) => Some(v.clone()),
+            ListData::Runs(runs, size) if *size <= MAX_LIST => {
+                if runs.iter().any(|r| {
+                    r.lcn
+                        .is_some_and(|c| (c..c + r.clusters).any(|c| self.allocated(c)))
+                }) {
+                    return None;
+                }
+                self.read_virtual(runs, 0, *size as usize).ok()
+            }
+            _ => None,
+        }
+    }
+
+    pub fn list_extents(&self, id: u64, rec: &Rec) -> Option<Vec<Data>> {
+        let b = self.list_bytes(rec.attr_list.as_ref()?)?;
+        let mut out = Vec::new();
+        let mut o = 0;
+        while o + 26 <= b.len() {
+            let t = u32le(&b, o);
+            let len = u16le(&b, o + 4) as usize;
+            if len < 26 || o + len > b.len() {
+                return None;
+            }
+            let name_len = b[o + 6];
+            let vcn = u64le(&b, o + 8);
+            let mref = u64le(&b, o + 16);
+            let (n, seq) = (mref & 0xFFFF_FFFF_FFFF, (mref >> 48) as u16);
+            if t == 0x80 && name_len == 0 && n != id {
+                let r = self.record(n).ok()??;
+                let x = parse(&r)?;
+                if x.base != id || !seq_follows(seq, x.seq) {
+                    return None;
+                }
+                let d = x.data.into_iter().find(|d| d.start_vcn == vcn)?;
+                out.push(d);
+            }
+            o += len;
+        }
+        Some(out)
+    }
+
     pub fn label(&self) -> Option<String> {
         let r = self.record(3).ok()??;
         let used = (u32le(&r, 0x18) as usize).min(r.len());
@@ -396,6 +462,8 @@ impl<'a> Ntfs<'a> {
             notes,
             resident: None,
             init_size: None,
+            live: false,
+            inode: None,
         };
         if let Some(d) = first.filter(|_| !r.dir) {
             x.size = d.real;
@@ -414,6 +482,9 @@ impl<'a> Ntfs<'a> {
             } else if d.real > 0 {
                 x.layout = Layout::Runs;
                 x.init_size = Some(d.init);
+                if d.init < d.real {
+                    x.notes.push(Note::BeyondValidLength);
+                }
                 let need = d.real.div_ceil(cs);
                 let mut runs: Vec<Run> = pieces
                     .iter()
@@ -454,6 +525,28 @@ impl<'a> Ntfs<'a> {
         x.finish(false);
         x
     }
+}
+
+fn covers(rec: &Rec, extra: &[Data], cs: u64) -> bool {
+    let Some(first) = rec.data.iter().find(|d| d.start_vcn == 0) else {
+        return true;
+    };
+    let need = first.real.div_ceil(cs);
+    let mut runs: Vec<&Run> = rec
+        .data
+        .iter()
+        .chain(extra)
+        .filter(|d| d.ok && d.resident.is_none())
+        .flat_map(|d| d.runs.iter())
+        .collect();
+    runs.sort_by_key(|r| r.vcn);
+    let mut v = 0;
+    for r in runs {
+        if r.vcn == v {
+            v += r.clusters;
+        }
+    }
+    first.resident.is_some() || v >= need
 }
 
 fn seq_follows(old: u16, new: u16) -> bool {
@@ -519,7 +612,10 @@ pub fn scan(disk: &Disk, p: &Partition, tick: &mut dyn FnMut(&FsProgress)) -> Re
                     );
                 }
             }
-            if !rec.in_use && id >= 16 && rec.name.is_some() {
+            let nameless_data = rec.name.is_none()
+                && !rec.dir
+                && rec.data.iter().any(|d| d.start_vcn == 0 && d.real > 0);
+            if !rec.in_use && id >= 16 && (rec.name.is_some() || nameless_data) {
                 if deleted.len() >= MAX_ENTRIES {
                     truncated = true;
                 } else {
@@ -538,7 +634,11 @@ pub fn scan(disk: &Disk, p: &Partition, tick: &mut dyn FnMut(&FsProgress)) -> Re
     }
     let mut entries = Vec::with_capacity(deleted.len());
     for (id, rec) in deleted {
-        let extra: Vec<Data> = if rec.attr_list {
+        let listed = rec
+            .attr_list
+            .as_ref()
+            .and_then(|_| ntfs.list_extents(id, &rec));
+        let scanned: Vec<Data> = if rec.attr_list.is_some() {
             ext.get(&id)
                 .map(|v| {
                     v.iter()
@@ -550,7 +650,19 @@ pub fn scan(disk: &Disk, p: &Partition, tick: &mut dyn FnMut(&FsProgress)) -> Re
         } else {
             vec![]
         };
+        let mut extra = listed.clone().unwrap_or_default();
+        let list_ok = listed.is_some() && covers(&rec, &extra, ntfs.cs);
+        if !list_ok {
+            extra.extend(scanned);
+        }
         let mut x = ntfs.entry(p.index, id, &rec, &extra);
+        if rec.attr_list.is_some() {
+            x.notes.push(if list_ok {
+                Note::AttributeList
+            } else {
+                Note::AttributeListUnreadable
+            });
+        }
         if let Some((name, parent, pseq)) = &rec.name {
             match dir_path(&dirs, *parent, *pseq, 0) {
                 Some((pp, del)) => {
@@ -561,6 +673,9 @@ pub fn scan(disk: &Disk, p: &Partition, tick: &mut dyn FnMut(&FsProgress)) -> Re
                 }
                 None => x.notes.push(Note::PathUnknown),
             }
+        } else {
+            x.name = format!("record {id}");
+            x.notes.push(Note::PathUnknown);
         }
         entries.push(x);
     }
@@ -575,6 +690,7 @@ pub fn scan(disk: &Disk, p: &Partition, tick: &mut dyn FnMut(&FsProgress)) -> Re
         entries,
         truncated,
         error: None,
+        warnings: vec![],
     })
 }
 
@@ -587,5 +703,6 @@ pub fn entry_at(disk: &Disk, p: &Partition, id: u64) -> Result<Entry> {
         .record(id)?
         .and_then(|r| parse(&r))
         .ok_or_else(|| Error::Refused(format!("MFT record {id} is damaged")))?;
-    Ok(ntfs.entry(p.index, id, &rec, &[]))
+    let extra = ntfs.list_extents(id, &rec).unwrap_or_default();
+    Ok(ntfs.entry(p.index, id, &rec, &extra))
 }

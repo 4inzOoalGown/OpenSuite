@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { KINDS } from './api';
+import { INTEGRITY, KINDS } from './api';
 import { dicts, translate } from './i18n';
 
 const vars = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
@@ -31,11 +31,24 @@ describe('i18n', () => {
     const keys = Object.keys(dicts.en);
     for (const f of ['fat12', 'fat16', 'fat32', 'ntfs', 'exfat', 'ext', 'bitlocker', 'luks', 'apfs', 'hfs', 'empty', 'unknown']) expect(keys).toContain(`fs.${f}`);
     for (const s of ['mbr', 'gpt', 'none']) expect(keys).toContain(`scheme.${s}`);
-    for (const l of ['runs', 'resident', 'contiguous_assumed', 'empty', 'unreadable']) expect(keys).toContain(`layout.${l}`);
+    for (const l of ['runs', 'resident', 'contiguous_assumed', 'empty', 'unreadable', 'chain_lost']) expect(keys).toContain(`layout.${l}`);
     for (const o of ['none', 'partial', 'full']) for (const k of [`ow.${o}`, `ow.${o}.long`]) expect(keys).toContain(k);
     for (const c of ['high', 'medium', 'low']) for (const k of [`conf.${c}`, `conf.${c}.why`]) expect(keys).toContain(k);
-    for (const s of ['mft', 'folders', 'copy', 'done']) expect(keys).toContain(`stage.${s}`);
+    for (const s of ['mft', 'inodes', 'folders', 'copy', 'done']) expect(keys).toContain(`stage.${s}`);
     for (const n of ['contiguity_assumed', 'first_char_unknown', 'short_name_only', 'in_deleted_folder', 'path_unknown', 'compressed', 'encrypted', 'sparse',
-      'outside_volume', 'record_damaged', 'runs_incomplete', 'named_streams', 'folder_overwritten']) expect(keys).toContain(`note.${n}`);
+      'outside_volume', 'record_damaged', 'runs_incomplete', 'named_streams', 'folder_overwritten', 'chain_lost', 'chain_from_freed_fat', 'checksum_mismatch',
+      'beyond_valid_length', 'extents_cleared', 'inode_reused', 'uninitialized', 'inline_data', 'attribute_list', 'attribute_list_unreadable']) expect(keys).toContain(`note.${n}`);
+    for (const i of INTEGRITY) for (const k of [`integ.${i}`, `integ.${i}.why`]) expect(keys).toContain(k);
+    for (const s of ['deleted', 'live']) expect(keys).toContain(`state.${s}`);
+  });
+
+  it('never calls a file intact and explains the disabled device imaging, TRIM and encryption in both languages', () => {
+    for (const lang of ['en', 'de'] as const) {
+      const all = Object.values(dicts[lang]).join('\n');
+      expect(all).not.toMatch(/\bintakt?\b(?!»|")/i);
+      expect(dicts[lang].imgTrim).toMatch(/TRIM/);
+      expect(dicts[lang].imgEncryption).toMatch(/BitLocker/);
+      expect(dicts[lang].imgDeviceWhy).toMatch(/ddrescue/);
+    }
   });
 });

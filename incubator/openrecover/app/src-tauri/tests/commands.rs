@@ -228,3 +228,49 @@ fn file_system_analysis_preview_and_recovery() {
     assert!(err.as_str().unwrap().contains("raw device"));
     assert_eq!(sha(&std::fs::read(&image).unwrap()), sha(&b));
 }
+
+#[test]
+fn imaging_copies_verifies_and_refuses_devices_and_overwrites() {
+    let a = app(None);
+    let w = &a.win;
+    let id = call(w, "image_source", json!({ "source": a.fx.image })).unwrap();
+    assert_eq!(id["size"], a.img.data.len());
+    let dest = a.fx.dir.path().join("copy.img");
+    assert!(call(w, "image_status", json!({ "destination": dest }))
+        .unwrap()
+        .is_null());
+    let r = call(
+        w,
+        "image_create",
+        json!({ "source": a.fx.image, "destination": dest }),
+    )
+    .unwrap();
+    assert_eq!(r["outcome"], "completed");
+    assert_eq!(r["verified"], true);
+    assert_eq!(r["source_unchanged"], true);
+    assert_eq!(r["sha256"], sha(&a.img.data));
+    assert_eq!(std::fs::read(&dest).unwrap(), a.img.data);
+    let side = std::fs::read_to_string(a.fx.dir.path().join("copy.img.sha256")).unwrap();
+    assert_eq!(side, format!("{}  copy.img\n", sha(&a.img.data)));
+    assert!(a.fx.dir.path().join("copy.img.imaging.json").exists());
+    let e = call(
+        w,
+        "image_create",
+        json!({ "source": a.fx.image, "destination": dest }),
+    )
+    .unwrap_err();
+    assert!(e.as_str().unwrap().contains("exists"), "{e}");
+    let e = call(
+        w,
+        "image_create",
+        json!({ "source": a.fx.image, "destination": a.fx.image }),
+    )
+    .unwrap_err();
+    assert!(e.as_str().unwrap().contains("source"), "{e}");
+    let e = call(w, "image_source", json!({ "source": "/dev/sda" })).unwrap_err();
+    assert!(
+        e.as_str().unwrap().contains("physical devices is disabled"),
+        "{e}"
+    );
+    assert_eq!(sha(&std::fs::read(&a.fx.image).unwrap()), sha(&a.img.data));
+}

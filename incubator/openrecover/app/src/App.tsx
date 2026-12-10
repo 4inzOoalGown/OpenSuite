@@ -6,10 +6,13 @@ import {
   percent, PREVIEWABLE, shortHash, speed, type StatusFilter, type TypeFilter,
 } from './model';
 import { Icon, Toasts, useSplitter, type Toast } from './ui';
-import { FsView } from './FsView';
+import { FsView, IntegrityBadge } from './FsView';
+import { ImagingView } from './ImagingView';
 
 type Tr = (k: Key, v?: Record<string, string | number>) => string;
 type Caps = Partial<Record<Kind, number>>;
+type View = 'carve' | 'fs' | 'image';
+const VIEWS: View[] = ['carve', 'fs', 'image'];
 
 const errText = (e: unknown) => String((e as Error)?.message ?? e);
 
@@ -56,6 +59,7 @@ function Details({ report, f, t, locale, width }: { report: Report; f: Recovered
         <span className="ou-key">{t('type')}</span><span className="ou-val">{t(`kind.${f.type}` as Key)} (.{f.ext})</span>
         <span className="ou-key">{t('status')}</span><span className="ou-val"><StatusBadge f={f} t={t} long /></span>
         <span className="ou-key">{t('end')}</span><span className="ou-val">{t(`end.${f.end}` as Key)}</span>
+        <span className="ou-key">{t('integrity')}</span><span className="ou-val"><span className="or-conf"><IntegrityBadge i={f.integrity} t={t} />{f.integrity ? t(`integ.${f.integrity}.why` as Key) : ''}</span></span>
       </div>
       <div className="or-hash"><span>{t('sha256')}</span><code className="ou-mono">{f.sha256}</code></div>
       {PREVIEWABLE.includes(f.type) && (
@@ -99,9 +103,11 @@ export function App() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [settings, setSettings] = useState(false);
-  const [view, setView] = useState<'carve' | 'fs'>(() => (localStorage.getItem('openrecover.view') === 'fs' ? 'fs' : 'carve'));
+  const [view, setView] = useState<View>(() => { const v = localStorage.getItem('openrecover.view'); return v === 'fs' || v === 'image' ? v : 'carve'; });
   const [fsBusy, setFsBusy] = useState(false);
+  const [imgBusy, setImgBusy] = useState(false);
   const [fsStatus, setFsStatus] = useState('');
+  const [imgStatus, setImgStatus] = useState('');
   const [sideW, sideHandle] = useSplitter(210, 170, 420, 'before', 'openrecover.sideWidth');
   const [detW, detHandle] = useSplitter(Math.round(Math.min(640, Math.max(340, window.innerWidth * 0.26))), 300, 900, 'after', 'openrecover.detailsWidth');
   const tableRef = useRef<HTMLDivElement>(null);
@@ -141,13 +147,13 @@ export function App() {
   useEffect(() => { localStorage.setItem('openrecover.view', view); }, [view]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || running || fsBusy) return;
-      if (e.key === '1') { e.preventDefault(); setView('carve'); }
-      if (e.key === '2') { e.preventDefault(); setView('fs'); }
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || running || fsBusy || imgBusy) return;
+      const v = VIEWS[Number(e.key) - 1];
+      if (v) { e.preventDefault(); setView(v); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [running, fsBusy]);
+  }, [running, fsBusy, imgBusy]);
 
   const files = useMemo(() => (report ? filterFiles(report.files, typeFilter, statusFilter) : []), [report, typeFilter, statusFilter]);
   const shown = files.slice(0, 5000);
@@ -208,7 +214,7 @@ export function App() {
     ? (p.done ? t('finished', { a: formatBytes(p.scanned, locale), d: formatDuration(p.elapsed_ms, locale), s: formatBytes(speed(p), locale) })
       : t('progress', { a: formatBytes(p.scanned, locale), b: formatBytes(p.total, locale), s: formatBytes(speed(p), locale), n: formatCount(p.found, locale) }))
     : '';
-  const busy = running || fsBusy;
+  const busy = running || fsBusy || imgBusy;
   const carveRuns = history.filter((h) => h.mode !== 'filesystem');
   const toastsNode = <Toasts items={toasts} dismiss={(id) => setToasts((l) => l.filter((x) => x.id !== id))} />;
   const canStart = !running && !!source.trim() && !!output.trim() && kinds.length > 0;
@@ -219,6 +225,7 @@ export function App() {
       <div className="ou-toolbar or-toolbar" role="toolbar" aria-label="OpenRecover">
         <Brand />
         <span className="ou-sep" />
+        {view !== 'image' && (<>
         <label className="or-path">
           <span>{t('image')}</span>
           <input className="ou-input ou-mono" aria-label={t('image')} placeholder={t('imagePlaceholder')} value={source} disabled={busy} spellCheck={false}
@@ -233,6 +240,7 @@ export function App() {
             onChange={(e) => setOutput(e.target.value)} onBlur={() => void checkOut(output, srcInfo?.path)} onKeyDown={(e) => e.key === 'Enter' && void checkOut(output, srcInfo?.path)} />
           <button type="button" className="ou-btn or-browse" disabled={busy} title={t('browse')} aria-label={`${t('browse')}: ${t('output')}`} onClick={() => void browse('folder')}><Icon name="folder" /><span>{t('browse')}</span></button>
         </label>
+        </>)}
         <span className="ou-grow" />
         {view === 'carve' && (running
           ? <button className="ou-btn or-action" onClick={() => void api.cancel()}><Icon name="stop" />{t('cancel')}</button>
@@ -240,11 +248,13 @@ export function App() {
         <button className="ou-icon-btn" aria-label={t('settings')} title={t('settings')} onClick={() => setSettings(true)}><Icon name="gear" /></button>
       </div>
       <div className="ou-tabs or-tabs" role="tablist" aria-label={t('viewsLabel')}>
-        {(['carve', 'fs'] as const).map((v, i) => (
+        {VIEWS.map((v, i) => (
           <button key={v} role="tab" aria-selected={view === v} disabled={busy && view !== v} title={`Ctrl+${i + 1}`} onClick={() => setView(v)}>{t(`view.${v}`)}</button>
         ))}
       </div>
-      {view === 'fs' ? (
+      {view === 'image' ? (
+        <ImagingView t={t} locale={locale} busy={imgBusy} setBusy={setImgBusy} toast={toast} fail={fail} onStatus={setImgStatus} toasts={toastsNode} />
+      ) : view === 'fs' ? (
         <FsView t={t} locale={locale} source={source} output={output} checkSrc={checkSrc} checkOut={checkOut} busy={fsBusy} setBusy={setFsBusy}
           toast={toast} fail={fail} history={history} refreshHistory={refreshHistory} onStatus={setFsStatus} toasts={toastsNode} />
       ) : (<>
@@ -322,9 +332,9 @@ export function App() {
               </div>
               <div className="ou-panel-body or-tablewrap" ref={tableRef} tabIndex={0} onKeyDown={onTableKey} aria-label={t('results')}>
                 {!shown.length ? <div className="ou-empty"><Icon name="filter" /><b>{report.files.length ? t('noMatches') : t('noneFound')}</b></div> : (
-                  <table className="ou-table or-results">
-                    <colgroup><col className="or-c-off" /><col className="or-c-type" /><col className="or-c-size" /><col className="or-c-status" /><col className="or-c-end" /><col /></colgroup>
-                    <thead><tr><th>{t('colOffset')}</th><th>{t('colType')}</th><th className="ou-num">{t('colSize')}</th><th>{t('colStatus')}</th><th>{t('colEnd')}</th><th>{t('colHash')}</th></tr></thead>
+                  <table className="ou-table or-results or-carve-table">
+                    <colgroup><col className="or-c-off" /><col className="or-c-type" /><col className="or-c-size" /><col className="or-c-status" /><col className="or-c-integ" /><col className="or-c-end" /><col /></colgroup>
+                    <thead><tr><th>{t('colOffset')}</th><th>{t('colType')}</th><th className="ou-num">{t('colSize')}</th><th>{t('colStatus')}</th><th>{t('colIntegrity')}</th><th>{t('colEnd')}</th><th>{t('colHash')}</th></tr></thead>
                     <tbody>
                       {shown.map((f) => (
                         <tr key={f.offset} data-off={f.offset} aria-selected={f.offset === sel} onClick={() => setSel(f.offset)}>
@@ -332,6 +342,7 @@ export function App() {
                           <td>{t(`kind.${f.type}` as Key)}</td>
                           <td className="ou-num">{formatBytes(f.length, locale)}</td>
                           <td><StatusBadge f={f} t={t} /></td>
+                          <td><IntegrityBadge i={f.integrity} t={t} /></td>
                           <td>{t(`end.${f.end}` as Key)}</td>
                           <td className="ou-mono" title={f.sha256}>{shortHash(f.sha256)}</td>
                         </tr>
@@ -340,7 +351,7 @@ export function App() {
                   </table>
                 )}
               </div>
-              <p className="or-note">{t('completeNote')}</p>
+              <p className="or-note">{t('completeNote')} {t('integrityNote')}</p>
             </>
           )}
           {toastsNode}
@@ -355,8 +366,10 @@ export function App() {
       </div>
       </>)}
       <footer className="ou-statusbar">
+        {view === 'image' ? <span className="or-sb-path or-sb-img">{imgStatus}</span> : (<>
         <span className="or-sb-path" title={srcInfo?.path ?? source}>{srcInfo ? t('sourceInfo', { p: `${srcInfo.path} (${formatBytes(srcInfo.size, locale)})` }) : source ? t('sourceInfo', { p: source }) : t('noSource')}</span>
         <span className="or-sb-path" title={report?.output ?? outInfo?.path ?? output}>{report && view === 'carve' ? t('outputInfo', { p: report.output }) : outInfo ? t('outputInfo', { p: `${outInfo.path} (${t('freeSpace', { f: formatBytes(outInfo.free, locale) })})` }) : output ? t('outputInfo', { p: output }) : t('noOutput')}</span>
+        </>)}
         {view === 'fs' && fsStatus && <span className="or-sb-counts">{fsStatus}</span>}
         {view === 'carve' && report && <span className="or-sb-counts">{t('counts', { n: formatCount(cnt.total, locale), c: formatCount(cnt.complete, locale), t: formatCount(cnt.truncated, locale) })}</span>}
         <span className="ou-grow" />

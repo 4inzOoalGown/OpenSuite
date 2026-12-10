@@ -244,6 +244,8 @@ impl<'a> Fat<'a> {
             notes,
             resident: None,
             init_size: None,
+            live: false,
+            inode: None,
         };
         x.finish(true);
         x
@@ -529,6 +531,7 @@ pub fn scan(disk: &Disk, p: &Partition, tick: &mut dyn FnMut(&FsProgress)) -> Re
         entries,
         truncated: w.truncated,
         error: None,
+        warnings: vec![],
     })
 }
 

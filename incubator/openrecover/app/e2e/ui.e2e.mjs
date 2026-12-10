@@ -288,6 +288,158 @@ if (shots) {
   await page.locator('.ou-toast').first().waitFor({ state: 'detached', timeout: 12000 }).catch(() => {});
   await page.screenshot({ path: join(shots, 'openrecover-fs-light-1280.png') });
 }
+const expectedMore = readFileSync(join(imagesDir, 'expected-more.tsv'), 'utf8').trim().split('\n').slice(1).map((l) => l.split('\t'));
+const exfatImg = fsImage('exfat.img');
+const mixedImg = fsImage('mbr-mixed.img');
+const moreBefore = { exfat: sha256(readFileSync(exfatImg)), mixed: sha256(readFileSync(mixedImg)) };
+
+await check('exFAT: deleted files, a lost cluster chain and integrity levels after recovery', async () => {
+  await setPath('Image', exfatImg);
+  await page.click('button.or-analyse');
+  await page.waitForFunction(() => document.querySelector('.or-parts')?.innerText.includes('OR-EXFAT'), null, { timeout: 30000 });
+  assert((await page.locator('.or-parts').innerText()).includes('#1 exFAT · OR-EXFAT'), 'exfat partition');
+  assert(await fsRows().count() === 7, `rows ${await fsRows().count()}`);
+  await page.fill('input[aria-label="Search name or path"]', 'frag');
+  const row = await fsRows().first().innerText();
+  assert(row.includes('Cluster chain lost') && row.includes('Low'), row);
+  assert(await fsRows().first().locator('input').isDisabled(), 'chain lost is not selectable');
+  await fsRows().first().click();
+  assert((await page.locator('.or-details').innerText()).includes('cluster chain was cleared on delete'), 'chain lost note');
+  await page.fill('input[aria-label="Search name or path"]', 'Résumé');
+  await fsRows().first().click();
+  const d = await page.locator('.or-props').innerText();
+  assert(d.includes('Directory entry set at 0x') && d.includes('File system metadata (exFAT)') && d.includes('Deleted'), d);
+  await page.fill('input[aria-label="Search name or path"]', '');
+  await page.locator('input[aria-label="Select all shown files"]').check();
+  assert((await page.locator('button.or-recover').innerText()).includes('(6)'), 'six selectable');
+  await page.click('button.or-recover');
+  await page.locator('.or-fsrun-table').waitFor({ timeout: 30000 });
+  const run = readdirSync(fsOut).map((r) => join(fsOut, r)).find((r) => JSON.parse(readFileSync(join(r, 'manifest.json'), 'utf8')).fs === 'exfat');
+  const m = JSON.parse(readFileSync(join(run, 'manifest.json'), 'utf8'));
+  assert(m.files.length === 6, `files ${m.files.length}`);
+  for (const [, , path, size, hash, state] of expectedMore.filter((x) => x[0] === 'exfat.img' && x[5] !== 'live' && x[5] !== 'chain_lost')) {
+    const f = m.files.find((x) => x.path === path);
+    assert(f, `${path} listed`);
+    const b = readFileSync(join(run, f.file));
+    assert(b.length === Number(size) && (sha256(b) === hash) === (state === 'intact'), `${path} ${state}`);
+    assert(f.integrity === (state === 'intact' ? 'unverified' : 'partial'), `${path} integrity ${f.integrity}`);
+    const ui = await page.locator('.or-fsrun-table tbody tr', { hasText: path }).locator('[data-integrity]').getAttribute('data-integrity');
+    assert(ui === f.integrity, `${path} shown as ${ui}`);
+  }
+  assert((await page.locator('[data-integrity="verified"]').count()) === 0, 'nothing verified without a checksum');
+  assert((await page.locator('.or-main').innerText()).includes('never makes a file "intact"'), 'integrity note');
+  const csv = readFileSync(join(run, 'manifest.csv'), 'utf8').split('\n')[0];
+  assert(csv.endsWith(',integrity,format,live'), csv);
+});
+
+await check('mixed MBR: exFAT, ext4 with live files and a partition beyond the image end', async () => {
+  await setPath('Image', mixedImg);
+  await page.click('button.or-analyse');
+  await page.waitForFunction(() => document.querySelector('.or-parts')?.innerText.includes('OR-EXT4'), null, { timeout: 30000 });
+  const parts = await page.locator('.or-parts').innerText();
+  assert(parts.includes('#1 exFAT · OR-MIXED') && parts.includes('#5 ext2/3/4 · OR-EXT4') && parts.includes('partition 3 extends 3145728 bytes beyond the end of the image'), parts);
+  await page.locator('.or-parts button:not(.or-fsrun)', { hasText: '#5' }).click();
+  assert(await fsRows().count() === 3, `deleted rows ${await fsRows().count()}`);
+  const live = page.locator('.or-live');
+  assert((await live.innerText()).includes('Files in use (4)'), await live.innerText());
+  await live.locator('input').check();
+  assert(await fsRows().count() === 7, `with live ${await fsRows().count()}`);
+  assert(await page.locator('.or-fs-table .or-live-badge').count() === 4, 'live badges');
+  await fsRows().filter({ hasText: 'report.txt' }).click();
+  assert((await page.locator('.or-props').innerText()).includes('Not deleted'), 'live detail');
+  await live.locator('input').uncheck();
+  await fsRows().filter({ hasText: 'alias.txt' }).click();
+  assert((await page.locator('.or-details').innerText()).includes('the inode now belongs to another file'), 'inode reused note');
+  assert((await fsRows().filter({ hasText: 'inode 18' }).innerText()).includes('?'), 'orphan without folder');
+  await fsRows().filter({ hasText: 'sparse.bin' }).click();
+  const d = await page.locator('.or-props').innerText();
+  assert(d.includes('Inode') && d.includes('Metadata at 0x') && d.includes('ext2/3/4'), d);
+  assert(await page.locator('.or-runs-table tbody tr').count() > 1, 'extent runs');
+  await fsRows().filter({ hasText: 'sparse.bin' }).locator('input').check();
+  await page.click('button.or-recover');
+  await page.locator('.or-fsrun-table').waitFor({ timeout: 30000 });
+  const run = readdirSync(fsOut).map((r) => join(fsOut, r)).find((r) => JSON.parse(readFileSync(join(r, 'manifest.json'), 'utf8')).fs === 'ext');
+  const f = JSON.parse(readFileSync(join(run, 'manifest.json'), 'utf8')).files[0];
+  const want = expectedMore.find((x) => x[0] === 'mbr-mixed.img' && x[2] === '/sparse.bin');
+  assert(sha256(readFileSync(join(run, f.file))) === want[4], 'sparse.bin content');
+  assert(sha256(readFileSync(exfatImg)) === moreBefore.exfat && sha256(readFileSync(mixedImg)) === moreBefore.mixed, 'images unchanged');
+});
+
+const imgDest = join(dir, 'copy.img');
+const toastText = (title) => page.locator(`.ou-toast:has-text("${title}")`).last().innerText();
+await check('imaging: device imaging disabled with explanation, TRIM and encryption explained', async () => {
+  await page.click('[role="tab"]:has-text("Disk imaging")');
+  await page.locator('.or-img-form').waitFor();
+  assert(await page.locator('.or-toolbar input').count() === 0, 'no recovery paths in imaging view');
+  assert(await page.locator('.or-img-device input').isDisabled(), 'device option disabled');
+  assert((await page.locator('.or-img-why').innerText()).includes('has not been verified yet') && (await page.locator('.or-img-why').innerText()).includes('ddrescue'), 'device explanation');
+  const lim = await page.locator('.or-img-limits').innerText();
+  assert(lim.includes('TRIM') && lim.includes('BitLocker') && lim.includes('read-only') && lim.includes('never overwritten'), lim);
+  await page.fill('#img-src', '/dev/sda');
+  await page.locator('#img-src').blur();
+  await page.waitForFunction(() => document.querySelector('.or-img-srcinfo')?.innerText.includes('physical devices is disabled'));
+  assert(await page.locator('#img-src').getAttribute('aria-invalid') === 'true', 'invalid source');
+});
+
+await check('imaging: copy, hash, verification and no overwrite', async () => {
+  await page.fill('#img-src', fx.path);
+  await page.locator('#img-src').blur();
+  await page.waitForFunction(() => document.querySelector('.or-img-srcinfo')?.innerText.includes('MiB'));
+  await page.fill('#img-dest', imgDest);
+  await page.locator('#img-dest').blur();
+  await page.click('button.or-img-start');
+  await page.locator('.ou-toast:has-text("Image created")').waitFor({ timeout: 30000 });
+  assert(sha256(readFileSync(imgDest)) === imgHash, 'image content');
+  assert(readFileSync(`${imgDest}.sha256`, 'utf8') === `${imgHash}  copy.img\n`, 'hash file');
+  const rep = JSON.parse(readFileSync(`${imgDest}.imaging.json`, 'utf8'));
+  assert(rep.verified === true && rep.source_unchanged === true && rep.sha256 === imgHash && rep.bad.length === 0 && rep.size === imgStat.size, JSON.stringify(rep).slice(0, 200));
+  assert((await page.locator('.or-img-sha').innerText()) === imgHash, 'hash shown');
+  const r = await page.locator('.or-img-result').innerText();
+  assert(r.includes('Completed') && r.includes('matches the data read') && r.includes('unchanged') && r.includes('No read errors'), r);
+  assert(!existsSync(`${imgDest}.part`) && !existsSync(`${imgDest}.part.json`), 'no partial files left');
+  const before = statSync(imgDest).mtimeMs;
+  await page.click('button.or-img-start');
+  await page.locator('.ou-toast:has-text("Action failed")').waitFor({ timeout: 30000 });
+  assert((await toastText('Action failed')).includes('never overwrites'), 'overwrite refused');
+  assert(statSync(imgDest).mtimeMs === before && sha256(readFileSync(imgDest)) === imgHash, 'existing image untouched');
+  await page.fill('#img-dest', fx.path);
+  await page.click('button.or-img-start');
+  await page.waitForFunction(() => [...document.querySelectorAll('.ou-toast')].some((t) => t.innerText.includes('is the source itself')), null, { timeout: 30000 });
+});
+
+await check('imaging: an interrupted image is detected and resumed', async () => {
+  const dest = join(dir, 'resume.img');
+  const id = await page.evaluate(async (s) => (await (await fetch('/__bridge/image_source', { method: 'POST', body: JSON.stringify({ source: s }) })).json()).ok, fx.path);
+  const src = readFileSync(fx.path);
+  const half = Math.floor(src.length / 2 / 512) * 512;
+  writeFileSync(`${dest}.part`, src.subarray(0, half));
+  const now = Math.floor(Date.now() / 1000);
+  writeFileSync(`${dest}.part.json`, JSON.stringify({ source: id, destination: dest, chunk: 1048576, copied: half, bad: [], started: now, updated: now }));
+  await page.fill('#img-dest', dest);
+  await page.locator('#img-dest').blur();
+  await page.locator('.or-img-pending').waitFor();
+  assert(await page.locator('.or-img-resume input').isChecked(), 'resume preselected');
+  await page.locator('.or-img-resume input').uncheck();
+  await page.click('button.or-img-start');
+  await page.waitForFunction(() => [...document.querySelectorAll('.ou-toast')].some((t) => t.innerText.includes('an interrupted image')), null, { timeout: 30000 });
+  await page.locator('.or-img-resume input').check();
+  await page.click('button.or-img-start');
+  await page.waitForFunction(() => document.querySelector('.or-img-result')?.innerText.includes('Resumed at'), null, { timeout: 30000 });
+  assert(sha256(readFileSync(dest)) === imgHash, 'resumed image content');
+  const rep = JSON.parse(readFileSync(`${dest}.imaging.json`, 'utf8'));
+  assert(rep.resumed_from === half && rep.verified === true, JSON.stringify(rep).slice(0, 200));
+  await page.waitForFunction(() => !document.querySelector('.or-img-pending'));
+  for (const sel of ['.or-img-body', '.or-img-result', '.or-img-form']) {
+    const o = await page.locator(sel).first().evaluate((e) => ({ s: e.scrollWidth, c: e.clientWidth }));
+    assert(o.s <= o.c, `${sel} overflows: ${JSON.stringify(o)}`);
+  }
+  assert(sha256(readFileSync(fx.path)) === imgHash, 'source unchanged');
+  if (shots) {
+    await page.locator('.ou-toast').first().waitFor({ state: 'detached', timeout: 12000 }).catch(() => {});
+    await page.screenshot({ path: join(shots, 'openrecover-imaging-light-1280.png') });
+  }
+});
+
 await page.click('[role="tab"]:has-text("Signature carving")');
 await setPath('Image', fx.path);
 await setPath('Output', out);
@@ -349,6 +501,24 @@ await check('file system view in German at every size', async () => {
       assert(o.s <= o.c, `${sel} overflows at ${w}: ${JSON.stringify(o)}`);
     }
     if (shots) await page.screenshot({ path: join(shots, `openrecover-fs-dark-${w}.png`) });
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+});
+
+await check('imaging view in German at every size', async () => {
+  await page.click('[role="tab"]:has-text("Abbild erstellen")');
+  const t = await page.locator('.ou-workspace').innerText();
+  assert(t.includes('Physischer Datenträger') && t.includes('Deaktiviert') && t.includes('TRIM') && t.includes('verschlüsselte Daten'), t.slice(0, 300));
+  for (const [w, h] of [[1280, 720], [1920, 1080], [2560, 1440], [3440, 1440], [3840, 2160]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.waitForTimeout(200);
+    const m = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight, iw: innerWidth, ih: innerHeight }));
+    assert(m.sw <= m.iw && m.sh <= m.ih, `page overflows at ${w}: ${JSON.stringify(m)}`);
+    for (const sel of ['.or-toolbar', '.or-imgbar', '.or-img-body', '.or-img-form', '.or-details .ou-panel-body', '.ou-statusbar']) {
+      const o = await page.locator(sel).first().evaluate((e) => ({ s: e.scrollWidth, c: e.clientWidth }));
+      assert(o.s <= o.c, `${sel} overflows at ${w}: ${JSON.stringify(o)}`);
+    }
+    if (shots) await page.screenshot({ path: join(shots, `openrecover-imaging-dark-${w}.png`) });
   }
   await page.setViewportSize({ width: 1280, height: 720 });
 });
