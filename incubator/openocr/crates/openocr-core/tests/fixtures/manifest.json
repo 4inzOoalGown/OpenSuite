@@ -1,0 +1,122 @@
+{
+  "fixtures": [
+    {
+      "file": "en-sans.png",
+      "langs": [
+        "eng"
+      ],
+      "pages": [
+        "en-sans.gt.txt"
+      ],
+      "what": "DejaVu Sans 11 pt, 300 dpi, clean"
+    },
+    {
+      "file": "en-serif.png",
+      "langs": [
+        "eng"
+      ],
+      "pages": [
+        "en-serif.gt.txt"
+      ],
+      "what": "DejaVu Serif 11 pt, 300 dpi, clean"
+    },
+    {
+      "file": "en-mono.png",
+      "langs": [
+        "eng"
+      ],
+      "pages": [
+        "en-mono.gt.txt"
+      ],
+      "what": "DejaVu Sans Mono 10 pt, 300 dpi, clean"
+    },
+    {
+      "file": "de-sans.png",
+      "langs": [
+        "deu"
+      ],
+      "pages": [
+        "de-sans.gt.txt"
+      ],
+      "what": "German, DejaVu Sans 11 pt, 300 dpi, clean"
+    },
+    {
+      "file": "en-rot90.png",
+      "langs": [
+        "eng"
+      ],
+      "pages": [
+        "en-sans.gt.txt"
+      ],
+      "rotation": 90,
+      "what": "en-sans turned 90 degrees clockwise (needs orientation detection)"
+    },
+    {
+      "file": "en-skew3.png",
+      "langs": [
+        "eng"
+      ],
+      "pages": [
+        "en-serif.gt.txt"
+      ],
+      "skew": 3.0,
+      "what": "en-serif rotated 3 degrees counter-clockwise"
+    },
+    {
+      "file": "de-scan.jpg",
+      "langs": [
+        "deu"
+      ],
+      "pages": [
+        "de-sans.gt.txt"
+      ],
+      "skew": 1.5,
+      "what": "scanned look: blur, grey uneven paper, noise, 1.5 degrees skew, 200 dpi, JPEG quality 60"
+    },
+    {
+      "file": "en-noisy.png",
+      "langs": [
+        "eng"
+      ],
+      "pages": [
+        "en-noisy.gt.txt"
+      ],
+      "what": "DejaVu Sans 9 pt, 200 dpi, 1.2 % salt and pepper noise"
+    },
+    {
+      "file": "multi.tif",
+      "langs": [
+        "eng",
+        "deu"
+      ],
+      "pages": [
+        "en-sans.gt.txt",
+        "de-sans.gt.txt"
+      ],
+      "what": "two-page TIFF (Deflate), en-sans and de-sans, 300 dpi"
+    },
+    {
+      "file": "scan.pdf",
+      "langs": [
+        "eng",
+        "deu"
+      ],
+      "pages": [
+        "de-sans.gt.txt",
+        "en-serif.gt.txt"
+      ],
+      "what": "two-page image PDF: page 1 JPEG (DCTDecode, de-scan), page 2 Flate greyscale (en-serif)"
+    },
+    {
+      "file": "en-g4.pdf",
+      "langs": [
+        "eng"
+      ],
+      "pages": [
+        "en-sans.gt.txt"
+      ],
+      "what": "CCITT Group 4 PDF made from en-sans.png by ImageMagick 6.9.12: convert en-sans.png -threshold 50% -density 300 -units PixelsPerInch -compress Group4 en-g4.pdf"
+    }
+  ],
+  "generated_by": "cargo run -p openocr-core --example make_fixtures"
+}

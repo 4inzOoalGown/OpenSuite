@@ -1,0 +1,20 @@
+[package]
+name = "openocr-cli"
+description = "Command line interface for OpenOCR"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "openocr"
+path = "src/main.rs"
+
+[dependencies]
+openocr-core.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+serde_json.workspace = true

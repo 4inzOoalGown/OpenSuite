@@ -1667,24 +1667,37 @@
       "phase": 2,
       "repository": "https://github.com/4inzOoalGown/OpenOCR.git",
       "repositoryStatus": "exists",
-      "location": "planned-repository",
-      "stack": "Rust/Python; Tesseract (Apache-2.0) and PaddleOCR evaluation, OCRmyPDF-style output",
+      "location": "OpenSuite/incubator/openocr",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); Tesseract (external, user-installed) via hOCR; lopdf",
       "license": "Apache-2.0",
       "licenseStatus": "proposed",
       "dependencies": [
         "OpenUI"
       ],
-      "version": null,
-      "stage": "Not started",
-      "implemented": [],
-      "missing": [
-        "Everything in the assignment feature list"
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Tesseract discovery (setting, PATH, standard folders) with version and language list; clear banner when missing, never invented text",
+        "Import of PNG, JPEG, multi-page TIFF, folders and scanned PDFs (DCT, Flate, LZW, RunLength, CCITT G4, indexed, CMYK images)",
+        "Preprocessing: rotation, OSD auto-rotation, deskew, Otsu binarisation, despeckle; originals never modified",
+        "Background recognition with per-page progress and cancel; word and page confidence; low-confidence highlighting",
+        "Word box viewer, corrections with revert; export to searchable PDF (invisible text layer), TXT and JSON without overwriting",
+        "SQLite history with full-text search; CLI and desktop app, EN/DE (de-CH), light/dark"
       ],
-      "build": "none",
-      "tests": "none",
-      "knownBugs": [],
+      "missing": [
+        "Rendering of born-digital/vector PDF pages",
+        "JBIG2, JPX, CCITT G3",
+        "Real scans and photos",
+        "Windows and macOS runs"
+      ],
+      "build": "Linux local build and tests (session 5) with Tesseract 5.3.4; CI pending (Windows installs Tesseract via the predefined tesseract dependency)",
+      "tests": "Linux local: rust 48 (incl. 3 mock-runtime, not GUI tests; 8 real-Tesseract integration tests), vitest 12, browser e2e 17, native GUI 6. Accuracy on 11 generated fixtures (not real scans): CER 0-0.0057 except noisy page 0.0397",
+      "knownBugs": [
+        "Recognising again discards corrections (the app warns first)",
+        "Searchable PDF stores a re-encoded JPEG of the aligned image"
+      ],
       "securityIssues": [],
-      "nextMilestone": "",
+      "nextMilestone": "Windows CI run with Tesseract; real scan test set; vector PDF rendering",
       "existingSeed": null,
       "nameCheck": {
         "status": "potential-conflict",

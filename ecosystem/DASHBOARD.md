@@ -4,8 +4,8 @@ Generated from [registry.json](registry.json) by `node ecosystem/tools/registry.
 
 | Stage | Projects |
 |---|---|
-| Not started | 40 |
-| Functional prototype | 23 |
+| Not started | 39 |
+| Functional prototype | 24 |
 | Alpha | 1 |
 | Beta | 1 |
 | **Total** | **65** |
@@ -96,7 +96,7 @@ Repositories that exist: 41. Names with a potential conflict to resolve before p
 | F01 | OpenAIHub ⚠ | 7 | Not started | – | Rust + Tauri 2 (React/TS UI); keys in OS keychain | Apache-2.0 (proposed) | none | none | not found | – |
 | F02 | OpenAgent | 7 | Not started | – | Rust + Tauri; tool permission broker, action log | Apache-2.0 (proposed) | none | none | not found | – |
 | F03 | OpenCode ⚠ | 7 | Not started | – | Fork/extend Code-OSS (MIT) or Tauri + Monaco + LSP | MIT (proposed) | none | none | not found | – |
-| F04 | OpenOCR ⚠ | 2 | Not started | – | Rust/Python; Tesseract (Apache-2.0) and PaddleOCR evaluation, OCRmyPDF-style output | Apache-2.0 (proposed) | none | none | [repo](https://github.com/4inzOoalGown/OpenOCR) | – |
+| F04 | OpenOCR ⚠ | 2 | Functional prototype | 0.1.0 | Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); Tesseract (external, user-installed) via hOCR; lopdf | Apache-2.0 (proposed) | Linux local build and tests (session 5) with Tesseract 5.3.4; CI pending (Windows installs Tesseract via the predefined tesseract dependency) | Linux local: rust 48 (incl. 3 mock-runtime, not GUI tests; 8 real-Tesseract integration tests), vitest 12, browser e2e 17, native GUI 6. Accuracy on 11 generated fixtures (not real scans): CER 0-0.0057 except noisy page 0.0397 | [repo](https://github.com/4inzOoalGown/OpenOCR) | Windows CI run with Tesseract; real scan test set; vector PDF rendering |
 | F05 | OpenLearn ⚠ | 2 | Functional prototype | 0.1.0 | Rust core + CLI + Tauri 2 (React/TS UI, OpenUI) + SQLite | Apache-2.0 (proposed) | Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408477 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138. | Linux: rust 24, vitest 15, browser e2e 17, native GUI 4; Windows runner: rust 24, vitest 15, native GUI 4 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408477 on bf8edd7 (success). | [repo](https://github.com/4inzOoalGown/OpenLearn) | FSRS option and real question sets reviewed by a teacher |
 | F06 | OpenTranslate | 7 | Not started | – | Rust + CTranslate2/Bergamot (MPL-2.0) local models | MPL-2.0 (proposed) | none | none | [repo](https://github.com/4inzOoalGown/OpenTranslate) | – |
 | F07 | OpenVoiceAI | 7 | Not started | – | C++/Rust; whisper.cpp (MIT), Piper TTS (MIT) | MIT (proposed) | none | none | not found | – |
