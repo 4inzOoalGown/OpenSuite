@@ -35,11 +35,11 @@ fn every_fixture_is_probed_with_its_pages_and_resolution() {
         let d = info.pages[0].dpi.unwrap_or(0.0);
         assert!((d - dpi).abs() < 1.0, "{file}: dpi {d}");
         assert!(info.pages.iter().all(|p| p.unsupported.is_none()), "{file}");
-        for i in 0..pages {
+        for (i, pi) in info.pages.iter().enumerate() {
             let p = load(k, &b, i).unwrap();
             assert_eq!(
                 (p.image.width(), p.image.height()),
-                (info.pages[i].width, info.pages[i].height),
+                (pi.width, pi.height),
                 "{file} page {i}"
             );
         }

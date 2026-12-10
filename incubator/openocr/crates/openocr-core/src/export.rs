@@ -13,10 +13,11 @@ pub struct ExportPage {
 }
 
 pub fn stem(name: &str) -> String {
-    let s = Path::new(name)
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let base = name.rsplit(['/', '\\']).next().unwrap_or("");
+    let s = match base.rfind('.') {
+        Some(i) if i > 0 => &base[..i],
+        _ => base,
+    };
     let clean: String = s
         .chars()
         .map(|c| {
@@ -226,6 +227,8 @@ mod tests {
         );
         assert_eq!(stem("Scan: 1/2.pdf"), "2");
         assert_eq!(stem("a:b.png"), "a_b");
+        assert_eq!(stem(r"C:\\scans\\page.1.tif"), "page.1");
+        assert_eq!(stem(".hidden"), ".hidden");
         assert_eq!(stem(""), "document");
     }
 
