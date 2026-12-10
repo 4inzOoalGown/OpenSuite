@@ -1,0 +1,14 @@
+[package]
+name = "opencable-core"
+description = "Cable and cable tray planning: route network, routing, fill ratios, separation rules, exports and IFC exchange for OpenCable"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -820,8 +820,8 @@
       "phase": 5,
       "repository": "https://github.com/4inzOoalGown/OpenCable.git",
       "repositoryStatus": "exists",
-      "location": "planned-repository",
-      "stack": "TypeScript + Tauri; shares route model with OpenSuite Trassenplaner",
+      "location": "OpenSuite/incubator/opencable",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS SVG plan, OpenUI); versioned JSON project file; own XLSX writer/reader; IFC4 STEP export and import",
       "license": "GPL-3.0-or-later",
       "licenseStatus": "proposed",
       "dependencies": [
@@ -830,23 +830,36 @@
         "OpenBIM",
         "OpenUI"
       ],
-      "version": null,
-      "stage": "Not started",
-      "implemented": [],
-      "missing": [
-        "Everything in the assignment feature list"
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Cable tray network (nodes, segments, compartments with allowed categories), equipment, cables with generic sample cable types (no manufacturer data)",
+        "A* routing with category/compartment rules, separation by compartment or segment, capacity-aware first pass with over-capacity fallback, waypoints, reasons when no route exists; locked cables keep their route",
+        "Length = path + drops + reserves, shown broken down; fill by circle or square area with reserve, warning and overfill (limits are user settings)",
+        "Renumbering from a pattern with preview, pulling list, materials (fittings marked as estimate), drum totals",
+        "Exports: CSV with formula neutralisation, XLSX, HTML/Markdown reports, IFC4 (not verified with authoring tools); IFC import with preview, node merging and GUID re-import",
+        "Plan with pan/zoom and route highlighting, virtualized cable schedule with inline edit, inspector, undo/redo; EN/DE (de-CH), light/dark; atomic save with .bak"
       ],
-      "build": "none",
-      "tests": "none",
-      "knownBugs": [],
+      "missing": [
+        "Incremental rerouting (every edit reroutes all cables)",
+        "Level of detail for large plans",
+        "Windows run; IFC/XLSX opened in real BIM or spreadsheet tools; real BIM exports as input"
+      ],
+      "build": "Linux local build and tests (session 5); CI pending",
+      "tests": "Linux local: rust 38 (incl. 2 mock-runtime, not GUI tests), vitest 14, browser e2e 16 (2 consecutive runs), native GUI 6",
+      "knownBugs": [
+        "At 20,000 cables every edit takes seconds in a debug build because all cables are rerouted",
+        "Equipment labels appear only above 18 px/m"
+      ],
       "securityIssues": [],
-      "nextMilestone": "",
+      "nextMilestone": "Incremental rerouting; IFC round trip with a real BIM tool; Windows CI run",
       "existingSeed": "OpenSuite module 'Trassenplaner' (src/modules/route)",
       "nameCheck": {
         "status": "potential-conflict",
         "note": "OpenCable (CableLabs trademark)"
       },
-      "notes": null
+      "notes": "Fill limits and separation rules are user settings; nothing is checked against EN 50174, IEC 60364 or NIN.",
+      "licenseNote": "Code is currently licensed Apache-2.0; registry proposal is GPL-3.0-or-later. Owner decision needed."
     },
     {
       "id": "C07",

@@ -4,8 +4,8 @@ Generated from [registry.json](registry.json) by `node ecosystem/tools/registry.
 
 | Stage | Projects |
 |---|---|
-| Not started | 31 |
-| Functional prototype | 32 |
+| Not started | 30 |
+| Functional prototype | 33 |
 | Alpha | 1 |
 | Beta | 1 |
 | **Total** | **65** |
@@ -47,7 +47,7 @@ Repositories that exist: 41. Names with a potential conflict to resolve before p
 | C03 | OpenBIM ⚠ | 5 | Not started | – | TypeScript + web-ifc + three.js (as in OpenSuite), Tauri shell; BCF 2.1/3.0 | MPL-2.0 (proposed) | none | none | [repo](https://github.com/4inzOoalGown/OpenBIM) | – |
 | C04 | OpenSchema | 5 | Functional prototype | 0.1.0 | Rust core + CLI + Tauri 2 (React/TS SVG editor, OpenUI); versioned JSON project file; own PDF and DXF R12 writers | GPL-3.0-or-later (proposed) | Linux local build and tests (session 5); CI pending | Linux local: rust 31 (incl. 4 mock-runtime, not GUI tests; ezdxf/pdftotext checks only where the tools exist), vitest 19, browser e2e 15 (2 consecutive runs), native GUI 6 | [repo](https://github.com/4inzOoalGown/OpenSchema) | Open exported PDF/DXF in CAD tools; review by an electrical engineer; Windows CI run |
 | C05 | OpenCalc ⚠ | 2 | Functional prototype | 0.1.0 | Rust core + CLI + Tauri 2 (React/TS UI, OpenUI) | Apache-2.0 (proposed) | Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408491 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138. | Linux: rust 64, vitest 16, browser e2e 27, native GUI 6; Windows runner: rust 64, vitest 16, native GUI 6 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408491 on bf8edd7 (success). | [repo](https://github.com/4inzOoalGown/OpenCalc) | Review by a qualified person; decide how standards tables can be licensed |
-| C06 | OpenCable ⚠ | 5 | Not started | – | TypeScript + Tauri; shares route model with OpenSuite Trassenplaner | GPL-3.0-or-later (proposed) | none | none | [repo](https://github.com/4inzOoalGown/OpenCable) | – |
+| C06 | OpenCable ⚠ | 5 | Functional prototype | 0.1.0 | Rust core + CLI + Tauri 2 (React/TS SVG plan, OpenUI); versioned JSON project file; own XLSX writer/reader; IFC4 STEP export and import | GPL-3.0-or-later (proposed) | Linux local build and tests (session 5); CI pending | Linux local: rust 38 (incl. 2 mock-runtime, not GUI tests), vitest 14, browser e2e 16 (2 consecutive runs), native GUI 6 | [repo](https://github.com/4inzOoalGown/OpenCable) | Incremental rerouting; IFC round trip with a real BIM tool; Windows CI run |
 | C07 | OpenPanel ⚠ | 5 | Not started | – | TypeScript + three.js + Tauri; STEP export via occt | GPL-3.0-or-later (proposed) | none | none | not found | – |
 | C08 | OpenKNX ⚠ | 5 | Not started | – | TypeScript (KNXnet/IP) + Tauri | GPL-3.0-or-later (proposed) | none | none | not found | – |
 | C09 | OpenTender ⚠ | 5 | Not started | – | TypeScript + SQLite + Tauri | AGPL-3.0-or-later (proposed) | none | none | not found | – |
