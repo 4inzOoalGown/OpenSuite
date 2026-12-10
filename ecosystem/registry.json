@@ -2401,8 +2401,8 @@
         "No TUF delegations or TAP 4 (one trust anchor per data folder); download queue is sequential",
         "Proxy credentials are stored in plain text in the config file (never shown in errors, state, history or reports)"
       ],
-      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408433 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138.",
-      "tests": "Linux: rust 143, vitest 13, browser e2e 29, native GUI 5; Windows runner: rust 149, vitest 13, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408433 on bf8edd7 (success).",
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48658133959 on bcb1d63 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48658133959): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48658133959 on bcb1d63: Linux rust 174, vitest 28, browser e2e 39, native GUI 8; Windows runner rust 180, vitest 28, native GUI 8 (Rust counts include Tauri mock-runtime tests, which are not GUI tests).",
       "knownBugs": [],
       "securityIssues": [
         "Fixed in session 2: zip 2.6.1 advisories (RUSTSEC-2026-0367/0368/0369/0429/0545/0548) by zip 9.9.0; curve25519-dalek 4.1.3 RUSTSEC-2026-0620 by ed25519-dalek 3.0.0 / curve25519-dalek 5.1.0. Remaining: chrono unmaintained (RUSTSEC-2026-0543), via Tauri."
@@ -2413,7 +2413,7 @@
         "status": "potential-conflict",
         "note": "Open Hub (Black Duck/Synopsys project directory, openhub.net)"
       },
-      "notes": "Private repository filled with history on branch claude/import-from-opensuite (its default branch until the owner creates main); the incubator copy in OpenSuite stays the working copy for now. Session 5 (feature work by an AI agent, reviewed by the lead AI session, not a human audit): local verification fmt, clippy (1.97 and 1.100.1), rust 166/0, vitest 28, browser e2e 39/0 twice, native GUI (Linux WebKitGTK, Xvfb) 8/0 twice. CI for the session-5 changes pending."
+      "notes": "Private repository filled with history on branch claude/import-from-opensuite (its default branch until the owner creates main); the incubator copy in OpenSuite stays the working copy for now. Session 5 (feature work by an AI agent, reviewed by the lead AI session, not a human audit): local verification fmt, clippy (1.97 and 1.100.1), rust 166/0, vitest 28, browser e2e 39/0 twice, native GUI (Linux WebKitGTK, Xvfb) 8/0 twice."
     },
     {
       "id": "H02",
