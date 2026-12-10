@@ -41,3 +41,6 @@ jobs:
           node-version: 24
       - run: npm audit --audit-level=moderate
         working-directory: incubator/${{ matrix.app }}/app
+      - name: Licences of shipped dependencies
+        run: python3 ecosystem/tools/licences.py --prod --strict ${{ matrix.app }}
+        working-directory: .
