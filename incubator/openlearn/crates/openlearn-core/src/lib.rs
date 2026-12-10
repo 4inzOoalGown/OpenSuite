@@ -1,9 +1,13 @@
+pub mod docs;
 pub mod draw;
 pub mod exam;
+pub mod fault;
 pub mod grade;
+pub mod media;
 pub mod question;
 pub mod schedule;
 pub mod service;
+pub mod srs;
 pub mod store;
 pub mod study;
 pub mod transfer;

@@ -1,4 +1,4 @@
-use crate::question::{Answer, Origin, Question};
+use crate::question::{Answer, Origin, Question, SourceRef};
 use crate::schedule::Card;
 use crate::{err, now};
 use rusqlite::{params, Connection, OptionalExtension, Row};
@@ -6,8 +6,9 @@ use serde::Serialize;
 use std::path::Path;
 
 pub const DB_FILE: &str = "openlearn.sqlite";
+pub const SCHEMA_VERSION: i64 = 3;
 
-const SCHEMA: &str = "
+const SCHEMA_V1: &str = "
 CREATE TABLE IF NOT EXISTS subjects(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
 CREATE TABLE IF NOT EXISTS topics(id INTEGER PRIMARY KEY, subject_id INTEGER NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
   name TEXT NOT NULL, weight REAL NOT NULL DEFAULT 1, UNIQUE(subject_id, name));
@@ -27,25 +28,109 @@ CREATE TABLE IF NOT EXISTS exam_items(exam_id INTEGER NOT NULL REFERENCES exams(
   question_id INTEGER, topic_id INTEGER, snapshot TEXT NOT NULL, response TEXT, correct INTEGER, awarded REAL, PRIMARY KEY(exam_id, pos));
 ";
 
+const MIGRATE_V2: &str = "
+ALTER TABLE exams ADD COLUMN state TEXT NOT NULL DEFAULT 'in_progress' CHECK(state IN ('in_progress','submitted','abandoned'));
+ALTER TABLE exams ADD COLUMN active_ms INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE exams ADD COLUMN last_seen INTEGER;
+ALTER TABLE exams ADD COLUMN current_pos INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE exams ADD COLUMN revision INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE exams ADD COLUMN abandoned INTEGER;
+UPDATE exams SET state = 'submitted', active_ms = MAX(0, finished - started) WHERE finished IS NOT NULL;
+ALTER TABLE exams ADD COLUMN day INTEGER;
+UPDATE exams SET day = finished / 86400000 WHERE finished IS NOT NULL;
+ALTER TABLE exam_items ADD COLUMN saved_at INTEGER;
+ALTER TABLE exam_items ADD COLUMN ms INTEGER;
+CREATE INDEX IF NOT EXISTS exams_state ON exams(state);
+";
+
+const MIGRATE_V3: &str = "
+CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+ALTER TABLE cards ADD COLUMN fsrs_s REAL;
+ALTER TABLE cards ADD COLUMN fsrs_d REAL;
+ALTER TABLE cards ADD COLUMN fsrs_last INTEGER;
+ALTER TABLE cards ADD COLUMN fsrs_due INTEGER;
+ALTER TABLE reviews ADD COLUMN ms INTEGER;
+ALTER TABLE reviews ADD COLUMN mode TEXT NOT NULL DEFAULT 'practice';
+ALTER TABLE reviews ADD COLUMN scheduler TEXT;
+CREATE INDEX reviews_question ON reviews(question_id);
+CREATE INDEX reviews_topic_day ON reviews(topic_id, day);
+CREATE TABLE mistakes(question_id INTEGER PRIMARY KEY REFERENCES questions(id) ON DELETE CASCADE,
+  wrong INTEGER NOT NULL, streak INTEGER NOT NULL, first_at INTEGER NOT NULL, last_at INTEGER NOT NULL);
+ALTER TABLE topics ADD COLUMN factor REAL NOT NULL DEFAULT 1;
+ALTER TABLE exam_items ADD COLUMN factor REAL NOT NULL DEFAULT 1;
+CREATE TABLE attachments(sha256 TEXT PRIMARY KEY, mime TEXT NOT NULL, size INTEGER NOT NULL, name TEXT NOT NULL, created INTEGER NOT NULL);
+CREATE TABLE question_images(question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE, pos INTEGER NOT NULL,
+  sha256 TEXT NOT NULL REFERENCES attachments(sha256), PRIMARY KEY(question_id, pos));
+CREATE TABLE documents(id INTEGER PRIMARY KEY, sha256 TEXT NOT NULL UNIQUE, title TEXT NOT NULL, file_name TEXT NOT NULL,
+  pages INTEGER NOT NULL, size INTEGER NOT NULL, imported INTEGER NOT NULL);
+CREATE TABLE document_pages(document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE, page INTEGER NOT NULL,
+  text TEXT NOT NULL, PRIMARY KEY(document_id, page));
+ALTER TABLE questions ADD COLUMN ref_title TEXT;
+ALTER TABLE questions ADD COLUMN ref_sha256 TEXT;
+ALTER TABLE questions ADD COLUMN ref_page INTEGER;
+ALTER TABLE questions ADD COLUMN ref_excerpt TEXT;
+";
+
 pub fn open(data: &Path) -> Result<Connection, String> {
     std::fs::create_dir_all(data)
         .map_err(|e| format!("cannot create data folder {}: {e}", data.display()))?;
-    let c = Connection::open(data.join(DB_FILE)).map_err(err)?;
-    c.busy_timeout(std::time::Duration::from_secs(5))
+    let path = data.join(DB_FILE);
+    let mut c = Connection::open(&path).map_err(err)?;
+    c.busy_timeout(std::time::Duration::from_secs(10))
         .map_err(err)?;
-    c.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;")
+    c.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;")
         .map_err(err)?;
-    let v: i64 = c
-        .query_row("PRAGMA user_version", [], |r| r.get(0))
-        .map_err(err)?;
-    if v > 1 {
+    let v = user_version(&c)?;
+    if v > SCHEMA_VERSION {
         return Err(format!(
             "the database was written by a newer OpenLearn (schema {v})"
         ));
     }
-    c.execute_batch(SCHEMA).map_err(err)?;
-    c.execute_batch("PRAGMA user_version=1").map_err(err)?;
+    if v < SCHEMA_VERSION {
+        if v >= 1 {
+            let backup = data.join(format!("{DB_FILE}.v{v}.bak"));
+            if !backup.exists() {
+                c.execute("VACUUM INTO ?1", [backup.display().to_string()])
+                    .map_err(|e| format!("cannot back up the database before the upgrade: {e}"))?;
+            }
+        }
+        migrate(&mut c)?;
+    }
     Ok(c)
+}
+
+pub fn user_version(c: &Connection) -> Result<i64, String> {
+    c.query_row("PRAGMA user_version", [], |r| r.get(0))
+        .map_err(err)
+}
+
+fn migrate(c: &mut Connection) -> Result<(), String> {
+    let tx = c
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(err)?;
+    let v = user_version(&tx)?;
+    let fresh = v == 0;
+    if fresh {
+        tx.execute_batch(SCHEMA_V1).map_err(err)?;
+    }
+    if v < 2 {
+        tx.execute_batch(MIGRATE_V2)
+            .map_err(|e| format!("database upgrade to schema 2 failed: {e}"))?;
+    }
+    if v < 3 {
+        tx.execute_batch(MIGRATE_V3)
+            .map_err(|e| format!("database upgrade to schema 3 failed: {e}"))?;
+        crate::srs::migrate_cards(&tx)?;
+        crate::study::seed_mistakes(&tx)?;
+        tx.execute(
+            "INSERT OR IGNORE INTO settings(key, value) VALUES ('migrated_from', ?1)",
+            [v.to_string()],
+        )
+        .map_err(err)?;
+    }
+    tx.execute_batch(&format!("PRAGMA user_version={SCHEMA_VERSION}"))
+        .map_err(err)?;
+    tx.commit().map_err(err)
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -54,6 +139,7 @@ pub struct Topic {
     pub subject_id: i64,
     pub name: String,
     pub weight: f64,
+    pub factor: f64,
     pub questions: i64,
     pub ai: i64,
     pub due: i64,
@@ -81,15 +167,16 @@ pub fn tree(c: &Connection, today: i64) -> Result<Vec<Subject>, String> {
         .map_err(err)?
         .collect::<Result<_, _>>()
         .map_err(err)?;
+    let due = crate::srs::due_condition(c)?;
     let mut st = c
-        .prepare(
-            "SELECT t.id, t.subject_id, t.name, t.weight, COUNT(q.id),
+        .prepare(&format!(
+            "SELECT t.id, t.subject_id, t.name, t.weight, t.factor, COUNT(q.id),
                COALESCE(SUM(q.origin = 'ai'), 0),
-               COALESCE(SUM(c.box > 0 AND c.due <= ?1), 0),
+               COALESCE(SUM({due}), 0),
                COALESCE(SUM(q.id IS NOT NULL AND (c.box IS NULL OR c.box = 0)), 0)
              FROM topics t LEFT JOIN questions q ON q.topic_id = t.id LEFT JOIN cards c ON c.question_id = q.id
-             GROUP BY t.id ORDER BY t.name COLLATE NOCASE",
-        )
+             GROUP BY t.id ORDER BY t.name COLLATE NOCASE"
+        ))
         .map_err(err)?;
     let topics = st
         .query_map([today], |r| {
@@ -98,10 +185,11 @@ pub fn tree(c: &Connection, today: i64) -> Result<Vec<Subject>, String> {
                 subject_id: r.get(1)?,
                 name: r.get(2)?,
                 weight: r.get(3)?,
-                questions: r.get(4)?,
-                ai: r.get(5)?,
-                due: r.get(6)?,
-                new: r.get(7)?,
+                factor: r.get(4)?,
+                questions: r.get(5)?,
+                ai: r.get(6)?,
+                due: r.get(7)?,
+                new: r.get(8)?,
             })
         })
         .map_err(err)?;
@@ -165,10 +253,14 @@ pub fn save_topic(
     subject_id: i64,
     name: &str,
     weight: f64,
+    factor: Option<f64>,
 ) -> Result<i64, String> {
     let name = clean_name(name, "topic")?;
     if !weight.is_finite() || !(0.0..=100.0).contains(&weight) {
         return Err("the topic weight must be between 0 and 100".into());
+    }
+    if factor.is_some_and(|f| !f.is_finite() || !(0.1..=10.0).contains(&f)) {
+        return Err("the score factor must be between 0.1 and 10".into());
     }
     let exists: Option<i64> = c
         .query_row("SELECT id FROM subjects WHERE id = ?1", [subject_id], |r| {
@@ -196,8 +288,8 @@ pub fn save_topic(
         Some(id) => {
             let n = c
                 .execute(
-                    "UPDATE topics SET subject_id = ?1, name = ?2, weight = ?3 WHERE id = ?4",
-                    params![subject_id, name, weight, id],
+                    "UPDATE topics SET subject_id = ?1, name = ?2, weight = ?3, factor = COALESCE(?5, factor) WHERE id = ?4",
+                    params![subject_id, name, weight, id, factor],
                 )
                 .map_err(err)?;
             if n == 0 {
@@ -207,8 +299,8 @@ pub fn save_topic(
         }
         None => {
             c.execute(
-                "INSERT INTO topics(subject_id, name, weight) VALUES (?1, ?2, ?3)",
-                params![subject_id, name, weight],
+                "INSERT INTO topics(subject_id, name, weight, factor) VALUES (?1, ?2, ?3, ?4)",
+                params![subject_id, name, weight, factor.unwrap_or(1.0)],
             )
             .map_err(err)?;
             Ok(c.last_insert_rowid())
@@ -241,7 +333,7 @@ pub fn ensure_topic(c: &Connection, subject: &str, topic: &str) -> Result<i64, S
         .map_err(err)?;
     match tid {
         Some(t) => Ok(t),
-        None => save_topic(c, None, sid, &topic, 1.0),
+        None => save_topic(c, None, sid, &topic, 1.0, None),
     }
 }
 
@@ -261,7 +353,7 @@ pub fn find_topic(c: &Connection, subject: &str, topic: &str) -> Result<Option<i
 
 const Q_COLS: &str =
     "q.id, q.topic_id, s.name, t.name, q.prompt, q.answer, q.explanation, q.source, q.points,
-  q.origin, q.origin_source, q.ai_model, q.ai_date, q.created, q.updated";
+  q.origin, q.origin_source, q.ai_model, q.ai_date, q.created, q.updated, q.ref_title, q.ref_sha256, q.ref_page, q.ref_excerpt";
 
 fn q_row(r: &Row) -> rusqlite::Result<Question> {
     let answer: String = r.get(5)?;
@@ -292,6 +384,19 @@ fn q_row(r: &Row) -> rusqlite::Result<Question> {
         origin,
         created: r.get(13)?,
         updated: r.get(14)?,
+        images: vec![],
+        reference: match (
+            r.get::<_, Option<String>>(15)?,
+            r.get::<_, Option<String>>(16)?,
+        ) {
+            (Some(title), Some(sha256)) => Some(SourceRef {
+                title,
+                sha256,
+                page: r.get::<_, Option<i64>>(17)?.unwrap_or(0),
+                excerpt: r.get::<_, Option<String>>(18)?.unwrap_or_default(),
+            }),
+            _ => None,
+        },
     })
 }
 
@@ -357,11 +462,29 @@ pub fn questions(c: &Connection, f: &Filter) -> Result<Vec<Question>, String> {
     }
     sql += " ORDER BY s.name COLLATE NOCASE, t.name COLLATE NOCASE, q.id";
     let mut st = c.prepare(&sql).map_err(err)?;
-    let rows = st
+    let mut rows = st
         .query_map(rusqlite::params_from_iter(args), q_row)
         .map_err(err)?
-        .collect::<Result<Vec<_>, _>>()
+        .collect::<Result<Vec<Question>, _>>()
         .map_err(err)?;
+    if !rows.is_empty() {
+        let mut images: std::collections::HashMap<i64, Vec<String>> = Default::default();
+        let mut st = c
+            .prepare("SELECT question_id, sha256 FROM question_images ORDER BY question_id, pos")
+            .map_err(err)?;
+        let it = st
+            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
+            .map_err(err)?;
+        for r in it {
+            let (q, h) = r.map_err(err)?;
+            images.entry(q).or_default().push(h);
+        }
+        for q in &mut rows {
+            if let Some(v) = images.remove(&q.id) {
+                q.images = v;
+            }
+        }
+    }
     Ok(rows)
 }
 
@@ -385,7 +508,11 @@ pub struct NewQuestion {
     pub source: String,
     pub points: f64,
     pub origin: Origin,
+    pub images: Vec<String>,
+    pub reference: Option<SourceRef>,
 }
+
+pub const MAX_IMAGES: usize = 4;
 
 pub fn validate_fields(prompt: &str, answer: &Answer, points: f64) -> Vec<String> {
     let mut e = vec![];
@@ -413,9 +540,11 @@ pub fn insert_question(c: &Connection, q: &NewQuestion) -> Result<i64, String> {
         Origin::Ai { model, date } => (None, Some(model.clone()), Some(date.clone())),
     };
     let t = now();
+    let rf = q.reference.as_ref();
     c.execute(
-        "INSERT INTO questions(topic_id, kind, prompt, answer, explanation, source, points, origin, origin_source, ai_model, ai_date, created, updated)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12)",
+        "INSERT INTO questions(topic_id, kind, prompt, answer, explanation, source, points, origin, origin_source, ai_model, ai_date, created, updated,
+           ref_title, ref_sha256, ref_page, ref_excerpt)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12, ?13, ?14, ?15, ?16)",
         params![
             q.topic_id,
             q.answer.kind(),
@@ -428,11 +557,44 @@ pub fn insert_question(c: &Connection, q: &NewQuestion) -> Result<i64, String> {
             src,
             model,
             date,
-            t
+            t,
+            rf.map(|r| r.title.clone()),
+            rf.map(|r| r.sha256.clone()),
+            rf.map(|r| r.page),
+            rf.map(|r| r.excerpt.clone())
         ],
     )
     .map_err(err)?;
-    Ok(c.last_insert_rowid())
+    let id = c.last_insert_rowid();
+    set_images(c, id, &q.images)?;
+    Ok(id)
+}
+
+pub fn set_images(c: &Connection, id: i64, images: &[String]) -> Result<(), String> {
+    if images.len() > MAX_IMAGES {
+        return Err(format!("a question can have at most {MAX_IMAGES} images"));
+    }
+    c.execute("DELETE FROM question_images WHERE question_id = ?1", [id])
+        .map_err(err)?;
+    for (i, h) in images.iter().enumerate() {
+        let known: bool = c
+            .query_row(
+                "SELECT COUNT(*) FROM attachments WHERE sha256 = ?1",
+                [h],
+                |r| r.get::<_, i64>(0),
+            )
+            .map_err(err)?
+            > 0;
+        if !known {
+            return Err(format!("image {h} is not in the attachment store"));
+        }
+        c.execute(
+            "INSERT INTO question_images(question_id, pos, sha256) VALUES (?1, ?2, ?3)",
+            params![id, i as i64, h],
+        )
+        .map_err(err)?;
+    }
+    Ok(())
 }
 
 pub fn update_question(c: &Connection, id: i64, q: &NewQuestion) -> Result<(), String> {
@@ -440,9 +602,11 @@ pub fn update_question(c: &Connection, id: i64, q: &NewQuestion) -> Result<(), S
     if !e.is_empty() {
         return Err(e.join("; "));
     }
+    let rf = q.reference.as_ref();
     let n = c
         .execute(
-            "UPDATE questions SET topic_id = ?1, kind = ?2, prompt = ?3, answer = ?4, explanation = ?5, source = ?6, points = ?7, updated = ?8
+            "UPDATE questions SET topic_id = ?1, kind = ?2, prompt = ?3, answer = ?4, explanation = ?5, source = ?6, points = ?7, updated = ?8,
+               ref_title = ?10, ref_sha256 = ?11, ref_page = ?12, ref_excerpt = ?13
              WHERE id = ?9",
             params![
                 q.topic_id,
@@ -453,14 +617,18 @@ pub fn update_question(c: &Connection, id: i64, q: &NewQuestion) -> Result<(), S
                 q.source.trim(),
                 q.points,
                 now(),
-                id
+                id,
+                rf.map(|r| r.title.clone()),
+                rf.map(|r| r.sha256.clone()),
+                rf.map(|r| r.page),
+                rf.map(|r| r.excerpt.clone())
             ],
         )
         .map_err(err)?;
     if n == 0 {
         return Err(format!("question {id} does not exist"));
     }
-    Ok(())
+    set_images(c, id, &q.images)
 }
 
 pub fn card(c: &Connection, id: i64) -> Result<Card, String> {

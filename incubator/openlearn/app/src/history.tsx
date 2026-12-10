@@ -6,7 +6,7 @@ import type { ViewProps } from './library';
 import { fmtClock, fmtDateTime, fmtGrade, fmtNum } from './model';
 import { Icon, type ConfirmSpec } from './ui';
 
-export function HistoryView(p: ViewProps & { confirm: (c: ConfirmSpec | null) => void; onResume: (e: OpenExam) => void }) {
+export function HistoryView(p: ViewProps & { confirm: (c: ConfirmSpec | null) => void; onResume: (id: number) => void }) {
   const { t, locale } = p;
   const [rows, setRows] = useState<ExamSummary[]>([]);
   const [sel, setSel] = useState<number | null>(null);
@@ -29,9 +29,11 @@ export function HistoryView(p: ViewProps & { confirm: (c: ConfirmSpec | null) =>
     { key: 'points', label: t('colPoints'), width: 100, num: true, render: (e) => (e.points === null ? '–' : `${fmtNum(e.points, locale)} / ${fmtNum(e.max ?? 0, locale)}`), sort: (e) => (e.max ? (e.points ?? 0) / e.max : -1) },
     { key: 'grade', label: t('grade'), width: 70, num: true, render: (e) => (e.grade === null ? '–' : fmtGrade(e.grade, e.step, locale)), sort: (e) => e.grade ?? -1 },
     { key: 'result', label: t('colResult'), width: 130, render: (e) => e.status === 'open'
-      ? <span className="ou-badge ou-warn">{t('notSubmitted')}</span>
-      : <span className={`ou-badge ${e.passed ? 'ou-ok' : 'ou-error'}`}>{e.passed ? t('passed') : t('notPassed')}</span>, sort: (e) => (e.status === 'open' ? -1 : Number(e.passed)) },
-    { key: 'time', label: t('colDuration'), width: 90, num: true, render: (e) => (e.finished ? fmtClock(e.finished - e.started) : '–'), sort: (e) => (e.finished ? e.finished - e.started : -1) },
+      ? <span className="ou-badge ou-warn" title={t('answeredOf', { a: e.answered, n: e.count })}>{t('inProgress')}</span>
+      : e.status === 'abandoned'
+        ? <span className="ou-badge">{t('abandoned')}</span>
+        : <span className={`ou-badge ${e.passed ? 'ou-ok' : 'ou-error'}`}>{e.passed ? t('passed') : t('notPassed')}</span>, sort: (e) => (e.status === 'submitted' ? Number(e.passed) : e.status === 'open' ? -1 : -2) },
+    { key: 'time', label: t('colDuration'), width: 90, num: true, render: (e) => fmtClock(e.active_ms ?? 0), sort: (e) => e.active_ms ?? 0 },
     { key: 'ai', label: t('colAi'), width: 70, num: true, render: (e) => (e.ai_items ? <span className="ol-ai-text">{e.ai_items}</span> : 0), sort: (e) => e.ai_items },
   ], [t, locale]);
 
@@ -46,7 +48,10 @@ export function HistoryView(p: ViewProps & { confirm: (c: ConfirmSpec | null) =>
       <div className="ol-viewhead">
         <div className="ol-viewtitle"><b>{t('view.history')}</b><span>{t('nExams', { n: rows.length })}</span></div>
         <span className="ou-grow" />
-        {detail?.status === 'open' && <button className="ou-btn ou-primary" onClick={() => p.onResume(detail)}><Icon name="play" />{t('resume')}</button>}
+        {detail?.status === 'open' && <>
+          <button className="ou-btn" onClick={() => p.confirm({ title: t('abandonExam'), body: t('abandonBody'), action: t('abandon'), danger: true, run: () => { void api.examAbandon(detail.id).then(() => p.refresh(), p.fail); } })}><Icon name="x" />{t('abandon')}</button>
+          <button className="ou-btn ou-primary" onClick={() => p.onResume(detail.id)}><Icon name="play" />{t('resume')}</button>
+        </>}
         <button className="ou-btn" disabled={!cur} onClick={del}><Icon name="trash" />{t('deleteExam')}</button>
       </div>
       <div className="ol-history">
@@ -54,7 +59,8 @@ export function HistoryView(p: ViewProps & { confirm: (c: ConfirmSpec | null) =>
           empty={loaded ? <><Icon name="clock" /><b>{t('noExams')}</b><span>{t('noExamsText')}</span></> : null} />
         <div className="ol-history-detail">
           {detail?.status === 'submitted' && <ResultView r={detail} t={t} locale={locale} />}
-          {detail?.status === 'open' && <div className="ou-empty"><Icon name="clock" /><b>{t('notSubmitted')}</b><span>{t('openExamText', { n: detail.count })}</span></div>}
+          {detail?.status === 'open' && <div className="ou-empty" data-k="open-detail"><Icon name="clock" /><b>{t('inProgress')}</b><span>{t('openExamText', { n: detail.count })}</span><span>{t('answeredOf', { a: detail.answered, n: detail.count })} · {t('timeUsed')} {fmtClock(detail.active_ms)}</span></div>}
+          {detail?.status === 'abandoned' && <div className="ou-empty"><Icon name="x" /><b>{t('abandoned')}</b><span>{t('abandonedText', { a: detail.answered, n: detail.count })}</span></div>}
         </div>
       </div>
     </div>

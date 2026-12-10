@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { PublicQuestion } from './api';
 import type { Tr } from './components';
+import { Rich } from './math';
 import { choiceLetter } from './model';
 
 export function AnswerInput({ q, value, onChange, disabled, t, onEnter, mark }: {
@@ -26,7 +27,7 @@ export function AnswerInput({ q, value, onChange, disabled, t, onEnter, mark }: 
               <input ref={i === 0 ? ref : undefined} type={multi ? 'checkbox' : 'radio'} name={name} disabled={disabled} checked={checked}
                 onChange={(e) => onChange(multi ? (e.target.checked ? [...sel, i].sort((x, y) => x - y) : sel.filter((x) => x !== i)) : i)} />
               <span className="ol-letter">{choiceLetter(i)}</span>
-              <span className="ol-choice-text">{c}</span>
+              <span className="ol-choice-text"><Rich text={c} /></span>
             </label>
           );
         })}

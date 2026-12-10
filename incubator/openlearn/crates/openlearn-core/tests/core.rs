@@ -416,9 +416,14 @@ fn exam_draw_submit_and_history() {
         .unwrap()
         .iter()
         .all(|t| t["topic"] != "Ohm's law"));
+    let again = call(d, "exam_submit", json!({ "id": e["id"], "responses": {} }));
     assert_eq!(
-        fails(d, "exam_submit", json!({ "id": e["id"], "responses": {} })),
-        "this exam was already submitted"
+        again["already_submitted"], true,
+        "a second submit returns the stored result"
+    );
+    assert_eq!(
+        (again["points"].clone(), again["grade"].clone()),
+        (r["points"].clone(), r["grade"].clone())
     );
     let open = call(
         d,
@@ -483,11 +488,32 @@ fn exam_past_the_time_limit_is_marked() {
     );
     let c = rusqlite::Connection::open(d.join("openlearn.sqlite")).unwrap();
     c.execute(
-        "UPDATE exams SET started = started - 100000 WHERE id = ?1",
+        "UPDATE exams SET active_ms = 100000 WHERE id = ?1",
         [e["id"].as_i64().unwrap()],
     )
     .unwrap();
-    let r = call(d, "exam_submit", json!({ "id": e["id"], "responses": {} }));
+    let all = call(d, "questions", json!({}));
+    let mut responses = serde_json::Map::new();
+    for q in e["questions"].as_array().unwrap() {
+        let f = all
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["id"] == q["id"])
+            .unwrap();
+        let a = &f["answer"];
+        let r = match a["type"].as_str().unwrap() {
+            "single" | "multiple" | "true_false" => a["correct"].clone(),
+            "numeric" => json!(a["value"].to_string()),
+            _ => a["accepted"][0].clone(),
+        };
+        responses.insert(q["pos"].to_string(), r);
+    }
+    let r = call(
+        d,
+        "exam_submit",
+        json!({ "id": e["id"], "responses": responses }),
+    );
     assert_eq!(r["timed_out"], true);
     assert_eq!(r["grade"], 1.0);
 }

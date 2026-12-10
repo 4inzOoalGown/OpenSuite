@@ -1,6 +1,7 @@
-import { mkdtempSync, existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const { startDriver, openSession, screenGrab, harness } = await import(new URL(existsSync(join(here, '../../vendor/openui')) ? '../../vendor/openui/tools/webdriver.mjs' : '../../../openui/tools/webdriver.mjs', import.meta.url));
@@ -14,7 +15,9 @@ const dir = mkdtempSync(join(tmpdir(), 'openlearn-native-'));
 const data = process.env.OPENLEARN_DATA ?? join(dir, 'data');
 
 const driver = await startDriver({ port: 4510, env: { OPENLEARN_DATA: data } });
-const s = await openSession(driver, appBin);
+process.on('exit', () => driver.stop());
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => process.exit(130));
+let s = await openSession(driver, appBin);
 const waitFor = async (script, timeout = 30000) => {
   const end = Date.now() + timeout;
   while (!(await s.exec(script))) {
@@ -28,9 +31,8 @@ const click = async (sel) => (await s.find(sel, 20000)).click();
 
 await check('native window starts with Tauri IPC and an empty bank', async () => {
   await s.find('.ol-start', 20000);
-  await s.exec("localStorage.clear(); localStorage.setItem('openlearn.lang', 'en'); location.reload(); return null");
-  await new Promise((r) => setTimeout(r, 500));
-  await s.find('.ol-start', 20000);
+  await s.exec("window.__olOld = true; localStorage.clear(); localStorage.setItem('openlearn.lang', 'en'); setTimeout(() => location.reload(), 0); return null");
+  await waitFor("return !window.__olOld && document.readyState === 'complete' && !!document.querySelector('.ol-start button.ou-primary')");
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');
   assert((await text('.ou-statusbar')).includes('0 questions'), await text('.ou-statusbar'));
   console.log(`     webview: ${await s.exec('return navigator.userAgent')}`);
@@ -38,7 +40,12 @@ await check('native window starts with Tauri IPC and an empty bank', async () =>
 
 await check('the example set loads through the native command into OPENLEARN_DATA', async () => {
   await click('.ol-start button.ou-primary');
-  await waitFor("return document.querySelector('.ou-statusbar')?.innerText.includes('34 questions')");
+  try {
+    await waitFor("return document.querySelector('.ou-statusbar')?.innerText.includes('34 questions')");
+  } catch (e) {
+    const st = await s.exec("return { status: document.querySelector('.ou-statusbar')?.innerText, start: !!document.querySelector('.ol-start'), toasts: [...document.querySelectorAll('.ou-toast')].map((x) => x.innerText) }").catch(() => null);
+    throw new Error(`${e.message} (state ${JSON.stringify(st)})`);
+  }
   assert((await text('.ou-statusbar')).includes('34 AI-generated'), await text('.ou-statusbar'));
   await waitFor("return document.querySelectorAll('.ol-qtable tbody tr.ol-row-ai').length === 34");
   const db = join(data, 'openlearn.sqlite');
@@ -54,18 +61,39 @@ await check('practice records an answer and schedules the question', async () =>
   await s.exec(`[...document.querySelectorAll('${V} .ol-actions button')].find((b) => b.innerText.includes('Check')).click(); return null`);
   await waitFor(`return !!document.querySelector('${V} .ol-feedback')`);
   const fb = await text(`${V} .ol-feedback`);
-  assert(fb.includes('Wrong') && fb.includes('Box new → 1'), fb);
+  assert(fb.includes('Wrong') && fb.includes('Due again on'), fb);
 });
+
+const examState = () => s.exec(`return {
+  count: document.querySelector('${V} #ex-count')?.value ?? null,
+  drawn: document.querySelector('${V} [data-k="drawn"]')?.innerText ?? null,
+  nav: document.querySelectorAll('${V} .ol-qnav button').length,
+  done: document.querySelectorAll('${V} .ol-qnav .ol-done').length,
+  unsaved: document.querySelectorAll('${V} .ol-qnav .ol-unsaved').length,
+  save: document.querySelector('${V} [data-save]')?.dataset.save ?? null,
+  saveText: document.querySelector('${V} [data-save]')?.innerText ?? null,
+  dialogs: [...document.querySelectorAll('dialog[open]')].map((d) => d.innerText.slice(0, 120)),
+  toasts: [...document.querySelectorAll('.ou-toast')].map((x) => x.innerText.slice(0, 160)),
+}`);
+const explain = async (e, extra = {}) => { throw new Error(`${e.message} (state ${JSON.stringify({ ...(await examState().catch(() => null)), ...extra })})`); };
+const startExam = async (n) => {
+  await s.exec(`[...document.querySelectorAll('${V} .ol-viewhead button')].find((b) => b.innerText.includes('New exam'))?.click(); return null`);
+  await s.find(`${V} #ex-count`, 20000);
+  try {
+    await s.exec(`const inp = document.querySelector('${V} #ex-count');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(inp, arguments[0]);
+      inp.dispatchEvent(new Event('input', { bubbles: true })); return null`, [String(n)]);
+    await waitFor(`return document.querySelector('${V} #ex-count').value === '${n}' && document.querySelector('${V} [data-k="drawn"]')?.innerText === '${n}'`);
+    await waitFor(`return !document.querySelector('${V} .ol-viewhead button.ou-primary')?.disabled`);
+    await click(`${V} .ol-viewhead button.ou-primary`);
+    await waitFor(`return document.querySelectorAll('${V} .ol-qnav button').length > 0`);
+    assert(await s.exec(`return document.querySelectorAll('${V} .ol-qnav button').length`) === n, `exam started with ${n} questions`);
+  } catch (e) { await explain(e); }
+};
 
 await check('an exam is drawn, submitted and graded on the Swiss scale', async () => {
   await click('[data-view="exam"]');
-  const n = await s.find(`${V} #ex-count`, 20000);
-  await n.clear();
-  await n.type('5');
-  await waitFor(`return document.querySelector('${V} [data-k="drawn"]')?.innerText === '5'`);
-  await waitFor(`return !document.querySelector('${V} .ol-viewhead button.ou-primary')?.disabled`);
-  await click(`${V} .ol-viewhead button.ou-primary`);
-  await waitFor(`return document.querySelectorAll('${V} .ol-qnav button').length === 5`);
+  await startExam(5);
   assert(await s.exec(`return document.querySelectorAll('${V} .ol-feedback').length`) === 0, 'no feedback');
   await click(`${V} .ol-viewhead button.ou-primary`);
   await click('dialog[open] button.ou-primary');
@@ -78,6 +106,172 @@ await check('an exam is drawn, submitted and graded on the Swiss scale', async (
   await click('[data-view="history"]');
   await waitFor("return document.querySelectorAll('.ol-history-table tbody tr').length === 1");
   await waitFor(`return !!document.querySelector('${V} .ol-history-detail .ol-result-head')`);
+});
+
+const ipc = async (cmd, args) => {
+  await s.exec(`window.__olr = undefined; window.__TAURI_INTERNALS__.invoke('run', { cmd: arguments[0], args: arguments[1] }).then((r) => { window.__olr = { ok: r }; }, (e) => { window.__olr = { err: String(e) }; }); return null`, [cmd, args]);
+  await waitFor('return window.__olr !== undefined');
+  const r = await s.exec('return window.__olr');
+  if ('err' in r) throw new Error(`${cmd}: ${r.err}`);
+  return r.ok;
+};
+await check('answering and moving on at once keeps every answer marked as saved, in the UI and the database', async () => {
+  await click('[data-view="exam"]');
+  const out = [];
+  for (let round = 0; round < 6; round++) {
+    await startExam(5);
+    const id = (await ipc('exams_unfinished', {}))[0].id;
+    const delays = [];
+    for (let i = 0; i < 4; i++) {
+      delays.push(Math.floor(Math.random() * 30));
+      await s.exec(`
+        const d = arguments[0];
+        const card = document.querySelector('${V} .ol-card');
+        const inp = card.querySelector('.ol-free input');
+        if (inp) { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(inp, 'r' + arguments[1]); inp.dispatchEvent(new Event('input', { bubbles: true })); }
+        else card.querySelector('.ol-choice input').click();
+        setTimeout(() => [...document.querySelectorAll('${V} .ol-actions button')].find((b) => b.innerText.includes('Next')).click(), d);
+        return null`, [delays[i], i]);
+      await waitFor(`return document.querySelector('${V} .ol-qnav button[aria-current="step"]')?.innerText === '${i + 2}'`, 10000);
+    }
+    await waitFor(`return document.querySelector('${V} [data-save]')?.dataset.save === 'saved'`);
+    await new Promise((r) => setTimeout(r, 300));
+    const st = await examState();
+    const db = await ipc('exam_get', { id });
+    out.push({ round, done: st.done, unsaved: st.unsaved, db: db.answered, types: db.questions.slice(0, 4).map((q) => q.answer?.type ?? q.type), stored: db.responses, save: st.saveText, delays });
+    await s.exec(`[...document.querySelectorAll('${V} .ol-viewhead button')].find((b) => b.innerText.includes('Abandon'))?.click(); return null`);
+    await s.find('dialog[open]', 10000);
+    await s.exec("[...document.querySelectorAll('dialog[open] button')].find((b) => b.innerText.trim() === 'Abandon').click(); return null");
+    await waitFor(`return !document.querySelector('${V} .ol-qnav')`);
+  }
+  assert(out.every((o) => o.done === 4 && o.unsaved === 0 && o.db === 4), JSON.stringify(out.filter((o) => o.done !== 4 || o.unsaved !== 0 || o.db !== 4)));
+});
+
+const answerHere = async (right) => s.exec(`
+  const right = arguments[0];
+  const card = document.querySelector('${V} .ol-card');
+  const prompt = card.querySelector('.ol-prompt').innerText.trim();
+  const q = window.__olq.find((x) => x.prompt.trim() === prompt);
+  if (!q) return { error: 'question not found: ' + prompt };
+  const a = q.answer;
+  let ks = null, v = null;
+  if (a.type === 'single') ks = [right ? a.correct : (a.correct + 1) % a.choices.length];
+  else if (a.type === 'multiple') ks = right ? a.correct : [a.choices.findIndex((_, i) => !a.correct.includes(i))];
+  else if (a.type === 'true_false') ks = [(right ? a.correct : !a.correct) ? 0 : 1];
+  else if (a.type === 'numeric') v = String(right ? a.value : a.value + 1000);
+  else v = right ? a.accepted[0] : 'zzz';
+  if (!ks) {
+    const inp = card.querySelector('.ol-free input');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(inp, v);
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  return { type: a.type, ks, v, points: right ? q.points : 0 };`, [right]).then(async (g) => {
+  for (const k of g.ks ?? []) {
+    await s.exec(`document.querySelectorAll('${V} .ol-card .ol-choice input')[arguments[0]].click(); return null`, [k]);
+    await waitFor(`return document.querySelectorAll('${V} .ol-card .ol-choice')[${k}].classList.contains('ol-checked')`, 5000);
+  }
+  return g;
+});
+const shownInCard = (g) => s.exec(`
+  const g = arguments[0];
+  const card = document.querySelector('${V} .ol-card');
+  if (g.ks) return g.ks.every((k) => card.querySelectorAll('.ol-choice')[k].classList.contains('ol-checked')) && card.querySelectorAll('.ol-choice.ol-checked').length === g.ks.length;
+  return card.querySelector('.ol-free input').value === g.v;`, [g]);
+const stored = (g, r) => {
+  if (g.type === 'single') return r === g.ks[0];
+  if (g.type === 'multiple') return Array.isArray(r) && JSON.stringify([...r].sort((x, y) => x - y)) === JSON.stringify([...g.ks].sort((x, y) => x - y));
+  if (g.type === 'true_false') return r === (g.ks[0] === 0);
+  return r === g.v;
+};
+const step = () => s.exec(`return [...document.querySelectorAll('${V} .ol-qnav button')].findIndex((b) => b.getAttribute('aria-current') === 'step')`);
+
+function killApp() {
+  if (process.platform === 'win32') {
+    try { execFileSync('taskkill', ['/F', '/T', '/IM', basename(appBin)], { stdio: 'ignore' }); return 1; } catch { return 0; }
+  }
+  const want = realpathSync(appBin);
+  let n = 0;
+  for (const pid of readdirSync('/proc').filter((x) => /^\d+$/.test(x))) {
+    try {
+      if (readlinkSync(`/proc/${pid}/exe`) !== want) continue;
+      if (!readFileSync(`/proc/${pid}/environ`, 'latin1').split('\0').includes(`OPENLEARN_DATA=${data}`)) continue;
+      process.kill(Number(pid), 'SIGKILL');
+      n++;
+    } catch {}
+  }
+  return n;
+}
+
+let given = [];
+let examId = null;
+await check('exam answers are saved while answering and the app is killed', async () => {
+  let killed = 0;
+  try {
+    await click('[data-view="exam"]');
+    await waitFor(`return !!document.querySelector('${V} .ol-viewhead button')`);
+    await startExam(5);
+    await s.exec("window.__olq = null; window.__TAURI_INTERNALS__.invoke('run', { cmd: 'questions', args: { filter: {} } }).then((r) => { window.__olq = r; }); return null");
+    await waitFor('return Array.isArray(window.__olq)');
+    examId = (await ipc('exams_unfinished', {}))[0]?.id;
+    assert(examId, 'the started exam is listed as unfinished');
+    given = [];
+    for (let i = 0; i < 3; i++) {
+      const g = await answerHere(i !== 1);
+      assert(!g.error, g.error);
+      given.push(g);
+      const until = Date.now() + 5000;
+      while (!(await shownInCard(g)) && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
+      if (!(await shownInCard(g))) await explain(new Error(`answer ${i + 1} did not reach the app`), { given, stored: (await ipc('exam_get', { id: examId })).responses });
+      await s.exec(`[...document.querySelectorAll('${V} .ol-actions button')].find((b) => b.innerText.includes('Next')).click(); return null`);
+      try { await waitFor(`return [...document.querySelectorAll('${V} .ol-qnav button')].findIndex((b) => b.getAttribute('aria-current') === 'step') === ${i + 1}`, 10000); } catch (e) { await explain(e, { step: await step() }); }
+    }
+    try {
+      await waitFor(`return document.querySelector('${V} [data-save]')?.dataset.save === 'saved' && document.querySelectorAll('${V} .ol-qnav .ol-done').length === 3 && !document.querySelector('${V} .ol-qnav .ol-unsaved')`);
+    } catch (e) {
+      const db = await ipc('exam_get', { id: examId }).catch((x) => ({ error: String(x) }));
+      await explain(e, { given, stored: db.responses ?? db });
+    }
+    const db = await ipc('exam_get', { id: examId });
+    for (let i = 0; i < 3; i++) assert(stored(given[i], db.responses[String(i)]), `answer ${i + 1} in the database: ${JSON.stringify(db.responses[String(i)])} for ${JSON.stringify(given[i])}`);
+    assert(db.answered === 3, `answered in the database: ${db.answered}`);
+    killed = killApp();
+    assert(killed >= 1, `killed ${killed} app processes`);
+  } finally {
+    if (!killed) killApp();
+    await Promise.race([s.close(), new Promise((r) => setTimeout(r, 5000))]);
+  }
+});
+
+await check('after a restart the unfinished exam is resumed with every answer and graded', async () => {
+  s = await openSession(driver, appBin);
+  await s.find('dialog[open].ol-resume', 30000);
+  const row = await text('dialog[open].ol-resume tbody tr');
+  assert(row.includes('3 of 5 answered'), row);
+  if (shots) await s.screenshot(join(shots, `openlearn-native-${process.platform === 'win32' ? 'windows' : 'linux'}-resume.png`));
+  await click('dialog[open] [data-act="resume"]');
+  await waitFor(`return document.querySelectorAll('${V} .ol-qnav button').length === 5`);
+  assert(await s.exec(`return document.querySelectorAll('${V} .ol-qnav .ol-done').length`) === 3, 'three answers restored');
+  for (let i = 0; i < 3; i++) {
+    await s.exec(`document.querySelectorAll('${V} .ol-qnav button')[arguments[0]].click(); return null`, [i]);
+    await waitFor(`return document.querySelector('${V} .ol-qnav button[aria-current="step"]')?.innerText === '${i + 1}'`);
+    assert(await shownInCard(given[i]), `answer ${i + 1} restored: ${JSON.stringify(given[i])}`);
+  }
+  await click(`${V} .ol-viewhead button.ou-primary`);
+  await click('dialog[open] button.ou-primary');
+  await waitFor(`return !!document.querySelector('${V} .ol-result-head')`);
+  const rows = await s.exec(`return [...document.querySelectorAll('${V} .ol-result-table tbody tr')].map((r) => r.innerText)`);
+  assert(rows.length === 5, `items ${rows.length}`);
+  assert(rows.filter((r) => r.includes('No answer')).length === 2, rows.join(' | '));
+  const head = await text(`${V} .ol-result-head`);
+  const m = head.match(/([\d.]+) of ([\d.]+) points/);
+  assert(m, head);
+  const raw = 1 + (5 * Number(m[1])) / Number(m[2]);
+  const want = Math.min(6, Math.max(1, Math.floor(raw / 0.5 + 0.5 + 1e-9) * 0.5));
+  const grade = await s.exec(`return Number(document.querySelector('${V} .ol-grade').dataset.grade)`);
+  assert(Math.abs(grade - want) < 1e-9, `grade ${grade} vs ${want}`);
+  const expected = given.reduce((x, g) => x + g.points, 0);
+  assert(Math.abs(Number(m[1]) - expected) < 1e-9, `points ${m[1]}, expected ${expected} from the two right answers`);
+  console.log(`     ${m[1]} of ${m[2]} points (expected ${expected}), grade ${grade}`);
 });
 
 if (shots) await s.exec("document.querySelectorAll('.ou-toast button').forEach((b) => b.click()); return null");

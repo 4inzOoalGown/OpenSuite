@@ -25,6 +25,6 @@ describe('i18n', () => {
     for (const s of ['ok', 'error', 'duplicate']) expect(keys).toContain(`rowStatus.${s}`);
     for (const o of ['all', 'user', 'imported', 'ai', 'not_ai']) expect(keys).toContain(`originFilter.${o}`);
     for (const m of ['exact', 'normalised']) expect(keys).toContain(`match.${m}`);
-    for (const v of ['library', 'practice', 'exam', 'history', 'stats']) expect(keys).toContain(`view.${v}`);
+    for (const v of ['library', 'practice', 'exam', 'history', 'stats', 'material']) expect(keys).toContain(`view.${v}`);
   });
 });

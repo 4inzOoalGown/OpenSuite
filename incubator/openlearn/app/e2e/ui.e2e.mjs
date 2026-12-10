@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { pdf, png } from './fixtures.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -24,7 +25,9 @@ await server.listen();
 let passed = 0;
 const failures = [];
 async function check(name, fn) {
-  try { await fn(); passed++; console.log(`ok   ${name}`); } catch (e) { failures.push(name); console.log(`FAIL ${name}\n     ${e.message.split('\n')[0]}`); }
+  try { await fn(); passed++; console.log(`ok   ${name}`); } catch (e) {
+    failures.push(name);
+    if (process.env.FAILSHOTS) await page.screenshot({ path: join(process.env.FAILSHOTS, `fail-${failures.length}.png`) }).catch(() => {}); console.log(`FAIL ${name}\n     ${e.message.split("\n").slice(0, 3).join(" / ")}`); }
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
@@ -168,19 +171,20 @@ await check('imported origins are kept and filterable', async () => {
   await page.selectOption(`${V} select[aria-label="Filter by origin"]`, 'all');
 });
 
-await check('practice moves a new question to box 2 after a correct answer', async () => {
+await check('practice schedules a new question with FSRS and keeps the Leitner box', async () => {
   await closeToasts();
   await page.click('[data-topic="Test topic"]');
   await nav('practice');
   const sum = await page.locator(`${V} .ol-summary`).innerText();
-  assert(sum.includes('Leitner') || (await page.locator(`${V}`).innerText()).includes('Leitner system'), 'algorithm explained');
+  assert(sum.includes('Due today'), sum);
+  assert((await page.locator(`${V} .ol-help`).innerText()).includes('FSRS-6'), 'algorithm explained');
   await page.click(`${V} button.ou-primary:has-text("Start")`);
   await page.locator(`${V} .ol-card`).waitFor();
   assert((await page.locator(`${V} .ol-card`).innerText()).includes('Water boils'), 'question shown');
   await page.click(`${V} .ol-choice:has-text("True")`);
   await page.click(`${V} button:has-text("Check")`);
   const fb = await page.locator(`${V} .ol-feedback`).innerText();
-  assert(fb.includes('Correct') && fb.includes('Box new → 2') && fb.includes('At 1013 hPa.'), fb);
+  assert(fb.includes('Correct') && /Due again on \d\d\/\d\d\/\d{4} \(in \d+ days\)/.test(fb) && fb.includes('At 1013 hPa.'), fb);
   await page.click(`${V} button:has-text("Show summary")`);
   await page.click(`${V} button:has-text("Done")`);
   await nav('library');
@@ -191,8 +195,8 @@ await check('exam: 25 weighted questions, time limit, no feedback, Swiss grade',
   await page.click('.ol-tree .ol-row:has-text("All subjects")');
   await nav('exam');
   assert(await page.locator(`${V} #ex-count`).inputValue() === '25', 'default 25');
-  await page.fill(`${V} input[aria-label$=" / Science"]`, '0');
-  await page.waitForFunction(() => document.querySelector('.ol-weights-table tr:has(input[aria-label$=" / Science"])')?.lastElementChild?.textContent === '0');
+  await page.fill(`${V} input.ol-weight[aria-label^="Weight "][aria-label$=" / Science"]`, '0');
+  await page.waitForFunction(() => document.querySelector('.ol-weights-table tr:has(input.ol-weight[aria-label^="Weight "][aria-label$=" / Science"])')?.lastElementChild?.textContent === '0');
   assert(await page.locator(`${V} [data-k="drawn"]`).innerText() === '25', 'drawn total');
   await page.check(`${V} #ex-limit`);
   await page.fill(`${V} input[aria-label="minutes"]`, '30');
@@ -249,6 +253,193 @@ await check('history and statistics list the exam and weak topics', async () => 
   assert(weak === flagged, `weak list ${weak} vs flagged ${flagged}`);
 });
 
+const answerHere = async (i) => {
+  const choices = page.locator(`${V} .ol-card .ol-choice`);
+  const n = await choices.count();
+  if (n) { const k = (i + 1) % n; await choices.nth(k).click(); return { k }; }
+  const v = String(40 + i);
+  await page.fill(`${V} .ol-card .ol-free input`, v);
+  return { v };
+};
+const waitSaved = () => page.waitForFunction(() => document.querySelector('.ol-view:not([hidden]) [data-save]')?.getAttribute('data-save') === 'saved' && !document.querySelector('.ol-view:not([hidden]) .ol-qnav .ol-unsaved'));
+
+await check('exam answers are saved on every change and restored after a reload', async () => {
+  await closeToasts();
+  await nav('exam');
+  await page.click(`${V} button:has-text("New exam")`);
+  await page.fill(`${V} #ex-count`, '5');
+  await page.click(`${V} button:has-text("Start exam")`);
+  await page.locator(`${V} .ol-qnav button`).nth(4).waitFor();
+  const given = [];
+  for (let i = 0; i < 3; i++) {
+    given.push(await answerHere(i));
+    await page.click(`${V} button:has-text("Next")`);
+  }
+  await waitSaved();
+  assert((await page.locator(`${V} [data-save]`).innerText()).includes('All answers saved'), 'save status');
+  await page.reload();
+  await page.locator(`${dlg}.ol-resume`).waitFor();
+  const row = await page.locator(`${dlg} tbody tr`).first().innerText();
+  assert(row.includes('3 of 5 answered'), row);
+  if (shots) await page.screenshot({ path: join(shots, 'openlearn-resume-dialog.png') });
+  await page.click(`${dlg} [data-act="resume"]`);
+  await page.locator(`${V} .ol-qnav button`).nth(4).waitFor();
+  assert(await page.locator(`${V} .ol-qnav button.ol-done`).count() === 3, 'three answers restored');
+  assert(await page.locator(`${V} .ol-qnav button[aria-current="step"]`).innerText() === '4', 'resumes at the last position');
+  for (let i = 0; i < 3; i++) {
+    await page.locator(`${V} .ol-qnav button`).nth(i).click();
+    if ('k' in given[i]) assert(await page.locator(`${V} .ol-card .ol-choice`).nth(given[i].k).evaluate((e) => e.classList.contains('ol-checked')), `answer ${i + 1} restored`);
+    else assert(await page.inputValue(`${V} .ol-card .ol-free input`) === given[i].v, `answer ${i + 1} restored`);
+  }
+  await page.click(`${V} button:has-text("Submit")`);
+  await page.click(`${dlg} button.ou-primary`);
+  await page.locator(`${V} .ol-result-head`).waitFor();
+  assert(await page.locator(`${V} .ol-result-table tbody tr`).count() === 5, 'five items');
+  const unanswered = await page.locator(`${V} .ol-result-table tbody tr:has-text("No answer")`).count();
+  assert(unanswered === 2, `unanswered ${unanswered}`);
+});
+
+await check('an unfinished exam can be abandoned from the start dialog after confirmation', async () => {
+  await closeToasts();
+  if (await page.locator(`${V} button:has-text("New exam")`).count()) await page.click(`${V} button:has-text("New exam")`);
+  await page.fill(`${V} #ex-count`, '3');
+  await page.click(`${V} button:has-text("Start exam")`);
+  await page.locator(`${V} .ol-qnav button`).nth(2).waitFor();
+  await answerHere(0);
+  await waitSaved();
+  await page.reload();
+  await page.locator(`${dlg}.ol-resume`).waitFor();
+  await page.click(`${dlg} tbody tr:first-child [data-act="abandon"]`);
+  assert((await page.locator(dlg).innerText()).includes('Abandon this exam?'), 'asks first');
+  assert(await page.locator(`${dlg}.ol-resume`).count() === 1, 'not abandoned yet');
+  await page.click(`${dlg} [data-act="confirm-abandon"]`);
+  await toast('Exam abandoned');
+  assert(await page.locator(`${dlg}.ol-resume`).count() === 0, 'dialog closed');
+  await nav('history');
+  await page.waitForFunction(() => document.querySelectorAll('.ol-history-table tbody tr').length === 3);
+  assert(await page.locator('.ol-history-table tbody .ou-badge:has-text("Abandoned")').count() === 1, 'abandoned in history');
+});
+
+await check('formulas render with KaTeX, raw HTML stays text and images are attached', async () => {
+  await closeToasts();
+  await nav('library');
+  await page.click('[data-subject="Test subject"]', { button: 'right' });
+  await page.click('[role="menu"] [role="menuitem"]:has-text("New topic")');
+  await page.fill(`${dlg} input[aria-label="Name"]`, 'Formulas');
+  await page.fill(`${dlg} input[aria-label="Score factor"]`, '2');
+  await page.click(`${dlg} button.ou-primary`);
+  await page.locator('[data-topic="Formulas"]').waitFor();
+  await page.click('[data-topic="Formulas"]');
+  await page.click('.ol-toolbar button:has-text("New question")');
+  await page.selectOption(`${dlg} #ed-type`, 'numeric');
+  await page.fill(`${dlg} #ed-prompt`, 'Compute $\\frac{6}{3}$ for <img src=x onerror="window.__xss=1"> $$\\sum_{i=1}^{2} i$$');
+  await page.locator(`${dlg} .ol-preview .katex`).first().waitFor();
+  await page.fill(`${dlg} input[aria-label="Value"]`, '2');
+  await page.setInputFiles(`${dlg} input[type="file"][accept^="image/"]`, { name: 'stripes.png', mimeType: 'image/png', buffer: png(64, 32) });
+  await page.locator(`${dlg} .ol-image-chip img`).waitFor();
+  await page.click(`${dlg} button.ou-primary:has-text("Save")`);
+  await toast('Question created');
+  await waitStatus('38 questions');
+  const insp = page.locator(`${V} .ol-inspector`);
+  await insp.locator('.ol-prompt .katex').first().waitFor();
+  assert(await insp.locator('.ol-prompt .ol-math-block .katex-display').count() === 1, 'block formula');
+  assert(await insp.locator('.ol-prompt img').count() === 0, 'no raw HTML');
+  assert((await insp.locator('.ol-prompt').innerText()).includes('<img src=x'), 'HTML shown as text');
+  assert(await page.evaluate(() => window.__xss === undefined), 'no script ran');
+  const img = insp.locator('img.ol-img');
+  await img.waitFor();
+  assert(await img.evaluate((e) => e.complete && e.naturalWidth === 64 && e.naturalHeight === 32), 'image decoded');
+  assert(/^[0-9a-f]{64}$/.test(await img.getAttribute('data-sha')), 'content addressed');
+  await closeToasts();
+  if (shots) await page.screenshot({ path: join(shots, 'openlearn-formula-image.png') });
+});
+
+await check('a PDF is imported page by page and a question keeps its source reference', async () => {
+  await closeToasts();
+  await nav('material');
+  await page.locator(`${V} .ol-docs-table`).waitFor();
+  await page.setInputFiles(`${V} input[type="file"][accept^=".pdf"]`, { name: 'physics-notes.pdf', mimeType: 'application/pdf', buffer: pdf(['Chapter 1: Ohm law', 'Chapter 2: Power\nElectrical power is voltage times current.']) });
+  await toast('PDF imported');
+  await page.waitForFunction(() => document.querySelectorAll('.ol-docs-table tbody tr').length === 1);
+  assert((await page.locator('.ol-docs-table tbody tr').innerText()).includes('physics-notes'), 'title');
+  await page.click(`${V} button[aria-label="Next page"]`);
+  await page.locator(`${V} .ol-page-text[data-page="2"]`).waitFor();
+  const text = await page.locator(`${V} .ol-page-text`).innerText();
+  assert(text.includes('Electrical power is voltage times current.'), text);
+  assert(await page.locator(`${V} [data-act="create-from-selection"]`).isDisabled(), 'needs a selection');
+  await page.evaluate(() => {
+    const el = document.querySelector('.ol-view:not([hidden]) .ol-page-text');
+    const node = [...el.childNodes].find((n) => n.nodeType === 3);
+    const i = node.textContent.indexOf('Electrical power');
+    const r = document.createRange();
+    r.setStart(node, i); r.setEnd(node, i + 'Electrical power is voltage times current.'.length);
+    getSelection().removeAllRanges(); getSelection().addRange(r);
+  });
+  await page.waitForFunction(() => !document.querySelector('.ol-view:not([hidden]) [data-act="create-from-selection"]').disabled);
+  await closeToasts();
+  if (shots) await page.screenshot({ path: join(shots, 'openlearn-material.png') });
+  await page.click(`${V} [data-act="create-from-selection"]`);
+  await page.locator(`${dlg}.ol-editor`).waitFor();
+  assert((await page.locator(`${dlg} .ol-ref`).innerText()).includes('physics-notes, page 2'), 'reference in editor');
+  assert(await page.inputValue(`${dlg} #ed-expl`) === 'Electrical power is voltage times current.', 'passage prefilled');
+  await page.fill(`${dlg} #ed-prompt`, 'How is electrical power computed?');
+  await page.fill(`${dlg} textarea[aria-label="Accepted answers"]`, 'voltage times current');
+  await page.click(`${dlg} button.ou-primary:has-text("Save")`);
+  await toast('Question created');
+  await waitStatus('39 questions');
+  await page.waitForFunction(() => document.querySelector('.ol-docs-table tbody tr')?.innerText.includes('1'));
+  await nav('library');
+  await page.fill(`${V} input[aria-label="Search"]`, 'electrical power computed');
+  await page.waitForFunction(() => document.querySelectorAll('.ol-qtable tbody tr').length === 1);
+  await page.click('.ol-qtable tbody tr');
+  const ref = await page.locator(`${V} .ol-inspector .ol-ref`).innerText();
+  assert(ref.includes('physics-notes, page 2'), ref);
+  await page.fill(`${V} input[aria-label="Search"]`, '');
+});
+
+await check('wrong answers are repeated in the mistake set until answered correctly', async () => {
+  await closeToasts();
+  await page.click('.ol-tree .ol-row:has-text("All subjects")');
+  await nav('practice');
+  await page.click(`${V} [data-mode="mistakes"]`);
+  await page.waitForFunction(() => Number(document.querySelector('.ol-view:not([hidden]) [data-k="mistakes"]')?.textContent) > 0);
+  const before = Number(await page.locator(`${V} [data-k="mistakes"]`).innerText());
+  assert((await page.locator(`${V} .ol-help`).innerText()).includes('2 times in a row'), 'rule explained');
+  await page.click(`${V} button.ou-primary:has-text("Start")`);
+  await page.locator(`${V} .ol-card`).waitFor();
+  assert((await page.locator(`${V} .ol-card .ou-badge.ou-warn`).innerText()).includes('Mistake · 0 of 2'), 'streak badge');
+  const choices = page.locator(`${V} .ol-card .ol-choice`);
+  if (await choices.count()) await choices.first().click(); else await page.fill(`${V} .ol-card .ol-free input`, '0');
+  await page.click(`${V} button:has-text("Check")`);
+  const fb = await page.locator(`${V} [data-k="streak"]`).innerText();
+  assert(/[01] of 2 correct answers in a row\./.test(fb), fb);
+  assert(await page.locator(`${V} [data-k="fsrs"]`).count() === 0, 'schedule unchanged');
+  await page.click(`${V} .ol-viewhead button:has-text("End session")`);
+  await page.click(`${V} [data-mode="due"]`);
+  assert(before > 0, 'mistakes from the exam');
+});
+
+await check('statistics show attempts, trend, average time and topic details', async () => {
+  await nav('stats');
+  await page.waitForFunction(() => document.querySelectorAll('.ol-stats-table tbody tr').length === 8);
+  assert((await page.locator('.ol-stats-table thead').innerText()).includes('Attempts'), 'attempts column');
+  assert(await page.locator('.ol-stats-table svg.ol-trend').count() > 0, 'trend');
+  assert(/Avg\. time: \d+\.\d s/.test(await page.locator(`${V} [data-k="avg-time"]`).innerText()), 'average time');
+  await page.click('.ol-stats-table tbody tr:has-text("Test topic")');
+  const d = await page.locator(`${V} [data-k="topic-detail"]`).innerText();
+  assert(d.includes('Correct answers per week') && d.includes('Mean recall chance'), d);
+  if (shots) await page.screenshot({ path: join(shots, 'openlearn-stats.png') });
+});
+
+await check('the Leitner scheduler can be chosen and FSRS restored', async () => {
+  await page.click('button[aria-label="Settings"]');
+  await page.selectOption(`${dlg} select[aria-label="Scheduling"]`, 'leitner');
+  await waitStatus('Leitner system, 5 boxes');
+  await page.selectOption(`${dlg} select[aria-label="Scheduling"]`, 'fsrs');
+  await waitStatus('FSRS-6 scheduling');
+  await page.keyboard.press('Escape');
+});
+
 await check('settings: German and dark theme', async () => {
   await nav('library');
   await page.click('button[aria-label="Settings"]');
@@ -257,7 +448,7 @@ await check('settings: German and dark theme', async () => {
   if (shots) await page.screenshot({ path: join(shots, 'openlearn-settings-de.png') });
   await page.keyboard.press('Escape');
   assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'dark');
-  assert((await status()).includes('37 Fragen') && (await status()).includes('35 KI-erzeugt'), await status());
+  assert((await status()).includes('39 Fragen') && (await status()).includes('35 KI-erzeugt'), await status());
   assert((await page.locator('.ou-nav').innerText()).includes('Fragensammlung'), 'German nav');
   assert((await page.locator('.ol-qtable thead').innerText()).includes('Herkunft'), 'German header');
   assert((await page.locator('.ol-qtable tbody').innerText()).includes('KI-erzeugt'), 'German AI mark');
@@ -266,7 +457,7 @@ await check('settings: German and dark theme', async () => {
 for (const [w, h] of [[1280, 720], [1920, 1080], [2560, 1440], [3440, 1440], [3840, 2160]]) {
   await check(`layout fits at ${w}x${h}`, async () => {
     await page.setViewportSize({ width: w, height: h });
-    for (const v of ['exam', 'stats', 'history', 'practice', 'library']) {
+    for (const v of ['exam', 'stats', 'history', 'material', 'practice', 'library']) {
       await nav(v);
       await page.waitForTimeout(150);
       const m = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight, iw: innerWidth, ih: innerHeight }));

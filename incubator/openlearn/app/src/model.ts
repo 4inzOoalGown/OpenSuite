@@ -26,6 +26,15 @@ export function fmtDateTime(ms: number, locale: string): string {
   return new Intl.DateTimeFormat(locale, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(ms));
 }
 
+export function fmtTime(ms: number, locale: string): string {
+  return new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date(ms));
+}
+
+export function fmtSeconds(ms: number | null | undefined, locale: string): string | null {
+  if (ms === null || ms === undefined) return null;
+  return `${fmtNum(ms / 1000, locale, 1, 1)} s`;
+}
+
 export function fmtClock(ms: number): string {
   const s = Math.max(0, Math.ceil(ms / 1000));
   const h = Math.floor(s / 3600);
@@ -185,6 +194,22 @@ const CORE_DE: [RegExp, string][] = [
   [/^the number of questions must be between 1 and (\d+)$/, 'Die Anzahl Fragen muss zwischen 1 und $1 liegen'],
   [/^the time limit must be between 1 and 600 minutes$/, 'Die Zeitbegrenzung muss zwischen 1 und 600 Minuten liegen'],
   [/^this exam was already submitted$/, 'Diese Prüfung wurde schon abgegeben'],
+  [/^this exam was abandoned$/, 'Diese Prüfung wurde abgebrochen'],
+  [/^the time limit of this exam is over; it can only be submitted$/, 'Die Zeit dieser Prüfung ist abgelaufen; sie kann nur noch abgegeben werden'],
+  [/^cannot store the answer: (.*)$/, 'Die Antwort kann nicht gespeichert werden: $1'],
+  [/^choose at least one topic$/, 'Wählen Sie mindestens ein Thema'],
+  [/^the score factor must be between 0\.1 and 10$/, 'Der Punktefaktor muss zwischen 0,1 und 10 liegen'],
+  [/^the score factor of topic "(.*)" must be between 0\.1 and 10$/, 'Der Punktefaktor des Themas «$1» muss zwischen 0,1 und 10 liegen'],
+  [/^the image is larger than (\d+) MB$/, 'Das Bild ist grösser als $1 MB'],
+  [/^the PDF is larger than (\d+) MB$/, 'Das PDF ist grösser als $1 MB'],
+  [/^unsupported image format \(use PNG, JPEG, GIF or WebP\)$/, 'Bildformat nicht unterstützt (PNG, JPEG, GIF oder WebP verwenden)'],
+  [/^a question can have at most (\d+) images$/, 'Eine Frage kann höchstens $1 Bilder haben'],
+  [/^the file is not a PDF$/, 'Die Datei ist kein PDF'],
+  [/^cannot read the PDF: (.*)$/, 'Das PDF kann nicht gelesen werden: $1'],
+  [/^the PDF has no pages$/, 'Das PDF hat keine Seiten'],
+  [/^the desired retention must be between 0\.7 and 0\.97$/, 'Die gewünschte Behaltensquote muss zwischen 0,7 und 0,97 liegen'],
+  [/^the number of correct repetitions must be between 1 and 10$/, 'Die Anzahl richtiger Wiederholungen muss zwischen 1 und 10 liegen'],
+  [/^Not saved yet$/, 'Noch nicht gespeichert'],
   [/^Only available in the desktop app$/, 'Nur in der Desktop-App verfügbar'],
 ];
 

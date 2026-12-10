@@ -278,6 +278,19 @@ pub struct Question {
     pub origin: Origin,
     pub created: i64,
     pub updated: i64,
+    #[serde(default)]
+    pub images: Vec<String>,
+    #[serde(default)]
+    pub reference: Option<SourceRef>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SourceRef {
+    pub title: String,
+    pub sha256: String,
+    pub page: i64,
+    #[serde(default)]
+    pub excerpt: String,
 }
 
 impl Question {
@@ -291,6 +304,7 @@ impl Question {
             "answer": self.answer.public(),
             "points": self.points,
             "origin": self.origin,
+            "images": self.images,
         })
     }
 }

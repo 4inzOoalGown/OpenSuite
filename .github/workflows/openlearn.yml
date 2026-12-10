@@ -21,4 +21,5 @@ jobs:
     with:
       app: openlearn
       native: true
+      fault_crate: openlearn-cli
       cli_smoke: cargo run --locked -q -p openlearn-cli -- --help

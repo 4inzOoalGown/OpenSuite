@@ -1,20 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, type Info, type OpenExam, type Question, type Subject, type Topic } from './api';
+import { api, type Info, type OpenExam, type Question, type Subject, type Topic, type Unfinished } from './api';
 import { Menubar, MenuList, type MenuItem, type Tr } from './components';
-import { AboutDialog, ExportDialog, ImportDialog, NameDialog, QuestionEditor, SettingsDialog, type NameSpec } from './dialogs';
+import { AboutDialog, ExportDialog, ImportDialog, NameDialog, QuestionEditor, ResumeDialog, SettingsDialog, type NameSpec, type QuestionDraft } from './dialogs';
 import { ExamView } from './exam';
 import { HistoryView } from './history';
 import { initialLang, translate } from './i18n';
 import { LibraryView } from './library';
+import { MaterialView } from './material';
 import { localeOf, translateCore, type Lang } from './model';
 import { PracticeView } from './practice';
 import { loadSettings, saveSettings, type Settings } from './settings';
 import { StatsView } from './stats';
 import { Confirm, Icon, Toasts, useSplitter, type ConfirmSpec, type Toast } from './ui';
 
-export type View = 'library' | 'practice' | 'exam' | 'history' | 'stats';
+export type View = 'library' | 'practice' | 'exam' | 'history' | 'stats' | 'material';
 export interface Scope { subject_id: number | null; topic_id: number | null }
-export const VIEWS: View[] = ['library', 'practice', 'exam', 'history', 'stats'];
+export const VIEWS: View[] = ['library', 'practice', 'exam', 'history', 'stats', 'material'];
 
 function applyTheme(theme: string) {
   if (theme === 'system') document.documentElement.removeAttribute('data-theme');
@@ -43,7 +44,9 @@ export function App() {
   const [rev, setRev] = useState(0);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [confirm, setConfirm] = useState<ConfirmSpec | null>(null);
-  const [editor, setEditor] = useState<Question | 'new' | null>(null);
+  const [editor, setEditor] = useState<Question | 'new' | QuestionDraft | null>(null);
+  const [unfinished, setUnfinished] = useState<Unfinished[] | null>(null);
+  const [scheduler, setScheduler] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -69,7 +72,21 @@ export function App() {
     setRev((r) => r + 1);
   }, [fail]);
 
-  useEffect(() => { api.info().then(setInfo).catch(fail); void refresh(); }, []);
+  useEffect(() => {
+    api.info().then(setInfo).catch(fail);
+    void refresh();
+    api.examsUnfinished().then((l) => { if (l.length) setUnfinished(l); }, fail);
+  }, []);
+  useEffect(() => { api.settingsGet().then((s) => setScheduler(s.scheduler), () => setScheduler(null)); }, [rev]);
+  const resumeExam = useCallback(async (id: number) => {
+    try {
+      const e = await api.examResume(id);
+      if (e.status !== 'open') { setView('history'); void refresh(); return true; }
+      setResume(e);
+      setView('exam');
+      return true;
+    } catch (e) { fail(e); return false; }
+  }, [fail]);
   useEffect(() => { applyTheme(theme); localStorage.setItem('openlearn.theme', theme); }, [theme]);
   useEffect(() => { document.documentElement.lang = lang; localStorage.setItem('openlearn.lang', lang); }, [lang]);
   useEffect(() => { localStorage.setItem('openlearn.view', view); }, [view]);
@@ -107,7 +124,7 @@ export function App() {
   const newTopic = (subject_id?: number) => {
     const sid = subject_id ?? scope.subject_id ?? tree[0]?.id;
     if (sid === undefined || sid === null) { toast({ kind: 'warn', title: t('needSubject') }); return; }
-    setNameSpec({ kind: 'topic', subject_id: sid, name: '', weight: 1 });
+    setNameSpec({ kind: 'topic', subject_id: sid, name: '', weight: 1, factor: 1 });
   };
   const saveName = async (s: NameSpec) => {
     try {
@@ -115,7 +132,7 @@ export function App() {
         const id = await api.saveSubject(s.name, s.id);
         setScope({ subject_id: id, topic_id: null });
       } else {
-        const id = await api.saveTopic(s.subject_id!, s.name, s.weight ?? 1, s.id);
+        const id = await api.saveTopic(s.subject_id!, s.name, s.weight ?? 1, s.id, s.factor ?? 1);
         setScope({ subject_id: s.subject_id!, topic_id: id });
       }
       setNameSpec(null);
@@ -131,7 +148,7 @@ export function App() {
   ] });
   const topicMenu = (s: Subject, x0: Topic, x: number, y: number) => setCtx({ x, y, items: [
     { label: t('practiseTopic'), onClick: () => { setScope({ subject_id: s.id, topic_id: x0.id }); setView('practice'); } },
-    { label: t('editTopic'), onClick: () => setNameSpec({ kind: 'topic', id: x0.id, subject_id: s.id, name: x0.name, weight: x0.weight }) },
+    { label: t('editTopic'), onClick: () => setNameSpec({ kind: 'topic', id: x0.id, subject_id: s.id, name: x0.name, weight: x0.weight, factor: x0.factor }) },
     { sep: true },
     { label: t('deleteTopic'), onClick: () => setConfirm({ title: t('deleteTopic'), body: t('deleteTopicBody', { name: x0.name, n: x0.questions }), action: t('delete'), danger: true, run: () => { void api.deleteTopic(x0.id).then(refresh, fail); } }) },
   ] });
@@ -168,7 +185,7 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector('dialog[open]')) return;
       const mod = e.ctrlKey || e.metaKey;
-      if (mod && /^[1-5]$/.test(e.key)) { e.preventDefault(); setView(VIEWS[Number(e.key) - 1]); }
+      if (mod && /^[1-6]$/.test(e.key)) { e.preventDefault(); setView(VIEWS[Number(e.key) - 1]); }
       else if (mod && e.key.toLowerCase() === 'n' && topics.length) { e.preventDefault(); setEditor('new'); }
       else if (mod && e.key.toLowerCase() === 'i') { e.preventDefault(); setImporting(true); }
       else if (mod && e.key.toLowerCase() === 'e' && totals.q) { e.preventDefault(); setExporting(true); }
@@ -204,7 +221,7 @@ export function App() {
             <nav className="ou-nav" aria-label={t('views')}>
               {VIEWS.map((v, i) => (
                 <button key={v} aria-current={view === v ? 'page' : undefined} onClick={() => setView(v)} title={`Ctrl+${i + 1}`} data-view={v}>
-                  <Icon name={({ library: 'box', practice: 'refresh', exam: 'clock', history: 'undo', stats: 'filter' } as const)[v]} />
+                  <Icon name={({ library: 'box', practice: 'refresh', exam: 'clock', history: 'undo', stats: 'filter', material: 'open' } as const)[v]} />
                   <span>{t(`view.${v}`)}</span>
                   {v === 'library' && <span className="ou-count">{totals.q}</span>}
                   {v === 'practice' && totals.due > 0 && <span className="ou-count">{t('dueN', { n: totals.due })}</span>}
@@ -268,13 +285,16 @@ export function App() {
             <PracticeView {...common} active={view === 'practice'} pick={practiceTopic} />
           </div>
           <div className="ol-view" hidden={view !== 'exam'}>
-            <ExamView {...common} active={view === 'exam'} confirm={setConfirm} resume={resume} onSubmitted={() => { setResume(null); void refresh(); }} />
+            <ExamView {...common} active={view === 'exam'} confirm={setConfirm} resume={resume} onSubmitted={() => { setResume(null); void refresh(); }} onAbandon={() => { setResume(null); toast({ kind: 'ok', title: t('examAbandoned') }); void refresh(); }} />
           </div>
           <div className="ol-view" hidden={view !== 'history'}>
-            <HistoryView {...common} active={view === 'history'} confirm={setConfirm} onResume={(e) => { setResume(e); setView('exam'); }} />
+            <HistoryView {...common} active={view === 'history'} confirm={setConfirm} onResume={(id) => void resumeExam(id)} />
           </div>
           <div className="ol-view" hidden={view !== 'stats'}>
             <StatsView {...common} active={view === 'stats'} onPractise={(subject_id, topic_id) => { setScope({ subject_id, topic_id }); setPracticeTopic({ subject_id, topic_id, n: Date.now() }); setView('practice'); }} />
+          </div>
+          <div className="ol-view" hidden={view !== 'material'}>
+            <MaterialView {...common} active={view === 'material'} confirm={setConfirm} onCreate={(d) => setEditor(d)} />
           </div>
           <Toasts items={toasts} dismiss={(id) => setToasts((l) => l.filter((x) => x.id !== id))} />
         </main>
@@ -285,15 +305,19 @@ export function App() {
         <span>{t('sbDue', { n: totals.due })}</span>
         <span className="ou-grow" />
         {info && <span className="ol-sb-path" title={info.db}>{t('sbDb', { p: info.db })}</span>}
-        {info && <span>{t('sbAlgorithm')}</span>}
+        {scheduler && <span data-k="scheduler">{scheduler === 'fsrs' ? t('sbFsrs') : t('sbAlgorithm')}</span>}
       </footer>
       {ctx && <MenuList items={ctx.items} x={ctx.x} y={ctx.y} label={t('contextMenu')} onClose={() => setCtx(null)} />}
       <Confirm spec={confirm} cancelLabel={t('cancel')} onClose={() => setConfirm(null)} />
-      {editor && <QuestionEditor t={t} lang={lang} locale={locale} tree={tree} scope={scope} q={editor === 'new' ? null : editor} errText={errText}
+      {editor && <QuestionEditor t={t} lang={lang} locale={locale} tree={tree} scope={scope} q={editor === 'new' || !('id' in editor) ? null : editor} draft={editor !== 'new' && !('id' in editor) ? editor : null} errText={errText}
         onClose={() => setEditor(null)} onSaved={(q, isNew) => { setEditor(null); toast({ kind: 'ok', title: isNew ? t('questionCreated') : t('questionSaved'), text: q.prompt.slice(0, 80) }); void refresh(); }} />}
       {importing && <ImportDialog t={t} lang={lang} locale={locale} errText={errText} onClose={() => setImporting(false)} onImported={(r) => { setImporting(false); toast({ kind: 'ok', title: t('imported'), text: t('importedText', { n: r.imported, d: r.skipped_duplicates, e: r.skipped_invalid }) }); void refresh(); }} />}
       {exporting && <ExportDialog t={t} tree={tree} scope={scope} errText={errText} onClose={() => setExporting(false)} onDone={(text) => { setExporting(false); toast({ kind: 'ok', title: t('exported'), text }); }} />}
-      {showSettings && <SettingsDialog t={t} lang={lang} setLang={setLang} theme={theme} setTheme={setTheme} settings={settings} setSettings={setSettings} info={info} onClose={() => setShowSettings(false)} />}
+      {showSettings && <SettingsDialog t={t} lang={lang} setLang={setLang} theme={theme} setTheme={setTheme} settings={settings} setSettings={setSettings} info={info} errText={errText} onClose={() => setShowSettings(false)} onDbSaved={() => void refresh()} />}
+      {unfinished && <ResumeDialog t={t} locale={locale} items={unfinished} errText={errText}
+        onResume={(id) => { void resumeExam(id).then((ok) => ok && setUnfinished(null)); }}
+        onAbandoned={(id) => { setUnfinished((l) => { const r = (l ?? []).filter((x) => x.id !== id); return r.length ? r : null; }); toast({ kind: 'ok', title: t('examAbandoned') }); void refresh(); }}
+        onClose={() => setUnfinished(null)} />}
       {about && <AboutDialog t={t} info={info} onClose={() => setAbout(false)} />}
       {nameSpec && <NameDialog t={t} spec={nameSpec} tree={tree} onClose={() => setNameSpec(null)} onSave={saveName} />}
     </div>

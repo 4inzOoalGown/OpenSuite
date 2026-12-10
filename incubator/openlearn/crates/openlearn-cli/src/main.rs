@@ -69,6 +69,8 @@ enum Cmd {
         step: f64,
     },
     #[command(hide = true)]
+    Serve,
+    #[command(hide = true)]
     Ipc {
         cmd: String,
         #[arg(default_value = "{}")]
@@ -127,6 +129,31 @@ fn main() -> anyhow::Result<()> {
                 Err(e) => json!({ "err": e }),
             };
             println!("{out}");
+        }
+        Cmd::Serve => {
+            let stdin = std::io::stdin();
+            let mut stdout = std::io::stdout().lock();
+            for line in stdin.lines() {
+                let line = line?;
+                if line.trim().is_empty() {
+                    continue;
+                }
+                let out = match serde_json::from_str::<Value>(&line) {
+                    Ok(req) => {
+                        let cmd = req["cmd"].as_str().unwrap_or_default().to_string();
+                        let r = match dispatch(&data, &cmd, &req["args"]) {
+                            Ok(v) => json!({ "ok": v }),
+                            Err(e) => json!({ "err": e }),
+                        };
+                        json!({ "id": req["id"], "res": r })
+                    }
+                    Err(e) => {
+                        json!({ "id": null, "res": { "err": format!("request is not JSON: {e}") } })
+                    }
+                };
+                writeln!(stdout, "{out}")?;
+                stdout.flush()?;
+            }
         }
         Cmd::Import {
             file,
@@ -284,10 +311,18 @@ fn main() -> anyhow::Result<()> {
         Cmd::Exams => {
             let l = call(&data, "exams", json!({}))?;
             for e in l.as_array().into_iter().flatten() {
-                if e["status"] == "open" {
+                if e["state"] == "in_progress" {
                     println!(
-                        "{:>4}  not submitted  {} questions",
+                        "{:>4}  in progress    {} of {} questions answered (saved)",
                         n(&e["id"]),
+                        e["answered"],
+                        e["count"]
+                    );
+                } else if e["state"] == "abandoned" {
+                    println!(
+                        "{:>4}  abandoned      {} of {} questions answered",
+                        n(&e["id"]),
+                        e["answered"],
                         e["count"]
                     );
                 } else {

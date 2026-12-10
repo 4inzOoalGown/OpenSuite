@@ -1,9 +1,11 @@
-import { useMemo, useRef, useState } from 'react';
-import { api, isDesktop, KINDS, type Answer, type ImportPreview, type ImportResult, type Info, type Kind, type OriginFilter, type Question, type Step, type Subject } from './api';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { api, isDesktop, KINDS, type Answer, type DbSettings, type ImportPreview, type ImportResult, type Info, type Kind, type OriginFilter, type Question, type SchedulerName, type SourceRef, type Step, type Subject, type Unfinished } from './api';
 import type { Scope } from './App';
 import { Modal, OriginBadge, originLabel, type Tr } from './components';
 import type { Key } from './i18n';
-import { blankAnswer, choiceLetter, convertAnswer, fmtNum, formatOf, parseLocalNumber, translateCore, type Lang } from './model';
+import { hasMath, Rich } from './math';
+import { QImage, readAsDataUrl, RefLine } from './media';
+import { blankAnswer, choiceLetter, convertAnswer, fmtClock, fmtDateTime, fmtNum, formatOf, parseLocalNumber, translateCore, type Lang } from './model';
 import type { Settings } from './settings';
 import { Icon } from './ui';
 
@@ -35,15 +37,35 @@ function ChoicesEditor({ a, set, t }: { a: Extract<Answer, { type: 'single' | 'm
   );
 }
 
-export function QuestionEditor({ t, locale, tree, scope, q, errText, onClose, onSaved }: {
-  t: Tr; lang: Lang; locale: string; tree: Subject[]; scope: Scope; q: Question | null; errText: (e: unknown) => string;
+export interface QuestionDraft { topic_id?: number | null; prompt: string; explanation?: string; reference: SourceRef }
+
+const MAX_IMAGES = 4;
+
+export function QuestionEditor({ t, locale, tree, scope, q, draft, errText, onClose, onSaved }: {
+  t: Tr; lang: Lang; locale: string; tree: Subject[]; scope: Scope; q: Question | null; draft?: QuestionDraft | null; errText: (e: unknown) => string;
   onClose: () => void; onSaved: (q: Question, isNew: boolean) => void;
 }) {
   const firstTopic = scope.topic_id ?? tree.find((s) => s.id === scope.subject_id)?.topics[0]?.id ?? tree.find((s) => s.topics.length)?.topics[0]?.id ?? 0;
-  const [topic, setTopic] = useState<number>(q?.topic_id ?? firstTopic);
-  const [prompt, setPrompt] = useState(q?.prompt ?? '');
-  const [answer, setAnswer] = useState<Answer>(q?.answer ?? blankAnswer('single'));
-  const [explanation, setExplanation] = useState(q?.explanation ?? '');
+  const [topic, setTopic] = useState<number>(q?.topic_id ?? draft?.topic_id ?? firstTopic);
+  const [prompt, setPrompt] = useState(q?.prompt ?? draft?.prompt ?? '');
+  const [answer, setAnswer] = useState<Answer>(q?.answer ?? blankAnswer(draft ? 'text' : 'single'));
+  const [explanation, setExplanation] = useState(q?.explanation ?? draft?.explanation ?? '');
+  const [images, setImages] = useState<string[]>(q?.images ?? []);
+  const [reference, setReference] = useState<SourceRef | null>(q?.reference ?? draft?.reference ?? null);
+  const imgInput = useRef<HTMLInputElement>(null);
+  const addImages = async (files: FileList | null) => {
+    if (!files) return;
+    setError(null);
+    const add: string[] = [];
+    for (const f of Array.from(files)) {
+      if (images.length + add.length >= MAX_IMAGES) { setError(t('tooManyImages', { n: MAX_IMAGES })); break; }
+      try {
+        const a = await api.attachmentAdd(f.name, await readAsDataUrl(f));
+        if (!images.includes(a.sha256) && !add.includes(a.sha256)) add.push(a.sha256);
+      } catch (e) { setError(`${f.name}: ${errText(e)}`); }
+    }
+    if (add.length) setImages((l) => [...l, ...add]);
+  };
   const [source, setSource] = useState(q?.source ?? '');
   const [points, setPoints] = useState(q ? fmtNum(q.points, 'en-GB', 0, 3) : '1');
   const [numText, setNumText] = useState(() => (answer.type === 'numeric' ? { v: String(answer.value), tol: String(answer.tolerance) } : { v: '', tol: '0' }));
@@ -64,7 +86,7 @@ export function QuestionEditor({ t, locale, tree, scope, q, errText, onClose, on
     if (pts === null) { setError(t('pointsInvalid')); return; }
     setBusy(true);
     try {
-      const r = await api.saveQuestion({ id: q?.id, topic_id: topic, prompt, answer: a, explanation, source, points: pts });
+      const r = await api.saveQuestion({ id: q?.id, topic_id: topic, prompt, answer: a, explanation, source, points: pts, images, reference });
       onSaved(r, !q);
     } catch (e) { setError(errText(e)); } finally { setBusy(false); }
   };
@@ -86,7 +108,22 @@ export function QuestionEditor({ t, locale, tree, scope, q, errText, onClose, on
           {KINDS.map((k) => <option key={k} value={k}>{t(`kind.${k}` as Key)}</option>)}
         </select>
         <label htmlFor="ed-prompt">{t('questionText')}</label>
-        <textarea id="ed-prompt" className="ou-textarea" rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} autoFocus />
+        <div className="ol-prompt-edit">
+          <textarea id="ed-prompt" className="ou-textarea" rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} autoFocus />
+          {hasMath(prompt) ? <div className="ol-preview" aria-label={t('preview')}><span className="ol-hint">{t('preview')}</span><Rich text={prompt} /></div> : <span className="ol-hint">{t('mathHint')}</span>}
+        </div>
+        <span className="ol-label">{t('images')}</span>
+        <div className="ol-image-edit">
+          <input ref={imgInput} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden aria-label={t('addImage')} onChange={(e) => { void addImages(e.target.files); e.target.value = ''; }} />
+          {images.map((h) => (
+            <span key={h} className="ol-image-chip">
+              <QImage sha={h} t={t} small />
+              <button type="button" className="ou-icon-btn" aria-label={t('removeImage')} title={t('removeImage')} onClick={() => setImages((l) => l.filter((x) => x !== h))}><Icon name="x" /></button>
+            </span>
+          ))}
+          <button type="button" className="ou-btn ou-ghost" disabled={images.length >= MAX_IMAGES} onClick={() => imgInput.current?.click()}><Icon name="plus" />{t('addImage')}</button>
+          <span className="ol-hint">{t('imageHint', { n: MAX_IMAGES, mb: 5 })}</span>
+        </div>
         <span className="ol-label">{t('answer')}</span>
         <div>
           {(answer.type === 'single' || answer.type === 'multiple') && <ChoicesEditor a={answer} set={setAnswer} t={t} />}
@@ -122,6 +159,14 @@ export function QuestionEditor({ t, locale, tree, scope, q, errText, onClose, on
         <textarea id="ed-expl" className="ou-textarea" rows={3} value={explanation} onChange={(e) => setExplanation(e.target.value)} />
         <label htmlFor="ed-source">{t('source')}</label>
         <input id="ed-source" className="ou-input" placeholder={t('sourcePlaceholder')} value={source} onChange={(e) => setSource(e.target.value)} />
+        {reference && <>
+          <span className="ol-label">{t('sourceDocument')}</span>
+          <div className="ol-ref-edit">
+            <RefLine r={reference} t={t} />
+            <button type="button" className="ou-btn ou-ghost" onClick={() => setReference(null)}><Icon name="x" />{t('removeReference')}</button>
+            {reference.excerpt && <blockquote className="ol-excerpt">{reference.excerpt}</blockquote>}
+          </div>
+        </>}
         {q && <><span className="ol-label">{t('origin')}</span><span className="ol-origin-full">{originLabel(q.origin, t, locale)}</span></>}
       </div>
       {error && <div className="ou-inline-msg ou-error ol-msg" role="alert"><Icon name="alert" /><span>{error}</span></div>}
@@ -275,7 +320,7 @@ export function ExportDialog({ t, tree, scope, errText, onClose, onDone }: { t: 
   );
 }
 
-export interface NameSpec { kind: 'subject' | 'topic'; id?: number; subject_id?: number; name: string; weight?: number }
+export interface NameSpec { kind: 'subject' | 'topic'; id?: number; subject_id?: number; name: string; weight?: number; factor?: number }
 
 export function NameDialog({ t, spec, tree, onClose, onSave }: { t: Tr; spec: NameSpec; tree: Subject[]; onClose: () => void; onSave: (s: NameSpec) => Promise<string | null> }) {
   const [s, setS] = useState(spec);
@@ -297,16 +342,29 @@ export function NameDialog({ t, spec, tree, onClose, onSave }: { t: Tr; spec: Na
           <div className="ou-setting"><div>{t('examWeight')}<div className="ol-hint">{t('examWeightHint')}</div></div>
             <input className="ou-input ol-num-input" type="number" min={0} max={100} step={0.5} aria-label={t('examWeight')} value={s.weight ?? 1} onChange={(e) => setS({ ...s, weight: Number(e.target.value) })} /></div>
         )}
+        {s.kind === 'topic' && (
+          <div className="ou-setting"><div>{t('scoreFactor')}<div className="ol-hint">{t('scoreFactorHint')}</div></div>
+            <input className="ou-input ol-num-input" type="number" min={0.1} max={10} step={0.1} aria-label={t('scoreFactor')} value={s.factor ?? 1} onChange={(e) => setS({ ...s, factor: Number(e.target.value) })} /></div>
+        )}
       </div>
       {error && <div className="ou-inline-msg ou-error ol-msg" role="alert"><Icon name="alert" /><span>{error}</span></div>}
     </Modal>
   );
 }
 
-export function SettingsDialog({ t, lang, setLang, theme, setTheme, settings, setSettings, info, onClose }: {
-  t: Tr; lang: Lang; setLang: (l: Lang) => void; theme: string; setTheme: (t: string) => void; settings: Settings; setSettings: (s: Settings) => void; info: Info | null; onClose: () => void;
+export function SettingsDialog({ t, lang, setLang, theme, setTheme, settings, setSettings, info, errText, onClose, onDbSaved }: {
+  t: Tr; lang: Lang; setLang: (l: Lang) => void; theme: string; setTheme: (t: string) => void; settings: Settings; setSettings: (s: Settings) => void; info: Info | null;
+  errText: (e: unknown) => string; onClose: () => void; onDbSaved: () => void;
 }) {
   const set = (x: Partial<Settings>) => setSettings({ ...settings, ...x });
+  const [db, setDb] = useState<DbSettings | null>(null);
+  const [dbError, setDbError] = useState<string | null>(null);
+  useEffect(() => { api.settingsGet().then(setDb, (e) => setDbError(errText(e))); }, []);
+  const setDbValue = async (x: Partial<Pick<DbSettings, 'scheduler' | 'retention' | 'repeat_target'>>) => {
+    setDbError(null);
+    try { setDb(await api.settingsSet(x)); onDbSaved(); } catch (e) { setDbError(errText(e)); }
+  };
+  const locale = lang === 'de' ? 'de-CH' : 'en-GB';
   return (
     <Modal title={t('settings')} className="ol-settings" onClose={onClose} footer={<button className="ou-btn ou-primary" autoFocus onClick={onClose}>{t('ok')}</button>}>
       <div className="ou-settings">
@@ -329,8 +387,22 @@ export function SettingsDialog({ t, lang, setLang, theme, setTheme, settings, se
             <option value={0}>{t('noLimit')}</option>
             {[10, 15, 20, 30, 45, 60, 90, 120].map((m) => <option key={m} value={m}>{t('minutesN', { n: m })}</option>)}
           </select></div>
+        <div className="ou-setting"><div>{t('scheduler')}<div className="ol-hint">{db?.scheduler === 'leitner' ? t('schedulerLeitnerHint') : t('schedulerFsrsHint')}</div></div>
+          <select className="ou-select" aria-label={t('scheduler')} disabled={!db} value={db?.scheduler ?? 'fsrs'} onChange={(e) => void setDbValue({ scheduler: e.target.value as SchedulerName })}>
+            <option value="fsrs">{t('schedulerFsrs')}</option>
+            <option value="leitner">{t('schedulerLeitner')}</option>
+          </select></div>
+        <div className="ou-setting"><div>{t('retention')}<div className="ol-hint">{t('retentionHint')}</div></div>
+          <select className="ou-select" aria-label={t('retention')} disabled={!db || db.scheduler !== 'fsrs'} value={db?.retention ?? 0.9} onChange={(e) => void setDbValue({ retention: Number(e.target.value) })}>
+            {[0.8, 0.85, 0.9, 0.95].map((r) => <option key={r} value={r}>{fmtNum(r * 100, locale)} %</option>)}
+            {db && ![0.8, 0.85, 0.9, 0.95].includes(db.retention) && <option value={db.retention}>{fmtNum(db.retention * 100, locale, 0, 1)} %</option>}
+          </select></div>
+        <div className="ou-setting"><div>{t('repeatTarget')}<div className="ol-hint">{t('repeatTargetHint')}</div></div>
+          <input className="ou-input ol-num-input" type="number" min={1} max={10} aria-label={t('repeatTarget')} disabled={!db} value={db?.repeat_target ?? 2} onChange={(e) => { const n = Math.round(Number(e.target.value)); if (n >= 1 && n <= 10) void setDbValue({ repeat_target: n }); }} /></div>
         {info && <div className="ou-setting"><div>{t('dataFolder')}</div><code className="ol-path" title={info.db}>{info.data}</code></div>}
       </div>
+      {db && <p className="ol-muted ol-footnote">{t('dbSettingsNote')}{db.migrated_from ? ` ${t('migratedFrom', { v: db.migrated_from })}` : ''}</p>}
+      {dbError && <div className="ou-inline-msg ou-error ol-msg" role="alert"><Icon name="alert" /><span>{dbError}</span></div>}
     </Modal>
   );
 }
@@ -341,14 +413,62 @@ export function AboutDialog({ t, info, onClose }: { t: Tr; info: Info | null; on
       <div className="ol-about">
         <p><b>OpenLearn {info?.version ?? ''}</b> · Apache-2.0</p>
         <p>{t('aboutText')}</p>
+        <h4>{t('fsrsTitle')}</h4>
+        <p>{t('fsrsText')}</p>
+        {info?.fsrs && <p className="ol-muted">{info.fsrs}</p>}
         <h4>{t('algorithmTitle')}</h4>
         <p>{t('algorithmText')}</p>
+        <h4>{t('timerRule')}</h4>
+        <p>{t('timerRuleText')}</p>
         <h4>{t('gradingTitle')}</h4>
         <p><code>{t('gradeEq')} = 1 + 5 × {t('points')} / {t('maxPoints')}</code></p>
         <h4>{t('aiPolicyTitle')}</h4>
         <p>{t('aiPolicy')}</p>
         {info && <p className="ol-muted">{t('dataFolder')}: <code>{info.db}</code></p>}
       </div>
+    </Modal>
+  );
+}
+
+export function ResumeDialog({ t, locale, items, errText, onResume, onAbandoned, onClose }: {
+  t: Tr; locale: string; items: Unfinished[]; errText: (e: unknown) => string; onResume: (id: number) => void; onAbandoned: (id: number) => void; onClose: () => void;
+}) {
+  const [asking, setAsking] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const abandon = async (id: number) => {
+    setError(null);
+    try { await api.examAbandon(id); setAsking(null); onAbandoned(id); } catch (e) { setError(errText(e)); }
+  };
+  return (
+    <Modal title={t('unfinishedTitle')} className="ol-resume" onClose={onClose} label={t('unfinishedTitle')}
+      footer={<button className="ou-btn" onClick={onClose}>{t('later')}</button>}>
+      <p>{t('unfinishedText', { n: items.length })}</p>
+      <table className="ou-table ol-table ol-resume-table">
+        <thead><tr><th>{t('colDate')}</th><th>{t('colSubjects')}</th><th className="ou-num">{t('answered')}</th><th className="ou-num">{t('timeUsed')}</th><th className="ou-num">{t('remaining')}</th><th /></tr></thead>
+        <tbody>
+          {items.map((x) => (
+            <tr key={x.id} data-exam={x.id}>
+              <td>{fmtDateTime(x.started, locale)}</td>
+              <td title={x.subjects}><div className="ol-trunc ol-resume-subjects">{x.subjects.split(',').join(', ')}</div></td>
+              <td className="ou-num">{t('answeredOf', { a: x.answered, n: x.count })}</td>
+              <td className="ou-num">{fmtClock(x.active_ms)}</td>
+              <td className="ou-num">{x.remaining_ms === null ? t('noLimit') : fmtClock(x.remaining_ms)}</td>
+              <td className="ol-resume-actions">
+                {asking === x.id ? <>
+                  <span className="ol-bad-text">{t('abandonAsk')}</span>
+                  <button className="ou-btn ou-danger" data-act="confirm-abandon" onClick={() => void abandon(x.id)}>{t('abandon')}</button>
+                  <button className="ou-btn" onClick={() => setAsking(null)}>{t('cancel')}</button>
+                </> : <>
+                  <button className="ou-btn" data-act="abandon" onClick={() => setAsking(x.id)}>{t('abandon')}</button>
+                  <button className="ou-btn ou-primary" data-act="resume" autoFocus={x === items[0]} onClick={() => onResume(x.id)}><Icon name="play" />{t('resume')}</button>
+                </>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="ol-muted">{t('timerRuleText')}</p>
+      {error && <div className="ou-inline-msg ou-error ol-msg" role="alert"><Icon name="alert" /><span>{error}</span></div>}
     </Modal>
   );
 }

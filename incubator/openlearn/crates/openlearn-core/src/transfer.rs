@@ -737,6 +737,8 @@ pub fn commit(
                     source: it.source.clone(),
                     points: it.points,
                     origin: it.origin.clone(),
+                    images: vec![],
+                    reference: None,
                 },
             )?);
         }

@@ -1858,24 +1858,29 @@
       "version": "0.1.0",
       "stage": "Functional prototype",
       "implemented": [
-        "Question bank (subjects, topics with exam weights) with single choice, multiple choice, true/false, numeric with tolerance and short text; origin of every question (authored, imported, AI-generated with model and date) always shown",
-        "Leitner practice with 5 boxes, weighted exams of 25 questions, Swiss grade 1 + 5*P/M, weak topics, history and statistics, JSON import/export",
-        "SQLite storage, CLI and desktop app, EN/DE with de-CH formats; example set marked as AI-generated"
+        "Question bank (subjects, topics with exam weights and score factors) with single choice, multiple choice, true/false, numeric with tolerance and short text; origin of every question (authored, imported, AI-generated with model and date) always shown",
+        "Practice with FSRS-6 (default parameters) or Leitner; mistake set repeated until answered correctly N times; time per answer measured",
+        "Exams: weighted draw, Swiss grade 1 + 5*P/M, every answer saved in SQLite on change (immediate transaction, revision counter), active-time timer from heartbeats, resume or abandon after a crash or close, idempotent submit; answers sent with a submission after the time limit are ignored",
+        "Schema migration v1 to v3 in one transaction with a VACUUM INTO backup of the old database first",
+        "Images (PNG/JPEG/GIF/WebP, at most 5 MB, 4 per question) and KaTeX formulas (trust off, size and expansion limits); PDF text import page by page (50 MB limit) with source references on questions",
+        "Statistics per topic with weekly accuracy, practice vs exam accuracy; JSON/CSV import with row-by-row preview; SQLite storage, CLI and desktop app, EN/DE with de-CH formats; example set marked as AI-generated"
       ],
       "missing": [
-        "FSRS scheduling",
-        "Images and formulas in questions",
         "Sync",
-        "Real study material",
+        "FSRS parameter optimisation",
+        "OCR for scanned PDFs; images in JSON/CSV export",
+        "Real study material reviewed by a teacher",
         "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)"
       ],
-      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408477 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138.",
-      "tests": "Linux: rust 24, vitest 15, browser e2e 17, native GUI 4; Windows runner: rust 24, vitest 15, native GUI 4 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408477 on bf8edd7 (success).",
+      "build": "Session 5 changes: Linux local build and tests; CI pending. Earlier: CI run 48403408477 on bf8edd7 (success); Windows built and installer-smoke-tested on the GitHub windows-latest runner only.",
+      "tests": "Linux local (session 5): rust 37 (incl. 2 Tauri mock-runtime, not GUI tests) plus 9 fault-injection kill/resume tests, vitest 24, browser e2e 24 (2 consecutive runs), native GUI 7 (3 consecutive runs by the lead, 8 by the agent). Windows: CI pending",
       "knownBugs": [
-        "Answers of an exam still open are lost when the app is closed (the exam can be resumed)"
+        "The answer-field input loss fixed in this session was measured with programmatic WebDriver input only, not with real keystrokes"
       ],
-      "securityIssues": [],
-      "nextMilestone": "FSRS option and real question sets reviewed by a teacher",
+      "securityIssues": [
+        "PDF text extraction (pdf-extract/lopdf) runs on user-chosen files inside catch_unwind; a stack overflow from a crafted PDF would still end the process (not fuzzed)"
+      ],
+      "nextMilestone": "Windows CI run of the exam persistence; teacher-reviewed question sets; fuzzing of the PDF import",
       "existingSeed": "OpenSuite module 'Prüfungstrainer' (src/modules/trainer)",
       "nameCheck": {
         "status": "potential-conflict",

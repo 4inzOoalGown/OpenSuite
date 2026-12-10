@@ -20,6 +20,10 @@ rand = "0.9"
 clap = { version = "4", features = ["derive", "env"] }
 anyhow = "1"
 tempfile = "3"
+sha2 = "0.10"
+base64 = "0.22"
+fsrs = "7.0.0"
+pdf-extract = "0.12.1"
 
 [profile.release]
 lto = "thin"
