@@ -561,7 +561,7 @@ pub fn load_triangles(path: &Path, format: &str, bytes: &[u8]) -> Result<Vec<Tri
                     }
                     match p.mode() {
                         gltf::mesh::Mode::Triangles => {
-                            for c in idx.chunks_exact(3) {
+                            for c in idx.as_chunks::<3>().0 {
                                 t.push([pos[c[0]], pos[c[1]], pos[c[2]]]);
                             }
                         }

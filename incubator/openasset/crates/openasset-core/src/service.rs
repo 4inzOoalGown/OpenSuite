@@ -479,9 +479,8 @@ impl Host {
         if !path.is_dir() {
             return Err(Error::new("not_a_folder", format!("{p} is not a folder")).with("path", p));
         }
-        let canon = std::fs::canonicalize(&path).map_err(|e| Error::io(&path, &e))?;
-        let canon = PathBuf::from(canon.display().to_string().trim_start_matches(r"\\?\"));
-        let data = std::fs::canonicalize(&self.data).unwrap_or(self.data.clone());
+        let canon = plain_canonical(&path).map_err(|e| Error::io(&path, &e))?;
+        let data = plain_canonical(&self.data).unwrap_or(self.data.clone());
         if canon.starts_with(&data) {
             return Err(
                 Error::new("overlap", "folder is inside the OpenAsset data folder").with("path", p),
@@ -551,7 +550,7 @@ impl Host {
         let db_path = self.db_path();
         let exclude = vec![
             self.data.clone(),
-            std::fs::canonicalize(&self.data).unwrap_or(self.data.clone()),
+            plain_canonical(&self.data).unwrap_or(self.data.clone()),
         ];
         let threads = self.threads;
         let job = move || {
@@ -654,4 +653,11 @@ impl Host {
             k => Err(Error::new("preview_failed", format!("no preview for {k}"))),
         }
     }
+}
+
+fn plain_canonical(p: &std::path::Path) -> std::io::Result<PathBuf> {
+    let c = std::fs::canonicalize(p)?;
+    Ok(PathBuf::from(
+        c.display().to_string().trim_start_matches(r"\\?\"),
+    ))
 }
