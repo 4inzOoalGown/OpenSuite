@@ -48,6 +48,16 @@ const setValue = (css, value) => s.exec(`const i = document.querySelector(${JSON
   const proto = i instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
   Object.getOwnPropertyDescriptor(proto, 'value').set.call(i, ${JSON.stringify(value)});
   i.dispatchEvent(new Event('input', { bubbles: true })); return i.value`);
+const clickReady = async (css) => {
+  const probe = `const e = document.querySelector(${JSON.stringify(css)}); if (!e) return 'missing'; const r = e.getBoundingClientRect(); const h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return JSON.stringify({ w: r.width, h: r.height, top: r.top, left: r.left, disabled: !!e.disabled, hit: h ? (h === e || e.contains(h) ? 'self' : h.outerHTML.slice(0, 120)) : null, vw: innerWidth, vh: innerHeight })`;
+  await waitFor(`const v = (() => { ${probe} })(); if (v === 'missing') return false; const o = JSON.parse(v); return o.w > 0 && o.h > 0 && !o.disabled && o.hit === 'self';`, 10000).catch(() => {});
+  try {
+    await (await s.find(css)).click();
+  } catch (e) {
+    throw new Error(`${e.message}; ${await s.exec(probe)}`);
+  }
+};
 const cellJs = (name) => `[...document.querySelectorAll('[data-testid="grid"] [role="option"]')].find((c) => c.innerText.includes(${JSON.stringify(name)}))`;
 const expected = () => (ipc('info').raw_decoder ? 5 : 4);
 const byName = (name) => ipc('photos', { filter: {} }).find((p) => p.name === name);
@@ -103,19 +113,19 @@ await check('develop renders natively and a slider edit is stored with history',
 });
 
 await check('export through the native command writes a file and asks on conflict', async () => {
-  await (await s.find('.op-top button[aria-label="Export"]')).click();
+  await clickReady('.op-top button[aria-label="Export"]');
   await s.find('dialog[open][data-dialog="export"]');
   await setValue('[data-testid="export-dir"]', out);
-  await (await s.find('dialog[open] footer button[type="submit"]')).click();
+  await clickReady('dialog[open] footer button[type="submit"]');
   await waitFor("return !!document.querySelector('dialog[open][data-dialog=\"export-result\"]')");
   assert(readdirSync(out).join() === 'warm-cast.jpg', readdirSync(out).join());
   const b = readFileSync(join(out, 'warm-cast.jpg'));
   assert(b[0] === 0xff && b[1] === 0xd8, 'jpeg');
   await s.exec("document.querySelector('dialog[open][data-dialog=\"export-result\"] footer button').click(); return null");
-  await (await s.find('.op-top button[aria-label="Export"]')).click();
+  await clickReady('.op-top button[aria-label="Export"]');
   await s.find('dialog[open][data-dialog="export"]');
   await setValue('[data-testid="export-dir"]', out);
-  await (await s.find('dialog[open] footer button[type="submit"]')).click();
+  await clickReady('dialog[open] footer button[type="submit"]');
   await waitFor("return !!document.querySelector('[data-testid=\"conflicts\"]')");
   assert(readdirSync(out).length === 1, 'nothing written before the choice');
   await s.exec("document.querySelector('dialog[open][data-dialog=\"export\"] footer button.ou-btn:not(.ou-primary)').click(); return null");
