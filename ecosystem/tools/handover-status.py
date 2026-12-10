@@ -55,8 +55,8 @@ def main():
     stages = collections.Counter(p.get("stage") for p in projects)
     with_code = sum(1 for p in projects if p.get("stage") != "Not started")
     print()
-    print(f"Projects: {len(projects)}; with code: {with_code}; "
-          + "; ".join(f"{k}: {v}" for k, v in sorted(stages.items(), key=lambda kv: reg['stages'].index(kv[0]))))
+    print(f"Projects: {len(projects)}; with code: {with_code}")
+    print("Per stage: " + "; ".join(f"{k}: {stages.get(k, 0)}" for k in reg["stages"]))
     repos = collections.Counter(p.get("repositoryStatus") for p in projects)
     print(f"Separate repositories: exists {repos.get('exists', 0)}, not found {repos.get('not-found', 0)}")
 

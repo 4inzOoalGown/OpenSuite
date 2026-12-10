@@ -48,6 +48,12 @@ const rows = () => page.locator('.op-articles tbody tr');
 const row = (n) => page.locator('.op-articles tbody tr', { hasText: n });
 const dialog = (id) => page.locator(`dialog[open][data-dialog="${id}"]`);
 const toast = (text) => page.locator('.ou-toast', { hasText: text });
+async function scanner(code) {
+  await page.evaluate((keys) => {
+    const target = document.activeElement || document.body;
+    for (const key of keys) target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  }, [...code, 'Enter']);
+}
 const sb = () => page.locator('.ou-statusbar').innerText();
 const nav = (name) => page.locator('.ou-nav button', { hasText: name }).first();
 const tab = (name) => page.locator('.op-details [role="tab"]', { hasText: name });
@@ -118,12 +124,12 @@ await check('search filters the list and sorting by stock works', async () => {
 
 await check('a keyboard-wedge scan (fast typing plus Enter) opens the article', async () => {
   await page.locator('.op-head-text').click();
-  await page.keyboard.type('L-5001\n', { delay: 4 });
+  await scanner('L-5001');
   await page.locator('.op-dhead', { hasText: 'L-5001' }).waitFor();
   await toast('Scanned: L-5001').waitFor();
-  await page.keyboard.type('3374650247434\n', { delay: 3 });
+  await scanner('3374650247434');
   await page.locator('.op-dhead', { hasText: 'L-5001' }).waitFor();
-  await page.keyboard.type('NOPE-1\n', { delay: 3 });
+  await scanner('NOPE-1');
   await toast('No article with the code NOPE-1').waitFor();
   await page.keyboard.type('B-1002', { delay: 150 });
   await page.keyboard.press('Enter');
@@ -388,9 +394,9 @@ await check('GTIN: wrong check digits are refused, scanning an EAN finds the art
   assert((await page.locator('[data-testid="gtin"]').innerText()) === '4006381333931', 'details');
   await selectArticle('B-1002');
   await page.locator('.op-head-text').click();
-  await page.keyboard.type('4006381333931\n', { delay: 3 });
+  await scanner('4006381333931');
   await page.locator('.op-dhead', { hasText: 'B-1001' }).waitFor();
-  await page.keyboard.type('4006381333938\n', { delay: 3 });
+  await scanner('4006381333938');
   await page.locator('.ou-toast.ou-error', { hasText: 'Wrong check digit in 4006381333938: the last digit is 8, it must be 1' }).waitFor();
   const e = JSON.parse(ipc('scan', { code: '4006381333938' }).err);
   assert(e.code === 'gtin_check' && e.params.expected === 1, JSON.stringify(e));

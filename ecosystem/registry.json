@@ -749,7 +749,7 @@
         "Opening cuts and boolean differences; revolved solids, advanced B-rep/NURBS, swept solids along curves, CSG primitives",
         "Section capping; spaces and openings in the 3D view",
         "BCF orthogonal cameras, lines, bitmaps; BCF API/server",
-        "Files from real authoring tools (Revit, ArchiCAD, Tekla); BCF exchange with other tools; Windows run"
+        "Files from real authoring tools (Revit, ArchiCAD, Tekla); BCF exchange with other tools; physical Windows PC (only the CI runner)"
       ],
       "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652767073 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767073): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
       "tests": "CI run 48652767073 on 4425d15: Linux rust 36, vitest 15, browser e2e 20, native GUI 6; Windows runner rust 36, vitest 15, native GUI 6 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 36 (incl. 2 mock-runtime, not GUI tests), vitest 15, browser e2e 20 (2 consecutive runs), native GUI 6; synthetic IFC fixtures only",
@@ -797,7 +797,7 @@
       "missing": [
         "PLC I/O, macros/black boxes, revisions, free graphics/text, symbol editor, CAD import, electrical calculations",
         "Review of symbols and identifiers by an electrical engineer",
-        "Windows run; PDF/DXF opened in CAD or Acrobat"
+        "Physical Windows PC (only the CI runner); PDF/DXF opened in CAD or Acrobat"
       ],
       "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766763 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766763): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
       "tests": "CI run 48652766763 on 4425d15: Linux rust 31, vitest 19, browser e2e 15, native GUI 6; Windows runner rust 31, vitest 19, native GUI 6 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 31 (incl. 4 mock-runtime, not GUI tests; ezdxf/pdftotext checks only where the tools exist), vitest 19, browser e2e 15 (2 consecutive runs), native GUI 6",
@@ -885,7 +885,7 @@
       "missing": [
         "Incremental rerouting (every edit reroutes all cables)",
         "Level of detail for large plans",
-        "Windows run; IFC/XLSX opened in real BIM or spreadsheet tools; real BIM exports as input"
+        "Physical Windows PC (only the CI runner); IFC/XLSX opened in real BIM or spreadsheet tools; real BIM exports as input"
       ],
       "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652767060 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767060): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
       "tests": "CI run 48652767060 on 4425d15: Linux rust 38, vitest 14, browser e2e 16, native GUI 6; Windows runner rust 38, vitest 14, native GUI 6 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 38 (incl. 2 mock-runtime, not GUI tests), vitest 14, browser e2e 16 (2 consecutive runs), native GUI 6",
@@ -1115,7 +1115,7 @@
       "missing": [
         "KDBX import, browser integration, sync, screen-lock detection, QR codes, HOTP",
         "Independent security audit (an AI-agent review is not an audit)",
-        "Windows run; release-build performance"
+        "Physical Windows PC (only the CI runner); release-build performance"
       ],
       "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766669 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766669): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
       "tests": "CI run 48652766669 on 4425d15: Linux rust 64, vitest 14, browser e2e 16, native GUI 6; Windows runner rust 63, vitest 14, native GUI 6 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 64 (incl. 5 fault-injection save tests and 3 mock-runtime, not GUI tests), vitest 14, browser e2e 16 (3 consecutive runs), native GUI 6",
@@ -1196,7 +1196,7 @@
         "Discovery and NAT traversal/relay",
         "File watching (scan per session)",
         "Symlinks, empty folders, case-insensitive name clashes",
-        "Sync between real separate machines; Windows and macOS runs"
+        "Sync between real separate machines; physical Windows PC (only the CI runner); macOS"
       ],
       "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766797 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766797): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
       "tests": "CI run 48652766797 on 4425d15: Linux rust 59, vitest 10, browser e2e 14, native GUI 4; Windows runner rust 59, vitest 10, native GUI 4 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 29 (incl. 2 mock-runtime, not GUI tests; 11 multi-peer loopback tests), fault injection 3, vitest 10, browser e2e 14, native GUI 4",
@@ -1244,7 +1244,7 @@
         "Relay for transfers across networks",
         "Automated discovery test, IPv6 tests",
         "File times and permissions",
-        "Windows and macOS runs, transfers between two real machines"
+        "Physical Windows PC (only the CI runner) and macOS, transfers between two real machines"
       ],
       "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766648 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766648): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
       "tests": "CI run 48652766648 on 4425d15: Linux rust 53, vitest 13, browser e2e 11, native GUI 3; Windows runner rust 51, vitest 13, native GUI 3 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 25 (incl. 2 mock-runtime, not GUI tests), fault injection 6, vitest 13, browser e2e 11, native GUI 3",
@@ -1333,7 +1333,7 @@
         "Writes only through one Windows backend restricted to HKCU and an allowlist of the 3 values; never security settings (Defender, firewall, updates, SmartScreen)"
       ],
       "missing": [
-        "Real registry write, read-back and restore on Windows not verified yet (first run in Windows CI)",
+        "Real registry write, read-back and restore verified on the Windows CI runner only with a disposable HKCU fixture key; the three real settings were not changed on any Windows machine",
         "MDM policies kept only in the PolicyManager store are not detected",
         "Advertising ID and tailored experiences changes (only HKLM or policy values documented)",
         "Per-user activity history switch",
@@ -1505,7 +1505,7 @@
         "Global hotkey",
         "Overlay over exclusive full-screen games",
         "PresentMon display-based metrics",
-        "Any run with a real game, real PresentMon/MangoHud output or real GPU sensors; Windows run"
+        "Any run with a real game, real PresentMon/MangoHud output or real GPU sensors; physical Windows PC (only the CI runner)"
       ],
       "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766670 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766670): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
       "tests": "CI run 48652766670 on 4425d15: Linux rust 64, vitest 15, browser e2e 19, native GUI 6; Windows runner rust 62, vitest 15, native GUI 6 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 60 (incl. 4 mock-runtime, not GUI tests), vitest 15, browser e2e 19, native GUI 6; synthetic frame data only",
@@ -1678,7 +1678,7 @@
       "missing": [
         "XMP sidecars",
         "Rename/move tracking",
-        "Windows and macOS runs",
+        "Physical Windows PC (only the CI runner); macOS",
         "Real-world large libraries, cold-cache measurement"
       ],
       "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766690 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766690): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
@@ -1852,7 +1852,7 @@
         "Rendering of born-digital/vector PDF pages",
         "JBIG2, JPX, CCITT G3",
         "Real scans and photos",
-        "Windows and macOS runs"
+        "Physical Windows PC (only the CI runner); macOS"
       ],
       "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766719 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766719): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
       "tests": "CI run 48652766719 on 4425d15: Linux rust 48, vitest 12, browser e2e 17, native GUI 6; Windows runner rust 48, vitest 12, native GUI 6 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 48 (incl. 3 mock-runtime, not GUI tests; 8 real-Tesseract integration tests), vitest 12, browser e2e 17, native GUI 6. Accuracy on 11 generated fixtures (not real scans): CER 0-0.0057 except noisy page 0.0397",
@@ -2077,7 +2077,7 @@
       "missing": [
         "Trouble code descriptions and manufacturer (WMI) names",
         "J1939, BLE, modes 05/06/08",
-        "Any test with a real adapter or vehicle; Windows run"
+        "Any test with a real adapter or vehicle; physical Windows PC (only the CI runner)"
       ],
       "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766601 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766601): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
       "tests": "CI run 48652766601 on 4425d15: Linux rust 43, vitest 11, browser e2e 15, native GUI 6; Windows runner rust 42, vitest 11, native GUI 5 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 43 (incl. 2 mock-runtime, not GUI tests), vitest 11, browser e2e 15, native GUI 6; simulator only (written by the same developer), no real adapter",
@@ -2171,7 +2171,7 @@
       "missing": [
         "Jog/home controls (deliberately excluded), Moonraker WebSocket (polling instead), multi-tool/chamber display",
         "Bambu Lab (no published local API)",
-        "Any test with a real printer; keychain round trip; Windows run"
+        "Any test with a real printer; keychain round trip; physical Windows PC (only the CI runner)"
       ],
       "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652767069 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767069): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
       "tests": "CI run 48652767069 on 4425d15: Linux rust 26, vitest 12, browser e2e 23, native GUI 6; Windows runner rust 26, vitest 12, native GUI 6 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 26 (incl. 3 mock-runtime, not GUI tests), vitest 12, browser e2e 22 (3 consecutive runs), native GUI 6; loopback fake printers only (written by the same developer from the documentation), no real printer",
@@ -2350,7 +2350,7 @@
         "On-screen label sheet preview aliases thin Code128 bars at small zoom; PDF and PNG output are dot-exact",
         "Fixed 2026-12-10: restoring a backup with attachments failed on Windows with 'Access is denied' (flush on a read-only handle); found by the Windows CI runner",
         "Fixed 2026-12-10: below about 1120 px (German) the status bar widened the whole window and the report tabs and label-sheet header did not fit, although the minimum window width is 960 px; the browser check now covers 960x640 and fails without the fix",
-        "Intermittent: the browser GTIN/scan check timed out once in 5 runs on 2026-12-10 (cause not found; it uses simulated scanner keystrokes)"
+        "Fixed 2026-12-11: the browser scan checks timed out now and then (once in 5 local runs, once in full regression run 48666598281): Playwright keystrokes get their time stamp when the renderer accepts them, so a busy renderer produced gaps above the 60 ms scan limit; the checks now send each scan as one burst of synthetic key events (they fail when scan detection is broken). Real scanner timing under load not verified"
       ],
       "securityIssues": [],
       "nextMilestone": "Test barcodes with a real scanner and labels on a real printer; Windows run of the new native checks",
