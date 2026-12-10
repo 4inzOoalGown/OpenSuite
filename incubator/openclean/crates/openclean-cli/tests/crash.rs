@@ -240,6 +240,7 @@ fn intact_somewhere_after_recovery(c: &Case, point: &str) {
     intact_somewhere(c);
 }
 
+#[cfg(unix)]
 #[test]
 fn interrupted_while_removing_through_the_private_folder() {
     for point in [
@@ -422,11 +423,15 @@ fn an_interrupted_rollback_is_recovered_at_every_step() {
                 "mid-copy",
                 "after-copied",
                 "before-source-removal",
-                "before-private-move",
-                "after-private-move",
                 "mid-source-removal",
-                "before-private-rmdir",
             ]);
+            if cfg!(unix) {
+                points.extend([
+                    "before-private-move",
+                    "after-private-move",
+                    "before-private-rmdir",
+                ]);
+            }
         } else {
             points.push("after-rename");
         }

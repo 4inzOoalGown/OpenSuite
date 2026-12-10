@@ -56,8 +56,9 @@ await server.listen();
 
 let passed = 0;
 const failures = [];
+let step = '';
 async function check(name, fn) {
-  try { await fn(); passed++; console.log(`ok   ${name}`); } catch (e) { failures.push(name); console.log(`FAIL ${name}\n     ${e.message.split('\n')[0]}`); }
+  step = ''; try { await fn(); passed++; console.log(`ok   ${name}`); } catch (e) { failures.push(name); console.log(`FAIL ${name}${step ? ` (at: ${step})` : ''}\n     ${e.message.split('\n')[0]}`); const shown = await page.locator('.ou-toast, dialog[open], .ou-statusbar').allInnerTexts().catch(() => []); if (shown.length) console.log(`     shown: ${shown.join(' | ').replace(/\s+/g, ' ').slice(0, 600)}`); }
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
@@ -295,27 +296,33 @@ await check('items on a network file system need an explicit confirmation', asyn
   const a = JSON.parse(readFileSync(join(data, 'analysis.json'), 'utf8'));
   for (const r of a.roots) if (r.path === home) r.volume = { fs_type: 'nfs', class: 'network', read_only: false };
   writeFileSync(join(data, 'analysis.json'), JSON.stringify(a));
+  step = 'page.reload()';
   await page.reload();
+  step = "page.locator('.oc-items').waitFor()";
   await page.locator('.oc-items').waitFor();
   await page.click('button:has-text("Select none")');
   const invoice = join(home, 'Downloads', 'Invoice.pdf');
   await page.locator(`.oc-items input[aria-label="${invoice}"]`).check();
   await page.click('.ou-toolbar button:has-text("Move to quarantine")');
   const conf = page.locator('dialog[open].oc-confirm');
+  step = 'conf.locator(\'.oc-net:has-text("network (nfs)")\').waitFor()';
   await conf.locator('.oc-net:has-text("network (nfs)")').waitFor();
   assert(await conf.locator('button.ou-primary').isDisabled(), 'move allowed without confirmation');
   if (shots) await page.screenshot({ path: join(shots, 'openclean-network-light-1280.png') });
   await conf.locator('.oc-net input[type="checkbox"]').check();
   await conf.locator('button.ou-primary').click();
+  step = 'page.locator(\'.ou-toast:has-text("quarantine: 1 (")\').waitFor()';
   await page.locator('.ou-toast:has-text("quarantine: 1 (")').waitFor();
   assert(!existsSync(invoice), 'moved after the confirmation');
   await clearToasts();
   await view('Quarantine');
   await page.click('.oc-batches button:has-text("Restore")');
+  step = 'page.locator(\'.ou-toast:has-text("Restored: 1")\').waitFor()';
   await page.locator('.ou-toast:has-text("Restored: 1")').waitFor();
   assert(existsSync(invoice), 'restored');
   await clearToasts();
   await view('All findings');
+  step = 'analyse()';
   await analyse();
 });
 
