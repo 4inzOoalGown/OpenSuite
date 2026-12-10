@@ -153,6 +153,21 @@ await check('search and rating filter narrow the grid', async () => {
   await page.getByRole('button', { name: 'Grid' }).click();
 });
 
+await check('develop waits for the opened photo instead of showing the previous one', async () => {
+  await cell('gradient.jpg').click();
+  await until(async () => (await page.locator('.op-insp').innerText()).includes('gradient.jpg'), 'gradient selected');
+  let release;
+  const held = new Promise((r) => { release = r; });
+  await page.route('**/__bridge/photo', async (route) => { await held; await route.continue(); });
+  await cell('warm-cast.tif').dblclick();
+  await page.getByText('Loading photo…').waitFor();
+  assert((await page.locator('.op-slider').count()) === 0, 'sliders of the previous photo are shown while the opened one loads');
+  release();
+  await page.locator('.op-slider[data-ctl="exposure"]').waitFor();
+  await page.unroute('**/__bridge/photo');
+  await library();
+});
+
 await check('develop renders, a slider edit is stored in history and undo restores it', async () => {
   await cell('warm-cast.tif').dblclick();
   const img = page.getByTestId('img-after');

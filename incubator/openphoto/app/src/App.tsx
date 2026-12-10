@@ -63,6 +63,8 @@ export function App() {
   const [size, setSize] = useState(() => Number(localStorage.getItem('openphoto.cell') ?? 168));
   const [sel, setSel] = useState<Set<number>>(new Set());
   const [active, setActive] = useState<number | null>(null);
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const [detail, setDetail] = useState<Detail | null>(null);
   const [thumbs, setThumbs] = useState<ThumbMap>({});
   const [dlg, setDlg] = useState<Dlg>(null);
@@ -113,7 +115,7 @@ export function App() {
   const loadPresets = useCallback(async () => { try { setPresets(await api.presets()); } catch (e) { fail(e); } }, [fail]);
   const loadDetail = useCallback(async (id: number | null) => {
     if (id == null) { setDetail(null); return; }
-    try { setDetail(await api.photo(id)); } catch (e) { setDetail(null); fail(e); }
+    try { const d = await api.photo(id); if (activeRef.current === id) setDetail(d); } catch (e) { if (activeRef.current === id) { setDetail(null); fail(e); } }
   }, [fail]);
   const reload = useCallback(async () => { await Promise.all([loadLib(), loadPhotos()]); }, [loadLib, loadPhotos]);
 
@@ -209,7 +211,7 @@ export function App() {
     setModule('develop');
   };
   const onDetail = useCallback((d: Detail) => {
-    setDetail(d);
+    if (d.photo.id === activeRef.current) setDetail(d);
     setPhotos((ps) => ps.map((p) => (p.id === d.photo.id ? d.photo : p)));
     setThumbs((th) => { const n = { ...th }; delete n[d.photo.id]; return n; });
     versions.current[d.photo.id] = d.photo.edited_at;
@@ -397,7 +399,7 @@ export function App() {
               <Inspector ui={ui} detail={detail} selCount={selIds.length} lib={lib} onMeta={(v) => void setMeta(v)} onKeywords={(a, r) => void setKeywords(a, r)} onCollection={(id, add) => void setCollection(id, add)} onXmp={() => void writeXmp()} />
             </div>
           </aside>
-        </>) : detail ? (
+        </>) : detail && detail.photo.id === active ? (
           <div className="op-dev-wrap">
             <Develop ui={ui} detail={detail} presets={presets} onDetail={onDetail} onPresets={loadPresets} onStatus={setStatus}
               onSavePreset={(edit) => setDlg({ k: 'savePreset', edit })} onCopy={(edit) => setDlg({ k: 'copy', edit, groups: detail.groups })}
@@ -407,7 +409,7 @@ export function App() {
             <Toasts items={toasts} dismiss={(id) => setToasts((l) => l.filter((x) => x.id !== id))} closeLabel={t('close')} />
           </div>
         ) : (
-          <div className="ou-empty op-empty"><b>{t('selectPhoto')}</b></div>
+          <div className="ou-empty op-empty"><b>{active == null ? t('selectPhoto') : t('loadingPhoto')}</b></div>
         )}
       </div>
       <div className="op-film-wrap">

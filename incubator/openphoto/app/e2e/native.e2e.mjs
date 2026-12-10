@@ -86,11 +86,16 @@ await check('develop renders natively and a slider edit is stored with history',
   await s.exec(`${cellJs('warm-cast.tif')}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); return null`);
   await waitFor("return !!document.querySelector('[data-testid=\"img-after\"]')?.getAttribute('src')");
   await waitFor("return document.querySelector('[data-testid=\"clip-high\"]')?.innerText.includes('%')");
-  await s.exec(`const i = document.querySelector('.op-slider[data-ctl="exposure"] .op-num'); i.focus(); return null`);
-  await setValue('.op-slider[data-ctl="exposure"] .op-num', '1');
-  await s.exec(`document.querySelector('.op-slider[data-ctl="exposure"] .op-num').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return null`);
+  const num = '.op-slider[data-ctl="exposure"] .op-num';
+  await setValue(num, '1');
+  await waitFor(`return document.querySelector('${num}').value === '1'`);
+  await s.exec(`document.querySelector('${num}').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return null`);
   const id = byName('warm-cast.tif').id;
-  await until(() => ipc('photo', { id }).edit.exposure === 1, 'exposure stored');
+  try {
+    await until(() => ipc('photo', { id }).edit.exposure === 1, 'exposure stored');
+  } catch (e) {
+    throw new Error(`${e.message}; input ${await s.exec(`return document.querySelector('${num}').value`)}, stored ${ipc('photo', { id }).edit.exposure}`);
+  }
   await waitFor("return document.querySelectorAll('[data-testid=\"history\"] li').length === 2");
   const sb = await text('[data-testid="sb-render"]');
   console.log(`     ${sb}`);
