@@ -1,0 +1,24 @@
+name: OpenMesh3D
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['incubator/openmesh3d/**', 'incubator/openui/**', '.github/workflows/openmesh3d.yml', '.github/workflows/incubator-app.yml', '.github/scripts/**']
+  pull_request:
+    paths: ['incubator/openmesh3d/**', 'incubator/openui/**', '.github/workflows/openmesh3d.yml', '.github/workflows/incubator-app.yml', '.github/scripts/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openmesh3d-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: openmesh3d
+      native: true
+      cli_smoke: cargo run --locked -q -p openmesh3d-cli -- --help

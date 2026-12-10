@@ -2176,30 +2176,47 @@
       "phase": 8,
       "repository": "https://github.com/4inzOoalGown/OpenMesh3D.git",
       "repositoryStatus": "exists",
-      "location": "planned-repository",
-      "stack": "C++ (CGAL GPL / libigl MPL) or Rust + manifold-3d (Apache-2.0)",
+      "location": "OpenSuite/incubator/openmesh3d",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI, three.js viewer with binary buffers from Rust); boolmesh 0.2.3 (MPL-2.0) for Booleans",
       "license": "GPL-3.0-or-later",
       "licenseStatus": "proposed",
       "dependencies": [
         "OpenUI"
       ],
-      "version": null,
-      "stage": "Not started",
-      "implemented": [],
-      "missing": [
-        "Everything in the assignment feature list"
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "STL (ASCII/binary), OBJ (groups, material references kept), PLY (ASCII, binary LE/BE), 3MF core (relationships, unit, components, build transforms): import and export with size limits; more than 1000 truncated/corrupted variants tested",
+        "Indexed mesh with welding by tolerance; inspection: holes and boundary edges, non-manifold edges/vertices, flipped normals, degenerate faces, self-intersections (BVH, threaded triangle-triangle test), volume, area, thin-wall and small-feature heuristics",
+        "Repair with change report and undo/redo: fill holes, fix orientation, remove degenerate and duplicate faces, auto repair",
+        "QEM simplification, isotropic remeshing, Taubin smoothing; place on bed, centre, face to bed, numeric transforms, ICP alignment with RMS before/after",
+        "Booleans via boolmesh (claimed only for the tested cases: overlapping cubes, union of two spheres)",
+        "Measurement (distance, angle, edge, wall thickness, cross-section with area and perimeter, overhang) and a heuristic printability check with settable thresholds",
+        "CLI (info, analyze, repair, convert, simplify, check, bench); EN/DE (de-CH), light/dark"
       ],
-      "build": "none",
-      "tests": "none",
-      "knownBugs": [],
+      "missing": [
+        "Textures/UVs/normals (dropped on import), .mtl files, 3MF extensions (only reported)",
+        "Windows run (CI pending) and macOS",
+        "Rendering quality of overlays, x-ray and section clipping not checked visually in the native app",
+        "WebView rendering of 1M triangles not measured"
+      ],
+      "build": "Linux local build and tests (session 5); CI pending",
+      "tests": "Linux local: rust 29 (1 unit, 18 geometry, 8 formats incl. >1000 corrupted-file variants, 2 Tauri mock-runtime, not GUI tests), vitest 17, browser e2e 17 (2 consecutive runs), native GUI 5 (2 consecutive runs). Benchmark 1M-triangle torus (release, shared VM): load ~300 ms, analysis 2.5-3.0 s, peak RSS ~397 MB",
+      "knownBugs": [
+        "The edge tool measures mesh edges, so on a cube it can pick a face diagonal",
+        "Thin-wall and small-feature checks are sampled heuristics",
+        "Overhang treats faces at the lowest Z as resting on the bed",
+        "No CLI integration test of its own (CLI paths covered through the browser e2e bridge)"
+      ],
       "securityIssues": [],
-      "nextMilestone": "",
+      "nextMilestone": "Windows CI run; real printed-part checks of the printability heuristics; texture/UV preservation",
       "existingSeed": null,
       "nameCheck": {
         "status": "potential-conflict",
         "note": "OpenMesh (RWTH Aachen mesh library); also clashes with own OpenMesh repo"
       },
-      "notes": null
+      "notes": null,
+      "licenseNote": "Code is currently licensed Apache-2.0; registry proposal is GPL-3.0-or-later. Owner decision needed."
     },
     {
       "id": "G06",

@@ -1,0 +1,16 @@
+[package]
+name = "openmesh3d-core"
+description = "Mesh import, inspection, repair, simplification and analysis for OpenMesh3D"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+zip.workspace = true
+quick-xml.workspace = true
+boolmesh.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
