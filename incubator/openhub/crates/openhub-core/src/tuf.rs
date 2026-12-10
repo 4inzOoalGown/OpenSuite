@@ -19,6 +19,7 @@ use crate::net::Network;
 use crate::source::Source;
 
 pub mod dev;
+pub mod sample;
 
 pub const CATALOG_TARGET: &str = "catalog.json";
 pub const CATALOG_SCHEMA: u32 = 2;
@@ -820,13 +821,17 @@ impl Store {
                 .map_err(|_| Error::Invalid(format!("cache folder {}", current.display())))
         };
         let (m, t) = (dir_url("metadata")?, dir_url("targets")?);
+        let verified_until = expected.expires();
         let (repo, bytes) = run(|| async move {
             let repo = RepositoryLoader::new(&anchor, m, t)
                 .transport(FilesystemTransport)
                 .limits(limits())
                 .load()
                 .await
-                .map_err(map_err)?;
+                .map_err(|e| match e {
+                    tough::error::Error::ExpiredMetadata { .. } => Error::Expired(verified_until),
+                    e => map_err(e),
+                })?;
             let bytes = read_catalog(&repo).await?;
             Ok((repo, bytes))
         })

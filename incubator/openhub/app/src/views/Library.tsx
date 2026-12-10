@@ -1,23 +1,29 @@
 import { useEffect, useRef, useState } from 'react';
-import type { AppView, Overview } from '../api';
-import { useT, type Key } from '../i18n';
-import { appState, formatDate, formatSize, formatVersions, publisherText, signatureText, stateVersions } from '../model';
-import { Icon } from '../ui';
+import type { AppView, External as ExternalInfo, FileCheck, Overview, Progress } from '../api';
+import { categoryLabel, useT, type Key } from '../i18n';
+import { appState, filesText, filesTone, formatDate, formatSize, formatVersions, publisherText, releaseInfo, signatureText, stagePercent, stateVersions, trustItems, updateLabel } from '../model';
+import { Icon, StageSteps } from '../ui';
 
 export interface Actions {
   install: (a: AppView, version?: string) => void;
   uninstall: (a: AppView) => void;
   rollback: (a: AppView) => void;
   launch: (a: AppView) => void;
+  queue: (a: AppView, version?: string) => void;
+  verifyFiles: (a: AppView) => void;
+  openFolder: () => void;
 }
 
-export function AppTable({ apps, selected, onSelect, busy, actions, emptyKind }: {
+const filesBad = (f: FileCheck | null) => !!f && (f.state === 'changed' || f.state === 'tampered' || f.state === 'missing');
+
+export function AppTable({ apps, selected, onSelect, busy, actions, emptyKind, blocked }: {
   apps: AppView[];
   selected: string | null;
   onSelect: (id: string) => void;
   busy: string | null;
   actions: Actions;
   emptyKind: 'catalog' | 'match';
+  blocked: string | null;
 }) {
   const t = useT();
   const body = useRef<HTMLTableSectionElement>(null);
@@ -40,7 +46,7 @@ export function AppTable({ apps, selected, onSelect, busy, actions, emptyKind }:
     else if (e.key === 'End') onSelect(apps[apps.length - 1].id);
     else if (e.key === 'Enter' && i >= 0) {
       const a = apps[i];
-      if (a.update || (!a.installed && a.latest)) actions.install(a);
+      if (!blocked && (a.update || (!a.installed && a.latest))) actions.install(a);
       else if (a.can_launch) actions.launch(a);
     } else return;
     e.preventDefault();
@@ -68,21 +74,23 @@ export function AppTable({ apps, selected, onSelect, busy, actions, emptyKind }:
                 <span className="hub-name"><i className="hub-cat" style={{ background: `var(--ou-cat-${a.category}, var(--ou-text-3))` }} />{a.name}</span>
                 <span className="hub-summary">{a.summary}</span>
               </div></td>
-              <td>{t(`cat.${a.category}` as Key) ?? a.category}</td>
+              <td>{categoryLabel(t.lang, a.category)}</td>
               <td>{a.installed?.version ?? '–'}</td>
               <td>{a.latest?.version ?? '–'}{a.latest?.channel === 'experimental' && <span className="ou-badge ou-warn" style={{ marginLeft: 6 }}>{t('experimental')}</span>}</td>
               <td className="ou-num">{formatSize(a.latest?.size, t.locale)}</td>
               <td>
-                {st === 'update' && <span className="ou-badge ou-info">{t('state.update', { v: a.latest!.version })}</span>}
-                {st === 'installed' && <span className="ou-badge ou-ok">{t('state.installed')}</span>}
+                {filesBad(a.files) ? <span className="ou-badge ou-error hub-files-badge" title={a.files!.detail}>{t('files.badge')}</span> : <>
+                {st === 'update' && <span className="ou-badge ou-info hub-update-badge" title={t('updateAvail', { from: a.installed!.version, to: a.latest!.version })}>{t('state.update', { v: a.latest!.version })}</span>}
+                {st === 'installed' && <span className="ou-badge ou-ok">{t('state.installed')}</span>}</>}
                 {st === 'available' && <span className="ou-muted">{t('state.available')}</span>}
                 {st === 'unavailable' && <span className="ou-muted">{t('state.unavailable')}</span>}
                 {st === 'otherChannel' && <span className="ou-muted" title={t('channelHint')}>{t('state.otherChannel')}</span>}
+                {!a.in_catalog && a.installed && !blocked && <span className="ou-muted" title={t('notInCatalog2')}> · {t('notInCatalog2')}</span>}
               </td>
               <td className="hub-act" onClick={(e) => e.stopPropagation()}>
                 {working ? <span className="ou-spinner" aria-label="busy" /> :
-                  st === 'update' ? <button className="ou-btn ou-primary hub-row-btn" disabled={!!busy} onClick={() => actions.install(a)}>{t('update')}</button> :
-                  st === 'available' ? <button className="ou-btn hub-row-btn" disabled={!!busy} onClick={() => actions.install(a)}>{t('install')}</button> :
+                  st === 'update' ? <button className="ou-btn ou-primary hub-row-btn" disabled={!!busy || !!blocked} title={blocked ?? undefined} onClick={() => actions.install(a)}>{t('update')}</button> :
+                  st === 'available' ? <button className="ou-btn hub-row-btn" disabled={!!busy || !!blocked} title={blocked ?? undefined} onClick={() => actions.install(a)}>{t('install')}</button> :
                   st === 'installed' && a.can_launch ? <button className="ou-btn hub-row-btn" onClick={() => actions.launch(a)}>{t('launch')}</button> : null}
               </td>
             </tr>
@@ -93,13 +101,15 @@ export function AppTable({ apps, selected, onSelect, busy, actions, emptyKind }:
   );
 }
 
-export function Details({ app, overview, busy, progress, actions, onCancel }: {
+export function Details({ app, overview, busy, progress, actions, onCancel, blocked, check }: {
   app: AppView | null;
   overview: Overview;
   busy: string | null;
-  progress: { done: number; total: number } | null;
+  progress: Progress | null;
   actions: Actions;
   onCancel: () => void;
+  blocked: string | null;
+  check: FileCheck | null;
 }) {
   const t = useT();
   const [tab, setTab] = useState<'overview' | 'versions' | 'integrity'>('overview');
@@ -112,6 +122,13 @@ export function Details({ app, overview, busy, progress, actions, onCancel }: {
     );
   const st = appState(app);
   const working = busy === app.id;
+  const pct = progress ? stagePercent(progress.stage, progress.done, progress.total) : null;
+  const upd = updateLabel(app);
+  const installerKind = !!app.installed && ['msi', 'nsis'].includes(app.installed.artifacts?.[app.installed.version]?.kind ?? '')
+    || (!app.installed && (app.latest?.kind === 'msi' || app.latest?.kind === 'nsis'));
+  const ext = overview.external.apps.find((x) => x.id === app.id);
+  const trust = trustItems(t, app, overview, t.locale);
+  const files = check ?? app.files;
   const tabs: [typeof tab, Key][] = [['overview', 'overview'], ['versions', 'versions'], ['integrity', 'integrity']];
   const onTabKey = (e: React.KeyboardEvent) => {
     const i = tabs.findIndex(([k]) => k === tab);
@@ -123,23 +140,27 @@ export function Details({ app, overview, busy, progress, actions, onCancel }: {
       <div className="hub-dhead">
         <div className="hub-dtitle">
           <h2>{app.name}</h2>
-          <span className="ou-badge" style={{ color: `var(--ou-cat-${app.category})` }}>{t(`cat.${app.category}` as Key)}</span>
+          {app.category && <span className="ou-badge" style={{ color: `var(--ou-cat-${app.category})` }}>{categoryLabel(t.lang, app.category)}</span>}
         </div>
         <p>{app.summary}</p>
         <div className="hub-actions">
-          {st === 'update' && <button className="ou-btn ou-primary" disabled={!!busy} onClick={() => actions.install(app)}><Icon name="up" />{t('update')} {app.latest!.version}</button>}
-          {st === 'available' && <button className="ou-btn ou-primary" disabled={!!busy} onClick={() => actions.install(app)}><Icon name="download" />{t('install')}</button>}
+          {st === 'update' && <button className="ou-btn ou-primary" disabled={!!busy || !!blocked} title={blocked ?? undefined} onClick={() => actions.install(app)}><Icon name="up" />{t('update')} {app.latest!.version}</button>}
+          {st === 'available' && <button className="ou-btn ou-primary" disabled={!!busy || !!blocked} title={blocked ?? undefined} onClick={() => actions.install(app)}><Icon name="download" />{t('install')}</button>}
+          {(st === 'update' || st === 'available') && <button className="ou-btn hub-queue-btn" disabled={!!blocked} title={blocked ?? undefined} onClick={() => actions.queue(app)}><Icon name="plus" />{t('q.add')}</button>}
+          {installerKind && <button className="ou-btn" onClick={actions.openFolder} title={t('installerOnly')}><Icon name="folder" />{t('openFolder')}</button>}
           {app.can_launch && <button className="ou-btn" onClick={() => actions.launch(app)}><Icon name="play" />{t('launch')}</button>}
           {app.can_rollback && <button className="ou-btn" disabled={!!busy} onClick={() => actions.rollback(app)}><Icon name="undo" />{t('rollback')}</button>}
           {app.installed && <button className="ou-btn ou-danger" disabled={!!busy} onClick={() => actions.uninstall(app)}><Icon name="trash" />{t('uninstall')}</button>}
         </div>
+        {blocked && (st === 'update' || st === 'available') && <div className="ou-inline-msg ou-warn hub-blocked"><Icon name="alert" /><div>{t('installBlocked', { reason: blocked })}</div></div>}
         {working && (
           <div className="hub-progress">
-            <div className="ou-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress ? Math.round((progress.done / Math.max(1, progress.total)) * 100) : undefined}>
-              <span style={{ width: progress ? `${(progress.done / Math.max(1, progress.total)) * 100}%` : '100%' }} />
+            <StageSteps stage={progress?.stage ?? 'download'} />
+            <div className="ou-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? undefined}>
+              <span style={{ width: pct !== null ? `${pct}%` : '100%' }} />
             </div>
             <div className="hub-progress-row">
-              <small>{progress ? `${formatSize(progress.done, t.locale)} / ${formatSize(progress.total, t.locale)}` : t('verifying', { name: app.name })}</small>
+              <small>{progress && progress.total > 0 ? `${formatSize(progress.done, t.locale)} / ${formatSize(progress.total, t.locale)}` : t('verifying', { name: app.name })}</small>
               <button className="ou-btn ou-ghost hub-row-btn" onClick={onCancel}>{t('stop')}</button>
             </div>
           </div>
@@ -161,12 +182,20 @@ export function Details({ app, overview, busy, progress, actions, onCancel }: {
               <span className="ou-key">{t('homepage')}</span><div className="ou-val ou-mono" title={app.homepage}><span className="ou-trunc">{app.homepage || '–'}</span></div>
               <span className="ou-key">{t('kept')}</span><div className="ou-val">{app.installed?.previous.length ? app.installed.previous.join(', ') : t('none')}</div>
             </div>
-            {app.latest?.notes && (
-              <section className="hub-notes">
-                <h3>{t('releaseNotes')} {app.latest.version}</h3>
-                <p>{app.latest.notes}</p>
-              </section>
-            )}
+            {upd && <div className="ou-inline-msg ou-info hub-update-line"><Icon name="up" /><div>{t('updateAvail', { from: app.installed!.version, to: app.latest!.version })}</div></div>}
+            {ext && <div className="ou-inline-msg hub-ext-line"><Icon name="box" /><div>{t('ext.found', { name: ext.display_name, v: ext.version ?? '–' })}</div></div>}
+            {app.latest && <ReleaseBlock app={app} overview={overview} />}
+            <section className="hub-trust" aria-label={t('trust.title')}>
+              <h3>{t('trust.title')}</h3>
+              {trust.map((x) => (
+                <div key={x.kind} className={`hub-trust-item hub-trust-${x.kind}`}>
+                  <div className="hub-trust-head"><span className={`ou-dot ou-${x.tone}`} /><b>{t(x.kind === 'package' ? 'trust.pkg' : x.kind === 'catalogue' ? 'trust.cat' : 'trust.exe')}</b></div>
+                  <p className="hub-trust-status">{x.status}</p>
+                  <p className="ou-muted"><span className="hub-trust-label">{t('trust.proves')}:</span> {t(x.proves)}</p>
+                  <p className="ou-muted"><span className="hub-trust-label">{t('trust.notProves')}:</span> {t(x.notProves)}</p>
+                </div>
+              ))}
+            </section>
           </>
         )}
         {tab === 'versions' && (
@@ -190,18 +219,37 @@ export function Details({ app, overview, busy, progress, actions, onCancel }: {
             </tbody>
           </table>
         )}
-        {tab === 'integrity' && <Integrity app={app} overview={overview} />}
+        {tab === 'integrity' && <Integrity app={app} overview={overview} files={files} onVerify={() => actions.verifyFiles(app)} busy={!!busy} blocked={!!blocked} />}
       </div>
     </div>
   );
 }
 
-export function Integrity({ app, overview }: { app: AppView; overview: Overview }) {
+function ReleaseBlock({ app, overview }: { app: AppView; overview: Overview }) {
+  const t = useT();
+  const r = releaseInfo(app.latest!, overview);
+  return (
+    <section className="hub-release" aria-label={t('releaseInfo')}>
+      <h3>{t('releaseInfo')}</h3>
+      <div className="ou-props">
+        <span className="ou-key">{t('version')}</span><div className="ou-val">{r.version} · {t(r.channel as Key)}</div>
+        <span className="ou-key">{t('published')}</span><div className="ou-val">{formatDate(r.published, t.locale)}</div>
+        <span className="ou-key">{t('size')}</span><div className="ou-val">{formatSize(r.size, t.locale)}{r.kind ? ` · ${r.kind.toUpperCase()}` : ''}</div>
+        <span className="ou-key">{t('sha256')}</span><div className="ou-val ou-mono hub-hash">{r.sha256 ?? '–'}</div>
+        <span className="ou-key">{t('signedBy')}</span><div className="ou-val ou-mono hub-hash">{r.signers.join(', ') || '–'}</div>
+      </div>
+      <h4>{t('releaseNotes')}</h4>
+      <p className="hub-notes-text">{r.notes || t('noNotes')}</p>
+    </section>
+  );
+}
+
+export function Integrity({ app, overview, files, onVerify, busy, blocked }: { app: AppView; overview: Overview; files: FileCheck | null; onVerify: () => void; busy: boolean; blocked: boolean }) {
   const t = useT();
   const inst = app.installed;
   const rec = inst ? inst.artifacts?.[inst.version] : undefined;
   const avail = app.latest;
-  const listed = !!inst && app.releases.some((r) => r.version === inst.version);
+  const listed = blocked || (!!inst && app.releases.some((r) => r.version === inst.version));
   const mono = (v: string | null | undefined) => <span className="ou-mono hub-hash">{v || '–'}</span>;
   const rows: [string, React.ReactNode, React.ReactNode][] = [
     [t('version'), inst?.version ?? '–', avail?.version ?? '–'],
@@ -221,7 +269,9 @@ export function Integrity({ app, overview }: { app: AppView; overview: Overview 
       rec ? (rec.publisher ? publisherText(t, rec.publisher) : t('notRecorded')) : '–',
       avail ? (avail.publisher ? t('pub.expected', { name: avail.publisher }) : t('pub.unconfigured')) : '–'],
     [t('verifiedAt'), rec ? formatDate(rec.verified_at, t.locale, true) : '–', avail ? `${t('published')} ${formatDate(avail.published, t.locale)}` : '–'],
+    [t('files'), inst ? <span className={`hub-files hub-files-${files?.state ?? 'none'}`} title={files?.detail}><span className={`ou-dot ou-${filesTone(files)}`} /> {filesText(t, files, t.locale)}</span> : '–', '–'],
   ];
+  const lists: [Key, string[]][] = files ? [['files.listMissing', files.missing], ['files.listModified', files.modified], ['files.listAdded', files.added]] : [];
   return (
     <>
       <table className="ou-table ou-dense hub-integrity" aria-label={t('integrity')}>
@@ -233,8 +283,47 @@ export function Integrity({ app, overview }: { app: AppView; overview: Overview 
           })}
         </tbody>
       </table>
+      {inst && (
+        <div className="hub-files-check">
+          <button className="ou-btn" disabled={busy} onClick={onVerify}><Icon name="shield" />{t('files.check')}</button>
+          {lists.filter(([, l]) => l.length).map(([k, l]) => (
+            <div key={k} className="hub-files-list"><b>{t(k)}</b> <span className="ou-mono">{l.join(', ')}</span></div>
+          ))}
+        </div>
+      )}
       <p className="ou-muted hub-integrity-note">{t('validUntil', { d: formatDate(overview.expires, t.locale) })}{overview.format === 'tuf' && overview.tuf ? ` · ${t('keysOf', { k: overview.tuf.targets.threshold, n: overview.tuf.targets.keys.length })} ${t('role.targets')}` : ` · ${t('threshold')}: ${overview.threshold}`}</p>
       <div className="ou-inline-msg" style={{ margin: 12 }}><Icon name="shield" /><div>{t('verifyNote')}</div></div>
     </>
+  );
+}
+
+export function External({ external }: { external: ExternalInfo }) {
+  const t = useT();
+  return (
+    <section className="hub-external" aria-label={t('ext.title')}>
+      <h3>{t('ext.title')}</h3>
+      {!external.supported ? <p className="ou-muted hub-ext-off">{t('ext.unsupported', { reason: external.reason ?? '–' })}</p> : (
+        <>
+          <p className="ou-muted">{t('ext.hint')}</p>
+          {!external.apps.length ? <p className="ou-muted">{t('ext.none')}</p> : (
+            <table className="ou-table ou-dense hub-ext-table">
+              <thead><tr><th>{t('name')}</th><th>{t('version')}</th><th>{t('ext.publisher')}</th><th>{t('ext.scope')}</th><th>{t('ext.location')}</th><th>{t('status')}</th></tr></thead>
+              <tbody>
+                {external.apps.map((x) => (
+                  <tr key={`${x.scope}-${x.display_name}`}>
+                    <td>{x.display_name}</td>
+                    <td>{x.version ?? '–'}</td>
+                    <td>{x.publisher ?? '–'}</td>
+                    <td>{x.scope}</td>
+                    <td className="ou-mono" title={x.location ?? undefined}><span className="ou-trunc">{x.location ?? '–'}</span></td>
+                    <td><span className="ou-badge ou-warn">{t('ext.badge')}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </>
+      )}
+    </section>
   );
 }

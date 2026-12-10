@@ -2386,15 +2386,20 @@
         "Desktop UI (Tauri 2 + React + OpenUI): library, details, integrity comparison, versions, history, settings, setup with several keys; de/en; light/dark; interface size",
         "Session 3: HTTP/HTTPS proxies, CA modes (bundled, system, private file), resumable downloads, Start-menu entries, Authenticode status, TRUST.md threat model, every source tried on refresh, stray-file safe recovery, stale plans refused",
         "Session 4: TUF update metadata through tough 0.24.1 (aws-lc-rs): root rotation, threshold, expiry, rollback and freeze protection, consistent snapshots; migration from the signed catalogue; 75 TUF tests",
-        "WINDOWS-CODE-SIGNING.md: plan for signing without keys in the repository"
+        "WINDOWS-CODE-SIGNING.md: plan for signing without keys in the repository",
+        "Session 5: named catalogue sources (add/remove/enable/disable/test, one trust anchor per data folder); installed apps stay listed after removal from the catalogue with a per-file record (size, SHA-256) and a file check (intact/changed/missing/added/unrecorded); read-only detection of same-name programs in the Windows uninstall registry; update badge and release details; offline freshness states, expired metadata blocks install/update (OH-EXPIRED); persistent sequential download queue (pause, cancel, retry, restored as interrupted only while the verified metadata is unchanged); install stages download/verify/extract/commit; 17 stable OH-* error codes with EN/DE explanations and a copyable report with credentials removed; per-application publisher key allowlist (OH-PUBLISHER); installers are stored and shown in their folder only, never started; controlled test catalogue and 127.0.0.1-only HTTPS test server behind OPENHUB_DEV_TOOLS=1 with throw-away keys"
       ],
       "missing": [
         "Code signing of the OpenHub binary and of the installers",
         "Real HTTPS release hosting and a first published catalogue",
-        "Start-menu shortcuts, resumable downloads, self-update",
         "Manual test on a real Windows desktop",
         "Real TUF repository with offline root keys",
-        "cargo audit warning: chrono (unmaintained) through a dependency"
+        "cargo audit warning: chrono (unmaintained) through a dependency",
+        "Self-update",
+        "Windows uninstall-registry detection verified only by type check and matching tests, not at runtime",
+        "Sources, publisher rules and the error dialog are covered by browser e2e only, not by native GUI tests",
+        "No TUF delegations or TAP 4 (one trust anchor per data folder); download queue is sequential",
+        "Proxy credentials are stored in plain text in the config file (never shown in errors, state, history or reports)"
       ],
       "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408433 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138.",
       "tests": "Linux: rust 143, vitest 13, browser e2e 29, native GUI 5; Windows runner: rust 149, vitest 13, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408433 on bf8edd7 (success).",
@@ -2408,7 +2413,7 @@
         "status": "potential-conflict",
         "note": "Open Hub (Black Duck/Synopsys project directory, openhub.net)"
       },
-      "notes": "Private repository filled with history on branch claude/import-from-opensuite (its default branch until the owner creates main); the incubator copy in OpenSuite stays the working copy for now."
+      "notes": "Private repository filled with history on branch claude/import-from-opensuite (its default branch until the owner creates main); the incubator copy in OpenSuite stays the working copy for now. Session 5 (feature work by an AI agent, reviewed by the lead AI session, not a human audit): local verification fmt, clippy (1.97 and 1.100.1), rust 166/0, vitest 28, browser e2e 39/0 twice, native GUI (Linux WebKitGTK, Xvfb) 8/0 twice. CI for the session-5 changes pending."
     },
     {
       "id": "H02",

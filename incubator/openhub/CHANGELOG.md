@@ -13,6 +13,18 @@
 - Test-only `openhub dev tuf-init|tuf-publish|tuf-rotate|tuf-timestamp` (requires `OPENHUB_DEV_TOOLS=1`, marks roots as test repositories)
 - 75 TUF tests against a local folder and the local HTTPS server; WINDOWS-CODE-SIGNING.md
 
+- Session 5: structured error codes (`OH-*`) with English and German explanations, a details dialog with copy button, and redaction of credentials in addresses and parameters
+- Sources with name, address and enabled flag, validation with clear messages, connection test that saves nothing (`openhub sources`, Settings)
+- Allowed signing keys per application (`publisher_keys`, `openhub trust publisher`), checked before any download
+- File list per installed zip version, quick check in every overview, full SHA-256 check (`openhub verify-files`, "Check installed files")
+- Download queue with pause, cancel (also across processes), retry, clear and restart rules (`openhub queue`, Downloads view); install progress in four stages
+- Freshness of the update metadata (current, offline, refresh failed, expired) with age and expiry in a banner and the status bar; installs blocked on expired metadata; cached TUF expiry reported as `OH-EXPIRED`
+- Update badge and line with installed → available version, release information block (version, date, size, SHA-256, signers, notes), installed applications kept in the list when they leave the catalogue
+- Three trust items in the details pane: package verification, catalogue trust, executable publisher trust
+- Read-only detection of other installations in the Windows uninstall list (current user and machine), marked "not installed by OpenHub"; not available on Linux and macOS
+- Controlled test catalogue with five test packages (`openhub dev test-catalogue`, `test-catalogue-update`, `test-catalogue-expire`) and a loopback HTTPS server with a throw-away CA (`openhub dev serve`) for tests and demos
+- "Open folder" for verified installers; OpenHub still never starts them
+
 ## 0.2.0 (development milestone, not released)
 
 - Process-wide OS file lock with owner information and `busy` errors; operation journal and recovery of interrupted installs, rollbacks and uninstalls

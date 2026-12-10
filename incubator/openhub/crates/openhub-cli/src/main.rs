@@ -13,6 +13,8 @@ use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
+mod devserve;
+
 #[derive(Parser)]
 #[command(
     name = "openhub",
@@ -125,6 +127,20 @@ enum Cmd {
     Launch { id: String },
     #[command(about = "Show or set the release channel")]
     Channel { channel: Option<String> },
+    #[command(about = "List, add, remove, enable, disable or test catalogue sources")]
+    Sources {
+        #[command(subcommand)]
+        action: Option<SourcesCmd>,
+    },
+    #[command(
+        about = "Check the installed files of an application against the file list recorded at install time"
+    )]
+    VerifyFiles { id: String },
+    #[command(about = "Show, fill and work the download queue")]
+    Queue {
+        #[command(subcommand)]
+        action: Option<QueueCmd>,
+    },
     #[command(about = "Print the full state as JSON")]
     Overview,
     #[command(about = "List, add or remove trusted signing keys and set the threshold")]
@@ -167,6 +183,44 @@ enum Cmd {
 }
 
 #[derive(Subcommand)]
+enum SourcesCmd {
+    #[command(about = "Add a mirror of the catalogue or repository")]
+    Add {
+        url: String,
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long)]
+        disabled: bool,
+    },
+    #[command(about = "Remove a source by name")]
+    Remove { name: String },
+    #[command(about = "Use a source again")]
+    Enable { name: String },
+    #[command(about = "Skip a source without removing it")]
+    Disable { name: String },
+    #[command(about = "Download and verify from one source without changing anything")]
+    Test { source: String },
+}
+
+#[derive(Subcommand)]
+enum QueueCmd {
+    #[command(about = "Queue the newest (or the given) version of an application")]
+    Add {
+        id: String,
+        #[arg(long)]
+        version: Option<String>,
+    },
+    #[command(about = "Download and install the queued items one after another")]
+    Run,
+    #[command(about = "Cancel a queued or running item")]
+    Cancel { item: u64 },
+    #[command(about = "Queue a failed, cancelled or interrupted item again")]
+    Retry { item: u64 },
+    #[command(about = "Remove finished items")]
+    Clear,
+}
+
+#[derive(Subcommand)]
 enum TrustCmd {
     #[command(about = "Trust another public key file")]
     Add { file: PathBuf },
@@ -178,6 +232,15 @@ enum TrustCmd {
     },
     #[command(about = "Signatures from distinct trusted keys required per catalogue")]
     Threshold { n: usize },
+    #[command(
+        about = "Allow only these metadata signing keys for an application id (or * for all); --clear removes the rule"
+    )]
+    Publisher {
+        app: String,
+        keys: Vec<String>,
+        #[arg(long)]
+        clear: bool,
+    },
     #[command(
         about = "Take update metadata from a TUF repository: switch from the signed catalogue, or trust a root file explicitly"
     )]
@@ -238,11 +301,47 @@ enum DevCmd {
     #[command(about = "Sign a new timestamp")]
     #[command(name = "tuf-timestamp")]
     Timestamp { dir: PathBuf },
+    #[command(
+        about = "Build the controlled test catalogue (TUF repository, expired variant, tampered package) with throw-away keys"
+    )]
+    #[command(name = "test-catalogue")]
+    TestCatalogue { dir: PathBuf },
+    #[command(about = "Publish a newer version of a controlled test package")]
+    #[command(name = "test-catalogue-update")]
+    TestCatalogueUpdate {
+        dir: PathBuf,
+        #[arg(long)]
+        app: String,
+        #[arg(long)]
+        version: String,
+    },
+    #[command(about = "Re-sign the timestamp of a controlled test catalogue so it expires soon")]
+    #[command(name = "test-catalogue-expire")]
+    TestCatalogueExpire {
+        dir: PathBuf,
+        #[arg(long, default_value_t = 10)]
+        seconds: i64,
+    },
+    #[command(about = "Serve a folder over HTTPS on 127.0.0.1 with a throw-away CA (tests only)")]
+    Serve {
+        dir: PathBuf,
+        #[arg(
+            long,
+            help = "Folder for the throw-away CA (ca.pem is the file to trust)"
+        )]
+        state: PathBuf,
+        #[arg(long, default_value_t = 0)]
+        port: u16,
+    },
 }
 
 fn main() {
     if let Err(e) = run(Cli::parse()) {
-        eprintln!("error: {e:#}");
+        let text = openhub_core::error::redact(&format!("{e:#}"));
+        match e.downcast_ref::<openhub_core::Error>() {
+            Some(c) => eprintln!("error [{}]: {text}", c.code()),
+            None => eprintln!("error: {text}"),
+        }
         std::process::exit(1);
     }
 }
@@ -284,21 +383,32 @@ fn catalog(hub: &mut Hub) -> Result<Verified> {
     }
 }
 
-fn progress_bar() -> impl FnMut(u64, u64) {
+fn progress_bar() -> impl FnMut(openhub_core::Stage, u64, u64) {
     let mut last = 0;
+    let mut stage = None;
     let tty = std::io::stderr().is_terminal();
-    move |done, total| {
+    move |s, done, total| {
+        if stage != Some(s) {
+            if stage == Some(openhub_core::Stage::Download) && tty {
+                eprintln!();
+            }
+            stage = Some(s);
+            last = u64::MAX;
+            if s != openhub_core::Stage::Download {
+                eprintln!("  {}", format!("{s:?}").to_lowercase());
+            }
+        }
+        if s != openhub_core::Stage::Download {
+            return;
+        }
         let pct = (done * 100).checked_div(total).unwrap_or(100);
         if tty && pct != last {
             last = pct;
             eprint!(
-                "\r  {pct:>3} %  {:.1} / {:.1} MB",
+                "\r  download {pct:>3} %  {:.1} / {:.1} MB",
                 done as f64 / 1e6,
                 total as f64 / 1e6
             );
-            if done == total {
-                eprintln!();
-            }
         }
     }
 }
@@ -331,7 +441,7 @@ fn install(hub: &mut Hub, id: &str, version: Option<&str>, yes: bool) -> Result<
             verified.catalog.sequence
         ),
     };
-    match hub.execute(&plan, &verified, &AtomicBool::new(false), progress_bar())? {
+    match hub.execute_staged(&plan, &verified, &AtomicBool::new(false), progress_bar())? {
         Outcome::Installed {
             path,
             notes,
@@ -457,15 +567,15 @@ fn run(cli: Cli) -> Result<()> {
                 }
             });
             let cancel = &CANCEL;
-            let mut progress = |id: &str, done: u64, total: u64| {
-                eprintln!(
-                    "{}",
-                    serde_json::json!({ "id": id, "done": done, "total": total })
-                );
+            let mut progress = |p: &service::Progress| {
+                eprintln!("{}", serde_json::json!(p));
             };
             let out = match service::dispatch(&cli.root, &cmd, &args, cancel, &mut progress) {
                 Ok(v) => serde_json::json!({ "ok": v }),
-                Err(e) => serde_json::json!({ "err": e.to_string() }),
+                Err(e) => {
+                    let i = e.info();
+                    serde_json::json!({ "err": i.message, "code": i.code, "retryable": i.retryable })
+                }
             };
             println!("{out}");
         }
@@ -701,6 +811,22 @@ fn run(cli: Cli) -> Result<()> {
                             threshold: Some(n),
                             ..Default::default()
                         },
+                        Some(TrustCmd::Publisher { app, keys, clear }) => {
+                            let mut map = hub.config.publisher_keys.clone();
+                            if clear {
+                                if map.remove(&app).is_none() {
+                                    bail!("no publisher key rule for {app}");
+                                }
+                            } else if keys.is_empty() {
+                                bail!("give at least one key id, or --clear");
+                            } else {
+                                map.insert(app, keys);
+                            }
+                            Settings {
+                                publisher_keys: Some(map),
+                                ..Default::default()
+                            }
+                        }
                     };
                     service::configure(&cli.root, settings)?;
                     hub.reload()?;
@@ -739,6 +865,9 @@ fn run(cli: Cli) -> Result<()> {
                     }
                     for k in &hub.config.trusted_keys {
                         println!("{}", k.key_id);
+                    }
+                    for (app, keys) in &hub.config.publisher_keys {
+                        println!("publisher keys for {app}: {}", keys.join(", "));
                     }
                     if hub.config.format == openhub_core::Format::Signed {
                         println!(
@@ -800,6 +929,24 @@ fn run(cli: Cli) -> Result<()> {
                     );
                     println!("start_menu {}", hub.config.start_menu);
                 }
+                Cmd::Sources { action } => sources(&cli.root, &mut hub, action)?,
+                Cmd::VerifyFiles { id } => {
+                    let c = service::verify_files(&cli.root, &id)?;
+                    println!("{} {}: {:?}, {}", c.id, c.version, c.state, c.detail);
+                    for (label, list) in [
+                        ("missing", &c.missing),
+                        ("changed", &c.modified),
+                        ("added", &c.added),
+                    ] {
+                        for f in list {
+                            println!("  {label:<8} {f}");
+                        }
+                    }
+                    if c.state != openhub_core::FilesState::Intact {
+                        std::process::exit(2);
+                    }
+                }
+                Cmd::Queue { action } => queue(&cli.root, action)?,
                 Cmd::Overview => {
                     println!(
                         "{}",
@@ -812,6 +959,139 @@ fn run(cli: Cli) -> Result<()> {
                 _ => unreachable!(),
             }
         }
+    }
+    Ok(())
+}
+
+fn sources(root: &Path, hub: &mut Hub, action: Option<SourcesCmd>) -> Result<()> {
+    use openhub_core::SourceConfig;
+    let mut list = hub.config.sources.clone();
+    let find = |list: &mut Vec<SourceConfig>, name: &str| -> Result<usize> {
+        list.iter()
+            .position(|s| s.name.eq_ignore_ascii_case(name))
+            .with_context(|| format!("no source named {name}"))
+    };
+    let changed = match action {
+        None => false,
+        Some(SourcesCmd::Add {
+            url,
+            name,
+            disabled,
+        }) => {
+            let mut s = SourceConfig::new(name.as_deref().unwrap_or(""), &url);
+            s.enabled = !disabled;
+            list.push(s);
+            true
+        }
+        Some(SourcesCmd::Remove { name }) => {
+            let i = find(&mut list, &name)?;
+            list.remove(i);
+            true
+        }
+        Some(SourcesCmd::Enable { name }) => {
+            let i = find(&mut list, &name)?;
+            list[i].enabled = true;
+            true
+        }
+        Some(SourcesCmd::Disable { name }) => {
+            let i = find(&mut list, &name)?;
+            list[i].enabled = false;
+            true
+        }
+        Some(SourcesCmd::Test { source }) => {
+            let url = list
+                .iter()
+                .find(|s| s.name.eq_ignore_ascii_case(&source))
+                .map(|s| s.url.clone())
+                .unwrap_or(source);
+            let p = service::test_source(root, &url)?;
+            match &p.error {
+                None => println!(
+                    "ok: {} ({} apps, {} ms) from {}",
+                    p.detail, p.apps, p.millis, p.url
+                ),
+                Some(e) => {
+                    println!("failed: {e}");
+                    std::process::exit(2);
+                }
+            }
+            return Ok(());
+        }
+    };
+    if changed {
+        service::configure(
+            root,
+            Settings {
+                sources: Some(list),
+                ..Default::default()
+            },
+        )?;
+        hub.reload()?;
+    }
+    for s in &hub.config.sources {
+        let st = hub.state.sources.get(&s.url);
+        println!(
+            "{:<20} {:<8} {}{}",
+            s.name,
+            if s.enabled { "enabled" } else { "disabled" },
+            s.url,
+            match st.and_then(|x| x.error.as_ref()) {
+                Some(e) => format!("  (last error: {e})"),
+                None => String::new(),
+            }
+        );
+    }
+    Ok(())
+}
+
+fn queue(root: &Path, action: Option<QueueCmd>) -> Result<()> {
+    use openhub_core::queue;
+    let q = match action {
+        None => queue::read(root)?,
+        Some(QueueCmd::Add { id, version }) => {
+            let v = version
+                .as_deref()
+                .map(semver::Version::parse)
+                .transpose()
+                .context("version is not semver")?;
+            queue::add(root, &id, v.as_ref(), Utc::now())?;
+            queue::read(root)?
+        }
+        Some(QueueCmd::Cancel { item }) => queue::cancel(root, item, Utc::now())?,
+        Some(QueueCmd::Retry { item }) => queue::retry(root, item)?,
+        Some(QueueCmd::Clear) => queue::clear(root)?,
+        Some(QueueCmd::Run) => {
+            queue::pause(root, false)?;
+            let cancel = AtomicBool::new(false);
+            loop {
+                let mut bar = progress_bar();
+                let ran = queue::run_next(root, &cancel, Utc::now, |i| {
+                    if let Some(s) = i.stage {
+                        bar(s, i.done, i.total)
+                    }
+                })?;
+                let Some(i) = ran.item else {
+                    break ran.queue;
+                };
+                match &i.error {
+                    None => println!("{} {}: done", i.app, i.version),
+                    Some(e) => println!("{} {}: {:?} {e}", i.app, i.version, i.state),
+                }
+            }
+        }
+    };
+    if q.items.is_empty() {
+        println!("the download queue is empty");
+    }
+    for i in &q.items {
+        println!(
+            "{:<4} {:<18} {:<14} {:<11} {}",
+            i.item,
+            i.app,
+            i.version.to_string(),
+            format!("{:?}", i.state).to_lowercase(),
+            i.error.as_ref().map(|e| e.to_string()).unwrap_or_default()
+        );
     }
     Ok(())
 }
@@ -901,6 +1181,20 @@ fn dev(cmd: DevCmd) -> Result<()> {
             r.write_timestamp(Opts::default())?;
             println!("timestamp {}", r.written["timestamp"].version);
         }
+        DevCmd::TestCatalogue { dir } => {
+            std::fs::create_dir_all(&dir)?;
+            let info = openhub_core::tuf::sample::build(&dir)?;
+            println!("{}", serde_json::to_string_pretty(&info)?);
+        }
+        DevCmd::TestCatalogueUpdate { dir, app, version } => {
+            openhub_core::tuf::sample::publish_update(&dir, &app, &version)?;
+            println!("published {app} {version}");
+        }
+        DevCmd::TestCatalogueExpire { dir, seconds } => {
+            let at = openhub_core::tuf::sample::expire_timestamp(&dir, seconds)?;
+            println!("{}", at.to_rfc3339());
+        }
+        DevCmd::Serve { dir, state, port } => devserve::serve(dir, state, port)?,
     }
     Ok(())
 }

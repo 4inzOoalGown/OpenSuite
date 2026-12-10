@@ -559,6 +559,19 @@ impl DevRepo {
         self.read(role, v)
     }
 
+    pub fn current_target(&self, name: &str) -> Result<Vec<u8>> {
+        let w = self
+            .targets
+            .get(name)
+            .ok_or_else(|| Error::NotFound(format!("target {name}")))?;
+        let file = if self.consistent {
+            format!("{}.{name}", w.sha256)
+        } else {
+            name.to_string()
+        };
+        Ok(std::fs::read(self.targets_dir().join(file))?)
+    }
+
     pub fn root_bytes(&self) -> Result<Vec<u8>> {
         self.read("root", 1)
     }

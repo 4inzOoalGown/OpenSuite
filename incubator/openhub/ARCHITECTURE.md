@@ -68,14 +68,18 @@ With `"format": "tuf"` the source is a TUF repository (`metadata/`, `targets/`).
 
 ```
 <root>/
-  config.json        format, sources, trusted keys, threshold, channel, platform, network
+  config.json        format, sources (name, address, enabled), trusted keys, threshold,
+                     allowed signing keys per application, channel, platform, network
   state.json         highest accepted sequence, installed apps with integrity records,
-                     TUF state (versions, expiry, keys), per-source status
+                     TUF state (versions, expiry, keys), per-source status, last refresh
   catalog.json       last verified signed catalogue (format 1, re-verified on every load)
   tuf/root.json      newest verified TUF root (format 2)
   tuf/datastore/     tough's rollback and clock state
   tuf/current/       last verified TUF metadata and catalog.json (re-verified offline on every load)
-  history.jsonl      append-only action log
+  history.jsonl      append-only action log (details redacted)
+  integrity/<id>/<ver>.json  file list of an installed zip (path, size, SHA-256)
+  queue.json, queue.lock     download queue and its lock
+  openhub.lock, pending.json data-folder lock and the journal of an unfinished action
   apps/<id>/<ver>/   unpacked versions (current + up to 2 previous)
   downloads/         verified installers (msi/nsis)
   staging/           temporary download and unpack area
@@ -85,15 +89,19 @@ With `"format": "tuf"` the source is a TUF repository (`metadata/`, `targets/`).
 
 1. `plan()` picks the release for the configured channel (`experimental` includes `stable`) and platform.
 2. The artifact is streamed into `staging/<id>-<ver>-<sha256 prefix>.part`, counting bytes and hashing. If the size exceeds the declared size or the hash differs, the file is deleted and the action fails. After a network failure the partial file is kept: the next attempt (up to `network.attempts`, default 3, in the same run, or a later run within 7 days) hashes the partial file again and asks the server for the rest with a `Range` request. A server that ignores the range sends the whole file again. A partial file that turns out wrong at the end is discarded and downloaded once more from the start. Cancelling deletes the partial file.
-3. `zip`: unpacked into `staging/<id>-<ver>/` with path checks (`enclosed_name`), an entry limit (200 000) and a total size limit (16 GiB). The folder is then renamed to `apps/<id>/<ver>/` and `state.json` is written. Older versions beyond two are removed.
+3. `zip`: unpacked into `staging/<id>-<ver>/` with path checks (`enclosed_name`), an entry limit (200 000) and a total size limit (16 GiB), hashing every file on the way. The file list is written to `integrity/<id>/<ver>.json`, the folder is renamed to `apps/<id>/<ver>/` and `state.json` is written with the SHA-256 of the file list. Older versions beyond two are removed with their file lists.
 4. `msi`/`nsis`: the verified file is moved to `downloads/` and reported as ready. OpenHub does not run it.
 5. On Windows with `start_menu` enabled, a Start menu entry `OpenHub\<name>.lnk` points to the entry program; it follows updates and rollbacks and is removed on uninstall.
 6. Every action is appended to `history.jsonl`, including starts of applications: a program that exits with an error within 1.5 seconds is reported as failed with its exit code (and the meaning of common Windows codes such as a missing DLL).
 
 Rollback switches `state.json` back to the most recent kept version. Uninstall removes `apps/<id>/` after confirmation.
 
+Before step 2 the allowed signing keys for the application are checked (TRUST.md). Progress is reported in four stages (`Stage`: download, verify, extract, commit) with bytes done and total; the CLI prints them, Tauri emits `progress` events, `openhub ipc` writes them as JSON lines on stderr, and the queue stores them in `queue.json`.
+
+The download queue (`openhub_core::queue`) runs these same steps for one item at a time (TRUST.md, "Download queue and interrupted operations").
+
 ## Desktop application
 
-The Tauri shell exposes a small set of commands (`get_status`, `setup_hub`, `refresh`, `install`, `cancel`, `rollback`, `uninstall`, `launch`, `history`, `configure`, `use_tuf`) that call `openhub-core` through `service::dispatch`. One action runs at a time. The UI is React with OpenUI styles; it renders a single `Overview` object produced by `openhub_core::view::overview`, which is also available as `openhub overview` for tests and scripts.
+The Tauri shell exposes a small set of commands (`get_status`, `setup_hub`, `refresh`, `install`, `cancel`, `rollback`, `uninstall`, `launch`, `history`, `configure`, `use_tuf`, `test_source`, `verify_files`, `open_folder`, `queue_list`, `queue_add`, `queue_cancel`, `queue_retry`, `queue_clear`, `queue_pause`, `queue_restore`, `queue_run`) that call `openhub-core` through `service::dispatch`. Errors are returned as `ErrorInfo` objects (code, message, retryable). `open_folder` opens only `<root>/downloads` in the system file manager; nothing downloaded is ever started. One action runs at a time. The UI is React with OpenUI styles; it renders a single `Overview` object produced by `openhub_core::view::overview`, which is also available as `openhub overview` for tests and scripts.
 
 The **Ecosystem** view is read from `ecosystem/registry.json` at build time and shows development state only; it does not imply that releases exist.

@@ -322,3 +322,138 @@ fn tuf_test_repository_migration_and_root_trust_with_the_binary() {
     let ov: serde_json::Value = serde_json::from_str(&ok(&hub(&other, &["overview"]))).unwrap();
     assert_eq!(ov["tuf"]["timestamp"]["version"], 3);
 }
+
+#[test]
+fn controlled_catalogue_served_over_https_with_queue_sources_and_file_check() {
+    use std::io::BufRead;
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let root = d.join("hub");
+    let s = |p: &Path| p.to_string_lossy().into_owned();
+    let dev = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_openhub"))
+            .args(["--root", &s(&d.join("dev-hub")), "dev"])
+            .args(args)
+            .env("OPENHUB_DEV_TOOLS", "1")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    };
+    let refused = Command::new(env!("CARGO_BIN_EXE_openhub"))
+        .args(["dev", "test-catalogue", &s(&d.join("x"))])
+        .env_remove("OPENHUB_DEV_TOOLS")
+        .output()
+        .unwrap();
+    assert!(!refused.status.success());
+    let info: serde_json::Value =
+        serde_json::from_str(&ok(&dev(&["test-catalogue", &s(&d.join("cat"))]))).unwrap();
+    assert_eq!(info["apps"].as_array().unwrap().len(), 5);
+    struct Server(std::process::Child);
+    impl Drop for Server {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let mut server = Server(
+        Command::new(env!("CARGO_BIN_EXE_openhub"))
+            .args([
+                "dev",
+                "serve",
+                &s(&d.join("cat")),
+                "--state",
+                &s(&d.join("server")),
+            ])
+            .env("OPENHUB_DEV_TOOLS", "1")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let mut line = String::new();
+    std::io::BufReader::new(server.0.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let base = line.trim().to_string();
+    assert!(base.starts_with("https://127.0.0.1:"), "{base}");
+    let repo = format!("{base}/valid/repo");
+    ok(&hub(
+        &root,
+        &[
+            "init",
+            "--source",
+            &repo,
+            "--root-file",
+            info["root_file"].as_str().unwrap(),
+        ],
+    ));
+    let o = hub(&root, &["refresh"]);
+    assert!(!o.status.success());
+    assert!(
+        String::from_utf8_lossy(&o.stderr).contains("error [OH-NETWORK]"),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    ok(&hub(
+        &root,
+        &["config", "--ca-file", &s(&d.join("server/ca.pem"))],
+    ));
+    assert!(ok(&hub(&root, &["refresh"])).contains("(test repository)"));
+    let out = ok(&hub(
+        &root,
+        &[
+            "sources",
+            "add",
+            "https://127.0.0.1:1/repo",
+            "--name",
+            "Dead mirror",
+            "--disabled",
+        ],
+    ));
+    assert!(
+        out.contains("Dead mirror") && out.contains("disabled"),
+        "{out}"
+    );
+    let bad = hub(
+        &root,
+        &[
+            "sources",
+            "add",
+            "http://example.org/repo",
+            "--name",
+            "Plain",
+        ],
+    );
+    assert!(String::from_utf8_lossy(&bad.stderr)
+        .contains("error [OH-INVALID]: invalid data: source \"Plain\""));
+    assert!(ok(&hub(&root, &["sources", "test", &repo])).contains("TUF repository"));
+    let t = hub(&root, &["sources", "test", "Dead mirror"]);
+    assert_eq!(t.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&t.stdout).contains("[OH-NETWORK]"));
+
+    ok(&hub(
+        &root,
+        &["queue", "add", "sample-notes", "--version", "1.0.0"],
+    ));
+    ok(&hub(&root, &["queue", "add", "sample-tampered"]));
+    ok(&hub(&root, &["queue", "add", "sample-tools"]));
+    let q = ok(&hub(&root, &["queue", "cancel", "3"]));
+    assert!(q.contains("cancelled"), "{q}");
+    let q = ok(&hub(&root, &["queue", "run"]));
+    assert!(q.contains("sample-notes 1.0.0: done"), "{q}");
+    assert!(
+        q.contains("sample-tampered 1.0.0: Failed [OH-INTEGRITY]"),
+        "{q}"
+    );
+    assert!(ok(&hub(&root, &["updates"])).contains("sample-notes     1.0.0 -> 1.1.0"));
+    assert!(ok(&hub(&root, &["verify-files", "sample-notes"])).contains("Intact"));
+    std::fs::write(root.join("apps/sample-notes/1.0.0/README.txt"), "changed").unwrap();
+    let v = hub(&root, &["verify-files", "sample-notes"]);
+    assert_eq!(v.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&v.stdout).contains("changed  README.txt"));
+    let ipc: serde_json::Value =
+        serde_json::from_str(&ok(&hub(&root, &["ipc", "install", r#"{"id":"nope"}"#]))).unwrap();
+    assert_eq!(ipc["code"], "OH-NOT-FOUND");
+    drop(server);
+}

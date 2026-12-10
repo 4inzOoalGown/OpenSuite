@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { api, type Channel, type HistoryEntry, type Overview, type RoleState, type SetupArgs, type Settings as HubSettings, type SourceView } from '../api';
+import { api, type Channel, type ErrorInfo, type HistoryEntry, type Overview, type Probe, type RoleState, type SetupArgs, type Settings as HubSettings, type SourceConfig } from '../api';
 import { useT, type Key, type Lang } from '../i18n';
-import { daysUntil, formatDate, formatVersions } from '../model';
+import { daysUntil, errorInfo, formatDate, formatVersions, sourceProblems } from '../model';
 import { Icon } from '../ui';
 
 export function History({ names, stamp }: { names: Record<string, string>; stamp: number }) {
@@ -31,26 +31,119 @@ export function History({ names, stamp }: { names: Record<string, string>; stamp
   );
 }
 
-function SourcesTable({ rows }: { rows: SourceView[] }) {
+function SourcesEditor({ overview, configure, test, details }: {
+  overview: Overview;
+  configure: (s: HubSettings) => void;
+  test: (url: string) => Promise<Probe>;
+  details: (info: ErrorInfo, action: string) => void;
+}) {
   const t = useT();
+  const [name, setName] = useState('');
+  const [url, setUrl] = useState('');
+  const [probes, setProbes] = useState<Record<string, Probe | 'testing' | ErrorInfo>>({});
+  const list: SourceConfig[] = overview.source_configs.map((c) => ({ ...c }));
+  const draft = url.trim() || name.trim() ? [...list, { name: name.trim(), url: url.trim(), enabled: true }] : list;
+  const problems = sourceProblems(draft).filter((p) => p.index === list.length || (p.index === null && draft.length > list.length));
+  const enabled = list.filter((c) => c.enabled).length;
+  const save = (next: SourceConfig[]) => configure({ sources: next });
+  const runTest = async (u: string) => {
+    setProbes((m) => ({ ...m, [u]: 'testing' }));
+    try { const p = await test(u); setProbes((m) => ({ ...m, [u]: p })); } catch (e) { setProbes((m) => ({ ...m, [u]: errorInfo(e) })); }
+  };
+  const tuf = overview.format === 'tuf' ? overview.tuf : null;
   return (
-    <table className="ou-table ou-dense hub-sources" aria-label={t('sources')}>
-      <thead><tr><th>{t('srcCol')}</th><th>{t('lastAttempt')}</th><th>{t('lastVerified')}</th><th>{t('h.result')}</th></tr></thead>
-      <tbody>
-        {rows.map(({ source, status: s }) => (
-          <tr key={source}>
-            <td className="ou-mono hub-src" title={source}>{source}</td>
-            <td>{s ? formatDate(s.attempted, t.locale, true) : t('notTried')}</td>
-            <td>{s?.verified ? formatDate(s.verified, t.locale, true) : t('never')}</td>
-            <td className="hub-src-result">
-              {!s ? '–' : s.error
-                ? <><span className="ou-badge ou-error">{t('error')}</span> <span className="hub-src-err" title={s.error}>{s.error}</span></>
-                : <><span className="ou-badge ou-ok">{t('ok')}</span> <span className="ou-muted">{s.metadata ? formatVersions(s.metadata) : s.sequence !== null ? t('sequence', { n: s.sequence }) : ''}</span></>}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <>
+      <table className="ou-table ou-dense hub-sources" aria-label={t('sources')}>
+        <thead><tr><th style={{ width: '36%' }}>{t('srcCol')}</th><th style={{ width: 72 }}>{t('src.enabled')}</th><th>{t('h.result')}</th><th style={{ width: 184 }}><span className="ou-sr-only">Action</span></th></tr></thead>
+        <tbody>
+          {overview.source_status.map(({ source, name: n, enabled: on, status: st }, i) => {
+            const p = probes[source];
+            return (
+              <tr key={source} className={on ? undefined : 'hub-src-off'}>
+                <td className="hub-src-cell"><div className="hub-src-name">{n}</div><div className="ou-mono hub-src" title={source}>{source}</div></td>
+                <td><input type="checkbox" checked={on} disabled={on && enabled <= 1} aria-label={`${t('src.enabled')}: ${n}`}
+                  onChange={(e) => save(list.map((c, j) => (j === i ? { ...c, enabled: e.target.checked } : c)))} /></td>
+                <td className="hub-src-result">
+                  {!on ? <span className="ou-muted">{t('src.disabled')}</span> : !st ? <span className="ou-muted">{t('notTried')}</span> : st.error
+                    ? <><span className="ou-badge ou-error">{t('error')}</span> {st.code && <span className="ou-mono hub-src-code">{st.code}</span>} <span className="hub-src-err" title={st.error}>{st.error}</span></>
+                    : <><span className="ou-badge ou-ok">{t('ok')}</span> <span className="ou-muted">{st.metadata ? formatVersions(st.metadata) : st.sequence !== null ? t('sequence', { n: st.sequence }) : ''}</span></>}
+                  {st && <div className="ou-muted hub-src-times" title={`${t('lastAttempt')} ${formatDate(st.attempted, t.locale, true)}`}>{t('lastVerified')}: {st.verified ? formatDate(st.verified, t.locale, true) : t('never')}</div>}
+                  {p && (
+                    <div className="hub-src-test" role="status">
+                      {p === 'testing' ? <><span className="ou-spinner" /> {t('src.testing')}</>
+                        : 'code' in p ? <><span className="ou-badge ou-error">{t('src.testFail', { name: n })}</span> <span className="ou-mono">{p.code}</span> <span className="hub-src-err">{p.message}</span> <button className="ou-btn ou-ghost hub-row-btn" onClick={() => details(p, `${t('src.test')} ${n}`)}>{t('errDetails')}</button></>
+                        : p.ok ? <span className="hub-test-ok" title={p.detail}>{t('src.testOk', { name: n, ms: p.millis, n: p.apps })}</span>
+                          : <><span className="ou-badge ou-error">{t('src.testFail', { name: n })}</span> {p.error && <><span className="ou-mono">{p.error.code}</span> <span className="hub-src-err">{p.error.message}</span> <button className="ou-btn ou-ghost hub-row-btn" onClick={() => details(p.error!, `${t('src.test')} ${n}`)}>{t('errDetails')}</button></>}</>}
+                    </div>
+                  )}
+                </td>
+                <td className="hub-act">
+                  <button className="ou-btn ou-ghost hub-row-btn" title={t('src.testHint')} disabled={p === 'testing'} onClick={() => void runTest(source)}>{t('src.test')}</button>
+                  <button className="ou-btn ou-ghost hub-row-btn" disabled={list.length <= 1 || (on && enabled <= 1)} onClick={() => save(list.filter((_, j) => j !== i))}>{t('src.remove')}</button>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <form className="hub-src-add" onSubmit={(e) => { e.preventDefault(); if (!problems.length && url.trim()) { save(draft); setName(''); setUrl(''); } }}>
+        <input className="ou-input" value={name} onChange={(e) => setName(e.target.value)} placeholder={t('src.name')} aria-label={t('src.name')} style={{ width: 160 }} />
+        <input className="ou-input ou-mono" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" aria-label={t('src.url')} style={{ flex: 1, minWidth: 120 }} />
+        <button type="button" className="ou-btn" disabled={!url.trim()} title={t('src.testHint')} onClick={() => void runTest(url.trim())}>{t('src.test')}</button>
+        <button className="ou-btn" disabled={!url.trim() || problems.length > 0}><Icon name="plus" />{t('src.add')}</button>
+      </form>
+      {problems.length > 0 && <div className="ou-inline-msg ou-error hub-src-problems"><Icon name="alert" /><div>{problems.map((p) => t(p.key, p.vars)).join(' ')}</div></div>}
+      {url.trim() && probes[url.trim()] && probes[url.trim()] !== 'testing' && (() => {
+        const p = probes[url.trim()] as Probe | ErrorInfo;
+        const ok = !('code' in p) && p.ok;
+        const info = 'code' in p ? p : p.error;
+        return <div className={`ou-inline-msg hub-src-problems ${ok ? 'ou-ok' : 'ou-error'}`}><Icon name={ok ? 'check' : 'alert'} /><div>{ok ? t('src.testOk', { name: name.trim() || url.trim(), ms: (p as Probe).millis, n: (p as Probe).apps }) : `${t('src.testFail', { name: name.trim() || url.trim() })}${info ? ` [${info.code}] ${info.message}` : ''}`}</div></div>;
+      })()}
+      <div className="ou-setting hub-anchor"><div>{t('src.anchor')}<p>{t('src.anchorHint')}</p></div>
+        <div className="ou-mono hub-hash">{tuf ? t('src.anchor.tuf', { v: tuf.root.version, sha: tuf.root_sha256 }) : t('src.anchor.keys', { n: overview.key_ids.length, k: overview.threshold })}</div></div>
+    </>
+  );
+}
+
+function PublisherKeysEditor({ overview, apps, configure }: { overview: Overview; apps: { id: string; name: string }[]; configure: (s: HubSettings) => void }) {
+  const t = useT();
+  const rules = overview.publisher_keys;
+  const free = apps.filter((a) => !(a.id in rules));
+  const [app, setApp] = useState('');
+  const [keys, setKeys] = useState('');
+  const target = app || ('*' in rules ? free[0]?.id ?? '' : '*');
+  const parsed = keys.split(/[\s,;]+/).map((k) => k.trim().toLowerCase()).filter(Boolean);
+  const bad = parsed.filter((k) => !/^[0-9a-f]{16,64}$/.test(k));
+  const label = (id: string) => (id === '*' ? t('pk.all') : apps.find((a) => a.id === id)?.name ?? id);
+  return (
+    <>
+      <div className="ou-setting"><div>{t('pk.title')}<p>{t('pk.hint')}</p></div><div /></div>
+      {Object.keys(rules).length === 0 ? <p className="ou-muted hub-pk-none">{t('pk.none')}</p> : (
+        <table className="ou-table ou-dense hub-pk" aria-label={t('pk.title')}>
+          <thead><tr><th style={{ width: '30%' }}>{t('pk.app')}</th><th>{t('pk.keys')}</th><th style={{ width: 90 }} /></tr></thead>
+          <tbody>
+            {Object.entries(rules).map(([id, ks]) => (
+              <tr key={id}>
+                <td>{label(id)}</td>
+                <td className="ou-mono hub-hash">{ks.join(', ')}</td>
+                <td className="hub-act"><button className="ou-btn ou-ghost hub-row-btn" onClick={() => { const next = { ...rules }; delete next[id]; configure({ publisher_keys: next }); }}>{t('src.remove')}</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <form className="hub-src-add" onSubmit={(e) => { e.preventDefault(); if (parsed.length && !bad.length && target) { configure({ publisher_keys: { ...rules, [target]: parsed } }); setKeys(''); setApp(''); } }}>
+        <select className="ou-select" value={target} onChange={(e) => setApp(e.target.value)} aria-label={t('pk.app')} style={{ width: 200 }}>
+          {!('*' in rules) && <option value="*">{t('pk.all')}</option>}
+          {free.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+        </select>
+        <input className="ou-input ou-mono" list="hub-known-keys" value={keys} onChange={(e) => setKeys(e.target.value)} placeholder={t('pk.keyId')} aria-label={t('pk.keys')} style={{ flex: 1, minWidth: 120 }} />
+        <datalist id="hub-known-keys">{overview.known_keys.map((k) => <option key={k} value={k} />)}</datalist>
+        <button className="ou-btn" disabled={!parsed.length || bad.length > 0 || !target}><Icon name="plus" />{t('pk.add')}</button>
+      </form>
+      {bad.length > 0 && <div className="ou-inline-msg ou-error hub-src-problems"><Icon name="alert" /><div>{t('pk.keyId')}: {bad.join(', ')}</div></div>}
+      {overview.known_keys.length > 0 && <p className="ou-muted hub-pk-known">{t('pk.known', { keys: overview.known_keys.join(', ') })}</p>}
+    </>
   );
 }
 
@@ -115,7 +208,7 @@ function SwitchTuf({ overview, onSwitch }: { overview: Overview; onSwitch: (sour
   );
 }
 
-export function Settings({ overview, root, lang, setLang, theme, setTheme, scale, setScale, configure, removeKey, switchTuf }: {
+export function Settings({ overview, root, lang, setLang, theme, setTheme, scale, setScale, configure, removeKey, switchTuf, test, details }: {
   overview: Overview;
   root: string;
   lang: Lang;
@@ -127,6 +220,8 @@ export function Settings({ overview, root, lang, setLang, theme, setTheme, scale
   configure: (s: HubSettings) => void;
   removeKey: (id: string) => void;
   switchTuf: (source: string, root: string | null) => void;
+  test: (url: string) => Promise<Probe>;
+  details: (info: ErrorInfo, action: string) => void;
 }) {
   const [customProxy, setCustomProxy] = useState(false);
   const t = useT();
@@ -184,8 +279,9 @@ export function Settings({ overview, root, lang, setLang, theme, setTheme, scale
         <div className="ou-setting"><div>{t('format')}<p>{t('formatHint')}</p></div><div>{t(overview.format === 'tuf' ? 'format.tuf' : 'format.signed')}</div></div>
         <TrustState overview={overview} />
         <div className="ou-setting"><div>{t('sources')}<p>{t('sourcesHint')}</p></div><div /></div>
-        <SourcesTable rows={overview.source_status} />
+        <SourcesEditor overview={overview} configure={configure} test={test} details={details} />
         <SwitchTuf overview={overview} onSwitch={switchTuf} />
+        <PublisherKeysEditor overview={overview} apps={overview.apps.map((a) => ({ id: a.id, name: a.name })).sort((a, b) => a.name.localeCompare(b.name))} configure={configure} />
       </section>
       <section>
         <h3>{overview.format === 'tuf' ? t('legacyKeys') : t('trusted')}</h3>

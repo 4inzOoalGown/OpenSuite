@@ -310,6 +310,12 @@ both!(
     migration_with_legacy_key,
     migration_without_legacy_signature_needs_explicit_trust,
     migration_enforces_legacy_threshold,
+    consistency_snapshot_file_holds_another_version,
+    consistency_targets_file_holds_another_version,
+    consistency_snapshot_hash_pinned_by_timestamp,
+    consistency_targets_bytes_pinned_by_snapshot,
+    consistency_cached_roles_must_match_each_other,
+    publisher_keys_restrict_targets_signers,
 );
 
 fn installs_from_verified_metadata(m: Mode) {
@@ -916,7 +922,7 @@ fn migration_with_legacy_key(m: Mode) {
     assert_eq!(sw.versions, v(2, 1, 1, 1));
     hub.reload().unwrap();
     assert_eq!(hub.config.format, Format::Tuf);
-    assert_eq!(hub.config.sources, vec![env.source()]);
+    assert_eq!(hub.config.urls(), vec![env.source()]);
     assert_eq!(hub.state.installed, records);
     assert!(!env.root().join("tuf.new").exists());
     let c = hub.catalog(Utc::now()).unwrap();
@@ -1081,4 +1087,289 @@ fn signed_format_cannot_be_initialised_without_root() {
     let bad = Hub::init_tuf(env.root(), env.config(vec![env.source()]), b"{}");
     assert!(bad.is_err());
     assert!(!env.root().join("config.json").exists());
+}
+
+fn consistency_snapshot_file_holds_another_version(m: Mode) {
+    let (mut env, mut hub) = started(m);
+    env.set_catalog(vec![]);
+    env.repo.write_targets(Opts::default()).unwrap();
+    env.repo.write_snapshot(Opts::version(2)).unwrap();
+    env.repo
+        .write_timestamp(Opts {
+            no_hashes: true,
+            ..Opts::default()
+        })
+        .unwrap();
+    env.repo.write_snapshot(Opts::version(3)).unwrap();
+    let three = std::fs::read(env.meta_file("snapshot", 3)).unwrap();
+    std::fs::write(env.meta_file("snapshot", 2), three).unwrap();
+    refuses(&env, &mut hub, v(1, 1, 1, 1), "version");
+}
+
+fn consistency_targets_file_holds_another_version(m: Mode) {
+    let (mut env, mut hub) = started(m);
+    env.set_catalog(vec![]);
+    env.repo.write_targets(Opts::version(2)).unwrap();
+    env.repo
+        .write_snapshot(Opts {
+            no_hashes: true,
+            ..Opts::default()
+        })
+        .unwrap();
+    env.repo
+        .write_timestamp(Opts {
+            no_hashes: true,
+            ..Opts::default()
+        })
+        .unwrap();
+    env.repo.write_targets(Opts::version(3)).unwrap();
+    let three = std::fs::read(env.meta_file("targets", 3)).unwrap();
+    std::fs::write(env.meta_file("targets", 2), three).unwrap();
+    refuses(&env, &mut hub, v(1, 1, 1, 1), "version");
+}
+
+fn consistency_snapshot_hash_pinned_by_timestamp(m: Mode) {
+    let (mut env, mut hub) = started(m);
+    env.publish(&["1.0.0", "1.1.0"]);
+    let pinned = env.saved("snapshot");
+    env.repo
+        .write_snapshot(Opts {
+            version: Some(pinned.1.version),
+            expires: Some(Utc::now() + Duration::days(3)),
+            ..Opts::default()
+        })
+        .unwrap();
+    let other = std::fs::read(env.meta_file("snapshot", pinned.1.version)).unwrap();
+    assert_ne!(
+        other, pinned.0,
+        "a validly signed snapshot with the same version"
+    );
+    env.repo.written.insert("snapshot".into(), pinned.1.clone());
+    refuses(&env, &mut hub, v(1, 1, 1, 1), "snapshot");
+}
+
+fn consistency_targets_bytes_pinned_by_snapshot(m: Mode) {
+    let (mut env, mut hub) = started(m);
+    env.publish(&["1.0.0", "1.1.0"]);
+    let f = env.meta_file("targets", 2);
+    let mut bytes = std::fs::read(&f).unwrap();
+    bytes.extend_from_slice(b"\n\n");
+    std::fs::write(&f, bytes).unwrap();
+    refuses(&env, &mut hub, v(1, 1, 1, 1), "targets");
+}
+
+fn consistency_cached_roles_must_match_each_other(m: Mode) {
+    let (mut env, mut hub) = started(m);
+    let old_targets = std::fs::read(
+        env.root()
+            .join("tuf/current/metadata")
+            .join(env.repo.file_name("targets", 1)),
+    )
+    .unwrap();
+    env.publish(&["1.0.0", "1.1.0"]);
+    hub.refresh(Utc::now()).unwrap();
+    assert_eq!(versions(&hub), v(1, 2, 2, 2));
+    let cached = env
+        .root()
+        .join("tuf/current/metadata")
+        .join(env.repo.file_name("targets", 2));
+    std::fs::write(&cached, &old_targets).unwrap();
+    let e = hub.catalog(Utc::now()).err().unwrap();
+    assert!(matches!(e, Error::Metadata(_)), "{e:?}");
+    let o = openhub_core::view::overview(&hub, Utc::now());
+    assert!(!o.freshness.can_install);
+    assert!(install_cached(&mut hub, Some("1.1.0")).is_err());
+    hub.refresh(Utc::now()).unwrap();
+    assert_eq!(versions(&hub), v(1, 2, 2, 2));
+    let c = hub.catalog(Utc::now()).unwrap();
+    assert_eq!(c.catalog.apps[0].releases.len(), 2);
+}
+
+fn publisher_keys_restrict_targets_signers(m: Mode) {
+    let (mut env, mut hub) = started(m);
+    let st = hub.state.tuf.clone().unwrap();
+    assert_eq!(st.signed_by.len(), 2);
+    let spare: Vec<String> = st
+        .targets
+        .keys
+        .iter()
+        .filter(|k| !st.signed_by.contains(k))
+        .cloned()
+        .collect();
+    assert_eq!(spare.len(), 1);
+    hub.update_config("test", |c| {
+        c.publisher_keys
+            .insert("demo".into(), vec![spare[0].clone()]);
+        Ok(())
+    })
+    .unwrap();
+    env.publish(&["1.0.0", "1.1.0"]);
+    let e = install(&mut hub, Some("1.1.0")).unwrap_err();
+    assert_eq!(e.code(), "OH-PUBLISHER", "{e}");
+    assert_eq!(hub.state.installed["demo"].version, Version::new(1, 0, 0));
+    let names = env.repo.role_keys("targets");
+    env.repo
+        .write_targets(Opts::signed_by(&[&names[0], &names[2]]))
+        .unwrap();
+    env.repo.write_snapshot(Opts::default()).unwrap();
+    env.repo.write_timestamp(Opts::default()).unwrap();
+    installed(install(&mut hub, Some("1.1.0")).unwrap());
+    let rec = hub.state.installed["demo"].current_artifact().unwrap();
+    match &rec.publisher_keys {
+        Some(PublisherKeys::Allowed { keys, .. }) => assert_eq!(keys, &spare),
+        o => panic!("{o:?}"),
+    }
+}
+
+#[test]
+fn offline_over_https_keeps_the_last_verified_metadata() {
+    let (env, mut hub) = started(Mode::Https);
+    hub.update_config("test", |c| {
+        c.sources = vec![
+            SourceConfig::new("Unreachable", "https://127.0.0.1:1/repo"),
+            SourceConfig {
+                enabled: false,
+                ..SourceConfig::new("Primary", &env.source())
+            },
+        ];
+        Ok(())
+    })
+    .unwrap();
+    let e = hub.refresh(Utc::now()).unwrap_err();
+    assert_eq!(e.code(), "OH-NETWORK", "{e}");
+    let o = openhub_core::view::overview(&hub, Utc::now());
+    assert_eq!(o.freshness.state, openhub_core::view::Fresh::Offline);
+    assert!(o.freshness.can_install);
+    assert_eq!(
+        o.freshness.verified_at,
+        Some(hub.state.tuf.as_ref().unwrap().verified_at)
+    );
+    assert_eq!(o.apps.len(), 1);
+    assert_eq!(
+        o.source_status[0].status.as_ref().unwrap().code.as_deref(),
+        Some("OH-NETWORK")
+    );
+    let later = Utc::now() + Duration::days(2);
+    let o = openhub_core::view::overview(&hub, later);
+    assert_eq!(o.freshness.state, openhub_core::view::Fresh::Expired);
+    assert!(!o.freshness.can_install);
+    assert!(o.apps[0].installed.is_some() && !o.apps[0].in_catalog);
+}
+
+#[test]
+fn controlled_test_catalogue_over_https() {
+    use openhub_core::tuf::sample;
+    let dir = tempfile::tempdir().unwrap();
+    let info = sample::build(&dir.path().join("cat")).unwrap();
+    assert_eq!(info.apps.len(), 5);
+    let pki = Pki::new("OpenHub disposable test CA");
+    let site = Arc::new(Site::default());
+    let port = https_server(&pki.leaf(true, &[], false), site.clone());
+    *site.dir.lock().unwrap() = Some(dir.path().join("cat"));
+    std::fs::write(dir.path().join("ca.pem"), &pki.ca_pem).unwrap();
+    let net = Network {
+        proxy: "off".into(),
+        ca_file: Some(dir.path().join("ca.pem")),
+        attempts: 1,
+        ..Network::default()
+    };
+    let hub_at = |name: &str, repo: &str, root_file: &str| {
+        Hub::init_tuf(
+            dir.path().join(name),
+            Config {
+                network: net.clone(),
+                ..Config::new(
+                    vec![format!("https://127.0.0.1:{port}/{repo}")],
+                    vec![],
+                    1,
+                    Channel::Stable,
+                )
+            },
+            &std::fs::read(root_file).unwrap(),
+        )
+        .unwrap()
+    };
+    let mut hub = hub_at("hub", "valid/repo", &info.root_file);
+    let cat = hub.refresh(Utc::now()).unwrap();
+    assert_eq!(cat.apps.len(), 5);
+    assert!(hub.state.tuf.as_ref().unwrap().test_repository);
+    let v = hub.catalog(Utc::now()).unwrap();
+    let run = |hub: &mut Hub, id: &str, ver: Option<&str>| {
+        let v = hub.catalog(Utc::now()).unwrap();
+        let plan = hub
+            .plan(
+                &v.catalog,
+                id,
+                ver.map(|x| Version::parse(x).unwrap()).as_ref(),
+            )
+            .unwrap();
+        hub.execute(&plan, &v, &AtomicBool::new(false), |_, _| {})
+    };
+    installed(run(&mut hub, "sample-notes", Some("1.0.0")).unwrap());
+    assert_eq!(hub.updates(&v.catalog).len(), 1);
+    assert_eq!(hub.updates(&v.catalog)[0].available, Version::new(1, 1, 0));
+    let c = hub.check_files("sample-notes", true, Utc::now()).unwrap();
+    assert_eq!((c.state, c.files), (FilesState::Intact, 3));
+    let e = run(&mut hub, "sample-tampered", None).unwrap_err();
+    assert_eq!(e.code(), "OH-INTEGRITY", "{e}");
+    assert!(!hub.state.installed.contains_key("sample-tampered"));
+    match run(&mut hub, "sample-installer", None).unwrap() {
+        Outcome::InstallerReady { path, .. } => {
+            assert!(path.starts_with(dir.path().join("hub/downloads")));
+            assert!(!dir.path().join("hub/apps/sample-installer").exists());
+        }
+        o => panic!("{o:?}"),
+    }
+    sample::publish_update(&dir.path().join("cat"), "sample-tools", "0.3.0").unwrap();
+    let cat = hub.refresh(Utc::now()).unwrap();
+    let tools = cat.app("sample-tools").unwrap();
+    assert_eq!(
+        tools
+            .latest(Channel::Stable, &hub.config.platform)
+            .unwrap()
+            .version,
+        Version::new(0, 3, 0)
+    );
+    let until = sample::expire_timestamp(&dir.path().join("cat"), 2).unwrap();
+    hub.refresh(Utc::now()).unwrap();
+    assert!(hub.catalog(Utc::now()).is_ok());
+    while Utc::now() <= until {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let later = Utc::now();
+    assert_eq!(
+        hub.catalog(later).err().map(|e| e.code()),
+        Some("OH-EXPIRED")
+    );
+    let e = hub.refresh(later).unwrap_err();
+    assert!(e.to_string().contains("expired"), "{e}");
+    assert_eq!(
+        hub.catalog(Utc::now()).err().map(|e| e.code()),
+        Some("OH-EXPIRED")
+    );
+    let o = openhub_core::view::overview(&hub, Utc::now());
+    assert_eq!(o.freshness.state, openhub_core::view::Fresh::Expired);
+    assert!(!o.freshness.can_install);
+
+    let mut old = hub_at("hub-expired", "expired/repo", &info.expired_root_file);
+    let e = old.refresh(Utc::now()).unwrap_err();
+    assert_eq!(e.code(), "OH-METADATA", "{e}");
+    assert!(e.to_string().to_lowercase().contains("expired"), "{e}");
+    assert!(old.catalog(Utc::now()).is_err());
+    let size: u64 = walk(&dir.path().join("cat"));
+    assert!(size < 1024 * 1024, "controlled catalogue is {size} bytes");
+}
+
+fn walk(p: &Path) -> u64 {
+    std::fs::read_dir(p)
+        .unwrap()
+        .flatten()
+        .map(|e| {
+            if e.file_type().unwrap().is_dir() {
+                walk(&e.path())
+            } else {
+                e.metadata().unwrap().len()
+            }
+        })
+        .sum()
 }

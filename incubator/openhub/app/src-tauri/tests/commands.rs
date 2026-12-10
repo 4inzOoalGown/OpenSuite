@@ -143,9 +143,9 @@ fn setup_refresh_install_update_rollback_uninstall() {
     assert_eq!(call(w, "get_status", json!({})).unwrap()["state"], "setup");
 
     let e = call(w, "setup_hub", json!({"args": {"source": fx.source, "keys": ["{not json"], "threshold": 1, "channel": "stable"}})).unwrap_err();
-    assert!(e.as_str().unwrap().contains("public key"), "{e}");
+    assert!(e["message"].as_str().unwrap().contains("public key"), "{e}");
     let e = call(w, "setup_hub", json!({"args": {"source": fx.source, "keys": [fx.public], "threshold": 2, "channel": "stable"}})).unwrap_err();
-    assert!(e.as_str().unwrap().contains("threshold"), "{e}");
+    assert!(e["message"].as_str().unwrap().contains("threshold"), "{e}");
     let st = call(w, "setup_hub", json!({"args": {"source": fx.source, "keys": [fx.public], "threshold": 1, "channel": "stable"}})).unwrap();
     assert_eq!(st["state"], "ready");
     assert_eq!(st["overview"]["sequence"], Value::Null);
@@ -178,7 +178,7 @@ fn setup_refresh_install_update_rollback_uninstall() {
 
     assert_eq!(call(w, "rollback", json!({"id": "demo"})).unwrap(), "1.0.0");
     let e = call(w, "rollback", json!({"id": "missing"})).unwrap_err();
-    assert!(e.as_str().unwrap().contains("not installed"));
+    assert!(e["message"].as_str().unwrap().contains("not installed"));
     let e = call(w, "install", json!({"version": "1.0.0"})).unwrap_err();
     assert!(e.as_str().unwrap().contains("id"), "{e}");
 
@@ -215,11 +215,11 @@ fn settings_and_launch() {
     assert_eq!(st["overview"]["channel"], "experimental");
     assert_eq!(st["overview"]["keep_installers"], 5);
     let e = call(w, "configure", json!({"settings": {"keep_installers": 0}})).unwrap_err();
-    assert!(e.as_str().unwrap().contains("keep_installers"));
+    assert!(e["message"].as_str().unwrap().contains("keep_installers"));
     let e = call(w, "configure", json!({"settings": {"threshold": 3}})).unwrap_err();
-    assert!(e.as_str().unwrap().contains("threshold"));
+    assert!(e["message"].as_str().unwrap().contains("threshold"));
     let e = call(w, "launch", json!({"id": "demo"})).unwrap_err();
-    assert!(e.as_str().unwrap().contains("not installed"));
+    assert!(e["message"].as_str().unwrap().contains("not installed"));
     call(w, "install", json!({"id": "demo", "version": "1.0.0"})).unwrap();
     if cfg!(unix) {
         let l = call(w, "launch", json!({"id": "demo"})).unwrap();
@@ -255,7 +255,8 @@ fn cancel_before_install_is_reset_and_busy_lock_is_reported() {
     let lock = openhub_core::acquire_lock(&fx.root, "another window").unwrap();
     let e = call(w, "uninstall", json!({"id": "demo"})).unwrap_err();
     assert!(
-        e.as_str().unwrap().contains("busy") && e.as_str().unwrap().contains("another window"),
+        e["message"].as_str().unwrap().contains("busy")
+            && e["message"].as_str().unwrap().contains("another window"),
         "{e}"
     );
     drop(lock);
@@ -331,7 +332,10 @@ fn switch_to_tuf_keeps_installs_and_reports_trust_state() {
     )
     .unwrap_err();
     assert!(
-        e.as_str().unwrap().contains("root metadata cannot be read"),
+        e["message"]
+            .as_str()
+            .unwrap()
+            .contains("root metadata cannot be read"),
         "{e}"
     );
     let st = call(w, "get_status", json!({})).unwrap();
@@ -359,7 +363,10 @@ fn switch_to_tuf_keeps_installs_and_reports_trust_state() {
     std::fs::write(repo.metadata_dir().join("timestamp.json"), b"{}").unwrap();
     let e = call(w, "refresh", json!({})).unwrap_err();
     assert!(
-        e.as_str().unwrap().contains("update metadata refused"),
+        e["message"]
+            .as_str()
+            .unwrap()
+            .contains("update metadata refused"),
         "{e}"
     );
     let st = call(w, "get_status", json!({})).unwrap();
@@ -383,7 +390,10 @@ fn setup_with_a_tuf_root_file() {
         json!({"args": {"source": repo.source(), "root": "{}", "channel": "stable"}}),
     )
     .unwrap_err();
-    assert!(e.as_str().unwrap().contains("root metadata"), "{e}");
+    assert!(
+        e["message"].as_str().unwrap().contains("root metadata"),
+        "{e}"
+    );
     let st = call(
         w,
         "setup_hub",
@@ -395,4 +405,60 @@ fn setup_with_a_tuf_root_file() {
     let st = call(w, "refresh", json!({})).unwrap();
     assert_eq!(st["overview"]["tuf"]["snapshot"]["version"], 1);
     assert_eq!(st["overview"]["apps"][0]["latest"]["version"], "2.0.0");
+}
+
+#[test]
+fn queue_stages_file_check_sources_and_error_codes_over_ipc() {
+    let fx = fixture();
+    let w = &fx.win;
+    call(
+        w,
+        "setup_hub",
+        json!({"args": {"source": fx.source, "keys": [fx.public], "channel": "stable"}}),
+    )
+    .unwrap();
+    call(w, "refresh", json!({})).unwrap();
+    let r = call(w, "queue_restore", json!({})).unwrap();
+    assert_eq!(r["kept"], 0);
+    let q = call(w, "queue_add", json!({"id": "demo", "version": "1.0.0"})).unwrap();
+    assert_eq!(q["items"][0]["state"], "queued");
+    let e = call(w, "queue_add", json!({"id": "demo", "version": null})).unwrap_err();
+    assert_eq!(e["code"], "OH-REFUSED");
+    let ran = call(w, "queue_run", json!({})).unwrap();
+    assert_eq!(ran["item"]["state"], "done", "{ran}");
+    let ev = fx.events.lock().unwrap().clone();
+    let stages: Vec<&str> = ev.iter().filter_map(|e| e["stage"].as_str()).collect();
+    let mut order = stages.clone();
+    order.dedup();
+    assert_eq!(order, ["download", "verify", "extract", "commit"], "{ev:?}");
+    assert!(ev.iter().all(|e| e["item"] == ran["item"]["item"]));
+    let none = call(w, "queue_run", json!({})).unwrap();
+    assert!(none["item"].is_null());
+
+    let c = call(w, "verify_files", json!({"id": "demo"})).unwrap();
+    assert_eq!(c["state"], "intact");
+    std::fs::write(fx.root.join("apps/demo/1.0.0/run.sh"), b"#!/bin/sh\n").unwrap();
+    let st = call(w, "get_status", json!({})).unwrap();
+    assert_eq!(st["overview"]["apps"][0]["files"]["state"], "changed");
+    assert_eq!(st["overview"]["apps"][0]["update"], true);
+    assert_eq!(st["overview"]["freshness"]["state"], "current");
+
+    let p = call(w, "test_source", json!({"url": fx.source})).unwrap();
+    assert_eq!(p["ok"], true);
+    let e = call(
+        w,
+        "configure",
+        json!({"settings": {"sources": [{"name": "A", "url": "ftp://x/c.json", "enabled": true}]}}),
+    )
+    .unwrap_err();
+    assert_eq!(e["code"], "OH-INVALID");
+    assert!(
+        e["message"].as_str().unwrap().contains("source \"A\""),
+        "{e}"
+    );
+    let e = call(w, "open_folder", json!({"path": fx.root.to_string_lossy()})).unwrap_err();
+    assert!(
+        matches!(e["code"].as_str(), Some("OH-REFUSED" | "OH-NOT-FOUND")),
+        "{e}"
+    );
 }

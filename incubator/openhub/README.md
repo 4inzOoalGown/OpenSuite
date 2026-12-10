@@ -12,7 +12,7 @@ Status: **Functional prototype, incubating** in `OpenSuite/incubator/openhub`. I
 | `crates/openhub-cli` | `openhub` command-line tool, also used for publishing (keygen, sign, hash) |
 | `app/` | Desktop application (Tauri 2, React, OpenUI) |
 | `app/src-tauri` | Rust shell for the desktop application |
-| `app/e2e` | Browser end-to-end test against the real CLI |
+| `app/e2e` | Browser end-to-end test against the real CLI and native window test through `tauri-driver` |
 
 ## Quick start (command line)
 
@@ -62,7 +62,45 @@ OPENHUB_DEV_TOOLS=1 ./target/debug/openhub dev tuf-init /tmp/tuf-test --root-key
 OPENHUB_DEV_TOOLS=1 ./target/debug/openhub dev tuf-publish /tmp/tuf-test --catalog catalog-v2.json --target app-1.0.0.zip
 ```
 
+Sources, queue and checks:
+
+```bash
+./target/debug/openhub --root ./hub sources add https://mirror.example.org/repository --name mirror
+```
+
+```bash
+./target/debug/openhub --root ./hub sources test mirror
+```
+
+```bash
+./target/debug/openhub --root ./hub queue add opensearch && ./target/debug/openhub --root ./hub queue run
+```
+
+```bash
+./target/debug/openhub --root ./hub verify-files opensearch
+```
+
+```bash
+./target/debug/openhub --root ./hub trust publisher opensearch <key-id>
+```
+
+`sources` lists, adds, removes, enables, disables and tests mirrors of the one trusted catalogue or repository; a test downloads and verifies without changing anything. `queue` keeps downloads in `queue.json`; items run one after another and can be cancelled and retried, and a queue left by a closed program is restored only while the verified metadata is unchanged. `verify-files` compares the installed files with the file list (size and SHA-256) recorded at install time. `trust publisher` allows only the given metadata signing keys for one application (or `*`).
+
 Network settings: `openhub --root ./hub config --proxy http://proxy:3128` (or `system`, `off`), `--roots system` to use the operating system's certificate store, `--ca-file mirror-ca.pem` to trust only a private CA, `--start-menu true` on Windows.
+
+### Controlled test catalogue
+
+For tests and demonstrations only. It contains five generated test packages and nothing else: `sample-notes` (1.0.0, 1.1.0, 2.0.0-beta.1), `sample-tools` (0.1.0, 0.2.0), `sample-viewer` (0.5.0), `sample-installer` (placeholder bytes declared as MSI, download and verify only) and `sample-tampered` (the served file differs from the signed hash and must be refused). Every key is generated on the spot and printed as a test key; no production key is used or created.
+
+```bash
+OPENHUB_DEV_TOOLS=1 ./target/debug/openhub dev test-catalogue /tmp/openhub-sample
+```
+
+```bash
+OPENHUB_DEV_TOOLS=1 ./target/debug/openhub dev serve /tmp/openhub-sample --state /tmp/openhub-sample-tls
+```
+
+`serve` listens on 127.0.0.1 only, with a CA generated per run; it prints the address. Trust that CA in a test data folder only: `openhub --root ./test-hub init --source <address>/valid/repo --root-file /tmp/openhub-sample/valid/repo/metadata/1.root.json`, then `openhub --root ./test-hub config --ca-file /tmp/openhub-sample-tls/ca.pem` (add `--proxy off` if a proxy is set in the environment) and `openhub --root ./test-hub refresh`. `dev test-catalogue-update <dir> --app sample-notes --version 1.2.0` publishes a newer test version, `dev test-catalogue-expire <dir> --seconds 10` re-signs the timestamp so the metadata expires soon. `sample.json` in the folder lists the paths and packages.
 
 `openhub --help` lists all commands. Destructive commands (`install`, `update`, `rollback`, `uninstall`) ask for confirmation and refuse to run non-interactively without `--yes`.
 
@@ -74,7 +112,9 @@ cd app && npm ci && npm run tauri dev
 
 The application stores its data in `OPENHUB_HOME` if set, in `OpenHub-Data/` next to the executable if a file named `portable` is placed beside it, and otherwise in the per-user application data folder.
 
-On first start it asks for the catalogue address and the publisher's public key, or for a TUF repository and its `root.json`. No key is built in: see [SECURITY.md](SECURITY.md). Settings shows the trust state per source: format, TUF role versions, expiry dates and thresholds, root SHA-256, last attempt, last successful verification and the last error.
+On first start it asks for the catalogue address and the publisher's public key, or for a TUF repository and its `root.json`. No key is built in: see [SECURITY.md](SECURITY.md). The interface separates three questions for each application: package verification (the downloaded file matches the size and SHA-256 in verified metadata), catalogue trust (the metadata is signed by trusted keys, current and not rolled back) and executable publisher trust (Authenticode on Windows, never inferred from the other two). Downloaded installers (MSI, NSIS) are verified and stored; OpenHub only opens their folder and never starts them. Other features: installed applications are listed even when they are no longer in the catalogue; update availability and release information (version, date, size, SHA-256, signers, notes) in the details pane; a download queue page with stages download, verify, extract and commit; a banner and status bar label for offline use with the age of the last verified metadata and its expiry (expired metadata blocks installing); a check of installed files; and errors with a stable code (`OH-…`), a translated explanation and a copyable report with secrets removed. On Windows, other programs with the same name in the uninstall registry are shown read-only.
+
+Settings shows the trust state per source: format, TUF role versions, expiry dates and thresholds, root SHA-256, last attempt, last successful verification and the last error.
 
 ## Documents
 

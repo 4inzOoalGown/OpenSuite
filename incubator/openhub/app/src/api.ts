@@ -30,17 +30,137 @@ export interface TufState {
   test_repository: boolean;
 }
 
+export interface ErrorInfo {
+  code: string;
+  message: string;
+  retryable: boolean;
+}
+
 export interface SourceStatus {
   attempted: string;
   verified: string | null;
   error: string | null;
+  code?: string | null;
   sequence: number | null;
   metadata: Versions | null;
 }
 
 export interface SourceView {
   source: string;
+  name: string;
+  enabled: boolean;
   status: SourceStatus | null;
+}
+
+export interface SourceConfig {
+  name: string;
+  url: string;
+  enabled: boolean;
+}
+
+export type FreshState = 'current' | 'offline' | 'refresh_failed' | 'expired' | 'missing' | 'invalid';
+
+export interface RefreshRecord {
+  at: string;
+  ok: boolean;
+  error: ErrorInfo | null;
+}
+
+export interface Freshness {
+  state: FreshState;
+  verified_at: string | null;
+  age_seconds: number | null;
+  expires: string | null;
+  last_refresh: RefreshRecord | null;
+  error: ErrorInfo | null;
+  can_install: boolean;
+}
+
+export type FilesState = 'intact' | 'changed' | 'unrecorded' | 'tampered' | 'missing';
+
+export interface FileCheck {
+  id: string;
+  version: string;
+  state: FilesState;
+  full: boolean;
+  files: number;
+  missing: string[];
+  modified: string[];
+  added: string[];
+  detail: string;
+  at: string;
+}
+
+export type PublisherKeys =
+  | { state: 'unrestricted' }
+  | { state: 'allowed'; keys: string[]; rule: string }
+  | { state: 'refused'; signers: string[]; allowed: string[]; rule: string };
+
+export interface ExternalApp {
+  id: string;
+  display_name: string;
+  version: string | null;
+  publisher: string | null;
+  location: string | null;
+  scope: string;
+}
+
+export interface External {
+  supported: boolean;
+  reason: string | null;
+  apps: ExternalApp[];
+}
+
+export type Stage = 'download' | 'verify' | 'extract' | 'commit';
+export type ItemState = 'queued' | 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted';
+
+export interface QueueItem {
+  item: number;
+  app: string;
+  name: string;
+  version: string;
+  size: number;
+  kind: 'zip' | 'msi' | 'nsis';
+  state: ItemState;
+  stage: Stage | null;
+  done: number;
+  total: number;
+  error: ErrorInfo | null;
+  result: string | null;
+  added: string;
+  finished: string | null;
+  metadata: string;
+  cancel: boolean;
+  pid: number | null;
+}
+
+export interface Queue {
+  items: QueueItem[];
+  next: number;
+  paused: boolean;
+}
+
+export interface Restored {
+  queue: Queue;
+  kept: number;
+  dropped: number;
+  interrupted: number;
+  reason: string | null;
+}
+
+export interface Ran {
+  item: QueueItem | null;
+  queue: Queue;
+}
+
+export interface Probe {
+  url: string;
+  ok: boolean;
+  format: Format;
+  detail: string;
+  apps: number;
+  millis: number;
+  error: ErrorInfo | null;
 }
 
 export interface ReleaseView {
@@ -67,9 +187,13 @@ export interface InstalledArtifact {
   metadata?: Versions | null;
   authenticode?: Signature | null;
   publisher?: Publisher | null;
+  publisher_keys?: string[];
+  manifest_sha256?: string | null;
+  files?: number | null;
 }
 
 export interface Installed {
+  name?: string | null;
   version: string;
   channel: Channel;
   installed_at: string;
@@ -91,6 +215,9 @@ export interface AppView {
   can_rollback: boolean;
   can_launch: boolean;
   releases: ReleaseView[];
+  in_catalog: boolean;
+  files: FileCheck | null;
+  publisher_keys: PublisherKeys;
 }
 
 export interface Overview {
@@ -116,6 +243,11 @@ export interface Overview {
   start_menu_supported: boolean;
   apps: AppView[];
   orphans: string[];
+  source_configs: SourceConfig[];
+  freshness: Freshness;
+  publisher_keys: Record<string, string[]>;
+  known_keys: string[];
+  external: External;
 }
 
 export type Status = { state: 'setup'; root: string } | { state: 'ready'; root: string; overview: Overview };
@@ -132,6 +264,8 @@ export interface HistoryEntry {
 
 export interface Progress {
   id: string;
+  item?: number | null;
+  stage: Stage;
   done: number;
   total: number;
 }
@@ -181,19 +315,40 @@ export interface Settings {
   roots?: 'mozilla' | 'system';
   ca_file?: string | null;
   start_menu?: boolean;
+  sources?: SourceConfig[];
+  publisher_keys?: Record<string, string[]>;
 }
 
 const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
+export class HubError extends Error {
+  code: string | null;
+  retryable: boolean;
+  constructor(message: string, code: string | null = null, retryable = false) {
+    super(message);
+    this.code = code;
+    this.retryable = retryable;
+  }
+}
+
+export function toHubError(e: unknown): HubError {
+  if (e instanceof HubError) return e;
+  if (e && typeof e === 'object' && 'message' in e) {
+    const o = e as { message: unknown; code?: unknown; retryable?: unknown };
+    return new HubError(String(o.message), typeof o.code === 'string' ? o.code : null, o.retryable === true);
+  }
+  return new HubError(String(e));
+}
+
 async function call<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
   if (isTauri()) {
     const { invoke } = await import('@tauri-apps/api/core');
-    return invoke<T>(cmd, args);
+    try { return await invoke<T>(cmd, args); } catch (e) { throw toHubError(e); }
   }
   const r = await fetch(`/__bridge/${cmd}`, { method: 'POST', body: JSON.stringify(args) });
-  if (!r.ok) throw new Error(`OpenHub service not reachable (${r.status})`);
+  if (!r.ok) throw new HubError(`OpenHub service not reachable (${r.status})`, 'OH-IO', true);
   const j = await r.json();
-  if ('err' in j) throw new Error(j.err);
+  if ('err' in j) throw new HubError(j.err, j.code ?? null, j.retryable === true);
   return j.ok as T;
 }
 
@@ -209,10 +364,34 @@ export const api = {
   history: () => call<HistoryEntry[]>('history'),
   configure: (settings: Settings) => call<Status>('configure', { settings }),
   useTuf: (args: UseTufArgs) => call<Status>('use_tuf', { args }),
+  testSource: (url: string) => call<Probe>('test_source', { url }),
+  verifyFiles: (id: string) => call<FileCheck>('verify_files', { id }),
+  openFolder: (path: string) => call<string>('open_folder', { path }),
+  queueList: () => call<Queue>('queue_list'),
+  queueAdd: (id: string, version?: string) => call<Queue>('queue_add', { id, version: version ?? null }),
+  queueCancel: (item: number) => call<Queue>('queue_cancel', { item }),
+  queueRetry: (item: number) => call<Queue>('queue_retry', { item }),
+  queueClear: () => call<Queue>('queue_clear'),
+  queuePause: (paused: boolean) => call<Queue>('queue_pause', { paused }),
+  queueRestore: () => call<Restored>('queue_restore'),
+  queueRun: () => call<Ran>('queue_run'),
 };
 
 export async function onProgress(fn: (p: Progress) => void): Promise<() => void> {
   if (!isTauri()) return () => {};
   const { listen } = await import('@tauri-apps/api/event');
   return listen<Progress>('progress', (e) => fn(e.payload));
+}
+
+export function pollProgress(fn: (p: Progress) => void): () => void {
+  if (isTauri()) return () => {};
+  let last = '';
+  const timer = setInterval(async () => {
+    try {
+      const j = await (await fetch('/__bridge/progress', { method: 'POST', body: '{}' })).json();
+      const key = JSON.stringify(j.ok ?? null);
+      if (j.ok && key !== last) { last = key; fn(j.ok as Progress); }
+    } catch { last = ''; }
+  }, 300);
+  return () => clearInterval(timer);
 }

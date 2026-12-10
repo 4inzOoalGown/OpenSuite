@@ -32,11 +32,132 @@ pub enum Format {
     Tuf,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(from = "SourceEntry")]
+pub struct SourceConfig {
+    pub name: String,
+    pub url: String,
+    pub enabled: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum SourceEntry {
+    Url(String),
+    Full {
+        #[serde(default)]
+        name: String,
+        url: String,
+        #[serde(default = "yes")]
+        enabled: bool,
+    },
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl From<SourceEntry> for SourceConfig {
+    fn from(e: SourceEntry) -> Self {
+        match e {
+            SourceEntry::Url(url) => SourceConfig::new("", &url),
+            SourceEntry::Full { name, url, enabled } => SourceConfig {
+                enabled,
+                ..SourceConfig::new(&name, &url)
+            },
+        }
+    }
+}
+
+impl SourceConfig {
+    pub fn new(name: &str, url: &str) -> SourceConfig {
+        let url = url.trim().to_string();
+        let name = match name.trim() {
+            "" => default_name(&url),
+            n => n.to_string(),
+        };
+        SourceConfig {
+            name,
+            url,
+            enabled: true,
+        }
+    }
+}
+
+pub fn default_name(url: &str) -> String {
+    let n = match url.split_once("://") {
+        Some((_, rest)) => rest.split(['/', '?', '#']).next().unwrap_or(rest),
+        None => url
+            .trim_end_matches(['/', '\\'])
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(url),
+    };
+    let n: String = n.chars().filter(|c| !c.is_control()).take(64).collect();
+    if n.is_empty() {
+        "source".into()
+    } else {
+        n
+    }
+}
+
+pub fn validate_sources(sources: &[SourceConfig]) -> Result<()> {
+    if sources.is_empty() {
+        return Err(Error::Invalid(
+            "at least one catalogue source is required".into(),
+        ));
+    }
+    let mut names = std::collections::BTreeSet::new();
+    let mut urls = std::collections::BTreeSet::new();
+    for (i, s) in sources.iter().enumerate() {
+        let label = if s.name.trim().is_empty() {
+            format!("source {}", i + 1)
+        } else {
+            format!("source \"{}\"", s.name)
+        };
+        if s.name.trim().is_empty() {
+            return Err(Error::Invalid(format!("{label}: the name is empty")));
+        }
+        if s.name.chars().count() > 64 || s.name.chars().any(char::is_control) {
+            return Err(Error::Invalid(format!(
+                "{label}: the name must be at most 64 characters without control characters"
+            )));
+        }
+        if s.url.trim().is_empty() {
+            return Err(Error::Invalid(format!("{label}: the address is empty")));
+        }
+        Source::parse(&s.url).map_err(|e| Error::Invalid(format!("{label}: {}", inner(&e))))?;
+        if !names.insert(s.name.to_lowercase()) {
+            return Err(Error::Invalid(format!(
+                "two sources are named \"{}\"",
+                s.name
+            )));
+        }
+        if !urls.insert(s.url.as_str()) {
+            return Err(Error::Invalid(format!(
+                "{label}: the address {} is already used by another source",
+                s.url
+            )));
+        }
+    }
+    if !sources.iter().any(|s| s.enabled) {
+        return Err(Error::Invalid("at least one source must be enabled".into()));
+    }
+    Ok(())
+}
+
+fn inner(e: &Error) -> String {
+    match e {
+        Error::Refused(m) | Error::Invalid(m) => m.clone(),
+        o => o.to_string(),
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
     #[serde(default)]
     pub format: Format,
-    pub sources: Vec<String>,
+    pub sources: Vec<SourceConfig>,
     #[serde(default)]
     pub trusted_keys: Vec<TrustedKey>,
     #[serde(default = "one")]
@@ -53,6 +174,23 @@ pub struct Config {
     pub start_menu: bool,
     #[serde(default)]
     pub shortcut_dir: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub publisher_keys: BTreeMap<String, Vec<String>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "state", rename_all = "lowercase")]
+pub enum PublisherKeys {
+    Unrestricted,
+    Allowed {
+        keys: Vec<String>,
+        rule: String,
+    },
+    Refused {
+        signers: Vec<String>,
+        allowed: Vec<String>,
+        rule: String,
+    },
 }
 
 impl Config {
@@ -62,9 +200,9 @@ impl Config {
         threshold: usize,
         channel: Channel,
     ) -> Config {
-        Config {
+        let mut c = Config {
             format: Format::Signed,
-            sources,
+            sources: sources.iter().map(|s| SourceConfig::new("", s)).collect(),
             trusted_keys,
             threshold,
             channel,
@@ -73,17 +211,91 @@ impl Config {
             network: Network::default(),
             start_menu: false,
             shortcut_dir: None,
+            publisher_keys: BTreeMap::new(),
+        };
+        c.normalize();
+        c
+    }
+
+    pub fn urls(&self) -> Vec<String> {
+        self.sources.iter().map(|s| s.url.clone()).collect()
+    }
+
+    pub fn enabled_urls(&self) -> Vec<String> {
+        self.sources
+            .iter()
+            .filter(|s| s.enabled)
+            .map(|s| s.url.clone())
+            .collect()
+    }
+
+    pub fn normalize(&mut self) {
+        let mut seen = std::collections::BTreeSet::new();
+        for s in &mut self.sources {
+            let base = s.name.clone();
+            let mut n = 2;
+            while !seen.insert(s.name.to_lowercase()) {
+                s.name = format!("{base} ({n})");
+                n += 1;
+            }
+        }
+    }
+
+    pub fn publisher_rule(&self, app: &str) -> Option<(&str, &Vec<String>)> {
+        self.publisher_keys
+            .get_key_value(app)
+            .or_else(|| self.publisher_keys.get_key_value("*"))
+            .map(|(k, v)| (k.as_str(), v))
+    }
+
+    pub fn publisher_check(&self, app: &str, signers: &[String]) -> PublisherKeys {
+        let Some((rule, allowed)) = self.publisher_rule(app) else {
+            return PublisherKeys::Unrestricted;
+        };
+        let keys: Vec<String> = signers
+            .iter()
+            .filter(|s| allowed.iter().any(|a| a == *s))
+            .cloned()
+            .collect();
+        if keys.is_empty() {
+            PublisherKeys::Refused {
+                signers: signers.to_vec(),
+                allowed: allowed.clone(),
+                rule: rule.into(),
+            }
+        } else {
+            PublisherKeys::Allowed {
+                keys,
+                rule: rule.into(),
+            }
         }
     }
 
     pub fn validate(&self) -> Result<()> {
-        if self.sources.is_empty() {
-            return Err(Error::Invalid(
-                "at least one catalogue source is required".into(),
-            ));
-        }
-        for s in &self.sources {
-            Source::parse(s)?;
+        validate_sources(&self.sources)?;
+        for (app, keys) in &self.publisher_keys {
+            if app != "*" && !crate::catalog::valid_id(app) {
+                return Err(Error::Invalid(format!(
+                    "publisher keys: {app:?} is not an application id or *"
+                )));
+            }
+            if keys.is_empty() {
+                return Err(Error::Invalid(format!(
+                    "publisher keys for {app}: list at least one key id or remove the rule"
+                )));
+            }
+            for k in keys {
+                if k.len() < 16
+                    || k.len() > 64
+                    || !k
+                        .bytes()
+                        .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+                {
+                    return Err(Error::Invalid(format!(
+                        "publisher keys for {app}: {k:?} is not a key id (16 to 64 lowercase hex digits)"
+                    )));
+                }
+            }
         }
         if self.trusted_keys.is_empty() && self.format == Format::Signed {
             return Err(Error::Invalid(
@@ -145,6 +357,8 @@ pub struct Installed {
     pub artifacts: BTreeMap<String, InstalledArtifact>,
     #[serde(default)]
     pub shortcut: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 impl Installed {
@@ -169,6 +383,61 @@ pub struct InstalledArtifact {
     pub authenticode: Option<crate::authenticode::Signature>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub publisher: Option<crate::authenticode::Publisher>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publisher_keys: Option<PublisherKeys>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manifest_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FileRecord {
+    pub path: String,
+    pub size: u64,
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Manifest {
+    pub app: String,
+    pub version: String,
+    pub files: Vec<FileRecord>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum FilesState {
+    Intact,
+    Changed,
+    Unrecorded,
+    Tampered,
+    Missing,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct FileCheck {
+    pub id: String,
+    pub version: String,
+    pub state: FilesState,
+    pub full: bool,
+    pub files: u64,
+    pub missing: Vec<String>,
+    pub modified: Vec<String>,
+    pub added: Vec<String>,
+    pub detail: String,
+    pub at: DateTime<Utc>,
+}
+
+const LIST_LIMIT: usize = 20;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Stage {
+    Download,
+    Verify,
+    Extract,
+    Commit,
 }
 
 pub struct Verified {
@@ -185,6 +454,8 @@ pub struct SourceStatus {
     pub verified: Option<DateTime<Utc>>,
     #[serde(default)]
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
     #[serde(default)]
     pub sequence: Option<u64>,
     #[serde(default)]
@@ -296,6 +567,16 @@ pub struct State {
     pub tuf: Option<TufState>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub sources: BTreeMap<String, SourceStatus>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_refresh: Option<RefreshRecord>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RefreshRecord {
+    pub at: DateTime<Utc>,
+    pub ok: bool,
+    #[serde(default)]
+    pub error: Option<crate::error::ErrorInfo>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -573,8 +854,19 @@ impl Hub {
 
     pub fn refresh(&mut self, now: DateTime<Utc>) -> Result<Catalog> {
         let _g = self.begin("refresh the catalogue")?;
+        let res = self.refresh_sources(now);
+        self.state.last_refresh = Some(RefreshRecord {
+            at: now,
+            ok: res.is_ok(),
+            error: res.as_ref().err().map(Error::info),
+        });
+        self.save_state()?;
+        res
+    }
+
+    fn refresh_sources(&mut self, now: DateTime<Utc>) -> Result<Catalog> {
         let (mut refused, mut last) = (None, None);
-        for s in self.config.sources.clone().iter() {
+        for s in self.config.enabled_urls().iter() {
             let res = match self.config.format {
                 Format::Signed => self.refresh_from(s, now),
                 Format::Tuf => self.refresh_tuf(s, now),
@@ -582,7 +874,11 @@ impl Hub {
             let status = SourceStatus {
                 attempted: now,
                 verified: res.is_ok().then_some(now),
-                error: res.as_ref().err().map(|e| e.to_string()),
+                error: res
+                    .as_ref()
+                    .err()
+                    .map(|e| crate::error::redact(&e.to_string())),
+                code: res.as_ref().err().map(|e| e.code().to_string()),
                 sequence: res.as_ref().ok().map(|c| c.sequence),
                 metadata: match (&res, &self.state.tuf) {
                     (Ok(_), Some(t)) if self.config.format == Format::Tuf => Some(t.versions()),
@@ -613,9 +909,8 @@ impl Hub {
                 Err(e) => last = Some(e),
             }
         }
-        self.state
-            .sources
-            .retain(|k, _| self.config.sources.contains(k));
+        let urls = self.config.urls();
+        self.state.sources.retain(|k, _| urls.contains(k));
         self.save_state()?;
         Err(refused
             .or(last)
@@ -641,7 +936,7 @@ impl Hub {
             Some(s) => s.to_string(),
             None if self.config.format == Format::Tuf => self
                 .config
-                .sources
+                .enabled_urls()
                 .first()
                 .cloned()
                 .ok_or_else(|| Error::Invalid("no repository configured".into()))?,
@@ -660,7 +955,8 @@ impl Hub {
                     SourceStatus {
                         attempted: now,
                         verified: None,
-                        error: Some(e.to_string()),
+                        error: Some(crate::error::redact(&e.to_string())),
+                        code: Some(e.code().to_string()),
                         sequence: None,
                         metadata: None,
                     },
@@ -719,12 +1015,20 @@ impl Hub {
         crate::tuf::Store::new(&self.root).adopt(&staged)?;
         let mut c = self.config.clone();
         c.format = Format::Tuf;
+        let entry = c
+            .sources
+            .iter()
+            .find(|s| s.url == source)
+            .cloned()
+            .map(|s| SourceConfig { enabled: true, ..s })
+            .unwrap_or_else(|| SourceConfig::new("", &source));
         if legacy {
-            c.sources = vec![source.clone()];
+            c.sources = vec![entry];
         } else {
-            c.sources.retain(|s| *s != source);
-            c.sources.insert(0, source.clone());
+            c.sources.retain(|s| s.url != source);
+            c.sources.insert(0, entry);
         }
+        c.normalize();
         c.validate()?;
         write_json_atomic(&self.root.join("config.json"), &c)?;
         self.config = c;
@@ -737,15 +1041,15 @@ impl Hub {
             explicit,
             versions: st.versions(),
         };
-        self.state
-            .sources
-            .retain(|k, _| self.config.sources.contains(k));
+        let urls = self.config.urls();
+        self.state.sources.retain(|k, _| urls.contains(k));
         self.state.sources.insert(
             source.clone(),
             SourceStatus {
                 attempted: now,
                 verified: Some(now),
                 error: None,
+                code: None,
                 sequence: Some(st.targets.version),
                 metadata: Some(st.versions()),
             },
@@ -888,6 +1192,20 @@ impl Hub {
         cancel: &AtomicBool,
         mut progress: impl FnMut(u64, u64),
     ) -> Result<Outcome> {
+        self.execute_staged(plan, v, cancel, |s, d, t| {
+            if s == Stage::Download {
+                progress(d, t)
+            }
+        })
+    }
+
+    pub fn execute_staged(
+        &mut self,
+        plan: &Plan,
+        v: &Verified,
+        cancel: &AtomicBool,
+        mut progress: impl FnMut(Stage, u64, u64),
+    ) -> Result<Outcome> {
         let id = plan.app.id.clone();
         let op = format!("install {id} {}", plan.release.version);
         let _g = self.begin(&op)?;
@@ -948,8 +1266,9 @@ impl Hub {
         a: &Artifact,
         part: &Path,
         cancel: &AtomicBool,
-        progress: &mut impl FnMut(u64, u64),
+        progress: &mut impl FnMut(Stage, u64, u64),
     ) -> Result<()> {
+        let mut progress = |d, t| progress(Stage::Download, d, t);
         let mut have = match fs::metadata(part) {
             Ok(m) if m.is_file() && m.len() <= a.size => m.len(),
             Ok(_) => {
@@ -1004,7 +1323,7 @@ impl Hub {
             a.size,
             &a.sha256,
             cancel,
-            &mut *progress,
+            &mut progress,
         )?;
         w.into_inner().map_err(|e| e.into_error())?.sync_all()?;
         Ok(())
@@ -1015,10 +1334,24 @@ impl Hub {
         plan: &Plan,
         v: &Verified,
         cancel: &AtomicBool,
-        progress: &mut impl FnMut(u64, u64),
+        progress: &mut impl FnMut(Stage, u64, u64),
     ) -> Result<Outcome> {
         let id = &plan.app.id;
         let ver = plan.release.version.to_string();
+        let keys = self.config.publisher_check(id, &v.key_ids);
+        if let PublisherKeys::Refused {
+            signers,
+            allowed,
+            rule,
+        } = &keys
+        {
+            return Err(Error::Publisher(format!(
+                "{id} {ver}: the update metadata is signed by {}; none of them is allowed for {} (allowed: {}); nothing was downloaded",
+                if signers.is_empty() { "no known key".to_string() } else { signers.join(", ") },
+                if rule == "*" { "any application".to_string() } else { rule.clone() },
+                allowed.join(", ")
+            )));
+        }
         let staging = self.root.join("staging");
         fs::create_dir_all(&staging)?;
         let part = staging.join(format!(
@@ -1049,6 +1382,7 @@ impl Hub {
             }
         }
         fault("after-download");
+        progress(Stage::Verify, 0, 1);
         if plan.artifact.kind != ArtifactKind::Zip {
             let dir = self.root.join("downloads");
             fs::create_dir_all(&dir)?;
@@ -1069,6 +1403,7 @@ impl Hub {
                 )));
             }
             self.prune_installers(id, &path)?;
+            progress(Stage::Verify, 1, 1);
             return Ok(Outcome::InstallerReady {
                 path,
                 signature,
@@ -1081,11 +1416,17 @@ impl Hub {
         if tmp.exists() {
             fs::remove_dir_all(&tmp)?;
         }
-        if let Err(e) = extract_zip(&part, &tmp, cancel) {
-            let _ = fs::remove_dir_all(&tmp);
-            let _ = fs::remove_file(&part);
-            return Err(e);
-        }
+        progress(Stage::Verify, 1, 1);
+        let files = match extract_zip_with(&part, &tmp, cancel, &mut |d, t| {
+            progress(Stage::Extract, d, t)
+        }) {
+            Ok(f) => f,
+            Err(e) => {
+                let _ = fs::remove_dir_all(&tmp);
+                let _ = fs::remove_file(&part);
+                return Err(e);
+            }
+        };
         fs::remove_file(&part)?;
         if let Some(entry) = &plan.artifact.entry {
             if !tmp.join(entry).is_file() {
@@ -1118,6 +1459,13 @@ impl Hub {
             )));
         }
         fault("after-extract");
+        progress(Stage::Commit, 0, 1);
+        let manifest = Manifest {
+            app: id.clone(),
+            version: ver.clone(),
+            files,
+        };
+        let manifest_sha256 = self.write_manifest(&manifest)?;
         let target = app_dir.join(&ver);
         let backup = app_dir.join(format!(".{ver}.bak"));
         if target.exists() {
@@ -1155,6 +1503,9 @@ impl Hub {
                 metadata: v.metadata,
                 authenticode: signature.clone(),
                 publisher: Some(publisher.clone()),
+                publisher_keys: Some(keys.clone()),
+                manifest_sha256: Some(manifest_sha256),
+                files: Some(manifest.files.len() as u64),
             },
         );
         artifacts.retain(|k, _| *k == ver || previous.iter().any(|p| p.to_string() == *k));
@@ -1168,6 +1519,7 @@ impl Hub {
                 previous,
                 artifacts,
                 shortcut: old_shortcut,
+                name: Some(plan.app.name.clone()),
             },
         );
         self.save_state()?;
@@ -1177,11 +1529,13 @@ impl Hub {
         }
         for gone in dropped {
             let _ = fs::remove_dir_all(app_dir.join(gone.to_string()));
+            let _ = fs::remove_file(self.manifest_path(id, &gone.to_string()));
         }
         let mut notes = vec![];
         if let Err(e) = self.update_shortcut(id, &plan.app.name) {
             notes.push(format!("Start menu entry not updated: {e}"));
         }
+        progress(Stage::Commit, 1, 1);
         Ok(Outcome::Installed {
             path: target,
             notes,
@@ -1268,6 +1622,179 @@ impl Hub {
             .collect()
     }
 
+    pub fn manifest_path(&self, id: &str, version: &str) -> PathBuf {
+        self.root
+            .join("integrity")
+            .join(id)
+            .join(format!("{version}.json"))
+    }
+
+    fn write_manifest(&self, m: &Manifest) -> Result<String> {
+        let p = self.manifest_path(&m.app, &m.version);
+        if let Some(dir) = p.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        let bytes = serde_json::to_vec_pretty(m)?;
+        let tmp = p.with_extension("json.tmp");
+        {
+            let mut f = fs::File::create(&tmp)?;
+            f.write_all(&bytes)?;
+            f.sync_all()?;
+        }
+        fs::rename(tmp, &p)?;
+        Ok(crate::digest::sha256_hex(&bytes))
+    }
+
+    pub fn check_files(&self, id: &str, full: bool, now: DateTime<Utc>) -> Result<FileCheck> {
+        let inst = self
+            .state
+            .installed
+            .get(id)
+            .ok_or_else(|| Error::NotFound(format!("{id} is not installed")))?;
+        let version = inst.version.to_string();
+        let mut out = FileCheck {
+            id: id.into(),
+            version: version.clone(),
+            state: FilesState::Intact,
+            full,
+            files: 0,
+            missing: vec![],
+            modified: vec![],
+            added: vec![],
+            detail: String::new(),
+            at: now,
+        };
+        let dir = self.root.join("apps").join(id).join(&version);
+        let rec = inst.current_artifact();
+        let Some(expected) = rec.and_then(|r| r.manifest_sha256.clone()) else {
+            out.state = FilesState::Unrecorded;
+            out.detail =
+                "no file list was recorded for this version (installed by an older OpenHub)".into();
+            return Ok(out);
+        };
+        if !dir.is_dir() {
+            out.state = FilesState::Missing;
+            out.detail = format!("the install folder {} is missing", dir.display());
+            return Ok(out);
+        }
+        let bytes = match fs::read(self.manifest_path(id, &version)) {
+            Ok(b) => b,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                out.state = FilesState::Tampered;
+                out.detail = "the recorded file list is missing".into();
+                return Ok(out);
+            }
+            Err(e) => return Err(e.into()),
+        };
+        if crate::digest::sha256_hex(&bytes) != expected {
+            out.state = FilesState::Tampered;
+            out.detail =
+                "the recorded file list does not match its SHA-256 in the integrity record".into();
+            return Ok(out);
+        }
+        let m: Manifest = serde_json::from_slice(&bytes)?;
+        out.files = m.files.len() as u64;
+        let mut listed = std::collections::BTreeSet::new();
+        let (mut missing, mut modified) = (0usize, 0usize);
+        for f in &m.files {
+            listed.insert(f.path.clone());
+            if !crate::catalog::safe_relative_path(&f.path) {
+                out.state = FilesState::Tampered;
+                out.detail = format!("the recorded file list contains the unsafe path {}", f.path);
+                return Ok(out);
+            }
+            let p = dir.join(&f.path);
+            let meta = match fs::symlink_metadata(&p) {
+                Ok(m) if m.is_file() => m,
+                _ => {
+                    missing += 1;
+                    if out.missing.len() < LIST_LIMIT {
+                        out.missing.push(f.path.clone());
+                    }
+                    continue;
+                }
+            };
+            let changed = meta.len() != f.size
+                || (full && {
+                    let (h, _) = crate::digest::hash_prefix(fs::File::open(&p)?)?;
+                    hex::encode(sha2::Digest::finalize(h)) != f.sha256
+                });
+            if changed {
+                modified += 1;
+                if out.modified.len() < LIST_LIMIT {
+                    out.modified.push(f.path.clone());
+                }
+            }
+        }
+        let mut added = 0usize;
+        let mut stack = vec![dir.clone()];
+        while let Some(d) = stack.pop() {
+            for e in fs::read_dir(&d)?.flatten() {
+                let ft = e.file_type()?;
+                if ft.is_dir() {
+                    stack.push(e.path());
+                    continue;
+                }
+                let rel = e
+                    .path()
+                    .strip_prefix(&dir)
+                    .map(rel_path)
+                    .unwrap_or_default();
+                if !listed.contains(&rel) {
+                    added += 1;
+                    if out.added.len() < LIST_LIMIT {
+                        out.added.push(rel);
+                    }
+                }
+            }
+        }
+        out.missing.sort();
+        out.added.sort();
+        if missing + modified + added > 0 {
+            out.state = FilesState::Changed;
+            out.detail = format!(
+                "{missing} missing, {modified} changed, {added} added of {} recorded files",
+                m.files.len()
+            );
+        } else {
+            out.detail = format!(
+                "{} files match the record ({})",
+                m.files.len(),
+                if full {
+                    "size and SHA-256"
+                } else {
+                    "size only"
+                }
+            );
+        }
+        Ok(out)
+    }
+
+    pub fn verify_files(&self, id: &str, now: DateTime<Utc>) -> Result<FileCheck> {
+        let c = self.check_files(id, true, now)?;
+        self.log(HistoryEntry {
+            at: now,
+            app: id.into(),
+            action: "verify".into(),
+            version: c.version.parse().ok(),
+            from: None,
+            ok: c.state == FilesState::Intact,
+            detail: c.detail.clone(),
+        })?;
+        Ok(c)
+    }
+
+    pub fn metadata_fingerprint(&self) -> String {
+        match (&self.config.format, &self.state.tuf) {
+            (Format::Tuf, Some(t)) => format!("tuf:{}:{}", t.targets.version, t.catalog_sha256),
+            _ => format!(
+                "signed:{}:{}",
+                self.state.seen_sequence,
+                self.state.seen_payload.as_deref().unwrap_or("")
+            ),
+        }
+    }
+
     pub fn rollback(&mut self, id: &str) -> Result<Version> {
         let _g = self.begin(&format!("roll back {id}"))?;
         let inst = self
@@ -1345,6 +1872,7 @@ impl Hub {
         if dir.exists() {
             fs::remove_dir_all(&dir)?;
         }
+        let _ = remove_any(&self.root.join("integrity").join(id));
         let note = self.remove_shortcut(&inst);
         self.end_pending()?;
         self.log(HistoryEntry {
@@ -1459,7 +1987,8 @@ impl Hub {
             .collect())
     }
 
-    fn log(&self, e: HistoryEntry) -> Result<()> {
+    fn log(&self, mut e: HistoryEntry) -> Result<()> {
+        e.detail = crate::error::redact(&e.detail);
         let mut f = fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -1544,6 +2073,8 @@ fn load(root: &Path) -> Result<(Config, State)> {
     if config.trusted_keys.is_empty() && config.format == Format::Signed {
         return Err(Error::Invalid("config.json lists no trusted keys".into()));
     }
+    let mut config = config;
+    config.normalize();
     let state = read_json(&root.join("state.json"))?.unwrap_or_default();
     Ok((config, state))
 }
@@ -1577,7 +2108,16 @@ fn write_json_atomic<T: Serialize>(p: &Path, v: &T) -> Result<()> {
     Ok(())
 }
 
-pub fn extract_zip(archive: &Path, dest: &Path, cancel: &AtomicBool) -> Result<()> {
+pub fn extract_zip(archive: &Path, dest: &Path, cancel: &AtomicBool) -> Result<Vec<FileRecord>> {
+    extract_zip_with(archive, dest, cancel, &mut |_, _| {})
+}
+
+pub fn extract_zip_with(
+    archive: &Path,
+    dest: &Path,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<Vec<FileRecord>> {
     let mut zip = zip::ZipArchive::new(fs::File::open(archive)?)?;
     if zip.len() > MAX_ENTRIES {
         return Err(Error::Refused(format!(
@@ -1587,10 +2127,14 @@ pub fn extract_zip(archive: &Path, dest: &Path, cancel: &AtomicBool) -> Result<(
     }
     fs::create_dir_all(dest)?;
     let mut total = 0u64;
+    let mut files: BTreeMap<String, FileRecord> = BTreeMap::new();
+    let count = zip.len() as u64;
+    progress(0, count);
     for i in 0..zip.len() {
         if cancel.load(Ordering::Relaxed) {
             return Err(Error::Cancelled);
         }
+        progress(i as u64, count);
         let mut f = zip.by_index(i)?;
         let rel = f.enclosed_name().ok_or_else(|| {
             Error::Refused(format!(
@@ -1598,7 +2142,7 @@ pub fn extract_zip(archive: &Path, dest: &Path, cancel: &AtomicBool) -> Result<(
                 f.name()
             ))
         })?;
-        let out = dest.join(rel);
+        let out = dest.join(&rel);
         if f.is_dir() {
             fs::create_dir_all(&out)?;
             continue;
@@ -1606,19 +2150,55 @@ pub fn extract_zip(archive: &Path, dest: &Path, cancel: &AtomicBool) -> Result<(
         if let Some(parent) = out.parent() {
             fs::create_dir_all(parent)?;
         }
-        let mut w = fs::File::create(&out)?;
+        let mut w = HashingWriter {
+            inner: fs::File::create(&out)?,
+            hasher: <sha2::Sha256 as sha2::Digest>::new(),
+        };
         let n = std::io::copy(&mut (&mut f).take(MAX_UNPACKED - total + 1), &mut w)?;
         total += n;
         if total > MAX_UNPACKED {
             return Err(Error::Refused("archive unpacks to more than 16 GiB".into()));
         }
+        let path = rel_path(&rel);
+        files.insert(
+            path.clone(),
+            FileRecord {
+                path,
+                size: n,
+                sha256: hex::encode(sha2::Digest::finalize(w.hasher)),
+            },
+        );
         #[cfg(unix)]
         if let Some(mode) = f.unix_mode() {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&out, fs::Permissions::from_mode(mode & 0o755))?;
         }
     }
-    Ok(())
+    progress(count, count);
+    Ok(files.into_values().collect())
+}
+
+struct HashingWriter {
+    inner: fs::File,
+    hasher: sha2::Sha256,
+}
+
+impl Write for HashingWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let n = self.inner.write(buf)?;
+        sha2::Digest::update(&mut self.hasher, &buf[..n]);
+        Ok(n)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+fn rel_path(p: &Path) -> String {
+    p.components()
+        .map(|c| c.as_os_str().to_string_lossy().to_string())
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 use std::io::Read as _;

@@ -2,18 +2,108 @@
 
 This document describes what OpenHub trusts, how update metadata is verified with The Update Framework (TUF), how existing installations move from the signed catalogue to TUF, and which test covers which attack. See SECURITY.md for the key ceremony and local data safety, and WINDOWS-CODE-SIGNING.md for Authenticode.
 
-## Four separate checks
+## Three separate trust questions
 
-OpenHub keeps four checks apart in its data model, in the CLI output, in the desktop UI (Integrity tab, install messages) and in this document. None of them replaces another.
+OpenHub keeps three questions apart in its data model, in the CLI output, in the desktop UI and in this document. None of them replaces another. The details pane shows each as its own labelled item ("Package verification", "Catalogue trust", "Executable publisher trust") with its current state, what it proves and what it does not prove.
 
-| Check | Question it answers | Where it is recorded | Enforced |
+| | Package verification | Catalogue trust | Executable publisher trust |
 |---|---|---|---|
-| Package checksum | Is the downloaded file exactly the one listed (size and SHA-256)? | `InstalledArtifact.size`, `sha256` | always; a mismatch deletes the file |
-| Update metadata | Did the publishers list this file in metadata that passed all signature, threshold, expiry and rollback checks? Signed catalogue (format 1) or TUF (format 2) | `InstalledArtifact.sequence`, `key_ids`, and for TUF `metadata` (root, timestamp, snapshot and targets versions) | always |
-| Executable signature (Authenticode) | Does the Windows `.exe`/`.msi` carry a valid Authenticode signature, and by whom? | `InstalledArtifact.authenticode` | shown; enforced only through the next row |
-| Trusted publisher | Is the Authenticode signer the publisher the verified metadata names for this artifact (`publisher` field)? | `InstalledArtifact.publisher` | when the artifact names a publisher: a missing, invalid or different signature deletes the file and refuses the install. On Linux and macOS it is reported as not checked |
+| Question | Is the downloaded file exactly the file the signed metadata lists? | Did keys I trust publish this version list, is it current, and was it not rolled back? | Does a certificate authority trusted by Windows vouch for the publisher that signed the `.exe` or installer, and is that the publisher the metadata names? |
+| Checked | size and SHA-256 while streaming the download, before anything is extracted or kept | signed catalogue (Ed25519, threshold, expiry, sequence) or TUF (root chain, thresholds, expiry, rollback, consistency of timestamp, snapshot and targets); optional allowed signing keys per application | Authenticode (WinVerifyTrust) of the downloaded file; when the artifact names a `publisher`, the signer must be exactly that name |
+| Proves | the bytes are the ones described by signed metadata | the versions and checksums come from the trusted keys and are fresh | the file carries a valid code signature of the named publisher |
+| Does not prove | who built the program, that it is free of bugs or malware | anything about the program itself, or about its publisher beyond the signing keys | that the file is the one in the catalogue (package verification does that), or that the program is safe |
+| Recorded in | `InstalledArtifact.size`, `sha256`, the file list `integrity/<id>/<version>.json` and its SHA-256 `manifest_sha256` | `InstalledArtifact.sequence`, `key_ids`, `metadata` (TUF versions), `publisher_keys` | `InstalledArtifact.authenticode`, `publisher` |
+| Enforced | always; a mismatch deletes the file (`OH-INTEGRITY`) | always; nothing is downloaded from refused or expired metadata (`OH-SIGNATURE`, `OH-EXPIRED`, `OH-ROLLBACK`, `OH-METADATA`, `OH-PUBLISHER`) | when the artifact names a publisher: a missing, invalid or different signature deletes the file and refuses the install. On Linux and macOS it is "not checked" |
 
-Records written by older versions have no `metadata`, `authenticode` or `publisher` fields; they stay valid and are shown as "not recorded".
+Records written by older versions have no `metadata`, `authenticode`, `publisher` or file list; they stay valid and are shown as "not recorded".
+
+Installers (MSI, NSIS) are downloaded and verified like every package but never started by OpenHub. The UI offers "Open folder" for them; the service only opens the folder `<data folder>/downloads` (`service::folder_to_open`, any other path is refused with `OH-REFUSED`), and never a file.
+
+## Sources, mirrors and the trust anchor
+
+`config.json` lists sources as objects (`{"name": "...", "url": "...", "enabled": true}`); a plain string from older versions is still read and gets a name (the host for `https://`, the last folder name for local paths). Rules (`hub::validate_sources`, the same rules in the UI before saving):
+
+- at least one source, and at least one enabled;
+- a name of 1 to 64 characters, unique (case-insensitive);
+- `https://` or a local path; any other scheme is refused;
+- an address may appear only once.
+
+Sources are tried in order; disabled sources are kept but never contacted. "Test" (`openhub sources test <name or address>`, Settings) downloads and verifies the metadata of one address in a temporary folder and reports the result, the time and the number of applications; it saves nothing, so a test cannot move the trusted state forward.
+
+All sources of one data folder are mirrors of one catalogue and are checked against the same trust anchor: `tuf/root.json` for TUF, `trusted_keys` and `threshold` for the signed catalogue. A source cannot bring its own root file. Independent repositories with their own roots (TUF TAP 4 map files) are not implemented; a second, independent catalogue needs a second data folder.
+
+## Allowed signing keys per application
+
+`config.json` can restrict which keys may sign the metadata for an application (`openhub trust publisher <app> <key id>...`, Settings "Allowed signing keys per application"):
+
+```json
+"publisher_keys": { "sample-viewer": ["<key id>"], "*": ["<key id>", "<key id>"] }
+```
+
+A rule for the application id wins over `"*"`. Without any rule every key trusted for the catalogue may sign every application. With a rule, the install, update and queue entry are refused with `OH-PUBLISHER` before anything is downloaded unless at least one of the listed keys is among the keys that signed the verified metadata: the TUF targets signers, or the catalogue keys whose signatures were accepted. Key IDs are 16 to 64 lowercase hex characters (`known_keys` in the overview lists the keys that signed the current metadata).
+
+OpenHub uses one targets role without delegations, so this rule restricts which of the catalogue's signers must be present; it does not give each application its own signing role. Delegated targets (TAP 3) per publisher would be the proper TUF way and are not implemented.
+
+## Offline use and expiry
+
+Each overview carries a freshness state (`view::Freshness`):
+
+| State | Meaning | Installs |
+|---|---|---|
+| `current` | the last refresh succeeded | allowed |
+| `offline` | the last refresh could not reach any source (`OH-NETWORK`, `OH-IO`, `OH-NOT-FOUND`); the last verified metadata is used | allowed while that metadata has not expired |
+| `refresh_failed` | the last refresh was refused (signature, rollback, metadata); the last verified metadata is used | allowed while that metadata has not expired |
+| `expired` | the last verified metadata has expired | blocked (`OH-EXPIRED`) |
+| `missing` | nothing verified yet | blocked |
+| `invalid` | the stored metadata cannot be used | blocked |
+
+The UI shows the state with the age of the last verification and the expiry date in a banner and in the status bar. When the metadata has expired, only installed applications stay listed; nothing can be installed or updated until a refresh succeeds. Reading the cached TUF metadata reports tough's expiry refusal as `OH-EXPIRED` with the expiry recorded at the last verification. A source that serves expired metadata during a refresh is reported as `OH-METADATA` (tough does not report the expiry date of the refused file); the message names the expired role.
+
+## Installed files
+
+Every zip install writes a file list (`integrity/<id>/<version>.json`: path, size and SHA-256 of each extracted file) before the state is saved, and stores the SHA-256 of that list in the installation record. Checks:
+
+- quick (each overview): every recorded file exists with its recorded size, no extra files;
+- full ("Check installed files", `openhub verify-files <id>`): also the SHA-256 of every file; written to the history as "verify".
+
+Results: `intact`, `changed` (files missing, changed or added; up to 20 of each are named), `tampered` (the file list is missing or does not match its recorded SHA-256), `missing` (install folder gone), `unrecorded` (installed by an older version). OpenHub reports; it does not repair automatically. Reinstalling the version restores the files.
+
+## Download queue and interrupted operations
+
+The queue (`queue.json`, guarded by `queue.lock`) runs one download at a time; each item goes through download, verify, extract and commit like a direct install, under the same exclusive data-folder lock. Rules:
+
+- an item is added only if the current metadata verifies, a package exists for this system, the allowed-key rule passes, and the same application and version is not already waiting;
+- cancel works for waiting and running items, also from another process (the runner reads a cancel flag in `queue.json` at least every 250 ms and at every stage change);
+- a failed item keeps its error code; retry puts it back;
+- "Pause" holds the queue; a running item finishes first.
+
+After a restart (`queue::restore`): a running item whose process is gone becomes `interrupted` (`OH-INTERRUPTED`); the next data-folder lock completes or rolls back the half-done install from `pending.json` (crash recovery, tested with fault injection). Waiting items are kept only if the verified metadata is unchanged (same TUF targets version and catalogue hash, or same catalogue sequence and payload) and has not expired; then the queue is paused and the user starts it. Otherwise they are cancelled with the reason, and the UI tells the user. The last 50 finished items are kept.
+
+## Error codes
+
+Every error from the service has a stable code, a message and a `retryable` flag (`ErrorInfo`). Tauri commands return it as an object; `openhub ipc` returns `{"err", "code", "retryable"}`; the CLI prints `error [CODE]: message`. Messages go through `error::redact`: user names and passwords in addresses and `token=`, `password=`, `passwd=`, `secret=` and `key=` parameters are replaced by `***` before they reach the UI, `state.json` or the history.
+
+| Code | Meaning | Retry helps |
+|---|---|---|
+| OH-INVALID | input or configuration is not valid | no |
+| OH-SIGNATURE | a signature did not verify | no |
+| OH-EXPIRED | metadata expired | no |
+| OH-ROLLBACK | older metadata than already trusted | no |
+| OH-METADATA | metadata from the source refused: expired (as served), inconsistent or malformed | no |
+| OH-INTEGRITY | download does not match size or SHA-256 | no |
+| OH-PUBLISHER | signer not allowed for this application | no |
+| OH-NOT-FOUND | file, application, version or address missing | no |
+| OH-REFUSED | not allowed or not safe | no |
+| OH-BUSY | another action holds the lock | yes |
+| OH-CANCELLED | stopped by the user | no |
+| OH-LAUNCH | the program could not start | no |
+| OH-NETWORK | source not reachable | yes |
+| OH-IO | local file error | yes |
+| OH-JSON | file is not valid JSON | no |
+| OH-ARCHIVE | damaged archive or unsafe path | no |
+| OH-INTERRUPTED | OpenHub closed during the action | no |
+
+The UI explains each code in English and German and offers a details dialog with a copy button; the copied text contains the action, code, message, explanation and time, and no secrets.
 
 ## Formats
 
@@ -139,6 +229,8 @@ All tests in `crates/openhub-core/tests/tuf.rs` run twice: `file::<name>` agains
 | Invalid repository metadata | the last verified state stays usable, the error is reported per source, the next refresh can succeed; nothing is installed from unverified metadata | invalid_metadata_keeps_last_trusted, tampered_cache_is_refused |
 | Root rotation | the chain is followed (1→2→3, also by a client that starts at 1); a root not signed by the old threshold, not signed by the new threshold, or with a skipped version is refused | root_rotation_chain, root_rotation_not_signed_by_old_root, root_rotation_not_signed_by_new_root, root_rotation_version_skip |
 | Migration | the first root must be signed by the legacy threshold; otherwise explicit trust is needed and nothing changes; installs and rollback survive | migration_with_legacy_key, migration_without_legacy_signature_needs_explicit_trust, migration_enforces_legacy_threshold |
+| Inconsistent metadata | refused: snapshot and targets files must hold the version and hash that timestamp and snapshot pin; cached roles that do not match each other are replaced by a fresh verification | consistency_snapshot_file_holds_another_version, consistency_targets_file_holds_another_version, consistency_snapshot_hash_pinned_by_timestamp, consistency_targets_bytes_pinned_by_snapshot, consistency_cached_roles_must_match_each_other |
+| Signer not allowed for an application | refused before download (`OH-PUBLISHER`) | publisher_keys_restrict_targets_signers, publisher_key_allowlist_refuses_unlisted_signers (features.rs) |
 | TLS | unknown CA refused before any request, also during migration; CONNECT proxy works | https_with_an_unknown_ca_is_refused, migration_over_https_with_an_unknown_ca_is_refused, tuf_metadata_through_a_connect_proxy |
 | Key compromise at or above threshold | not protected (as in TUF); recovery by root rotation | – |
 | Slow retrieval | partly: connect and per-read timeouts (20 s and 60 s), no minimum transfer rate | – |
@@ -148,7 +240,7 @@ The signed catalogue (format 1) keeps its own tests in `tests/hub.rs` and `tests
 
 ## Test repository tooling
 
-`openhub_core::tuf::dev::DevRepo` and the hidden `openhub dev` commands (`tuf-init`, `tuf-publish`, `tuf-rotate`, `tuf-timestamp`) create TUF repositories with keys generated on the spot. They refuse to run unless `OPENHUB_DEV_TOOLS=1` is set. Every root they write carries `"x-openhub-test-repository": true`; clients show a warning for such a root (CLI `trust`, status bar, Settings). The keys are stored unencrypted in `dev-repo.json` next to the repository. They are for tests only and never for a real catalogue.
+`openhub_core::tuf::dev::DevRepo` and the hidden `openhub dev` commands (`tuf-init`, `tuf-publish`, `tuf-rotate`, `tuf-timestamp`, `test-catalogue`, `test-catalogue-update`, `test-catalogue-expire`, `serve`) create TUF repositories with keys generated on the spot. They refuse to run unless `OPENHUB_DEV_TOOLS=1` is set. Every root they write carries `"x-openhub-test-repository": true`; clients show a warning for such a root (CLI `trust`, status bar, Settings). The keys are stored unencrypted in `dev-repo.json` next to the repository. They are for tests only and never for a real catalogue.
 
 Production publishing tooling (offline root signing, hardware keys, online timestamp signer) is not part of this change. `tuftool` (tough's command-line tool) is the candidate; nothing has been published with it.
 

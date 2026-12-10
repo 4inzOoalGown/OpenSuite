@@ -24,7 +24,8 @@ function bridge(): Plugin {
             res.end(JSON.stringify({ ok: out }));
           } catch (e) {
             res.statusCode = 200;
-            res.end(JSON.stringify({ err: String((e as Error).message ?? e) }));
+            const x = e as { message?: string; code?: string | null; retryable?: boolean };
+            res.end(JSON.stringify({ err: String(x.message ?? e), code: x.code ?? null, retryable: x.retryable === true }));
           }
         });
       });

@@ -2699,6 +2699,8 @@ dependencies = [
  "chrono",
  "clap",
  "openhub-core",
+ "rcgen",
+ "rustls",
  "semver",
  "serde_json",
  "tempfile",

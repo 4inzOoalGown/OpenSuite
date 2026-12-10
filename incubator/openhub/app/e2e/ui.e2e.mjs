@@ -1,10 +1,11 @@
 import { createServer } from 'vite';
-import { mkdtempSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { makeFixture } from './fixture.mjs';
+import { controlledCatalogue } from './controlled.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -27,7 +28,11 @@ const url = 'http://localhost:5199/';
 let passed = 0;
 const failures = [];
 async function check(name, fn) {
-  try { await fn(); passed++; console.log(`ok   ${name}`); } catch (e) { failures.push(name); console.log(`FAIL ${name}\n     ${e.message.split('\n')[0]}`); }
+  try { await fn(); passed++; console.log(`ok   ${name}`); } catch (e) {
+    failures.push(name);
+    console.log(`FAIL ${name}\n     ${(process.env.FAIL_SHOTS ? e.message : e.message.split('\n')[0])}`);
+    if (process.env.FAIL_SHOTS) await page.screenshot({ path: join(process.env.FAIL_SHOTS, `${name.replace(/\W+/g, '-').slice(0, 60)}.png`) }).catch(() => {});
+  }
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
@@ -373,9 +378,227 @@ await check('interface size 150 % still fits at 1920x1080', async () => {
   await page.selectOption('select[aria-label="Grösse der Oberfläche"]', '100');
 });
 
+const ctl = controlledCatalogue(bin, dir);
+const hub2 = join(dir, 'hub2');
+const nav = (name) => page.locator(`nav button:has-text("${name}")`).click();
+const closeToasts = async () => { while (await page.locator('.ou-toast .hub-toast-close').count()) await page.locator('.ou-toast .hub-toast-close').first().click(); };
+const qrow = (name) => page.locator('.hub-queue-table tbody tr', { hasText: name });
+
+await check('controlled test catalogue over HTTPS on 127.0.0.1 lists only test packages', async () => {
+  const base = await ctl.serve();
+  assert(base.startsWith('https://127.0.0.1:'), base);
+  ctl.initHub(hub2);
+  process.env.OPENHUB_BRIDGE_ROOT = hub2;
+  await page.evaluate(() => { localStorage.setItem('openhub.lang', 'en'); localStorage.setItem('openhub.theme', 'light'); });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: url.replace(/\/$/, '') });
+  await page.reload();
+  await page.waitForSelector('.hub-table');
+  const names = await page.locator('.hub-table tbody .hub-name').allInnerTexts();
+  assert(names.length === 5 && names.every((n) => n.startsWith('Sample')), names.join());
+  assert((await page.locator('.ou-statusbar').innerText()).includes('test repository'), 'test repository label');
+  assert((await page.locator('.hub-st-fresh').innerText()).startsWith('verified'), await page.locator('.hub-st-fresh').innerText());
+});
+
+await check('installed version and update availability with release information', async () => {
+  await row('Sample Notes').click();
+  await page.locator('.hub-details [role=tab]:has-text("Versions")').click();
+  await page.locator('.hub-details tr:has-text("1.0.0") button').click();
+  await page.locator('.ou-toast:has-text("Sample Notes 1.0.0 installed")').waitFor();
+  await page.locator('.hub-details [role=tab]:has-text("Overview")').click();
+  await row('Sample Notes').locator('.hub-update-badge').waitFor();
+  assert((await row('Sample Notes').locator('.hub-update-badge').getAttribute('title')) === 'Update available: 1.0.0 → 1.1.0', 'badge title');
+  assert((await page.locator('.hub-update-line').innerText()) === 'Update available: 1.0.0 → 1.1.0', await page.locator('.hub-update-line').innerText());
+  assert((await page.locator('nav button:has-text("Updates") .ou-count').innerText()) === '1', 'updates count');
+  const rel = await page.locator('.hub-release').innerText();
+  assert(/1\.1\.0/.test(rel) && /[0-9a-f]{64}/.test(rel) && rel.includes('Signed by'), rel);
+  await nav('Installed');
+  const inst = await page.locator('.hub-table tbody .hub-name').allInnerTexts();
+  assert(inst.length === 1 && inst[0] === 'Sample Notes', inst.join());
+  const ext = await page.locator('.hub-external').innerText();
+  if (process.platform === 'win32') assert(ext.includes('Windows uninstall list') || ext.includes('not installed by OpenHub') || ext.includes('No matching'), ext);
+  else assert(ext.includes('not available') && ext.includes('only exists on Windows'), ext);
+  await nav('All applications');
+});
+
+await check('details pane keeps package verification, catalogue trust and executable publisher trust apart', async () => {
+  await row('Sample Notes').click();
+  const items = page.locator('.hub-trust-item');
+  assert(await items.count() === 3, 'three items');
+  const txt = await items.allInnerTexts();
+  assert(txt[0].startsWith('Package verification') && txt[0].includes('Size and SHA-256 matched'), txt[0]);
+  assert(txt[1].startsWith('Catalogue trust') && txt[1].includes('TUF metadata verified'), txt[1]);
+  assert(txt[2].startsWith('Executable publisher trust'), txt[2]);
+  if (process.platform !== 'win32') assert(txt[2].includes('Not checked: Authenticode exists only on Windows.'), txt[2]);
+  for (const t of txt) assert(t.includes('What it proves:') && t.includes('What it does not prove:'), t);
+  await page.locator('.hub-trust').scrollIntoViewIfNeeded();
+  if (shots) await page.screenshot({ path: join(shots, 'openhub-trust-1280.png') });
+});
+
+await check('installed files are checked against the integrity record', async () => {
+  await page.locator('.hub-details [role=tab]:has-text("Integrity")').click();
+  await page.locator('.hub-details button:has-text("Check installed files")').click();
+  await page.locator('.ou-toast:has-text("All installed files of Sample Notes match")').waitFor();
+  assert((await page.locator('.hub-files').innerText()).includes('files match their SHA-256 records'), await page.locator('.hub-files').innerText());
+  writeFileSync(join(hub2, 'apps/sample-notes/1.0.0/README.txt'), 'changed by the test');
+  await page.locator('.hub-details button:has-text("Check installed files")').click();
+  await page.locator('.ou-toast.ou-error:has-text("Installed files of Sample Notes differ")').waitFor();
+  await page.locator('.hub-files-changed').waitFor();
+  assert((await page.locator('.hub-files-list').innerText()).includes('README.txt'), await page.locator('.hub-files-list').innerText());
+  await row('Sample Notes').locator('.hub-files-badge').waitFor();
+  await closeToasts();
+  await page.locator('.hub-details [role=tab]:has-text("Overview")').click();
+});
+
+await check('download queue: pause, add, cancel, failure with code, retry and clear', async () => {
+  await nav('Downloads');
+  await page.locator('.hub-queue .ou-empty').waitFor();
+  await page.locator('.hub-q-pause').click();
+  await page.locator('.hub-queue-paused').waitFor();
+  await nav('All applications');
+  for (const n of ['Sample Tools', 'Sample Tampered', 'Sample Notes']) {
+    await row(n).click();
+    await page.locator('.hub-details .hub-queue-btn').click();
+    await page.locator(`.ou-toast:has-text("added to the download queue")`).last().waitFor();
+  }
+  await closeToasts();
+  assert((await page.locator('nav button:has-text("Downloads") .ou-count').innerText()) === '3', 'three waiting');
+  await nav('Downloads');
+  assert(await page.locator('.hub-queue-table tbody tr[data-state=queued]').count() === 3, 'three queued');
+  await qrow('Sample Tools').locator('button:has-text("Cancel")').click();
+  await qrow('Sample Tools').locator('.hub-q-cancelled').waitFor();
+  if (shots) await page.screenshot({ path: join(shots, 'openhub-queue-paused-1280.png') });
+  await page.locator('.hub-q-start').click();
+  await qrow('Sample Notes').locator('.hub-q-done').waitFor({ timeout: 30000 });
+  await qrow('Sample Tampered').locator('.hub-q-failed').waitFor();
+  assert((await qrow('Sample Tampered').innerText()).includes('OH-INTEGRITY'), await qrow('Sample Tampered').innerText());
+  assert(!existsSync(join(hub2, 'apps/sample-tampered')), 'tampered package not installed');
+  await page.locator('.ou-toast.ou-error:has-text("OH-INTEGRITY")').waitFor();
+  await page.locator('.ou-toast.ou-error:has-text("OH-INTEGRITY") button:has-text("Details")').click();
+  const dlg = page.locator('dialog.hub-errdlg[open]');
+  await dlg.waitFor();
+  assert((await dlg.locator('.hub-err-code').innerText()) === 'OH-INTEGRITY', 'code');
+  assert((await dlg.innerText()).includes('does not match the size or SHA-256'), await dlg.innerText());
+  await dlg.locator('button:has-text("Copy")').click();
+  await dlg.locator('text=Copied to the clipboard').waitFor();
+  const clip = await page.evaluate(() => navigator.clipboard.readText());
+  assert(clip.includes('Code: OH-INTEGRITY') && clip.includes('OpenHub 0.3.0'), clip);
+  if (shots) await page.screenshot({ path: join(shots, 'openhub-error-details-1280.png') });
+  await dlg.locator('button:has-text("Close")').click();
+  await qrow('Sample Tools').locator('button:has-text("Retry")').click();
+  await qrow('Sample Tools').locator('.hub-q-done').waitFor({ timeout: 30000 });
+  assert(existsSync(join(hub2, 'apps/sample-tools/0.2.0/README.txt')), 'retried item installed');
+  assert(existsSync(join(hub2, 'apps/sample-notes/1.1.0/README.txt')), 'queued update installed');
+  await closeToasts();
+  if (shots) await page.screenshot({ path: join(shots, 'openhub-queue-1280.png') });
+  await page.locator('.hub-queue-bar button:has-text("Clear finished")').click();
+  await page.locator('.hub-queue .ou-empty').waitFor();
+  await nav('All applications');
+});
+
+await check('installers are verified and only their folder can be opened, never started', async () => {
+  await row('Sample Installer').click();
+  await page.locator('.hub-details .hub-actions button.ou-primary').click();
+  const toast = page.locator('.ou-toast.ou-warn:has-text("Start it yourself")');
+  await toast.waitFor();
+  assert(await toast.locator('button:has-text("Open folder")').count() === 1, 'open folder offered');
+  assert(!existsSync(join(hub2, 'apps/sample-installer')), 'no app folder for installers');
+  await closeToasts();
+});
+
+await check('sources: names, enabled flag, validation and connection test', async () => {
+  await nav('Settings');
+  const add = page.locator('.hub-src-add').first();
+  await add.locator('input[aria-label="Name"]').fill('Plain');
+  await add.locator('input[aria-label="Source address"]').fill('http://example.org/repo');
+  await page.locator('.hub-src-problems:has-text("only https:// addresses or local paths")').waitFor();
+  assert(await add.locator('button:has-text("Add source")').isDisabled(), 'add disabled');
+  await add.locator('input[aria-label="Name"]').fill('Dead mirror');
+  await add.locator('input[aria-label="Source address"]').fill('https://127.0.0.1:1/repo');
+  await add.locator('button:has-text("Add source")').click();
+  await page.locator('.hub-sources tbody tr:has-text("Dead mirror")').waitFor();
+  const cfg = JSON.parse(readFileSync(join(hub2, 'config.json'), 'utf8'));
+  assert(cfg.sources.length === 2 && cfg.sources[1].name === 'Dead mirror' && cfg.sources[1].enabled === true, JSON.stringify(cfg.sources));
+  await page.locator('.hub-sources tr:has-text("Dead mirror") button:has-text("Test")').click();
+  await page.locator('.hub-sources tr:has-text("Dead mirror") .hub-src-test:has-text("OH-NETWORK")').waitFor({ timeout: 30000 });
+  await page.locator('.hub-sources tbody tr').first().locator('button:has-text("Test")').click();
+  await page.locator('.hub-sources tbody tr').first().locator('.hub-test-ok').waitFor({ timeout: 30000 });
+  await page.locator('input[aria-label="Active: Dead mirror"]').click();
+  await page.locator('.hub-sources tr.hub-src-off:has-text("Dead mirror")').waitFor();
+  assert(JSON.parse(readFileSync(join(hub2, 'config.json'), 'utf8')).sources[1].enabled === false, 'disabled stored');
+  assert((await page.locator('.hub-anchor').innerText()).includes('root.json version 1'), await page.locator('.hub-anchor').innerText());
+  await page.locator('.hub-sources').scrollIntoViewIfNeeded();
+  await closeToasts();
+  if (shots) await page.screenshot({ path: join(shots, 'openhub-sources-1280.png') });
+});
+
+await check('publisher key rules refuse releases signed by other keys', async () => {
+  const form = page.locator('.hub-src-add').nth(1);
+  await form.locator('select[aria-label="Application"]').selectOption('sample-viewer');
+  await form.locator('input[aria-label="Allowed keys"]').fill('00112233445566778899aabbccddeeff');
+  await form.locator('button:has-text("Add rule")').click();
+  await page.locator('.hub-pk tbody tr:has-text("Sample Viewer")').waitFor();
+  assert(JSON.parse(readFileSync(join(hub2, 'config.json'), 'utf8')).publisher_keys['sample-viewer'][0] === '00112233445566778899aabbccddeeff', 'rule stored');
+  await nav('All applications');
+  await row('Sample Viewer').click();
+  assert((await page.locator('.hub-trust-catalogue').innerText()).includes('Refused: signed by'), await page.locator('.hub-trust-catalogue').innerText());
+  await page.locator('.hub-details .hub-actions button.ou-primary').click();
+  await page.locator('.ou-toast.ou-error:has-text("OH-PUBLISHER")').waitFor();
+  assert(!existsSync(join(hub2, 'apps/sample-viewer')), 'nothing installed');
+  await closeToasts();
+  await nav('Settings');
+  await page.locator('.hub-pk tr:has-text("Sample Viewer") button').click();
+  await page.locator('.hub-pk-none').waitFor();
+  await nav('All applications');
+});
+
+await check('offline: the last verified catalogue stays usable and is labelled with age and expiry', async () => {
+  await ctl.stop();
+  await page.click('button:has-text("Refresh")');
+  await page.locator('.hub-fresh-offline').waitFor({ timeout: 30000 });
+  const b = await page.locator('.hub-fresh-offline').innerText();
+  assert(b.startsWith('Offline: no source could be reached.') && b.includes('last verified') && b.includes('valid until'), b);
+  assert((await page.locator('.hub-st-fresh').innerText()).startsWith('offline · verified'), await page.locator('.hub-st-fresh').innerText());
+  assert(await page.locator('.hub-table tbody tr').count() === 5, 'catalogue still listed');
+  assert(await row('Sample Viewer').locator('button:has-text("Install")').isEnabled(), 'unexpired metadata still allows installs');
+  await closeToasts();
+  if (shots) await page.screenshot({ path: join(shots, 'openhub-offline-1280.png') });
+});
+
+await check('metadata that expires blocks installing and says why', async () => {
+  const hub3 = join(dir, 'hub3');
+  ctl.initLocal(hub3);
+  const until = ctl.expireSoon(15);
+  ctl.cli(hub3, ['refresh']);
+  process.env.OPENHUB_BRIDGE_ROOT = hub3;
+  await page.reload();
+  await page.waitForSelector('.hub-table');
+  await row('Sample Tools').locator('button:has-text("Install")').click();
+  await page.locator('.ou-toast:has-text("Sample Tools 0.2.0 installed")').waitFor();
+  await closeToasts();
+  while (Date.now() <= until.getTime() + 1000) await page.waitForTimeout(250);
+  await page.reload();
+  await page.locator('.hub-fresh-expired').waitFor({ timeout: 30000 });
+  const b = await page.locator('.hub-fresh-expired').innerText();
+  assert(b.includes('The update metadata expired on') && b.includes('Installing and updating are blocked') && b.includes('never installs from expired metadata'), b);
+  assert((await page.locator('.hub-st-fresh').innerText()) === 'metadata expired', await page.locator('.hub-st-fresh').innerText());
+  const names = await page.locator('.hub-table tbody .hub-name').allInnerTexts();
+  assert(names.length === 1 && names[0] === 'Sample Tools', `only the installed app stays listed: ${names}`);
+  assert(await page.locator('.hub-table tbody button:has-text("Install"), .hub-table tbody button:has-text("Update")').count() === 0, 'nothing installable');
+  await page.locator('.hub-fresh-expired button:has-text("Details")').click();
+  assert((await page.locator('dialog.hub-errdlg[open] .hub-err-code').innerText()) === 'OH-EXPIRED', 'expired code');
+  await page.locator('dialog.hub-errdlg[open] button:has-text("Close")').click();
+  await page.click('button:has-text("Refresh")');
+  await page.locator('.ou-toast.ou-error:has-text("expired")').waitFor();
+  await page.locator('.hub-fresh-expired').waitFor();
+  if (shots) await page.screenshot({ path: join(shots, 'openhub-expired-1280.png') });
+});
+
 await check('no console or page errors', async () => assert(errors.length === 0, errors.join('\n')));
 
 await browser.close();
 await server.close();
+await ctl.stop();
+if (!process.env.KEEP) try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); } catch (e) { console.log(`     temp folder kept: ${e.message}`); }
 console.log(`\n${passed} passed, ${failures.length} failed`);
 process.exit(failures.length ? 1 : 0);
