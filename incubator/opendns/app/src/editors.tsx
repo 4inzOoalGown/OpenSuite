@@ -9,7 +9,12 @@ import { Icon } from './ui';
 function useDraft<T>(source: T | null, key: string) {
   const [d, setD] = useState<T | null>(source ? clone(source) : null);
   const [err, setErr] = useState<ApiError | null>(null);
-  useEffect(() => { setD(source ? clone(source) : null); setErr(null); }, [key]);
+  const [k, setK] = useState(key);
+  if (k !== key) {
+    setK(key);
+    setD(source ? clone(source) : null);
+    setErr(null);
+  }
   return [d, setD, err, setErr] as const;
 }
 

@@ -186,8 +186,9 @@ await check('filter lists show entries; suggestions carry licences and none is a
   assert(cfg().lists.length === 1, 'no list was added');
   await page.getByRole('button', { name: 'Add list' }).first().click();
   const f = page.locator('form[data-form="list"]');
-  await f.getByLabel('Name').fill('Plain http list');
-  await f.getByLabel('Address').fill('http://lists.example.test/hosts.txt');
+  await f.locator('.od-dhead', { hasText: 'New list' }).waitFor();
+  await f.getByLabel('Name', { exact: true }).fill('Plain http list');
+  await f.getByLabel('Address', { exact: true }).fill('http://lists.example.test/hosts.txt');
   await f.getByRole('button', { name: 'Save' }).click();
   await page.waitForFunction(() => document.querySelector('form[data-form="list"] [role="alert"]')?.textContent.includes('only https://'));
   assert(cfg().lists.length === 1, 'http list refused');
@@ -220,6 +221,8 @@ await check('privacy setting off stops writing the query log', async () => {
   await page.locator('[data-testid="log-mode"]').selectOption('anonymised');
   await page.locator('[data-testid="settings-save"]').click();
   await toastHas('Settings saved');
+  const until = Date.now() + 10000;
+  while (cfg().privacy.log_mode !== 'anonymised' && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
   assert(cfg().privacy.log_mode === 'anonymised', 'restored');
 });
 
