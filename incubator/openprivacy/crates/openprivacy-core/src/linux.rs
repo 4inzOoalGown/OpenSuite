@@ -114,6 +114,7 @@ pub fn autostart(p: &LinuxPaths, tx: &Tx) -> Item {
         note: None,
         sources: Vec::new(),
         entries: Vec::new(),
+        setting: None,
     };
     let mut dirs = vec![(p.config_home.join("autostart"), true)];
     dirs.extend(p.config_dirs.iter().map(|d| (d.join("autostart"), false)));
@@ -220,6 +221,7 @@ pub fn browser(p: &LinuxPaths, tx: &Tx) -> Item {
         note: None,
         sources: Vec::new(),
         entries: Vec::new(),
+        setting: None,
     };
     let mut files = vec![p.config_home.join("mimeapps.list")];
     files.extend(p.config_dirs.iter().map(|d| d.join("mimeapps.list")));

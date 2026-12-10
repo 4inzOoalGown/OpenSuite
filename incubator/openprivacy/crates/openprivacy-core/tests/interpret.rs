@@ -1,7 +1,7 @@
 use openprivacy_core::model::{EntryState, Item, Origin, ReadStatus, State};
 use openprivacy_core::reg::{filetime_to_unix, Fixture, RegValue};
 use openprivacy_core::text::{Lang, Tx};
-use openprivacy_core::{export, from_fixture, windows, EXAMPLE_FIXTURE};
+use openprivacy_core::{change, export, from_fixture, windows, EXAMPLE_FIXTURE};
 
 fn example(lang: Lang) -> Vec<Item> {
     from_fixture(EXAMPLE_FIXTURE, lang).unwrap().items
@@ -42,7 +42,10 @@ fn fixture_example_is_labelled_and_complete() {
             "activity",
             "startup",
             "tasks",
-            "browser"
+            "browser",
+            "language_list",
+            "app_launches",
+            "online_speech"
         ]
     );
     for it in &inv.items {
@@ -127,6 +130,57 @@ fn advertising_and_tailored() {
         (a.state, a.value.as_str()),
         (State::Off, "Off, turned off by policy")
     );
+}
+
+#[test]
+fn per_user_preferences_with_policies() {
+    let items = example(Lang::En);
+    let l = get(&items, "language_list");
+    assert_eq!(
+        (l.state, l.value.as_str(), l.setting.as_deref()),
+        (
+            State::NotSet,
+            "Not set (Windows default)",
+            Some("language_list")
+        )
+    );
+    assert_eq!(
+        l.note.as_deref(),
+        Some("Microsoft documents no Group Policy for this setting.")
+    );
+    assert_eq!(get(&items, "app_launches").state, State::On);
+    assert_eq!(get(&items, "online_speech").state, State::On);
+    assert!(get(&items, "telemetry").setting.is_none());
+    let esc = |k: &str| k.replace('\\', "\\\\");
+    let f = fixture(&format!(
+        r#""{}": {{ "Start_TrackProgs": {{ "dword": 1 }} }}, "{}": {{ "NoInstrumentation": {{ "dword": 1 }} }}, "{}": {{ "HasAccepted": {{ "dword": 0 }} }}, "{}": {{ "AllowInputPersonalization": {{ "dword": 1 }} }}"#,
+        esc(change::EXPLORER_ADV),
+        esc(change::EXPLORER_POLICY),
+        esc(change::SPEECH_USER),
+        esc(change::SPEECH_POLICY)
+    ));
+    let items = windows::inventory(&f, &EN);
+    let a = get(&items, "app_launches");
+    assert_eq!(
+        (a.state, a.value.as_str()),
+        (State::Limited, "On, managed by your organisation")
+    );
+    assert!(a.note.as_deref().unwrap().contains(
+        r"Managed by your organisation: HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer\NoInstrumentation = 1"
+    ));
+    let sp = get(&items, "online_speech");
+    assert_eq!((sp.state, sp.note.as_deref()), (State::Off, None));
+    let f = Fixture::parse(&format!(
+        r#"{{ "description": "d", "keys": {{}}, "denied": ["{}"] }}"#,
+        esc(change::SPEECH_POLICY)
+    ))
+    .unwrap();
+    let sp = windows::preference(
+        &f,
+        change::find(&change::catalog(), "online_speech").unwrap(),
+        &EN,
+    );
+    assert!(sp.note.as_deref().unwrap().contains("could not be read"));
 }
 
 #[test]
@@ -374,7 +428,8 @@ fn html_and_json_export() {
 fn live_windows_inventory_reads_the_registry() {
     let inv = openprivacy_core::collect(&openprivacy_core::Mode::Live, Lang::En).unwrap();
     assert_eq!(inv.origin, Origin::Live);
-    assert_eq!(inv.items.len(), 11);
+    assert_eq!(inv.items.len(), 14);
+    assert!(inv.changes.available);
     assert!(inv
         .items
         .iter()

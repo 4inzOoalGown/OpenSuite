@@ -6,6 +6,8 @@
     "HKLM\\SYSTEM\\CurrentControlSet\\Services\\DiagTrack": { "Start": { "dword": 2 }, "DelayedAutostart": { "dword": 0 }, "DisplayName": { "sz": "Connected User Experiences and Telemetry" } },
     "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\AdvertisingInfo": { "Enabled": { "dword": 1 } },
     "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Privacy": { "TailoredExperiencesWithDiagnosticDataEnabled": { "dword": 0 } },
+    "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced": { "Start_TrackProgs": { "dword": 1 } },
+    "HKCU\\Software\\Microsoft\\Speech_OneCore\\Settings\\OnlineSpeechPrivacy": { "HasAccepted": { "dword": 1 } },
     "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\location": { "Value": { "sz": "Allow" } },
     "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\location": { "Value": { "sz": "Allow" } },
     "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\location\\Microsoft.WindowsMaps_8wekyb3d8bbwe": { "Value": { "sz": "Allow" }, "LastUsedTimeStart": { "qword": 134405001000000000 }, "LastUsedTimeStop": { "qword": 134405029300000000 } },

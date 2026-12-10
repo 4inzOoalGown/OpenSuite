@@ -10,19 +10,22 @@ fn sources() -> Vec<(String, String)> {
         .collect()
 }
 
+const WRITES: [&str; 9] = [
+    "set_value",
+    "set_raw_value",
+    "create_subkey",
+    "delete_value",
+    "KEY_SET_VALUE",
+    "KEY_WRITE",
+    "KEY_ALL_ACCESS",
+    "RegSetValue",
+    "RegCreateKey",
+];
+
 #[test]
-fn core_has_no_registry_writes_and_runs_only_the_task_query() {
-    let forbidden = [
-        "set_value",
-        "set_raw_value",
-        "create_subkey",
+fn only_regwrite_writes_and_only_the_task_query_runs() {
+    let always_forbidden = [
         "delete_subkey",
-        "delete_value",
-        "KEY_WRITE",
-        "KEY_SET_VALUE",
-        "KEY_ALL_ACCESS",
-        "RegSetValue",
-        "RegCreateKey",
         "RegDeleteKey",
         "/change",
         "/delete",
@@ -33,8 +36,13 @@ fn core_has_no_registry_writes_and_runs_only_the_task_query() {
         "reg.exe",
     ];
     for (path, text) in sources() {
-        for f in forbidden {
+        for f in always_forbidden {
             assert!(!text.contains(f), "{path} contains {f}");
+        }
+        if !path.ends_with("regwrite.rs") {
+            for f in WRITES {
+                assert!(!text.contains(f), "{path} contains {f}");
+            }
         }
         if text.contains("Command::new") {
             assert!(path.ends_with("live.rs"), "{path} starts a process");
@@ -48,4 +56,31 @@ fn core_has_no_registry_writes_and_runs_only_the_task_query() {
         .unwrap()
         .1;
     assert!(live.contains("KEY_READ | KEY_WOW64_64KEY"));
+}
+
+#[test]
+fn regwrite_writes_only_allowlisted_hkcu_values() {
+    let w = sources()
+        .into_iter()
+        .find(|(p, _)| p.ends_with("regwrite.rs"))
+        .unwrap()
+        .1;
+    let (_, writing) = w.split_once("fn set(").unwrap();
+    assert!(!writing.contains("HKEY_LOCAL_MACHINE"));
+    assert!(!writing.contains("HKEY_CLASSES_ROOT"));
+    assert_eq!(w.matches("RegKey::predef(HKEY_CURRENT_USER)").count(), 2);
+    assert_eq!(w.matches("set_raw_value").count(), 1);
+    assert_eq!(w.matches("delete_value").count(), 1);
+    assert_eq!(w.matches("self.user_key(key, name)?").count(), 2);
+    assert!(w.contains(r#"if root != "HKCU" || rest.is_empty()"#));
+    let lib = sources()
+        .into_iter()
+        .find(|(p, _)| p.ends_with("lib.rs"))
+        .unwrap()
+        .1;
+    assert!(lib.contains("if !cfg!(debug_assertions) {\n        return None;"));
+    assert_eq!(lib.matches("regwrite::WinRegistry::new(").count(), 1);
+    assert!(lib.contains(
+        "change::catalog()\n            .into_iter()\n            .map(|s| (s.key, s.name))"
+    ));
 }

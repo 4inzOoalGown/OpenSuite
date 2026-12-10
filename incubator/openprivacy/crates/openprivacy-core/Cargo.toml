@@ -1,6 +1,6 @@
 [package]
 name = "openprivacy-core"
-description = "Read-only Windows privacy inventory for OpenPrivacy"
+description = "Windows privacy inventory with approved, reversible per-user changes for OpenPrivacy"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,9 +8,13 @@ license.workspace = true
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 winreg.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+
+[target.'cfg(windows)'.dev-dependencies]
+winreg.workspace = true

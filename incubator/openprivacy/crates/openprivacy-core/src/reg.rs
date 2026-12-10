@@ -13,7 +13,7 @@ pub enum RegValue {
     Other(u32),
 }
 
-mod hex {
+pub(crate) mod hex {
     use serde::{Deserialize, Deserializer, Serializer};
 
     pub fn serialize<S: Serializer>(b: &[u8], s: S) -> Result<S::Ok, S::Error> {
@@ -98,6 +98,102 @@ impl RegValue {
     }
 }
 
+pub const REG_SZ: u32 = 1;
+pub const REG_EXPAND_SZ: u32 = 2;
+pub const REG_BINARY: u32 = 3;
+pub const REG_DWORD: u32 = 4;
+pub const REG_MULTI_SZ: u32 = 7;
+pub const REG_QWORD: u32 = 11;
+
+fn utf16(b: &[u8]) -> String {
+    let w: Vec<u16> = b
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| u16::from_le_bytes(*c))
+        .collect();
+    String::from_utf16_lossy(&w)
+}
+
+pub fn decode(vtype: u32, b: &[u8]) -> RegValue {
+    match vtype {
+        REG_DWORD if b.len() >= 4 => RegValue::Dword(u32::from_le_bytes([b[0], b[1], b[2], b[3]])),
+        REG_QWORD if b.len() >= 8 => {
+            let mut a = [0u8; 8];
+            a.copy_from_slice(&b[..8]);
+            RegValue::Qword(u64::from_le_bytes(a))
+        }
+        REG_SZ => RegValue::Sz(utf16(b).trim_end_matches('\0').to_string()),
+        REG_EXPAND_SZ => RegValue::ExpandSz(utf16(b).trim_end_matches('\0').to_string()),
+        REG_MULTI_SZ => RegValue::MultiSz(
+            utf16(b)
+                .split('\0')
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect(),
+        ),
+        REG_BINARY => RegValue::Binary(b.to_vec()),
+        t => RegValue::Other(t),
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct RawValue {
+    #[serde(rename = "type")]
+    pub vtype: u32,
+    #[serde(with = "hex")]
+    pub data: Vec<u8>,
+}
+
+impl RawValue {
+    pub fn dword(v: u32) -> RawValue {
+        RawValue {
+            vtype: REG_DWORD,
+            data: v.to_le_bytes().to_vec(),
+        }
+    }
+
+    pub fn decode(&self) -> RegValue {
+        decode(self.vtype, &self.data)
+    }
+
+    pub fn type_name(&self) -> String {
+        match self.vtype {
+            REG_SZ => "REG_SZ".into(),
+            REG_EXPAND_SZ => "REG_EXPAND_SZ".into(),
+            REG_BINARY => "REG_BINARY".into(),
+            REG_DWORD => "REG_DWORD".into(),
+            REG_MULTI_SZ => "REG_MULTI_SZ".into(),
+            REG_QWORD => "REG_QWORD".into(),
+            t => format!("type {t}"),
+        }
+    }
+
+    pub fn display(&self) -> String {
+        match self.decode() {
+            RegValue::Other(_) => format!(
+                "{} ({}, {} bytes)",
+                hex_string(&self.data, " "),
+                self.type_name(),
+                self.data.len()
+            ),
+            v => v.display(),
+        }
+    }
+
+    pub fn as_dword(&self) -> Option<u32> {
+        match (self.vtype, self.data.len()) {
+            (REG_DWORD, 4) => Some(u32::from_le_bytes([
+                self.data[0],
+                self.data[1],
+                self.data[2],
+                self.data[3],
+            ])),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Read<T> {
     Ok(T),
@@ -111,6 +207,15 @@ impl<T> Read<T> {
         match self {
             Read::Ok(v) => Some(v),
             _ => None,
+        }
+    }
+
+    pub fn map<U>(self, f: impl FnOnce(T) -> U) -> Read<U> {
+        match self {
+            Read::Ok(v) => Read::Ok(f(v)),
+            Read::Missing => Read::Missing,
+            Read::Denied => Read::Denied,
+            Read::Error(e) => Read::Error(e),
         }
     }
 }

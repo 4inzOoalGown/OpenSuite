@@ -1,3 +1,4 @@
+use crate::change::{catalog, policy_effect, Effect, Setting};
 use crate::model::{Category, Entry, EntryState, Item, Platform, ReadStatus, SourceRead, State};
 use crate::reg::{filetime_to_unix, Read, RegValue, Source, StartupFolder};
 use crate::text::Tx;
@@ -59,6 +60,7 @@ fn item(id: &str, category: Category, tx: &Tx) -> Item {
         note: None,
         sources: Vec::new(),
         entries: Vec::new(),
+        setting: None,
     }
 }
 
@@ -720,7 +722,72 @@ pub fn browser(s: &dyn Source, tx: &Tx) -> Item {
     it
 }
 
+pub fn preference(s: &dyn Source, set: &Setting, tx: &Tx) -> Item {
+    let mut it = item(&set.id, Category::General, tx);
+    it.setting = Some(set.id.clone());
+    let mut managed = None;
+    let mut unknown = false;
+    for p in &set.policies {
+        let r = s.value(&p.key, &p.name);
+        it.sources.push(source(&p.key, &p.name, &r, tx));
+        match policy_effect(p, &r) {
+            Effect::Managed => {
+                managed.get_or_insert((format!("{}\\{}", p.key, p.name), r.ok()));
+            }
+            Effect::Unknown => unknown = true,
+            _ => {}
+        }
+    }
+    let user = read(s, &set.key, &set.name, tx, &mut it.sources);
+    let v = user.as_ref().and_then(RegValue::as_u32);
+    match v {
+        Some(x) if x == set.off => {
+            it.state = State::Off;
+            it.value = tx.t("off");
+        }
+        Some(x) if x == set.on => {
+            it.state = State::On;
+            it.value = tx.t("on");
+        }
+        Some(x) => {
+            it.state = State::Info;
+            it.value = tx.f("unknown_value", &[("v", &x.to_string())]);
+        }
+        None if user.is_some() => {
+            it.state = State::Info;
+            it.value = tx.t("chg.unexpected_short");
+        }
+        None if all_unreadable(&it.sources) => {
+            it.state = State::Unavailable;
+            it.value = tx.t("unreadable");
+        }
+        None => it.value = tx.t("chg.not_set"),
+    }
+    if let Some((src, raw)) = managed {
+        it.state = State::Limited;
+        it.value = tx.f("chg.managed_value", &[("v", &it.value)]);
+        it.note = Some(tx.f(
+            "chg.managed",
+            &[
+                ("src", &src),
+                ("v", &raw.map(|r| r.display()).unwrap_or_default()),
+            ],
+        ));
+    } else if unknown {
+        it.note = Some(tx.t("chg.policy_unknown_note"));
+    } else if set.policies.is_empty() {
+        it.note = Some(tx.t(&format!("{}.no_policy", set.id)));
+    }
+    it
+}
+
 pub fn inventory(s: &dyn Source, tx: &Tx) -> Vec<Item> {
+    let mut items = base_inventory(s, tx);
+    items.extend(catalog().iter().map(|set| preference(s, set, tx)));
+    items
+}
+
+fn base_inventory(s: &dyn Source, tx: &Tx) -> Vec<Item> {
     vec![
         telemetry(s, tx),
         diagtrack(s, tx),

@@ -52,7 +52,7 @@ const menu = async (top, id) => {
   await page.locator('.ou-menubar > button', { hasText: top }).dispatchEvent('mousedown');
   await page.locator(`.ou-menu [data-id="${id}"]`).click();
 };
-const select = (id) => page.locator(`.op-itemtable tr[data-id="${id}"]`).click();
+const select = (id) => page.locator(`.op-itemtable tr[data-id="${id}"] td`).first().click();
 
 await page.goto('http://localhost:5206/');
 
@@ -79,7 +79,7 @@ await check('the synthetic Windows example is clearly labelled as fixture data',
   await page.locator('[data-banner="fixture"]').waitFor();
   const b = await page.locator('[data-banner="fixture"]').innerText();
   assert(b.includes('Fixture') && b.includes('synthetic Windows 11 example') && b.includes('not read from a real computer'), b);
-  await page.waitForFunction(() => document.querySelectorAll('.op-itemtable tbody tr[data-id]').length === 11);
+  await page.waitForFunction(() => document.querySelectorAll('.op-itemtable tbody tr[data-id]').length === 14);
   const sb = await page.locator('.ou-statusbar').innerText();
   assert(sb.includes('Platform: Windows') && sb.includes('fixture (synthetic)'), sb);
   assert(await page.locator('[data-banner="notice"]').count() === 0, 'no Linux notice for the Windows example');
@@ -119,7 +119,10 @@ await check('categories, search, state filter and keyboard navigation', async ()
   await page.locator('.op-nav button[data-cat="permissions"]').click();
   assert(await rows().count() === 3, 'three permission items');
   await page.keyboard.press('Control+0');
-  assert(await rows().count() === 11, 'all items again');
+  assert(await rows().count() === 14, 'all items again');
+  await page.keyboard.press('Control+8');
+  assert(JSON.stringify(await rows().evaluateAll((r) => r.map((x) => x.dataset.id))) === JSON.stringify(['language_list', 'app_launches', 'online_speech']), 'general category');
+  await page.keyboard.press('Control+0');
   await page.locator('.op-search input').fill('meet.exe');
   await page.waitForFunction(() => document.querySelectorAll('.op-itemtable tbody tr[data-id]').length === 1);
   await page.locator('.op-search input').fill('');
@@ -133,8 +136,17 @@ await check('categories, search, state filter and keyboard navigation', async ()
   assert(await page.locator('.op-itemtable tr[aria-selected="true"]').getAttribute('data-id') === 'diagtrack', 'arrow down');
 });
 
-await check('there are no buttons that change the system', async () => {
-  const labels = await page.locator('button, [role="menuitem"]').evaluateAll((b) => b.map((x) => x.textContent.trim()));
+await check('change controls exist only for supported per-user items and are disabled for fixture data', async () => {
+  assert(await page.locator('[data-act="row-change"]').count() === 3, 'three row buttons');
+  assert(await page.locator('[data-act="row-change"]:not([disabled])').count() === 0, 'disabled on fixture data');
+  const ids = await page.locator('[data-act="row-change"]').evaluateAll((b) => b.map((x) => x.closest('tr').dataset.id));
+  assert(JSON.stringify(ids) === JSON.stringify(['language_list', 'app_launches', 'online_speech']), ids.join(','));
+  await select('app_launches');
+  const reason = await page.locator('[data-section="change"] [data-reason]').innerText();
+  assert(reason.includes('only possible on this computer, not on fixture data'), reason);
+  await select('telemetry');
+  assert(await page.locator('[data-section="change"]').count() === 0, 'no change section for read-only items');
+  const labels = await page.locator('button, [role="menuitem"]').evaluateAll((b) => b.filter((x) => x.dataset.act !== 'row-change').map((x) => x.textContent.trim()));
   await page.locator('.ou-menubar > button', { hasText: 'File' }).dispatchEvent('mousedown');
   const menuLabels = await page.locator('.ou-menu [role="menuitem"]').evaluateAll((b) => b.map((x) => x.textContent.trim()));
   await page.keyboard.press('Escape');
@@ -164,7 +176,7 @@ await check('HTML and JSON reports are exported without overwriting', async () =
   await page.locator('[data-dialog="export"] footer .ou-primary').click();
   await page.locator('.op-export-path').waitFor();
   const j = JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8'));
-  assert(j.origin === 'fixture' && j.items.length === 11 && j.items[0].sources[0].raw === '1 (REG_DWORD 0x00000001)', 'json content');
+  assert(j.origin === 'fixture' && j.items.length === 14 && j.items[0].sources[0].raw === '1 (REG_DWORD 0x00000001)', 'json content');
   await page.locator('[data-dialog="export"] footer .ou-primary').click();
   assert(readdirSync(join(data, 'exports')).length === 1, 'one file in exports');
 });
@@ -180,7 +192,9 @@ await check('German texts and de-CH formats', async () => {
   const ins = await page.locator('.op-insp').innerText();
   assert(ins.includes('So ändern Sie es in den Windows-Einstellungen') && ins.includes('Einstellungen > Datenschutz und Sicherheit > Kamera'), ins);
   const sb = await page.locator('.ou-statusbar').innerText();
-  assert(/Gelesen am \d\d\.\d\d\.\d{4} \d\d:\d\d/.test(sb) && sb.includes('Nur lesen'), sb);
+  assert(/Gelesen am \d\d\.\d\d\.\d{4} \d\d:\d\d/.test(sb) && sb.includes('Änderungen nur mit Bestätigung'), sb);
+  assert((await page.locator('.op-nav button[data-cat="general"]').innerText()).includes('Allgemein und Spracherkennung'), 'general category in German');
+  assert((await page.locator('.op-itemtable tr[data-id="app_launches"] [data-act="row-change"]').innerText()).includes('Ändern…'), 'change button in German');
   await page.waitForFunction(() => !document.querySelector('.ou-toasts')?.children.length, null, { timeout: 15000 });
   if (shots) await page.screenshot({ path: join(shots, 'openprivacy-browser-de-light-1280.png') });
   await menu('Ansicht', 'lang-en');
@@ -208,6 +222,173 @@ await check('screenshots in dark at several sizes', async () => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await menu('View', 'theme-light');
   assert(errors.length === 0, errors.join('\n'));
+});
+
+const fakeFile = join(dir, 'fake-registry.json');
+const journalFile = join(data, 'changes', 'journal.json');
+const K = {
+  intl: 'HKCU\\Control Panel\\International\\User Profile',
+  adv: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced',
+  speech: 'HKCU\\Software\\Microsoft\\Speech_OneCore\\Settings\\OnlineSpeechPrivacy',
+  speechPolicy: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\InputPersonalization',
+};
+const dw = (n) => ({ type: 4, data: Buffer.from(Uint32Array.of(n).buffer).toString('hex') });
+const readFake = () => JSON.parse(readFileSync(fakeFile, 'utf8'));
+const editFake = (f) => { const v = readFake(); f(v); writeFileSync(fakeFile, JSON.stringify(v, null, 2)); };
+const fakeVal = (k, n) => readFake().keys[k]?.[n] ?? null;
+const journal = () => JSON.parse(readFileSync(journalFile, 'utf8')).entries;
+const openChangeFor = async (id) => {
+  await select(id);
+  await page.locator(`.op-itemtable tr[data-id="${id}"] [data-act="row-change"]`).click();
+  await page.locator('[data-dialog="change"] [data-plan-id]').waitFor();
+};
+const closeDialog = async (id) => {
+  await page.locator(`[data-dialog="${id}"] footer button`, { hasText: 'Close' }).click();
+  await page.locator(`[data-dialog="${id}"]`).waitFor({ state: 'detached' });
+};
+
+await check('fake-registry mode: the simulated Windows registry is labelled and offers Change', async () => {
+  if (await page.locator('dialog[open]').count()) await page.keyboard.press('Escape');
+  writeFileSync(fakeFile, JSON.stringify({
+    description: 'simulated registry for the browser e2e',
+    keys: { [K.adv]: { Start_TrackProgs: dw(1) }, [K.speech]: { HasAccepted: dw(1) }, [K.speechPolicy]: { AllowInputPersonalization: dw(0) } },
+  }, null, 2));
+  process.env.OPENPRIVACY_FAKE_REGISTRY = fakeFile;
+  await page.locator('.op-data select').selectOption('live');
+  await page.locator('[data-banner="notice"]', { hasText: 'Test mode: simulated Windows registry' }).waitFor();
+  await page.waitForFunction(() => document.querySelectorAll('.op-itemtable tbody tr[data-id]').length === 14);
+  const sb = await page.locator('.ou-statusbar').innerText();
+  assert(sb.includes('simulated registry (test mode)') && sb.includes('Journal: 0'), sb);
+  assert(await page.locator('[data-act="row-change"]:not([disabled])').count() === 3, 'three enabled change buttons');
+  assert(await page.locator('[data-act="show-example"]').count() === 0, 'no example button in test mode');
+});
+
+await check('plan, explicit approval, apply, verify: the simulated registry and journal change', async () => {
+  await openChangeFor('app_launches');
+  const dlg = page.locator('[data-dialog="change"]');
+  const body = await dlg.innerText();
+  assert(/Current\s+On/.test(body), body.slice(0, 400));
+  assert(/Proposed\s+Off/.test(body), 'proposed off');
+  const write = await dlg.locator('[data-row="write"] code').innerText();
+  assert(write === 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\Start_TrackProgs = REG_DWORD 0x00000000 (0)', write);
+  assert(body.includes('NoInstrumentation') && body.includes('Not set: no policy'), 'policy shown');
+  assert(body.includes('per-user preference, not a security hardening tool') && body.includes('may need to be restarted'), 'per-user note');
+  assert(await dlg.locator('[data-act="apply"]').isDisabled(), 'apply needs approval');
+  if (shots) await page.screenshot({ path: join(shots, 'openprivacy-browser-change-light-1280.png') });
+  await dlg.locator('[data-act="approve-check"]').check();
+  await dlg.locator('[data-act="apply"]').click();
+  await dlg.locator('[data-result="applied"]').waitFor();
+  const msg = await dlg.locator('[data-result]').innerText();
+  assert(msg.includes('Changed and verified by reading back'), msg);
+  assert(JSON.stringify(fakeVal(K.adv, 'Start_TrackProgs')) === JSON.stringify(dw(0)), 'registry value written');
+  const e = journal()[0];
+  assert(e.state === 'applied' && e.verified === true && e.original.existed && e.original.data === '01000000' && e.written.data === '00000000', JSON.stringify(e));
+  await closeDialog('change');
+  await page.waitForFunction(() => document.querySelector('.op-itemtable tr[data-id="app_launches"]')?.textContent.includes('Off'));
+  await page.locator('.ou-statusbar', { hasText: 'Journal: 1' }).waitFor();
+});
+
+await check('a setting managed by policy shows the source and is refused', async () => {
+  await select('online_speech');
+  const row = await page.locator('.op-itemtable tr[data-id="online_speech"]').innerText();
+  assert(row.includes('On, managed by your organisation'), row);
+  await openChangeFor('online_speech');
+  const dlg = page.locator('[data-dialog="change"]');
+  const b = await dlg.locator('[data-blocked="policy_managed"]').innerText();
+  assert(b.includes('Managed by your organisation: HKLM\\SOFTWARE\\Policies\\Microsoft\\InputPersonalization\\AllowInputPersonalization = 0'), b);
+  assert(await dlg.locator('[data-act="apply"]').count() === 0, 'no apply button');
+  await page.keyboard.press('Escape');
+  await dlg.waitFor({ state: 'detached' });
+  assert(JSON.stringify(fakeVal(K.speech, 'HasAccepted')) === JSON.stringify(dw(1)), 'unchanged');
+  assert(journal().length === 1, 'no journal entry');
+});
+
+await check('a stale plan is refused after the value changed outside OpenPrivacy', async () => {
+  await openChangeFor('language_list');
+  const dlg = page.locator('[data-dialog="change"]');
+  assert((await dlg.locator('[data-row="current"]').innerText()).includes('not present'), 'absent');
+  editFake((v) => { v.keys[K.intl] = { HttpAcceptLanguageOptOut: dw(0) }; });
+  await dlg.locator('[data-act="approve-check"]').check();
+  await dlg.locator('[data-act="apply"]').click();
+  await dlg.locator('[data-result="stale_plan"]').waitFor();
+  assert((await dlg.locator('[data-result]').innerText()).includes('no longer matches the current state'), 'stale message');
+  assert(JSON.stringify(fakeVal(K.intl, 'HttpAcceptLanguageOptOut')) === JSON.stringify(dw(0)), 'not written');
+  assert(journal().length === 1, 'no journal entry for a refused plan');
+  await closeDialog('change');
+  editFake((v) => { delete v.keys[K.intl]; });
+});
+
+await check('apply on an absent value, then restore deletes it again', async () => {
+  await openChangeFor('language_list');
+  const dlg = page.locator('[data-dialog="change"]');
+  await dlg.locator('[data-act="approve-check"]').check();
+  await dlg.locator('[data-act="apply"]').click();
+  await dlg.locator('[data-result="applied"]').waitFor();
+  assert(JSON.stringify(fakeVal(K.intl, 'HttpAcceptLanguageOptOut')) === JSON.stringify(dw(1)), 'written');
+  await dlg.locator('[data-act="open-journal"]').click();
+  const jd = page.locator('[data-dialog="journal"]');
+  await jd.locator('.op-jtable tbody tr[data-id]').nth(1).waitFor();
+  const first = await jd.locator('.op-jtable tbody tr[data-id]').first().getAttribute('data-id');
+  assert(first.endsWith('language_list'), first);
+  await jd.locator(`.op-jtable tr[data-id="${first}"]`).click();
+  await jd.locator('[data-act="restore"]').click();
+  const step = await jd.locator('[data-restore="delete"]').innerText();
+  assert(step.includes('Delete the value HKCU\\Control Panel\\International\\User Profile\\HttpAcceptLanguageOptOut'), step);
+  if (shots) await page.screenshot({ path: join(shots, 'openprivacy-browser-journal-light-1280.png') });
+  await jd.locator('[data-act="restore-confirm"]').click();
+  await jd.locator('[data-result="restored"]').waitFor();
+  assert(fakeVal(K.intl, 'HttpAcceptLanguageOptOut') === null, 'value deleted again');
+  assert(await jd.locator(`.op-jtable tr[data-id="${first}"] [data-jstate]`).getAttribute('data-jstate') === 'restored', 'journal row restored');
+  assert(journal().find((e) => e.id === first).state === 'restored', 'journal file restored');
+  await closeDialog('journal');
+});
+
+await check('restore refuses a value changed by someone else until the overwrite is confirmed', async () => {
+  editFake((v) => { v.keys[K.adv].Start_TrackProgs = dw(2); });
+  await page.keyboard.press('Control+j');
+  const jd = page.locator('[data-dialog="journal"]');
+  await jd.locator('.op-jtable tbody tr[data-id]').nth(1).waitFor();
+  const id = journal().find((e) => e.setting === 'app_launches').id;
+  await jd.locator(`.op-jtable tr[data-id="${id}"]`).click();
+  await jd.locator('[data-act="restore"]').click();
+  await jd.locator('[data-act="restore-confirm"]').click();
+  await jd.locator('[data-result="conflict"]').waitFor();
+  assert((await jd.locator('[data-result]').innerText()).includes('changed by someone else'), 'conflict message');
+  assert(await jd.locator('[data-act="restore-confirm"]').isDisabled(), 'needs confirmation');
+  assert(JSON.stringify(fakeVal(K.adv, 'Start_TrackProgs')) === JSON.stringify(dw(2)), 'not overwritten');
+  await jd.locator('[data-act="force"]').check();
+  await jd.locator('[data-act="restore-confirm"]').click();
+  await jd.locator('[data-result="restored"]').waitFor();
+  assert(JSON.stringify(fakeVal(K.adv, 'Start_TrackProgs')) === JSON.stringify(dw(1)), 'original value');
+  const e = journal().find((x) => x.id === id);
+  assert(e.state === 'restored' && e.restore.forced === true, JSON.stringify(e.restore));
+  await closeDialog('journal');
+});
+
+await check('a failed verification is reported and not claimed as success', async () => {
+  editFake((v) => { v.corrupt_writes = true; });
+  await openChangeFor('language_list');
+  const dlg = page.locator('[data-dialog="change"]');
+  await dlg.locator('[data-act="approve-check"]').check();
+  await dlg.locator('[data-act="apply"]').click();
+  await dlg.locator('[data-result="verify_failed"]').waitFor();
+  const m = await dlg.locator('[data-result]').innerText();
+  assert(m.includes('Verification failed') && !m.includes('Changed and verified'), m);
+  assert(journal()[journal().length - 1].state === 'verify_failed', 'journal state');
+  await closeDialog('change');
+  editFake((v) => { v.corrupt_writes = false; });
+  await page.keyboard.press('Control+j');
+  const jd = page.locator('[data-dialog="journal"]');
+  const id = journal()[journal().length - 1].id;
+  await jd.locator(`.op-jtable tr[data-id="${id}"] [data-jstate="verify_failed"]`).waitFor();
+  await jd.locator(`.op-jtable tr[data-id="${id}"]`).click();
+  await jd.locator('[data-act="restore"]').click();
+  await jd.locator('[data-act="restore-confirm"]').click();
+  await jd.locator('[data-result="restored"]').waitFor();
+  assert(fakeVal(K.intl, 'HttpAcceptLanguageOptOut') === null, 'deleted');
+  await closeDialog('journal');
+  assert(errors.length === 0, errors.join('\n'));
+  delete process.env.OPENPRIVACY_FAKE_REGISTRY;
 });
 
 await browser.close();

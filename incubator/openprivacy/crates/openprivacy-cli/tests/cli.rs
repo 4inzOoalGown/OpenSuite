@@ -3,7 +3,16 @@ use std::path::Path;
 use std::process::Command;
 
 fn run(data: &Path, args: &[&str]) -> (bool, String, String) {
-    let o = Command::new(env!("CARGO_BIN_EXE_openprivacy"))
+    run_with(data, None, args)
+}
+
+fn run_with(data: &Path, fake: Option<&Path>, args: &[&str]) -> (bool, String, String) {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_openprivacy"));
+    match fake {
+        Some(f) => c.env("OPENPRIVACY_FAKE_REGISTRY", f),
+        None => c.env_remove("OPENPRIVACY_FAKE_REGISTRY"),
+    };
+    let o = c
         .arg("--data")
         .arg(data)
         .args(args)
@@ -51,7 +60,7 @@ fn ipc_inventory_live_and_errors() {
     assert_eq!(inv["origin"], "live");
     if cfg!(windows) {
         assert_eq!(inv["platform"], "windows");
-        assert_eq!(inv["items"].as_array().unwrap().len(), 11);
+        assert_eq!(inv["items"].as_array().unwrap().len(), 14);
     } else if cfg!(target_os = "linux") {
         assert_eq!(inv["platform"], "linux");
         assert!(inv["notice"]
@@ -126,4 +135,117 @@ fn exports_never_overwrite_without_consent() {
         .starts_with("folder does not exist"));
     let v = ipc(d.path(), "export", json!({ "format": "xml" }));
     assert_eq!(v["err"], "unknown export format: xml");
+}
+
+const FAKE: &str = r#"{
+  "description": "simulated registry for the CLI test",
+  "keys": {
+    "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced": { "Start_TrackProgs": { "type": 4, "data": "01000000" } },
+    "HKCU\\Software\\Microsoft\\Speech_OneCore\\Settings\\OnlineSpeechPrivacy": { "HasAccepted": { "type": 4, "data": "01000000" } },
+    "HKLM\\SOFTWARE\\Policies\\Microsoft\\InputPersonalization": { "AllowInputPersonalization": { "type": 4, "data": "00000000" } }
+  }
+}"#;
+
+fn fake_value(f: &Path, key: &str, name: &str) -> Value {
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap();
+    v["keys"][key][name].clone()
+}
+
+#[test]
+fn change_flow_with_plan_id_approval_on_a_simulated_registry() {
+    let d = tempfile::tempdir().unwrap();
+    let f = d.path().join("fake.json");
+    std::fs::write(&f, FAKE).unwrap();
+    let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
+    let (ok, out, err) = run_with(d.path(), Some(&f), &["change", "plan", "app_launches"]);
+    assert!(ok, "{err}");
+    assert!(out.contains(r"write:     HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\Start_TrackProgs = REG_DWORD 0x00000000 (0)"), "{out}");
+    let id = out
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("plan id:"))
+        .unwrap()
+        .trim()
+        .to_string();
+
+    std::fs::write(&f, FAKE.replacen("01000000", "02000000", 1)).unwrap();
+    let (ok, out, _) = run_with(d.path(), Some(&f), &["change", "apply", "--approve", &id]);
+    assert!(
+        !ok && out.contains("no longer matches the current state"),
+        "{out}"
+    );
+    assert_eq!(fake_value(&f, key, "Start_TrackProgs")["data"], "02000000");
+
+    std::fs::write(&f, FAKE).unwrap();
+    let (ok, out, err) = run_with(d.path(), Some(&f), &["change", "apply", "--approve", &id]);
+    assert!(ok, "{out}{err}");
+    assert!(
+        out.starts_with("Changed and verified by reading back"),
+        "{out}"
+    );
+    assert_eq!(
+        fake_value(&f, key, "Start_TrackProgs"),
+        json!({ "type": 4, "data": "00000000" })
+    );
+    let journal: Value = serde_json::from_str(
+        &std::fs::read_to_string(d.path().join("changes").join("journal.json")).unwrap(),
+    )
+    .unwrap();
+    let e = &journal["entries"][0];
+    assert_eq!(e["state"], "applied");
+    assert_eq!(
+        e["original"],
+        json!({ "existed": true, "type": 4, "type_name": "REG_DWORD", "data": "01000000", "display": "1 (REG_DWORD 0x00000001)" })
+    );
+
+    let (ok, out, _) = run_with(d.path(), Some(&f), &["change", "plan", "online_speech"]);
+    assert!(
+        !ok && out.contains("REFUSED:   Managed by your organisation"),
+        "{out}"
+    );
+    let (ok, out, _) = run_with(
+        d.path(),
+        Some(&f),
+        &["change", "apply", "--approve", "online_speech-000000000000"],
+    );
+    assert!(!ok && out.contains("Managed by your organisation"), "{out}");
+    assert_eq!(
+        fake_value(
+            &f,
+            r"HKCU\Software\Microsoft\Speech_OneCore\Settings\OnlineSpeechPrivacy",
+            "HasAccepted"
+        )["data"],
+        "01000000"
+    );
+
+    let entry = e["id"].as_str().unwrap();
+    let (ok, out, _) = run_with(
+        d.path(),
+        Some(&f),
+        &["--lang", "de", "change", "restore", entry],
+    );
+    assert!(ok, "{out}");
+    assert!(out.starts_with("Wiederhergestellt und geprüft"), "{out}");
+    assert_eq!(fake_value(&f, key, "Start_TrackProgs")["data"], "01000000");
+    let (ok, out, _) = run_with(d.path(), Some(&f), &["change", "journal"]);
+    assert!(ok && out.contains("restored"), "{out}");
+}
+
+#[cfg(not(windows))]
+#[test]
+fn changes_are_not_available_without_windows() {
+    let d = tempfile::tempdir().unwrap();
+    let (ok, _, err) = run(d.path(), &["change", "plan", "language_list"]);
+    assert!(
+        !ok && err.contains("Changes are not available on this system"),
+        "{err}"
+    );
+    let v = ipc(
+        d.path(),
+        "change_apply",
+        json!({ "approve": "language_list-000000000000" }),
+    );
+    assert!(v["err"]
+        .as_str()
+        .unwrap()
+        .contains("not available on this system"));
 }

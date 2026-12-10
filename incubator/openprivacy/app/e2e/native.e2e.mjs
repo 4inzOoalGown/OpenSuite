@@ -57,7 +57,7 @@ await check('native window starts with Tauri IPC and the read-only statement', a
 await check('the live inventory of this computer is read through the native commands', async () => {
   const sb = await text('.ou-statusbar');
   if (win) {
-    await waitFor("return document.querySelectorAll('.op-itemtable tbody tr[data-id]').length === 11");
+    await waitFor("return document.querySelectorAll('.op-itemtable tbody tr[data-id]').length === 14");
     assert(sb.includes('Platform: Windows') && sb.includes('Data: this computer'), sb);
     assert(!(await s.exec("return !!document.querySelector('[data-banner=\"notice\"]')")), 'no Linux notice on Windows');
     await s.exec("document.querySelector('.op-itemtable tr[data-id=\"diagtrack\"]').click(); return null");
@@ -78,12 +78,35 @@ await check('the live inventory of this computer is read through the native comm
 await check('the synthetic Windows example is labelled as fixture data', async () => {
   await s.exec("const e = document.querySelector('.op-data select'); e.value = 'example'; e.dispatchEvent(new Event('change', { bubbles: true })); return null");
   await waitFor("return !!document.querySelector('[data-banner=\"fixture\"]')");
-  assert(await rowCount() === 11, 'eleven items');
+  assert(await rowCount() === 14, 'fourteen items');
   const b = await text('[data-banner="fixture"]');
   assert(b.includes('synthetic Windows 11 example'), b);
   await s.exec("document.querySelector('.op-itemtable tr[data-id=\"startup\"]').click(); return null");
   await waitFor("return document.querySelectorAll('.op-entrytable tbody tr[data-id]').length === 6");
   if (shots) await s.screenshot(join(shots, `openprivacy-native-${platform}-example.png`));
+});
+
+await check('changes: disabled on fixture data, the journal opens, and the native service answers', async () => {
+  assert(await s.exec("return document.querySelectorAll('[data-act=\"row-change\"]').length") === 3, 'three change buttons');
+  assert(await s.exec("return document.querySelectorAll('[data-act=\"row-change\"]:not([disabled])').length") === 0, 'disabled for fixture data');
+  await s.exec("document.querySelector('.op-itemtable tr[data-id=\"app_launches\"]').click(); return null");
+  await waitFor("return document.querySelector('[data-section=\"change\"] [data-reason]')?.innerText.includes('not on fixture data')");
+  await s.exec("window.__opChg = null; window.__TAURI_INTERNALS__.invoke('privacy', { cmd: 'change_plan', args: { lang: 'en', setting: 'language_list' } }).then((v) => { window.__opChg = { ok: v }; }, (e) => { window.__opChg = { err: String(e) }; }); return null");
+  await waitFor('return window.__opChg !== null');
+  const r = await s.exec('return window.__opChg');
+  if (win) {
+    assert(r.ok && r.ok.plan_id.startsWith('language_list-') && r.ok.key === 'HKCU\\Control Panel\\International\\User Profile', JSON.stringify(r).slice(0, 300));
+    console.log(`     live plan (read only, not applied): current ${r.ok.current_display}, can_apply ${r.ok.can_apply}`);
+  } else {
+    assert(r.err && r.err.includes('Changes are not available on this system'), JSON.stringify(r));
+  }
+  await s.exec("document.querySelector('[data-act=\"journal\"]').click(); return null");
+  await waitFor("return !!document.querySelector('[data-dialog=\"journal\"] .op-journal-path code')?.innerText");
+  const jp = await text('[data-dialog="journal"] .op-journal-path code');
+  assert(jp.startsWith(join(data, 'changes')), jp);
+  assert((await text('[data-dialog="journal"]')).includes('No changes recorded yet.'), 'empty journal');
+  await s.exec("[...document.querySelectorAll('[data-dialog=\"journal\"] footer button')].find((b) => b.innerText.trim() === 'Close').click(); return null");
+  await waitFor("return !document.querySelector('dialog[open]')");
 });
 
 await check('an HTML report is written into the exports folder', async () => {

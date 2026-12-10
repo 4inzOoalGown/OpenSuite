@@ -21,6 +21,7 @@ pub enum Category {
     Startup,
     Tasks,
     Defaults,
+    General,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,6 +83,8 @@ pub struct Item {
     pub note: Option<String>,
     pub sources: Vec<SourceRead>,
     pub entries: Vec<Entry>,
+    #[serde(default)]
+    pub setting: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,6 +92,14 @@ pub struct Item {
 pub enum Origin {
     Live,
     Fixture,
+    Simulated,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Changes {
+    pub available: bool,
+    pub simulated: bool,
+    pub reason: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -103,5 +114,6 @@ pub struct Inventory {
     pub collected_at: i64,
     pub read_only: String,
     pub notice: Option<String>,
+    pub changes: Changes,
     pub items: Vec<Item>,
 }

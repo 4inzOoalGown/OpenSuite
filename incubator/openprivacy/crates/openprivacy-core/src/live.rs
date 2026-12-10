@@ -25,37 +25,8 @@ fn open(key: &str) -> Result<RegKey, io::Error> {
     RegKey::predef(hkey).open_subkey_with_flags(rest, KEY_READ | KEY_WOW64_64KEY)
 }
 
-fn utf16(b: &[u8]) -> String {
-    let w: Vec<u16> = b
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|c| u16::from_le_bytes(*c))
-        .collect();
-    String::from_utf16_lossy(&w)
-}
-
 fn convert(v: &winreg::RegValue) -> RegValue {
-    let b: &[u8] = &v.bytes;
-    match v.vtype {
-        REG_DWORD if b.len() >= 4 => RegValue::Dword(u32::from_le_bytes([b[0], b[1], b[2], b[3]])),
-        REG_QWORD if b.len() >= 8 => {
-            let mut a = [0u8; 8];
-            a.copy_from_slice(&b[..8]);
-            RegValue::Qword(u64::from_le_bytes(a))
-        }
-        REG_SZ => RegValue::Sz(utf16(b).trim_end_matches('\0').to_string()),
-        REG_EXPAND_SZ => RegValue::ExpandSz(utf16(b).trim_end_matches('\0').to_string()),
-        REG_MULTI_SZ => RegValue::MultiSz(
-            utf16(b)
-                .split('\0')
-                .filter(|s| !s.is_empty())
-                .map(str::to_string)
-                .collect(),
-        ),
-        REG_BINARY => RegValue::Binary(b.to_vec()),
-        ref t => RegValue::Other(t.clone() as u32),
-    }
+    crate::reg::decode(v.vtype.clone() as u32, &v.bytes)
 }
 
 impl Source for LiveRegistry {

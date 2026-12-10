@@ -60,7 +60,9 @@ fn example_inventory_through_ipc() {
     )
     .unwrap();
     assert_eq!(v["origin"], "fixture");
-    assert_eq!(v["items"].as_array().unwrap().len(), 11);
+    assert_eq!(v["items"].as_array().unwrap().len(), 14);
+    assert_eq!(v["items"][11]["setting"], "language_list");
+    assert_eq!(v["changes"]["available"], false);
     assert_eq!(
         v["items"][0]["value"],
         "Erforderlich (1), durch Richtlinie gesetzt"
@@ -104,4 +106,34 @@ fn export_writes_into_the_data_folder() {
     assert!(e.as_str().unwrap().starts_with("file exists already"));
     let e = privacy(&a.win, "bogus", json!({})).unwrap_err();
     assert_eq!(e, json!("unknown command: bogus"));
+}
+
+#[test]
+fn change_commands_through_ipc_without_writing() {
+    let a = app();
+    let l = privacy(&a.win, "change_list", json!({ "lang": "en" })).unwrap();
+    assert_eq!(l["settings"].as_array().unwrap().len(), 3);
+    let j = privacy(&a.win, "change_journal", json!({})).unwrap();
+    assert!(std::path::PathBuf::from(j["journal"].as_str().unwrap())
+        .starts_with(a.dir.path().join("data").join("changes")));
+    assert_eq!(j["entries"].as_array().unwrap().len(), 0);
+    let r = privacy(
+        &a.win,
+        "change_plan",
+        json!({ "lang": "en", "setting": "app_launches" }),
+    );
+    if cfg!(windows) {
+        assert_eq!(l["available"], true);
+        assert!(r.unwrap()["plan_id"]
+            .as_str()
+            .unwrap()
+            .starts_with("app_launches-"));
+    } else {
+        assert_eq!(l["available"], false);
+        assert!(r
+            .unwrap_err()
+            .as_str()
+            .unwrap()
+            .starts_with("Changes are not available on this system"));
+    }
 }

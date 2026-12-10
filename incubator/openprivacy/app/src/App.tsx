@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon, Toasts, useSplitter, type Toast } from '@openui/react';
-import { api, isDesktop, type Category, type Defaults, type Entry, type Inventory, type Item, type Source, type State } from './api';
+import { api, isDesktop, type Category, type Defaults, type Entry, type Inventory, type Item, type JournalEntry, type JournalView, type Outcome, type Plan, type Source, type State } from './api';
 import { DataTable, Menubar, MenuList, Modal, type Col, type Menu, type MenuItem } from './components';
 import { initialLang, translate, type Key, type Lang } from './i18n';
-import { CATEGORIES, STATES, countBy, entryTone, exportName, filterEntries, filterItems, fmtDateTime, fmtInt, joinPath, primarySource, stateTone } from './model';
+import { CATEGORIES, STATES, canApply, canRestore, changeAction, changeSummary, countBy, entryTone, exportName, filterEntries, filterItems, fmtDateTime, fmtInt, joinPath, journalTone, primarySource, restoreStep, stateTone, type ChangeAction } from './model';
 
 type Tr = (k: Key, v?: Record<string, string | number>) => string;
 type Theme = 'system' | 'light' | 'dark';
 type EntryRow = Entry & { id: string };
+type ChangeDlg = { item: Item; plan: Plan | null; err: string | null; busy: boolean; approved: boolean; result: Outcome | null };
+type JournalDlg = { view: JournalView | null; err: string | null; sel: string | null; confirm: boolean; force: boolean; busy: boolean; result: Outcome | null };
 
 const errText = (e: unknown) => String((e as Error)?.message ?? e);
 
@@ -29,7 +31,7 @@ function StateBadge({ s, t }: { s: State; t: Tr }) {
   return <span className={`ou-badge ${stateTone(s)}`} data-state={s}>{t(`state.${s}` as Key)}</span>;
 }
 
-function Inspector({ item, t }: { item: Item; t: Tr }) {
+function Inspector({ item, t, action, onChange }: { item: Item; t: Tr; action: ChangeAction | null; onChange: () => void }) {
   return (
     <div className="op-insp">
       <div className="op-insp-head">
@@ -43,6 +45,16 @@ function Inspector({ item, t }: { item: Item; t: Tr }) {
       {item.note && <div className="ou-inline-msg op-insp-note"><Icon name="alert" /><span><b>{t('note')}:</b> {item.note}</span></div>}
       <section><h4>{t('meaning')}</h4><p>{item.meaning}</p></section>
       <section><h4>{item.platform === 'windows' ? t('changeWin') : t('change')}</h4><p data-change>{item.change}</p></section>
+      {action && (
+        <section className="op-chg-section" data-section="change">
+          <h4>{t('changeSection')}</h4>
+          <p className="ou-hint">{t('changeHint')}</p>
+          <div className="op-chg-row">
+            <button className="ou-btn" data-act="change" disabled={!action.enabled} title={action.reason ?? ''} onClick={onChange}><Icon name="pencil" />{t('changeBtn')}</button>
+            {!action.enabled && action.reason && <span className="ou-muted op-chg-reason" data-reason>{action.reason}</span>}
+          </div>
+        </section>
+      )}
       <section>
         <h4>{t('sources')}</h4>
         <table className="ou-table op-sources">
@@ -58,6 +70,111 @@ function Inspector({ item, t }: { item: Item; t: Tr }) {
         </table>
       </section>
     </div>
+  );
+}
+
+function ChangeDialog({ d, t, journal, onApprove, onApply, onClose, onJournal }: {
+  d: ChangeDlg; t: Tr; journal: string; onApprove: (v: boolean) => void; onApply: () => void; onClose: () => void; onJournal: () => void;
+}) {
+  const p = d.plan;
+  const r = d.result;
+  return (
+    <Modal id="change" title={t('changeTitle', { s: p?.title ?? d.item.title })} onClose={onClose} className="op-chg"
+      footer={r ? <>
+        <button className="ou-btn" data-act="open-journal" onClick={onJournal}>{t('journalMenu')}</button>
+        <button className="ou-btn ou-primary" autoFocus onClick={onClose}>{t('close')}</button>
+      </> : <>
+        <button className="ou-btn" onClick={onClose}>{t('cancel')}</button>
+        {p?.can_apply && <button className="ou-btn ou-primary" data-act="apply" disabled={!canApply(p, d.approved, d.busy)} onClick={onApply}>{t('applyBtn')}</button>}
+      </>}>
+      {d.err && <div className="ou-inline-msg ou-error" role="alert"><Icon name="alert" /><span>{d.err}</span></div>}
+      {!p && !d.err && <div className="op-chg-loading"><span className="ou-spinner" />{t('planLoading')}</div>}
+      {p && (
+        <div className="op-chg-body">
+          <table className="ou-table op-kv" data-plan={p.plan_id}>
+            <tbody>
+              <tr><th>{t('regValue')}</th><td><code className="ou-mono">{p.key}\{p.name}</code></td></tr>
+              <tr data-row="current"><th>{t('current')}</th><td><b>{p.current_state}</b> <span className="ou-mono">{p.current_display}</span></td></tr>
+              <tr data-row="proposed"><th>{t('proposed')}</th><td><b>{p.proposed_state}</b> <span className="ou-mono">{p.proposed.display}</span></td></tr>
+              <tr data-row="write"><th>{t('write')}</th><td><code className="ou-mono op-chg-write">{p.preview}</code></td></tr>
+              {p.policies.map((x, i) => (
+                <tr key={i} data-row="policy" data-effect={x.effect}><th>{t('policy')}</th><td><code className="ou-mono">{x.location}\{x.name}</code> <span className="ou-mono">{x.raw ?? x.detail}</span> · {x.text}</td></tr>
+              ))}
+              {p.policy_note && <tr data-row="policy"><th>{t('policy')}</th><td>{p.policy_note}</td></tr>}
+              <tr><th>{t('planId')}</th><td><code className="ou-mono" data-plan-id>{p.plan_id}</code></td></tr>
+              <tr><th>{t('docs')}</th><td><code className="ou-mono op-chg-doc">{p.doc}</code></td></tr>
+            </tbody>
+          </table>
+          {p.blocked && !r && <div className="ou-inline-msg ou-warn" role="alert" data-blocked={p.blocked.code}><Icon name="alert" /><span>{p.blocked.message}</span></div>}
+          {!r && p.can_apply && <>
+            <p className="ou-hint" data-note="per-user">{t('perUser')}</p>
+            <p className="ou-hint">{t('journalNote', { p: journal })}</p>
+            <label className="ou-check op-chg-approve"><input type="checkbox" data-act="approve-check" checked={d.approved} onChange={(e) => onApprove(e.target.checked)} />{t('approveCheck')}</label>
+          </>}
+          {r && (
+            <div className={`ou-inline-msg ${r.ok ? 'ou-ok' : 'ou-error'}`} role={r.ok ? 'status' : 'alert'} data-result={r.code}>
+              <Icon name={r.ok ? 'check' : 'alert'} /><span>{r.message}{r.entry ? ` · ${t('journalEntry', { id: r.entry.id })}` : ''}</span>
+            </div>
+          )}
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+function JournalDialog({ d, t, lang, onSel, onRestore, onConfirm, onForce, onClose }: {
+  d: JournalDlg; t: Tr; lang: Lang; onSel: (id: string) => void; onRestore: () => void; onConfirm: (v: boolean) => void; onForce: (v: boolean) => void; onClose: () => void;
+}) {
+  type Row = JournalEntry;
+  const rows: Row[] = d.view?.entries ?? [];
+  const e = rows.find((x) => x.id === d.sel) ?? null;
+  const step = e ? restoreStep(e) : null;
+  const conflict = d.result?.code === 'conflict';
+  const cols: Col<Row>[] = [
+    { key: 'time', label: t('colTime'), width: 150, render: (x) => fmtDateTime(x.recorded_at, lang), sort: (x) => x.recorded_at },
+    { key: 'setting', label: t('colSetting'), width: 220, render: (x) => <code className="ou-mono">{x.name}</code>, title: (x) => `${x.key}\\${x.name}`, sort: (x) => x.name },
+    { key: 'change', label: t('colChange'), min: 200, render: (x) => <span className="ou-mono">{changeSummary(x)}</span>, title: changeSummary },
+    { key: 'state', label: t('colState'), width: 150, render: (x) => <span className={`ou-badge ${journalTone(x.state)}`} data-jstate={x.state}>{t(`js.${x.state}` as Key)}</span>, sort: (x) => x.state },
+  ];
+  return (
+    <Modal id="journal" title={t('journal')} onClose={onClose} className="op-journal"
+      footer={<>
+        {e && canRestore(e) && !d.confirm && <button className="ou-btn" data-act="restore" onClick={() => onConfirm(true)}><Icon name="undo" />{t('restoreBtn')}</button>}
+        {d.confirm && <button className="ou-btn" onClick={() => onConfirm(false)}>{t('cancel')}</button>}
+        {d.confirm && <button className="ou-btn ou-primary" data-act="restore-confirm" disabled={d.busy || (conflict && !d.force)} onClick={onRestore}>{conflict ? t('restoreAnyway') : t('restoreDo')}</button>}
+        <span className="ou-grow" />
+        <button className="ou-btn" data-act="close" autoFocus={!d.confirm} onClick={onClose}>{t('close')}</button>
+      </>}>
+      {d.err && <div className="ou-inline-msg ou-error" role="alert"><Icon name="alert" /><span>{d.err}</span></div>}
+      <div className="op-journal-path"><span className="op-label">{t('journalFile')}</span> <code className="ou-mono">{d.view?.journal ?? ''}</code></div>
+      <div className="op-journal-table">
+        <DataTable label={t('journal')} cols={cols} rows={rows} sel={d.sel} onSelect={onSel} empty={t('journalEmpty')} className="op-jtable" />
+      </div>
+      {e && (
+        <table className="ou-table op-kv" data-entry={e.id}>
+          <tbody>
+            <tr><th>{t('regValue')}</th><td><code className="ou-mono">{e.key}\{e.name}</code></td></tr>
+            <tr data-row="original"><th>{t('original')}</th><td><span className="ou-mono">{e.original.display}</span></td></tr>
+            <tr><th>{t('written')}</th><td><span className="ou-mono">{e.written.display}</span></td></tr>
+            {e.readback && <tr><th>{t('readback')}</th><td><span className="ou-mono">{e.readback.display}</span> · {t('colVerified')}: {e.verified ? t('yes') : t('no')}</td></tr>}
+            {e.error && <tr><th>{t('failed')}</th><td>{e.error}</td></tr>}
+            {e.restore && <tr data-row="restore"><th>{t('restoreInfo')}</th><td>{fmtDateTime(e.restore.at, lang)} · <span className="ou-mono">{e.restore.wrote || e.restore.found.display}</span>{e.restore.forced ? ` · ${t('forced')}` : ''}</td></tr>}
+          </tbody>
+        </table>
+      )}
+      {d.confirm && step && (
+        <div className="op-restore" data-restore={step.kind}>
+          <span className="op-label">{t('restoreConfirm')}</span>
+          <code className="ou-mono op-chg-write">{step.kind === 'set' ? t('restoreSet', { v: step.target, d: step.value ?? '' }) : t('restoreDelete', { v: step.target })}</code>
+          {conflict && <label className="ou-check"><input type="checkbox" data-act="force" checked={d.force} onChange={(x) => onForce(x.target.checked)} />{t('forceCheck')}</label>}
+        </div>
+      )}
+      {d.result && (
+        <div className={`ou-inline-msg ${d.result.ok ? 'ou-ok' : conflict ? 'ou-warn' : 'ou-error'}`} role={d.result.ok ? 'status' : 'alert'} data-result={d.result.code}>
+          <Icon name={d.result.ok ? 'check' : 'alert'} /><span>{d.result.message}</span>
+        </div>
+      )}
+    </Modal>
   );
 }
 
@@ -79,6 +196,9 @@ export function App() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [exp, setExp] = useState<{ format: 'json' | 'html'; path: string; overwrite: boolean; busy: boolean; done: { path: string; bytes: number } | null; err: string | null } | null>(null);
   const [about, setAbout] = useState(false);
+  const [chg, setChg] = useState<ChangeDlg | null>(null);
+  const [jr, setJr] = useState<JournalDlg | null>(null);
+  const [jCount, setJCount] = useState<number | null>(null);
   const [ctx, setCtx] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [sideW, sideHandle] = useSplitter(200, 160, 360, 'before', 'openprivacy.sideWidth');
   const [insW, insHandle] = useSplitter(Math.round(Math.min(560, Math.max(360, window.innerWidth * 0.27))), 300, 900, 'after', 'openprivacy.inspectorWidth');
@@ -146,6 +266,57 @@ export function App() {
       if (p) setSrc({ example: false, fixture: p });
     } catch (e) { toast({ kind: 'error', title: t('failed'), text: errText(e) }); }
   };
+  const loadJournal = useCallback(async (keep?: Partial<JournalDlg>) => {
+    try {
+      const view = await api.changeJournal(lang);
+      setJCount(view.entries.length);
+      setJr((d) => (d ? { ...d, ...keep, view, err: null, sel: keep?.sel ?? d.sel ?? view.entries[0]?.id ?? null } : d));
+    } catch (e) {
+      setJr((d) => (d ? { ...d, ...keep, err: errText(e) } : d));
+    }
+  }, [lang]);
+  const openJournal = () => {
+    setChg(null);
+    setJr({ view: null, err: null, sel: null, confirm: false, force: false, busy: false, result: null });
+    void loadJournal();
+  };
+  const openChange = (i: Item) => {
+    if (!i.setting || !changeAction(i, inv)?.enabled) return;
+    setChg({ item: i, plan: null, err: null, busy: false, approved: false, result: null });
+    api.changePlan(lang, i.setting).then(
+      (plan) => setChg((d) => (d ? { ...d, plan } : d)),
+      (e) => setChg((d) => (d ? { ...d, err: errText(e) } : d)),
+    );
+  };
+  const applyChange = async () => {
+    if (!chg?.plan) return;
+    const plan = chg.plan;
+    setChg({ ...chg, busy: true, err: null });
+    try {
+      const r = await api.changeApply(lang, plan.setting, plan.plan_id);
+      setChg((d) => (d ? { ...d, busy: false, result: r, plan: r.plan ?? d.plan } : d));
+      if (r.ok) toast({ kind: 'ok', title: t('changedToast'), text: r.plan?.preview });
+    } catch (e) {
+      setChg((d) => (d ? { ...d, busy: false, err: errText(e) } : d));
+    }
+    void load(src, lang);
+    api.changeJournal(lang).then((v) => setJCount(v.entries.length), () => {});
+  };
+  const restoreEntry = async () => {
+    if (!jr?.sel) return;
+    const force = jr.result?.code === 'conflict' && jr.force;
+    setJr({ ...jr, busy: true });
+    try {
+      const r = await api.changeRestore(lang, jr.sel, force);
+      const done = r.ok || r.code !== 'conflict';
+      await loadJournal({ busy: false, result: r, confirm: !done, force: false });
+      if (r.ok) toast({ kind: 'ok', title: t('restoredToast') });
+    } catch (e) {
+      setJr((d) => (d ? { ...d, busy: false, err: errText(e) } : d));
+    }
+    void load(src, lang);
+  };
+  useEffect(() => { api.changeJournal(lang).then((v) => setJCount(v.entries.length), () => setJCount(null)); }, [lang]);
   const copy = (text: string) => { void navigator.clipboard?.writeText(text).then(() => toast({ kind: 'info', title: t('copied') }), () => {}); };
 
   useEffect(() => {
@@ -154,6 +325,7 @@ export function App() {
       if (e.key === 'F5') { e.preventDefault(); void load(src, lang, true); }
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); searchRef.current?.focus(); }
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'e') { e.preventDefault(); openExport('html'); }
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'j') { e.preventDefault(); openJournal(); }
       else if ((e.ctrlKey || e.metaKey) && /^[0-8]$/.test(e.key)) { e.preventDefault(); const n = Number(e.key); setCat(n === 0 ? 'all' : CATEGORIES[n - 1] ?? 'all'); }
     };
     window.addEventListener('keydown', onKey);
@@ -171,6 +343,8 @@ export function App() {
       { id: 'src-live', label: t('data.live'), checked: srcKey === 'live', onClick: () => setSrc({ example: false, fixture: null }) },
       { id: 'src-example', label: t('data.example'), checked: srcKey === 'example', onClick: () => setSrc({ example: true, fixture: null }) },
       { id: 'open-fixture', label: t('openFixture'), disabled: !isDesktop(), onClick: () => void openFixture() },
+      { sep: true },
+      { id: 'journal', label: t('journalMenu'), kbd: 'Ctrl+J', onClick: openJournal },
     ] },
     { label: t('menu.view'), items: [
       ...(['system', 'light', 'dark'] as Theme[]).map((x) => ({ id: `theme-${x}`, label: t(`theme.${x}` as Key), checked: theme === x, onClick: () => setTheme(x) })),
@@ -181,9 +355,13 @@ export function App() {
   ];
 
   const itemCols: Col<Item>[] = [
-    { key: 'title', label: t('colSetting'), width: 270, render: (i) => i.title, title: (i) => i.title, sort: (i) => i.title.toLowerCase() },
+    { key: 'title', label: t('colSetting'), width: 226, render: (i) => i.title, title: (i) => i.title, sort: (i) => i.title.toLowerCase() },
     { key: 'state', label: t('colState'), width: 100, render: (i) => <StateBadge s={i.state} t={t} />, sort: (i) => STATES.indexOf(i.state) },
-    { key: 'value', label: t('colValue'), width: 230, render: (i) => i.value, title: (i) => i.value, sort: (i) => i.value.toLowerCase() },
+    { key: 'act', label: '', width: 100, render: (i) => {
+      const a = changeAction(i, inv);
+      return a ? <button className="ou-btn ou-ghost op-rowbtn" data-act="row-change" disabled={!a.enabled} title={a.reason ?? t('changeHint')} onClick={() => openChange(i)}><Icon name="pencil" />{t('changeBtn')}</button> : null;
+    } },
+    { key: 'value', label: t('colValue'), width: 180, render: (i) => i.value, title: (i) => i.value, sort: (i) => i.value.toLowerCase() },
     { key: 'source', label: t('colSource'), min: 110, render: (i) => <span className="ou-mono op-path">{primarySource(i)}</span>, title: (i) => primarySource(i) },
   ];
   const entryCols: Col<EntryRow>[] = [
@@ -194,10 +372,14 @@ export function App() {
     { key: 'detail', label: t('colDetail'), min: 110, render: (e) => e.detail ?? '', title: (e) => `${e.location}${e.detail ? `\n${e.detail}` : ''}` },
   ];
 
-  const itemMenu = (i: Item, x: number, y: number) => setCtx({ x, y, items: [
-    { id: 'copy-value', label: t('copyValue'), onClick: () => copy(i.value) },
-    { id: 'copy-location', label: t('copyLocation'), onClick: () => copy(primarySource(i)) },
-  ] });
+  const itemMenu = (i: Item, x: number, y: number) => {
+    const a = changeAction(i, inv);
+    setCtx({ x, y, items: [
+      { id: 'copy-value', label: t('copyValue'), onClick: () => copy(i.value) },
+      { id: 'copy-location', label: t('copyLocation'), onClick: () => copy(primarySource(i)) },
+      ...(a ? [{ sep: true }, { id: 'change', label: t('changeBtn'), disabled: !a.enabled, onClick: () => openChange(i) }] : []),
+    ] });
+  };
   const entryMenu = (e: EntryRow, x: number, y: number) => setCtx({ x, y, items: [
     { id: 'copy-value', label: t('copyValue'), onClick: () => copy(e.value) },
     { id: 'copy-location', label: t('copyLocation'), onClick: () => copy(e.location) },
@@ -213,6 +395,7 @@ export function App() {
         <span className="ou-sep" />
         <button className="ou-btn" data-act="refresh" onClick={() => void load(src, lang, true)} disabled={loading} title="F5"><Icon name="refresh" />{t('refresh')}</button>
         <button className="ou-btn" data-act="export" onClick={() => openExport('html')} disabled={!inv} title="Ctrl+E"><Icon name="download" />{t('export')}</button>
+        <button className="ou-btn" data-act="journal" onClick={openJournal} title="Ctrl+J"><Icon name="clock" />{t('journal')}</button>
         <span className="ou-sep" />
         <label className="op-data">
           <span>{t('data')}</span>
@@ -238,7 +421,7 @@ export function App() {
         {inv?.notice && (
           <div className="ou-inline-msg ou-warn op-msg" data-banner="notice" role="status">
             <Icon name="alert" /><span>{inv.notice}</span>
-            <button className="ou-btn" data-act="show-example" onClick={() => setSrc({ example: true, fixture: null })}>{t('showExample')}</button>
+            {inv.origin !== 'simulated' && <button className="ou-btn" data-act="show-example" onClick={() => setSrc({ example: true, fixture: null })}>{t('showExample')}</button>}
           </div>
         )}
         {inv?.origin === 'fixture' && (
@@ -286,16 +469,17 @@ export function App() {
         <div {...insHandle} aria-label="Resize details" />
         <aside className="ou-panel op-inspector" style={{ flex: `0 0 ${insW}px` }} aria-label={t('details')}>
           <div className="ou-panel-head">{t('details')}</div>
-          <div className="ou-panel-body">{item ? <Inspector item={item} t={t} /> : <p className="op-side-note">{t('selectItem')}</p>}</div>
+          <div className="ou-panel-body">{item ? <Inspector item={item} t={t} action={changeAction(item, inv)} onChange={() => openChange(item)} /> : <p className="op-side-note">{t('selectItem')}</p>}</div>
         </aside>
       </div>
       <footer className="ou-statusbar">
         <span data-sb="platform">{t('sbPlatform', { p: t(`platform.${inv?.platform ?? 'none'}` as Key) })}</span>
-        <span data-sb="origin" className={inv?.origin === 'fixture' ? 'op-sb-fixture' : ''}>{t('sbOrigin', { o: t(`origin.${inv?.origin ?? 'live'}` as Key) })}</span>
+        <span data-sb="origin" className={inv?.origin === 'live' || !inv ? '' : 'op-sb-fixture'}>{t('sbOrigin', { o: t(`origin.${inv?.origin ?? 'live'}` as Key) })}</span>
         {inv && <span data-sb="time">{t('sbRead', { t: fmtDateTime(inv.collected_at, lang) })}</span>}
         <span data-sb="count">{t('sbCount', { n: fmtInt(items.length, lang), e: fmtInt(totalEntries, lang) })}</span>
         <span className="ou-grow" />
         {loading && <span className="ou-spinner op-sb-spin" aria-label={t('loading')} />}
+        {jCount != null && <span data-sb="journal">{t('sbJournal', { n: fmtInt(jCount, lang) })}</span>}
         <span className="op-sb-ro"><Icon name="shield" />{t('readOnly')}</span>
       </footer>
       {ctx && <MenuList items={ctx.items} x={ctx.x} y={ctx.y} label={t('copyValue')} onClose={() => setCtx(null)} />}
@@ -335,6 +519,9 @@ export function App() {
           )}
         </Modal>
       )}
+      {chg && <ChangeDialog d={chg} t={t} journal={defaults?.journal ?? ''} onApprove={(v) => setChg({ ...chg, approved: v })} onApply={() => void applyChange()} onClose={() => setChg(null)} onJournal={openJournal} />}
+      {jr && <JournalDialog d={jr} t={t} lang={lang} onSel={(id) => setJr({ ...jr, sel: id, confirm: false, force: false, result: null })} onRestore={() => void restoreEntry()}
+        onConfirm={(v) => setJr({ ...jr, confirm: v, force: false, result: null })} onForce={(v) => setJr({ ...jr, force: v })} onClose={() => setJr(null)} />}
       {about && (
         <Modal id="about" title={t('about')} onClose={() => setAbout(false)} footer={<button className="ou-btn ou-primary" autoFocus onClick={() => setAbout(false)}>{t('close')}</button>}>
           <div className="op-about"><p>{t('aboutText', { v: defaults?.version ?? '' })}</p><p><b>{t('aboutNone')}</b></p></div>

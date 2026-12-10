@@ -1317,18 +1317,20 @@
       "implemented": [
         "Read-only Windows inventory: telemetry policy, DiagTrack start type, advertising ID, tailored experiences, location/camera/microphone consent store with last use, activity history policies, startup apps, scheduled tasks summary, default browser",
         "Each item with source path, raw value, meaning and how to change it in Windows Settings (EN/DE)",
-        "JSON and HTML export; no fix buttons and no writes; Linux shows XDG autostart and default browser only",
-        "Live registry read verified on the GitHub Windows runner (CI test live_windows_inventory_reads_the_registry)"
+        "JSON and HTML export; Linux shows XDG autostart and default browser only",
+        "Live registry read verified on the GitHub Windows runner (CI test live_windows_inventory_reads_the_registry)",
+        "Session 5: approved, reversible per-user changes for 3 HKCU preferences documented by Microsoft (website access to the language list, app-launch tracking, online speech recognition): plan with exact write and policy state, approval by plan id (stale plans refused), original value journalled atomically before the write, read-back verification, restore of the exact type and bytes or deletion of a value that did not exist, conflict check before restore; policy-managed settings refused",
+        "Writes only through one Windows backend restricted to HKCU and an allowlist of the 3 values; never security settings (Defender, firewall, updates, SmartScreen)"
       ],
       "missing": [
+        "Real registry write, read-back and restore on Windows not verified yet (first run in Windows CI)",
+        "MDM policies kept only in the PolicyManager store are not detected",
+        "Advertising ID and tailored experiences changes (only HKLM or policy values documented)",
         "Per-user activity history switch",
-        "Whether DiagTrack is running now",
-        "Task triggers/actions and .lnk targets",
-        "Any change function (by design for now)",
         "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)"
       ],
       "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408636 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138.",
-      "tests": "Linux: rust 24, vitest 8, browser e2e 11, native GUI 5; Windows runner: rust 25, vitest 8, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408636 on bf8edd7 (success).",
+      "tests": "Session 5, Linux local: rust 44 (15 change-flow tests on an in-memory registry, interpretation, safety, CLI, 4 Tauri mock-runtime tests, not GUI tests), vitest 12, browser e2e 18 (2 consecutive runs; 7 checks use the simulated registry and check the resulting registry and journal files), native GUI 6 (2 consecutive runs; on Linux changes are reported as not available). Windows-only tests (disposable HKCU\\Software\\OpenPrivacyTest key) compile, not yet run. Earlier: live registry read verified on the Windows runner.",
       "knownBugs": [],
       "securityIssues": [],
       "nextMilestone": "Check against a real Windows 11 desktop with known settings",

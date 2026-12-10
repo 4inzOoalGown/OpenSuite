@@ -104,6 +104,7 @@ th{{background:#f1f3f6}}code{{font:12px ui-monospace,monospace;word-break:break-
     }
     let origin = match (&inv.origin, &inv.fixture) {
         (Origin::Fixture, Some(d)) => tx.f("fixture", &[("d", d)]),
+        (Origin::Simulated, _) => tx.t("html.simulated"),
         _ => tx.t("html.live"),
     };
     o.push_str("<table>");

@@ -1,11 +1,11 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { Item } from './api';
-import { countBy, exportName, filterEntries, filterItems, fmtDateTime, fmtInt, joinPath, matches, primarySource, sortBy, stateTone } from './model';
+import type { Inventory, Item, JournalEntry, Plan, Recorded } from './api';
+import { canApply, canRestore, changeAction, changeSummary, countBy, exportName, filterEntries, filterItems, fmtDateTime, fmtInt, joinPath, journalTone, matches, primarySource, restoreStep, sortBy, stateTone } from './model';
 
 beforeAll(() => { (globalThis as unknown as { process: { env: Record<string, string> } }).process.env.TZ = 'UTC'; });
 
 const item = (o: Partial<Item>): Item => ({
-  id: 'x', category: 'diagnostics', platform: 'windows', title: 'T', state: 'on', value: 'v', meaning: '', change: '', note: null, sources: [], entries: [], ...o,
+  id: 'x', category: 'diagnostics', platform: 'windows', title: 'T', state: 'on', value: 'v', meaning: '', change: '', note: null, sources: [], entries: [], setting: null, ...o,
 });
 
 const fixture: Item[] = [
@@ -61,5 +61,52 @@ describe('model (fixture data)', () => {
     expect(sortBy([{ v: 2 }, { v: null }, { v: 1 }], (r) => r.v, 'asc').map((r) => r.v)).toEqual([1, 2, null]);
     expect(stateTone('unavailable')).toBe('ou-error');
     expect(stateTone('off')).toBe('ou-ok');
+  });
+});
+
+const inv = (available: boolean, reason: string | null = null): Inventory => ({
+  app: 'OpenPrivacy', version: '0.1.0', lang: 'en', host_os: 'linux', platform: 'windows', origin: available ? 'simulated' : 'fixture', fixture: null,
+  collected_at: 0, read_only: '', notice: null, changes: { available, simulated: available, reason }, items: [],
+});
+const rec = (existed: boolean, display: string, data: string | null = null): Recorded => ({ existed, type: existed ? 4 : null, type_name: existed ? 'REG_DWORD' : null, data, display });
+const entry = (o: Partial<JournalEntry>): JournalEntry => ({
+  id: '1-app_launches', setting: 'app_launches', key: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced', name: 'Start_TrackProgs',
+  plan_id: 'app_launches-0123456789ab', recorded_at: 1796026500, original: rec(true, '1 (REG_DWORD 0x00000001)', '01000000'),
+  written: rec(true, '0 (REG_DWORD 0x00000000)', '00000000'), state: 'applied', verified: true, readback: null, error: null, restore: null, ...o,
+});
+
+describe('change model', () => {
+  it('offers Change only for supported items and explains when it is unavailable', () => {
+    const pref = item({ id: 'app_launches', category: 'general', setting: 'app_launches' });
+    expect(changeAction(fixture[0], inv(true))).toBeNull();
+    expect(changeAction(pref, null)).toBeNull();
+    expect(changeAction(pref, inv(true))).toEqual({ enabled: true, reason: null });
+    expect(changeAction(pref, inv(false, 'Changes are not available on this system'))).toEqual({ enabled: false, reason: 'Changes are not available on this system' });
+    expect(countBy([pref]).general).toBe(1);
+  });
+
+  it('needs an applicable plan and explicit approval', () => {
+    const plan = { can_apply: true } as Plan;
+    expect(canApply(plan, false, false)).toBe(false);
+    expect(canApply(plan, true, false)).toBe(true);
+    expect(canApply(plan, true, true)).toBe(false);
+    expect(canApply({ can_apply: false } as Plan, true, false)).toBe(false);
+    expect(canApply(null, true, false)).toBe(false);
+  });
+
+  it('previews the exact restore step from the journal', () => {
+    expect(restoreStep(entry({}))).toEqual({ kind: 'set', target: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\Start_TrackProgs', value: '1 (REG_DWORD 0x00000001)' });
+    expect(restoreStep(entry({ original: rec(false, 'not present') })).kind).toBe('delete');
+    expect(changeSummary(entry({}))).toBe('1 (REG_DWORD 0x00000001) → 0 (REG_DWORD 0x00000000)');
+  });
+
+  it('allows restore only when something was written and not yet restored', () => {
+    expect(canRestore(entry({}))).toBe(true);
+    expect(canRestore(entry({ state: 'verify_failed' }))).toBe(true);
+    expect(canRestore(entry({ state: 'pending' }))).toBe(true);
+    expect(canRestore(entry({ state: 'restored' }))).toBe(false);
+    expect(canRestore(entry({ state: 'write_failed' }))).toBe(false);
+    expect(canRestore(null)).toBe(false);
+    expect(journalTone('verify_failed')).toBe('ou-error');
   });
 });

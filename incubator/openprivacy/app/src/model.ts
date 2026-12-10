@@ -1,7 +1,8 @@
-import type { Category, Entry, EntryState, Item, State } from './api';
+import type { Category, Entry, EntryState, Inventory, Item, JournalEntry, JournalState, Plan, State } from './api';
 import type { Lang } from './i18n';
 
-export const CATEGORIES: Category[] = ['diagnostics', 'advertising', 'permissions', 'activity', 'startup', 'tasks', 'defaults'];
+export const CATEGORIES: Category[] = ['diagnostics', 'advertising', 'permissions', 'activity', 'startup', 'tasks', 'defaults', 'general'];
+export const JOURNAL_STATES: JournalState[] = ['pending', 'applied', 'write_failed', 'verify_failed', 'restore_pending', 'restored', 'restore_failed'];
 export const STATES: State[] = ['on', 'off', 'limited', 'not_set', 'info', 'unavailable'];
 export const ENTRY_STATES: EntryState[] = ['allow', 'deny', 'enabled', 'disabled', 'unknown', 'listed'];
 
@@ -79,4 +80,30 @@ export function sortBy<T>(rows: T[], get: (r: T) => string | number | null | und
     return x < y ? -1 : x > y ? 1 : 0;
   });
   return dir === 'desc' ? s.reverse() : s;
+}
+
+export interface ChangeAction { enabled: boolean; reason: string | null }
+
+export function changeAction(item: Item | null, inv: Inventory | null): ChangeAction | null {
+  if (!item?.setting || !inv) return null;
+  if (!inv.changes.available) return { enabled: false, reason: inv.changes.reason };
+  return { enabled: true, reason: null };
+}
+
+export const canApply = (plan: Plan | null, approved: boolean, busy: boolean): boolean => !!plan && plan.can_apply && approved && !busy;
+
+export const journalTone = (s: JournalState): string =>
+  ({ pending: 'ou-warn', applied: 'ou-ok', write_failed: 'ou-error', verify_failed: 'ou-error', restore_pending: 'ou-warn', restored: '', restore_failed: 'ou-error' })[s];
+
+export const canRestore = (e: JournalEntry | null): boolean => !!e && !['restored', 'write_failed'].includes(e.state);
+
+export interface RestoreStep { kind: 'set' | 'delete'; target: string; value: string | null }
+
+export function restoreStep(e: JournalEntry): RestoreStep {
+  const target = `${e.key}\\${e.name}`;
+  return e.original.existed ? { kind: 'set', target, value: e.original.display } : { kind: 'delete', target, value: null };
+}
+
+export function changeSummary(e: JournalEntry): string {
+  return `${e.original.display} → ${e.written.display}`;
 }
