@@ -124,6 +124,9 @@ async function scenario(view) {
     results.push(report(`after ${m} min`, prev, cur, await dom()));
     prev = cur;
   }
+  const rate = (a, b, k) => ((b.list.filter((x) => role(x.name) === 'web').reduce((n, x) => n + x[k], 0) - a.list.filter((x) => role(x.name) === 'web').reduce((n, x) => n + x[k], 0)) / 1024 / ((b.at - a.at) / 60000));
+  const tot = (a, b, k) => ((b.list.reduce((n, x) => n + x[k], 0) - a.list.reduce((n, x) => n + x[k], 0)) / 1024 / ((b.at - a.at) / 60000));
+  if (marks.length) console.log(`  growth start → ${marks[marks.length - 1]} min: web RSS ${rate(t0, prev, 'rss').toFixed(2)} MB/min, web PSS ${rate(t0, prev, 'pss').toFixed(2)} MB/min, total RSS ${tot(t0, prev, 'rss').toFixed(2)} MB/min, total PSS ${tot(t0, prev, 'pss').toFixed(2)} MB/min`);
   if (hiddenSec > 0) {
     const why = hide();
     if (why) console.log(`  window hidden: not measured (${why})`);

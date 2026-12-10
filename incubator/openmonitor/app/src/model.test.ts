@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appendBounded, BACKGROUND_MS, CHARTS, formatMHz, formatRate, formatSize, formatTime, formatUnit, HISTORY_OPTIONS, nextRuleId, niceMax, parseCharts, path, pollPlan, val, visibleRange } from './model';
+import { appendBounded, BACKGROUND_MS, CHARTS, FORMAT_CACHE_MAX, formatCacheSize, formatCount, formatMHz, formatNumber, formatPct, formatRate, formatSize, formatTime, formatUnit, HISTORY_OPTIONS, nextRuleId, niceMax, numberFormat, parseCharts, path, pollPlan, val, visibleRange } from './model';
 
 describe('model', () => {
   it('rounds axis maxima up', () => {
@@ -69,5 +69,39 @@ describe('bounded buffers and background polling', () => {
     expect(Math.min(...HISTORY_OPTIONS)).toBeGreaterThanOrEqual(60);
     expect(Math.max(...HISTORY_OPTIONS)).toBeLessThanOrEqual(36000);
     expect(HISTORY_OPTIONS).toContain(3600);
+  });
+});
+
+describe('locale formatters are reused', () => {
+  it('returns the same formatter for the same locale and digits', () => {
+    expect(numberFormat('de-CH', 1, 1)).toBe(numberFormat('de-CH', 1, 1));
+    expect(numberFormat('de-CH', 1, 1)).not.toBe(numberFormat('en-GB', 1, 1));
+  });
+  it('formats like toLocaleString', () => {
+    for (const [v, d] of [[1234.567, 1], [0.25, undefined], [98765.4321, 2], [3, undefined]] as const) {
+      for (const l of ['de-CH', 'en-GB']) expect(formatNumber(v, l, d)).toBe(v.toLocaleString(l, { maximumFractionDigits: d }));
+    }
+    expect(formatCount(1234567, 'de-CH')).toBe((1234567).toLocaleString('de-CH'));
+    expect(formatPct(12.345, 'en-GB')).toBe('12.3 %');
+  });
+  it('keeps the cache bounded while formatting many values', () => {
+    for (let i = 0; i < 20000; i++) {
+      formatPct(i / 7, i % 2 ? 'de-CH' : 'en-GB');
+      formatRate(i * 1234, 'de-CH');
+      formatNumber(i / 3, 'en-GB', i % 4);
+      formatTime(i * 1000, 'de-CH');
+    }
+    expect(formatCacheSize()).toBeLessThanOrEqual(24);
+    for (let d = 0; d < 3 * FORMAT_CACHE_MAX; d++) numberFormat('en-GB', 0, d % 21);
+    for (let d = 0; d < 3 * FORMAT_CACHE_MAX; d++) numberFormat(`en-GB-u-nu-latn-x-${d}`, 0, 0);
+    expect(formatCacheSize()).toBeLessThanOrEqual(2 * FORMAT_CACHE_MAX);
+  });
+  it('no view formats numbers through a new Intl object per call', () => {
+    const files = import.meta.glob<string>(['./*.ts', './*.tsx', '!./*.test.ts', '!./*.d.ts'], { query: '?raw', import: 'default', eager: true });
+    expect(Object.keys(files)).toContain('./views.tsx');
+    for (const [f, src] of Object.entries(files)) {
+      expect(src, f).not.toMatch(/\.toLocale(String|DateString|TimeString)\(/);
+      if (f !== './model.ts') expect(src, f).not.toMatch(/new Intl\./);
+    }
   });
 });

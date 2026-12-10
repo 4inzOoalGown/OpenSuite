@@ -116,6 +116,16 @@ fn alerts_processes_recording_and_export() {
     let rows = p["rows"].as_array().unwrap();
     assert!(!rows.is_empty() && rows.len() <= 3);
     assert!(rows[0]["pid"].as_u64() <= rows[rows.len() - 1]["pid"].as_u64());
+    let since = p["unix_ms"].clone();
+    let same = call(&w, "processes", json!({"sort": "pid", "since": since})).unwrap();
+    if same["unix_ms"] == since {
+        assert_eq!(same["unchanged"], true);
+        assert!(same["rows"].as_array().unwrap().is_empty());
+        assert!(same.to_string().len() < 160, "{same}");
+    }
+    let full = call(&w, "processes", json!({"sort": "pid", "since": 0})).unwrap();
+    assert_eq!(full["unchanged"], false);
+    assert!(!full["rows"].as_array().unwrap().is_empty());
     call(&w, "stop", json!({})).unwrap();
     call(&w, "set_processes", json!({"enabled": false})).unwrap();
     let st = call(&w, "stats", json!({"window_ms": 60000})).unwrap();

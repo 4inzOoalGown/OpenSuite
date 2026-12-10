@@ -41,6 +41,27 @@ await check('processes view lists real processes', async () => {
   assert(names.some((n) => /openmonitor/i.test(n)), `own process missing: ${names.slice(0, 15).join(', ')}`);
 });
 
+await check('processes view keeps rows and DOM nodes bounded while it refreshes', async () => {
+  const sel = 'table[aria-label="Processes"] tbody tr:not(.om-spacer)';
+  await s.exec("const i = document.querySelector('input[aria-label=\"Filter by name\"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ''); i.dispatchEvent(new Event('input', { bubbles: true }));");
+  for (let i = 0; i < 40 && (await s.count(sel)) < 2; i++) await sleep(250);
+  const probe = () => s.exec(`return { dom: document.getElementsByTagName('*').length, rows: document.querySelectorAll('${sel}').length, h: document.querySelector('.om-proc-scroll').clientHeight, at: document.querySelector('.om-subbar').innerText }`);
+  await sleep(2000);
+  const a = await probe();
+  const counts = [];
+  for (let i = 0; i < 8; i++) { await sleep(2000); counts.push((await probe()).dom); }
+  const b = await probe();
+  const bound = Math.ceil(b.h / 28) + 14;
+  assert(b.rows > 0 && b.rows <= bound, `rows ${b.rows}, bound ${bound}`);
+  assert(Math.max(...counts) <= a.dom + 20, `DOM elements ${a.dom} -> ${counts.join(',')}`);
+  const invoke = (cmd, args = {}) => s.exec('return window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1])', [cmd, args]);
+  const full = await invoke('processes', { sort: 'cpu', desc: true });
+  const same = await invoke('processes', { sort: 'cpu', desc: true, since: full.unix_ms });
+  assert(full.rows.length > 0 && !full.unchanged, 'full process reply');
+  assert(same.unix_ms !== full.unix_ms || (same.unchanged && same.rows.length === 0 && JSON.stringify(same).length < 200), JSON.stringify(same).slice(0, 200));
+  console.log(`     rows ${b.rows} (bound ${bound}), DOM ${a.dom} -> ${b.dom} over 18 s; full reply ${JSON.stringify(full).length} bytes, unchanged reply ${JSON.stringify(same).length} bytes`);
+});
+
 await check('history size, background throttling and tray reach the service through Tauri IPC', async () => {
   const invoke = (cmd, args = {}) => s.exec('return window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1])', [cmd, args]);
   assert((await invoke('set_history', { samples: 600 })).cap === 600, 'history cap');

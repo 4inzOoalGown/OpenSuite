@@ -196,14 +196,16 @@
         "Own overhead measured and shown (about 0.6 ms per sample, 3 MB resident)",
         "GPU and missing sensors reported as unavailable with reasons",
         "Session 3: process list, per-disk and per-interface rates, graphics providers (NVML, amdgpu, i915/xe, PDH), RAPL, alerts, CSV recording, statistics, full process names",
-        "Session 4: sampling throttled to what is visible (hidden window: no process refresh, longer interval), process table refreshed only when shown, history capped by memory, tray icon with show/hide, WebKit compositing off on Linux; before/after measurements on the same VM in docs/measurements (overview after 10 min: 651.6 to 401.6 MB RSS, 8.02 % to 3.32 % CPU; hidden: 1.53 % to 0.18 % CPU)"
+        "Session 4: sampling throttled to what is visible (hidden window: no process refresh, longer interval), process table refreshed only when shown, history capped by memory, tray icon with show/hide, WebKit compositing off on Linux; before/after measurements on the same VM in docs/measurements (overview after 10 min: 651.6 to 401.6 MB RSS, 8.02 % to 3.32 % CPU; hidden: 1.53 % to 0.18 % CPU)",
+        "Session 5: cause of the Processes-view web process growth found and fixed: every number was formatted with toLocaleString, which in JavaScriptCore creates a new Intl.NumberFormat whose ICU memory lies outside the JS heap; formatters are now cached (bounded), rows are memoised and an unchanged process list is answered with a 120-byte reply. Same VM, debug builds, Processes view: web anonymous memory 64.7-90.4 MB over minutes 32-64 of a 60-minute run instead of 120-150 MB; active CPU min 5-10 4.67 % to 3.57 % (docs/measurements/s5-*)"
       ],
       "missing": [
         "GPU load (vendor libraries)",
         "Windows sensor coverage without drivers is limited",
-        "Web process grows from 43.5 to 146.9 MB anonymous RSS in the processes view over 10 min (cause not found)",
         "Measurements on Windows",
-        "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)"
+        "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)",
+        "One unexplained web-process peak (333 MB RSS) during the 60-minute run while the VM was busy; not reproduced",
+        "Session-5 measurements are debug builds only (no release build, disk space); WebView2 memory on Windows not measured"
       ],
       "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766731 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766731): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
       "tests": "CI run 48652766731 on 4425d15: Linux rust 45, vitest 12, browser e2e 28, native GUI 3; Windows runner rust 43, vitest 12, native GUI 3 (Rust counts include Tauri mock-runtime tests, which are not GUI tests).",
@@ -215,7 +217,7 @@
         "status": "unchecked",
         "note": "No conflict known; not verified against trademark databases"
       },
-      "notes": "Private repository filled with history on branch claude/import-from-opensuite (its default branch until the owner creates main); the incubator copy in OpenSuite stays the working copy for now."
+      "notes": "Private repository filled with history on branch claude/import-from-opensuite (its default branch until the owner creates main); the incubator copy in OpenSuite stays the working copy for now. Session 5 (work by an AI agent, reviewed by the lead AI session): local verification fmt, clippy (1.97 and 1.100.1), rust 46/0, vitest 16, browser e2e 29/0 twice, native GUI (Linux WebKitGTK, Xvfb) 4/0 twice; new checks bound rows and DOM size and the size of unchanged replies."
     },
     {
       "id": "A05",

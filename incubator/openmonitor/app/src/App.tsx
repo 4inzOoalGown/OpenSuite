@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, isDesktop, type AlertEvent, type HistoryInfo, type Info, type RecordStatus, type Rule, type Sample, type TrayState } from './api';
 import { initialLang, translate, type Key, type Lang } from './i18n';
-import { appendBounded, CHARTS, formatCount, formatDuration, formatPct, formatRate, formatSize, formatTemp, formatUnit, HISTORY_OPTIONS, METRICS, parseCharts, pollPlan, val, type ChartId } from './model';
+import { appendBounded, CHARTS, formatCount, formatDuration, formatNumber, formatPct, formatRate, formatSize, formatTemp, formatUnit, HISTORY_OPTIONS, METRICS, parseCharts, pollPlan, val, type ChartId } from './model';
 import { MIcon, SLOTS, type T } from './parts';
 import { Icon, Toasts, useSplitter, type Toast } from './ui';
 import { Alerts, Disks, Gpu, Memory, Network, Overview, Processes, Processor, Sensors, Statistics, type Ctx } from './views';
@@ -248,7 +248,7 @@ export function App() {
         <span className="ou-sep" />
         <label className="om-interval">{t('interval')}
           <select className="ou-select" aria-label={t('interval')} value={interval} onChange={(e) => setIntervalMs(Number(e.target.value))}>
-            {[250, 500, 1000, 2000, 5000].map((n) => <option key={n} value={n}>{(n / 1000).toLocaleString(locale)} s</option>)}
+            {[250, 500, 1000, 2000, 5000].map((n) => <option key={n} value={n}>{formatNumber(n / 1000, locale)} s</option>)}
           </select>
         </label>
         <button className="ou-btn" onClick={() => setPaused((p) => !p)}><Icon name={paused ? 'play' : 'stop'} />{paused ? t('resume') : t('pause')}</button>
@@ -276,12 +276,12 @@ export function App() {
         </main>
       </div>
       <footer className="ou-statusbar">
-        <span>{paused ? t('paused') : t('samples', { n: count.toLocaleString(locale) })}</span>
+        <span>{paused ? t('paused') : t('samples', { n: formatCount(count, locale) })}</span>
         <span>{t('history', { s: Math.round((Math.min(samples.length, SLOTS) * interval) / 1000) })}</span>
         {rec?.active && <span className="om-recstat" title={rec.file}><i className="om-recdot" />{t('recording', { file: fileName(rec.file), size: formatSize(rec.total_bytes, locale) })}</span>}
         {events.length > 0 && <button className="om-statbtn" onClick={() => setView('alerts')}><Icon name="alert" />{t('events')}: {formatCount(events.length, locale)}</button>}
         <span className="ou-grow" />
-        {cur && <span className="om-overhead">{t('overhead', { cpu: formatPct(mean('cpu'), locale), ms: mean('ms').toLocaleString(locale, { maximumFractionDigits: 2 }), mb: (cur.self_rss / 1e6).toLocaleString(locale, { maximumFractionDigits: 1 }) })}</span>}
+        {cur && <span className="om-overhead">{t('overhead', { cpu: formatPct(mean('cpu'), locale), ms: formatNumber(mean('ms'), locale, 2), mb: formatNumber(cur.self_rss / 1e6, locale, 1) })}</span>}
       </footer>
       {settings && (
         <dialog className="ou-dialog om-settings" ref={(d) => { if (d && !d.open) d.showModal(); }} onClose={() => setSettings(false)} aria-labelledby="set-title">

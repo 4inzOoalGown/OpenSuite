@@ -53,7 +53,7 @@ export interface Info { cpu: CpuInfo; gpu_providers: ProviderStatus[]; data_dir:
 
 export interface ProcRow { pid: number; name: string; cpu: number; rss: number; read_bps: number; write_bps: number; io: boolean }
 export type ProcSort = 'cpu' | 'memory' | 'name' | 'pid' | 'read' | 'write';
-export interface ProcSnapshot { enabled: boolean; interval_ms: number; unix_ms: number; refresh_ms: number; count: number; rows: ProcRow[] }
+export interface ProcSnapshot { enabled: boolean; interval_ms: number; unix_ms: number; refresh_ms: number; count: number; rows: ProcRow[]; unchanged?: boolean }
 
 export interface Stat { key: string; label: string; unit: string; min: number; max: number; avg: number; last: number; count: number }
 
@@ -93,7 +93,7 @@ export const api = {
   stop: () => call<void>('stop'),
   samples: (since: number) => call<Sample[]>('samples', { since }),
   info: () => call<Info>('info'),
-  processes: (sort: ProcSort, desc: boolean) => call<ProcSnapshot>('processes', { sort, desc }),
+  processes: (sort: ProcSort, desc: boolean, since?: number) => call<ProcSnapshot>('processes', { sort, desc, since }),
   setProcesses: (enabled: boolean, interval_ms?: number) => inOrder(() => call<ProcSnapshot>('set_processes', { enabled, interval_ms })),
   stats: (window_ms?: number) => call<Stat[]>('stats', { window_ms }),
   setHidden: (hidden: boolean) => call<ThrottleStatus>('set_hidden', { hidden }),

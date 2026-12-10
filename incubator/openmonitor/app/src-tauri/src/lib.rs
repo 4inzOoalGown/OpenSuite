@@ -58,9 +58,10 @@ fn processes(
     sort: Option<ProcSort>,
     desc: Option<bool>,
     limit: Option<usize>,
+    since: Option<u64>,
 ) -> ProcSnapshot {
     ctx.svc
-        .processes(sort.unwrap_or_default(), desc.unwrap_or(true), limit)
+        .processes_since(sort.unwrap_or_default(), desc.unwrap_or(true), limit, since)
 }
 
 #[tauri::command(rename_all = "snake_case")]

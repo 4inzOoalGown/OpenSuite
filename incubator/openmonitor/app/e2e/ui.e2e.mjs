@@ -253,6 +253,35 @@ await check('processes view: list, sorting, filter, virtual rows', async () => {
   if (shots) await page.screenshot({ path: join(shots, 'openmonitor-processes-1280.png') });
 });
 
+await check('processes view stays bounded: rows, DOM nodes, JS heap and unchanged replies', async () => {
+  await go('processes');
+  await page.selectOption('select[aria-label="Process list refresh"]', '2000');
+  const replies = [];
+  const onResponse = async (r) => { if (r.url().endsWith('/__bridge/processes')) replies.push(await r.text().catch(() => '')); };
+  page.on('response', onResponse);
+  const cdp = await ctx.newCDPSession(page);
+  const probe = async () => {
+    await cdp.send('HeapProfiler.collectGarbage');
+    return page.evaluate(() => ({ heap: performance.memory.usedJSHeapSize, dom: document.getElementsByTagName('*').length, rows: document.querySelectorAll('table[aria-label="Processes"] tbody tr:not(.om-spacer)').length, h: document.querySelector('.om-proc-scroll').clientHeight }));
+  };
+  await page.waitForTimeout(3000);
+  const a = await probe();
+  await page.waitForTimeout(20000);
+  const b = await probe();
+  page.off('response', onResponse);
+  await cdp.detach();
+  const bound = Math.ceil(b.h / 28) + 14;
+  assert(b.rows > 0 && b.rows <= bound, `rows ${b.rows}, bound ${bound}`);
+  assert(b.dom <= a.dom + 20, `DOM elements ${a.dom} -> ${b.dom}`);
+  assert(b.heap - a.heap < 2e6, `JS heap after GC ${a.heap} -> ${b.heap}`);
+  const parsed = replies.map((t) => ({ len: t.length, j: JSON.parse(t).ok }));
+  const same = parsed.filter((x) => x.j.unchanged);
+  const full = parsed.filter((x) => !x.j.unchanged);
+  assert(same.length >= 3 && full.length >= 3, `unchanged ${same.length}, full ${full.length}`);
+  assert(same.every((x) => x.j.rows.length === 0 && x.len < 200), `unchanged reply sizes ${same.map((x) => x.len)}`);
+  console.log(`     ${replies.length} replies in 20 s: ${full.length} full (${Math.round(full.reduce((n, x) => n + x.len, 0) / full.length)} bytes avg), ${same.length} unchanged (${Math.max(...same.map((x) => x.len))} bytes max); DOM ${a.dom} -> ${b.dom}; heap after GC ${(a.heap / 1e6).toFixed(2)} -> ${(b.heap / 1e6).toFixed(2)} MB`);
+});
+
 await check('temperatures view: sensors with min/max/avg or a reason', async () => {
   await go('sensors');
   const ready = (t) => /Minimum[\s\S]*Average[\s\S]*Maximum/.test(t) || t.includes('No temperature sensor is exposed');

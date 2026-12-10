@@ -19,6 +19,8 @@ Shows processor, memory, disk, network, graphics and temperature readings as liv
     - These counters are readable by normal users.
     - Temperature, clock, power and fan are unavailable there with a reason.
 - **Processes:** PID, name, processor share (of the whole processor), resident memory, and disk read and write rates. The table is sortable and filterable, and only visible rows are rendered.
+  - The view asks the service for the list every second, passing the time of the list it already has. If the list has not been refreshed since, the reply carries no rows and `"unchanged": true` (120 bytes on this VM instead of about 5 KB for 50 processes).
+  - Rows that did not change are not re-rendered, and the table does not re-render when a new sample arrives for the other views.
   - The list is read on a separate thread at its own rate (1, 2, 5 or 10 s), and only while the Processes view is open and the window is visible.
   - On Linux, the disk rates of other users' processes are shown as "–", because `/proc/<pid>/io` is not readable for them.
 - **Alerts:** rules are kept and checked in the core on every sample, also while the window is hidden (then every 5 s, see "Memory and background use").
@@ -115,6 +117,7 @@ cd app && npm ci && npm run typecheck && npm test && npm run build && node e2e/u
 SHOTS=../docs/screenshots node e2e/ui.e2e.mjs        # browser screenshots of the UI
 npm run perf                                         # rendering cost in Chromium (release CLI)
 npx tauri build --no-bundle && node ../tools/measure.mjs   # desktop app memory and CPU under Xvfb (Linux, about 25 min)
+npx tauri build --debug --no-bundle && NATIVE_APP=<target>/debug/openmonitor-app xvfb-run -a -s "-screen 0 1280x800x24" node e2e/native.e2e.mjs
 ../target/release/openmonitor history                 # memory cost of the sample history
 ```
 
@@ -223,9 +226,91 @@ What the numbers show:
 
 - The WebKit web process was the bulk: 338.6 MB RSS at start and 437.0 MB after 10 minutes on the Overview (first baseline), against 173.4 MB and 185.8 MB after. A 3-minute test with only `WEBKIT_DISABLE_COMPOSITING_MODE=1` set on the unchanged build gave 191.9 MB instead of 433.9 MB for the web process (3 minutes each, Overview only, raw output in `docs/measurements/compositing-experiment-raw.txt`; indicative only, because a build was running at the same time, which also explains the 21 s startup of its first run). `MALLOC_ARENA_MAX=2` made no clear difference (420.8 MB) and is not used. With compositing the web process had `libLLVM` (57.6 MB resident) and Mesa `libgallium` mapped, that is, software OpenGL.
 - In the baseline the web process grew by about 100 MB in the first 10 minutes in both views. On the Overview this growth is gone (anon RSS 37.5 → 47.7 MB); the window now keeps 120 samples instead of 3,600.
-- In the Processes view the web process still grows: anon RSS 43.5 → 146.9 MB in 10 minutes in the new build, more slowly in the second half. In headless Chromium the JavaScript heap of the same view after a forced garbage collection grew only from 4.71 to 5.21 MB in 2 minutes, so the growth is most likely WebKit/JavaScriptCore keeping freed memory, not data the UI holds. Not solved; not measured beyond 10 minutes.
+- In the Processes view the web process still grew in this version: anon RSS 43.5 → 146.9 MB in 10 minutes. The cause was found and fixed in session 5; see "Processes view: web process growth" below.
 - The app process (Tauri, GTK and the sampler) stays at about 163–172 MB RSS, most of it shared libraries (file RSS about 120 MB); the sample history is a few MB of it (table above).
 - Hidden: the baseline went on reading the process list and sampling every second. Now the app process used 0.12 % (Overview) and 0.04 % (Processes) of one core while hidden.
 - `npm run desktop-memory` (`app/e2e/desktop-memory.mjs`) is the older 60 s measurement that gave the reported 563 MB; it is kept but superseded.
 
 WebView2 on Windows is a different engine with a different process model. None of these numbers apply to it, and Windows memory was not measured.
+
+### Processes view: web process growth (session 5)
+
+**Terms.** *Core* is the `openmonitor-app` process (Tauri, GTK and the Rust sampler). *Web view* is the two WebKitGTK child processes: `WebKitWebProcess` (page, JavaScript, rendering) and `WebKitNetworkProcess`. *Total* is the sum of the three. CLI numbers (`openmonitor bench`) are not application memory and are not used here. PSS (`/proc/<pid>/smaps_rollup`) splits shared libraries between every process that maps them, so it drops when another WebKit app runs on the machine; anon RSS (`RssAnon`) is the figure to compare across runs.
+
+**Cause.** Every number in the UI was formatted with `Number.prototype.toLocaleString(locale, options)`. In JavaScriptCore each such call builds a new `Intl.NumberFormat`, whose ICU formatter lives on the glibc heap, outside the JavaScript heap. JavaScriptCore only runs a collection when its own heap has grown by about 32 MB, so thousands of these formatters were alive at a time. The Processes view formats four numbers in each of about 30 rows, several times a second (it also re-rendered on every sample for the other views), so the glibc heap of the web process grew to about 40–60 MB.
+
+Evidence (`docs/measurements/s5-webprocess-experiments-raw.txt`, debug builds, 4–12 min per run):
+
+- The growth is in the glibc main heap (`[heap]` mapping of the web process): 3.8 → 62.1 MB in 4 min with the unchanged build (e8), 3.8 → 65.8 MB (e7).
+- It is live memory, not freed memory kept by malloc: at 4 min, `malloc_stats()` (called through gdb) reported 40.4 MB in use of 43.5 MB, and `malloc_trim(0)` lowered anon RSS only from 110.9 to 109.9 MB (e9).
+- Replacing `toLocaleString` with one reused `Intl.NumberFormat` per locale and options (injected into the unchanged build) left 3.8 MB in use (e10), and the `[heap]` mapping stayed at 3.6 MB.
+- The JavaScript heap does not grow: with `JSC_logGC=1`, the heap after each collection was 3.5–5.3 MB over 12 min, and the heap reached 32.7–33.0 MB before the larger collections (e14, fixed build).
+- Ruled out as the main cause:
+  - IPC payload: calling the `processes` command every second on the Overview, without the table, behaved like the Overview alone (e1 against e2);
+  - row order: sorting by name, so rows never move, grew as much as sorting by processor load (e4);
+  - number of DOM nodes: stayed at 363 elements and 30 rendered rows in every run; with a filter that matches nothing (0 rows), the web process still grew (39.9 → 89.6 MB anon in 5 min) while the status bar and navigation went on formatting numbers twice a second (e3);
+  - retained data in the UI: the JS heap after collection stays at 3.5–5.3 MB (e14); in Chromium the heap after a forced collection did not change over 20 s (browser test below).
+
+**Changes.**
+
+- `app/src/model.ts`: one cached `Intl.NumberFormat` per locale and fraction digits, one cached `Intl.DateTimeFormat` per locale (at most 64 of each; the cache is cleared when full). All number formatting in `App.tsx` and `views.tsx` goes through it.
+- `app/src/views.tsx`: the Processes view is memoised, so new samples for the other views do not re-render it; each row is memoised and re-renders only when its values change.
+- IPC: `processes` takes an optional `since` (the `unix_ms` of the list the view already has). When the list has not been refreshed since, the reply has no rows and `"unchanged": true`. With the default 2 s list refresh and 1 s polling, about half of the replies are 120 bytes instead of about 5 KB (50 processes on this VM).
+- Unchanged: the process list itself, sorting, filtering, the refresh choices (1, 2, 5, 10 s), virtual rows and everything in the other views.
+
+**Tests that guard this.**
+
+- vitest (`model.test.ts`): a formatter is reused for the same locale and digits; the output equals `toLocaleString`; the cache stays bounded after 20,000 formatted values; no source file outside `model.ts` calls `toLocale*String(` or `new Intl.`.
+- Rust (`service.rs` unit test, `app/src-tauri/tests/commands.rs` mock runtime): an unchanged reply has no rows, keeps the process count and is under 160 bytes as JSON; `since` 0, 1 or missing returns all rows.
+- Browser e2e (Chromium, CLI bridge): 23 s in the Processes view with a 2 s list refresh; rendered rows stay within the visible rows plus overscan, DOM elements do not grow, the JS heap after a forced collection grows by less than 2 MB, at least 3 unchanged replies under 200 bytes.
+- Native e2e (WebKitGTK through WebDriver): 18 s in the Processes view; rendered rows within the visible bound and DOM elements not growing by more than 20; an unchanged reply through Tauri IPC is under 200 bytes. The filter is cleared by setting the input value from a script, not by typing.
+
+**Measured.** Same VM as above: 4 vCPU Intel Xeon 2.30 GHz, 16.9 GB RAM, Linux 6.18, Ubuntu 24.04.5, WebKitGTK 2.52.6, Xvfb 1920×1080×24 without GPU or window manager, compositing off (default), 1 s interval, 3,600-sample history, `tools/measure.mjs`. Both builds are **debug** builds of the Rust side (`npx tauri build --debug --no-bundle`), with the same production Vite bundle a release build embeds; a release build was not made, because the disk shared with other agents had 4–7 GB free. The core process of a debug build is larger than the release build of the earlier tables (binary 42.8 MB instead of 7.8 MB), so its RSS is not comparable with those tables. "before" is the session 4 code, "after" this version. The `built` time in the raw headers is the time the binary was copied for the run.
+
+10 minutes per view, the two builds one after the other with no other OpenMonitor instance running (`docs/measurements/s5-before-10min-raw.txt`, `s5-after-10min-raw.txt`; load average before the scenarios 0.72, 0.61, 0.89 and 0.00). RSS / PSS in MB; CPU in % of one core over the interval before the point:
+
+| Processes view | before | after |
+|---|---|---|
+| at start: core | 176.9 / 113.1 | 176.3 / 112.7 |
+| at start: web view (web + network) | 182.7 / 123.0 + 47.4 / 21.0 | 180.2 / 120.5 + 47.4 / 21.0 |
+| at start: total | 407.0 / 257.0 | 403.9 / 254.2 |
+| after 10 min: core | 179.5 / 115.6 | 177.6 / 114.0 |
+| after 10 min: web process | 260.7 / 200.8 (anon 119.0, peak RSS 313.0) | 220.7 / 161.0 (anon 79.2, peak RSS 236.3) |
+| after 10 min: network process | 47.6 / 21.0 | 47.6 / 21.0 |
+| after 10 min: total | 487.8 / 337.4 | 446.0 / 296.0 |
+| active CPU, minute 5–10 (core + web + network) | 4.67 % (1.78 + 2.84 + 0.06) | 3.57 % (1.60 + 1.92 + 0.05) |
+| background CPU, window hidden 120 s | 0.10 % | 0.10 % |
+| web RSS growth, start → 10 min | 7.80 MB/min | 4.05 MB/min |
+
+| Overview view | before | after |
+|---|---|---|
+| at start: total | 394.0 / 243.6 | 392.4 / 244.4 |
+| after 10 min: core | 177.7 / 114.0 | 176.8 / 113.0 |
+| after 10 min: web process | 207.4 / 147.7 (anon 68.6) | 189.2 / 129.5 (anon 50.2) |
+| after 10 min: total | 432.7 / 282.7 | 413.7 / 263.6 |
+| idle CPU, minute 5–10 (Overview visible, no input) | 3.01 % | 3.03 % |
+| background CPU, window hidden 120 s | 0.12 % | 0.12 % |
+| web RSS growth, start → 10 min | 3.32 MB/min | 1.58 MB/min |
+
+Longer runs, Processes view, run at the same time as each other (so PSS is split between them, and I compiled and ran tests on the VM between minute 10 and 20 of the 60-minute run): before 30 min (`s5-before-processes-30min-raw.txt`), after 60 min (`s5-after-processes-60min-raw.txt`). Web process anon RSS in MB; total RSS in MB; total CPU in % of one core:
+
+| point | before: web anon | before: total RSS | before: CPU | after: web anon | after: total RSS | after: CPU |
+|---|---|---|---|---|---|---|
+| at start | 41.5 | 406.1 | – | 38.4 | 402.8 | – |
+| 1 min | 64.5 | 431.7 | 5.78 % | 48.3 | 415.3 | 4.70 % |
+| 5 min | 131.8 | 499.8 | 4.76 % | 77.1 | 445.0 | 3.76 % |
+| 10 min | 147.4 | 516.3 | 4.51 % | 80.7 | 449.3 | 3.68 % |
+| 20 min | 144.3 | 514.8 | 4.35 % | 67.0 | 437.3 | 3.65 % |
+| 30 min | 132.5 | 504.1 | 4.37 % | 87.3 | 459.4 | 3.46 % |
+| 45 min | – | – | – | 76.9 | 450.8 | 3.59 % |
+| 60 min | – | – | – | 73.1 | 447.6 | 3.74 % |
+| hidden 120 s | 132.5 | 500.3 | 0.11 % | 73.3 | 444.3 | 0.08 % |
+
+What the numbers show:
+
+- Before, the web process grew by about 75–105 MB anon in the first 10 minutes and then stayed at about 120–150 MB: it levels off, but at a high level. After, it moves between about 65 and 90 MB: a 5-second sampler on the web process between minute 32 and 64 of the 60-minute run saw anon RSS 64.7–90.4 MB and RSS 206.5–233.3 MB. That range is the JavaScript garbage that JavaScriptCore collects at about 32 MB (see above), not a leak.
+- Growth rate of the web process RSS after the first 10 minutes: before −0.75 MB/min (minute 10 → 30); after −0.15 MB/min (minute 10 → 60) and −0.47 MB/min (minute 30 → 60). Over the whole run: before 3.10 MB/min (0 → 30 min), after 0.61 MB/min (0 → 60 min).
+- Core process: anon RSS 38.7 → 47.8 MB over 60 minutes. That is the sample history filling up to 3,600 samples (1 s interval), as in "Memory cost of the history"; it stops at the cap.
+- Processor: in the Processes view the web process used 1.92 % instead of 2.84 % of one core; the Overview is unchanged (3.03 % against 3.01 %). Hidden, both builds use 0.10–0.12 % in total.
+- Not explained: in the 60-minute run the web process reached a peak RSS of 333.3 MB once, between minute 10 and 20, while I was compiling and running tests on the same VM; at the marks before and after it was 222.5 and 208.8 MB. The 5-second sampler was started only after that. A 9-minute run of the fixed build with three busy loops on the 4 vCPUs (e15) peaked at 223.5 MB, so processor load alone did not reproduce it. The 10-minute runs without load peaked at 236.3 MB (after) and 313.0 MB (before).
+- Windows (WebView2) and macOS were not measured. V8 and WebKit differ in how `toLocaleString` is implemented, so the effect there is unknown.

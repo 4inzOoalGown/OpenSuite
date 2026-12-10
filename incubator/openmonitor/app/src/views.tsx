@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, type AlertEvent, type GpuReading, type Info, type Metric, type ProcSnapshot, type ProcSort, type Rule, type Sample, type Stat } from './api';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { api, type AlertEvent, type GpuReading, type Info, type Metric, type ProcRow, type ProcSnapshot, type ProcSort, type Rule, type Sample, type Stat } from './api';
 import type { Key } from './i18n';
-import { formatBytes, formatCount, formatMHz, formatPct, formatRate, formatSize, formatTemp, formatTime, formatUnit, formatWatts, METRICS, nextRuleId, niceMax, val, visibleRange, type ChartId } from './model';
+import { formatBytes, formatCount, formatMHz, formatNumber, formatPct, formatRate, formatSize, formatTemp, formatTime, formatUnit, formatWatts, METRICS, nextRuleId, niceMax, val, visibleRange, type ChartId } from './model';
 import { AvailText, Chart, Props, reasonText, SLOTS, Unavail, type Series, type T } from './parts';
 import { Icon } from './ui';
 
@@ -271,7 +271,22 @@ export function Gpu({ c }: { c: Ctx }) {
 
 const ROW = 28;
 
-export function Processes({ t, locale, onError, active = true }: { t: T; locale: string; onError: (e: unknown) => void; active?: boolean }) {
+const sameRow = (a: ProcRow, b: ProcRow) => a.pid === b.pid && a.name === b.name && a.cpu === b.cpu && a.rss === b.rss && a.read_bps === b.read_bps && a.write_bps === b.write_bps && a.io === b.io;
+
+const ProcLine = memo(function ProcLine({ r, selected, onSelect, t, locale }: { r: ProcRow; selected: boolean; onSelect: (pid: number) => void; t: T; locale: string }) {
+  return (
+    <tr aria-selected={selected} onClick={() => onSelect(r.pid)}>
+      <td title={r.name}>{r.name}</td>
+      <td className="ou-num">{r.pid}</td>
+      <td className="ou-num">{formatPct(r.cpu, locale)}</td>
+      <td className="ou-num">{formatSize(r.rss, locale)}</td>
+      {r.io ? <><td className="ou-num">{formatRate(r.read_bps, locale)}</td><td className="ou-num">{formatRate(r.write_bps, locale)}</td></>
+        : <><td className="ou-num om-na" title={t('ioHidden')}>–</td><td className="ou-num om-na" title={t('ioHidden')}>–</td></>}
+    </tr>
+  );
+}, (a, b) => a.selected === b.selected && a.onSelect === b.onSelect && a.t === b.t && a.locale === b.locale && sameRow(a.r, b.r));
+
+export const Processes = memo(function Processes({ t, locale, onError, active = true }: { t: T; locale: string; onError: (e: unknown) => void; active?: boolean }) {
   const [sort, setSort] = useState<ProcSort>('cpu');
   const [desc, setDesc] = useState(true);
   const [every, setEvery] = useState(() => Number(localStorage.getItem('openmonitor.procInterval')) || 2000);
@@ -291,7 +306,12 @@ export function Processes({ t, locale, onError, active = true }: { t: T; locale:
   useEffect(() => {
     if (!active) return;
     let alive = true;
-    const load = () => api.processes(sort, desc).then((s) => { if (alive) setSnap(s); }, () => undefined);
+    let since = 0;
+    const load = () => api.processes(sort, desc, since || undefined).then((s) => {
+      if (!alive || s.unchanged) return;
+      since = s.unix_ms;
+      setSnap(s);
+    }, () => undefined);
     void load();
     const id = setInterval(load, 1000);
     return () => { alive = false; clearInterval(id); };
@@ -318,11 +338,11 @@ export function Processes({ t, locale, onError, active = true }: { t: T; locale:
     <div className="om-procs">
       <div className="om-subbar">
         <span className="om-muted">{snap?.unix_ms ? t('procCount', { n: formatCount(snap.count, locale) }) : t('procWaiting')}</span>
-        {snap?.unix_ms ? <span className="om-muted">{t('procCost', { ms: snap.refresh_ms.toLocaleString(locale, { maximumFractionDigits: 1 }) })}</span> : null}
+        {snap?.unix_ms ? <span className="om-muted">{t('procCost', { ms: formatNumber(snap.refresh_ms, locale, 1) })}</span> : null}
         <span className="ou-grow" />
         <label className="om-interval">{t('processInterval')}
           <select className="ou-select" aria-label={t('processInterval')} value={every} onChange={(e) => setEvery(Number(e.target.value))}>
-            {[1000, 2000, 5000, 10000].map((n) => <option key={n} value={n}>{(n / 1000).toLocaleString(locale)} s</option>)}
+            {[1000, 2000, 5000, 10000].map((n) => <option key={n} value={n}>{formatNumber(n / 1000, locale)} s</option>)}
           </select>
         </label>
         <div className="ou-search om-filter"><Icon name="search" /><input className="ou-input" type="search" aria-label={t('filter')} placeholder={t('filter')} value={filter} onChange={(e) => setFilter(e.target.value)} /></div>
@@ -333,16 +353,7 @@ export function Processes({ t, locale, onError, active = true }: { t: T; locale:
           <thead><tr>{head('name', 'name', false)}{head('pid', 'pid')}{head('cpu', 'cpuCol')}{head('memory', 'memory')}{head('read', 'diskRead')}{head('write', 'diskWrite')}</tr></thead>
           <tbody>
             {start > 0 && <tr className="om-spacer" style={{ height: start * ROW }} aria-hidden="true"><td colSpan={6} /></tr>}
-            {rows.slice(start, end).map((r) => (
-              <tr key={r.pid} aria-selected={sel === r.pid} onClick={() => setSel(r.pid)}>
-                <td title={r.name}>{r.name}</td>
-                <td className="ou-num">{r.pid}</td>
-                <td className="ou-num">{formatPct(r.cpu, locale)}</td>
-                <td className="ou-num">{formatSize(r.rss, locale)}</td>
-                {r.io ? <><td className="ou-num">{formatRate(r.read_bps, locale)}</td><td className="ou-num">{formatRate(r.write_bps, locale)}</td></>
-                  : <><td className="ou-num om-na" title={t('ioHidden')}>–</td><td className="ou-num om-na" title={t('ioHidden')}>–</td></>}
-              </tr>
-            ))}
+            {rows.slice(start, end).map((r) => <ProcLine key={r.pid} r={r} selected={sel === r.pid} onSelect={setSel} t={t} locale={locale} />)}
             {end < rows.length && <tr className="om-spacer" style={{ height: (rows.length - end) * ROW }} aria-hidden="true"><td colSpan={6} /></tr>}
           </tbody>
         </table>
@@ -350,7 +361,7 @@ export function Processes({ t, locale, onError, active = true }: { t: T; locale:
       <div className="om-subbar om-foot"><span className="om-muted">{t('procNote')}</span></div>
     </div>
   );
-}
+});
 
 function useStats(windowMs: number | undefined, tick: number) {
   const [stats, setStats] = useState<Stat[]>([]);

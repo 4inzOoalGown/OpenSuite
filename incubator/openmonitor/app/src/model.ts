@@ -23,7 +23,31 @@ export function path(values: (number | null)[], max: number, w: number, h: numbe
   return out;
 }
 
-const nf = (v: number, locale: string, d: number) => v.toLocaleString(locale, { minimumFractionDigits: d, maximumFractionDigits: d });
+export const FORMAT_CACHE_MAX = 64;
+const numberFormats = new Map<string, Intl.NumberFormat>();
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+
+function cached<F>(cache: Map<string, F>, key: string, make: () => F): F {
+  let f = cache.get(key);
+  if (!f) {
+    if (cache.size >= FORMAT_CACHE_MAX) cache.clear();
+    f = make();
+    cache.set(key, f);
+  }
+  return f;
+}
+
+export function numberFormat(locale: string, min: number | undefined, max: number | undefined): Intl.NumberFormat {
+  return cached(numberFormats, `${locale}|${min ?? ''}|${max ?? ''}`, () => new Intl.NumberFormat(locale, { minimumFractionDigits: min, maximumFractionDigits: max }));
+}
+
+export const formatCacheSize = () => numberFormats.size + dateFormats.size;
+
+const nf = (v: number, locale: string, d: number) => numberFormat(locale, d, d).format(v);
+
+export function formatNumber(v: number, locale: string, maxDigits?: number): string {
+  return numberFormat(locale, undefined, maxDigits).format(v);
+}
 
 export function formatRate(bps: number, locale: string): string {
   if (bps < 1000) return `${nf(bps, locale, 0)} B/s`;
@@ -61,11 +85,11 @@ export function formatWatts(w: number, locale: string): string {
 }
 
 export function formatCount(n: number, locale: string): string {
-  return n.toLocaleString(locale);
+  return numberFormat(locale, undefined, undefined).format(n);
 }
 
 export function formatTime(ms: number, locale: string): string {
-  return new Date(ms).toLocaleString(locale, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  return cached(dateFormats, locale, () => new Intl.DateTimeFormat(locale, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })).format(ms);
 }
 
 export function formatDuration(ms: number, locale: string): string {

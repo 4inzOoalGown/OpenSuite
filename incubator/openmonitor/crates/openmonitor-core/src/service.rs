@@ -45,6 +45,8 @@ pub struct ProcSnapshot {
     pub refresh_ms: f64,
     pub count: usize,
     pub rows: Vec<ProcRow>,
+    #[serde(default)]
+    pub unchanged: bool,
 }
 
 struct ProcState {
@@ -310,7 +312,28 @@ impl Service {
     }
 
     pub fn processes(&self, sort: ProcSort, desc: bool, limit: Option<usize>) -> ProcSnapshot {
+        self.processes_since(sort, desc, limit, None)
+    }
+
+    pub fn processes_since(
+        &self,
+        sort: ProcSort,
+        desc: bool,
+        limit: Option<usize>,
+        since: Option<u64>,
+    ) -> ProcSnapshot {
         let p = self.shared.procs.lock().unwrap();
+        if since.is_some_and(|s| s != 0 && s == p.unix_ms) {
+            return ProcSnapshot {
+                enabled: p.enabled,
+                interval_ms: p.interval_ms,
+                unix_ms: p.unix_ms,
+                refresh_ms: p.refresh_ms,
+                count: p.rows.len(),
+                rows: Vec::new(),
+                unchanged: true,
+            };
+        }
         let mut rows = p.rows.clone();
         let count = rows.len();
         drop(p);
@@ -326,6 +349,7 @@ impl Service {
             refresh_ms: p.refresh_ms,
             count,
             rows,
+            unchanged: false,
         }
     }
 
@@ -481,10 +505,11 @@ impl Service {
             }
             "samples" => json!(self.samples(arg(args, "since")?.unwrap_or(-1))),
             "info" => json!(self.info()),
-            "processes" => json!(self.processes(
+            "processes" => json!(self.processes_since(
                 arg(args, "sort")?.unwrap_or_default(),
                 arg(args, "desc")?.unwrap_or(true),
-                arg(args, "limit")?
+                arg(args, "limit")?,
+                arg(args, "since")?
             )),
             "set_processes" => json!(self.set_processes(
                 arg(args, "enabled")?.unwrap_or(false),
@@ -583,6 +608,47 @@ mod tests {
             .unix_ms
             > 0));
         svc.stop();
+        svc.set_processes(false, None);
+    }
+
+    #[test]
+    fn unchanged_process_list_is_not_sent_again() {
+        let svc = Service::new(None);
+        svc.set_processes(true, Some(500));
+        assert!(wait_for(5000, || svc
+            .processes(ProcSort::Cpu, true, None)
+            .unix_ms
+            > 0));
+        let full = svc
+            .dispatch("processes", &json!({"sort": "cpu", "desc": true}))
+            .unwrap();
+        let at = full["unix_ms"].as_u64().unwrap();
+        let rows = full["rows"].as_array().unwrap().len();
+        assert!(rows > 0 && full["unchanged"] == false);
+        let same = svc
+            .dispatch(
+                "processes",
+                &json!({"sort": "cpu", "desc": true, "since": at}),
+            )
+            .unwrap();
+        if same["unix_ms"].as_u64() == Some(at) {
+            assert_eq!(same["unchanged"], true);
+            assert!(same["rows"].as_array().unwrap().is_empty());
+            assert_eq!(same["count"].as_u64(), Some(rows as u64));
+            let bytes = serde_json::to_string(&same).unwrap().len();
+            assert!(bytes < 160, "unchanged reply is {bytes} bytes");
+        }
+        for since in [json!(0), json!(1), Value::Null] {
+            let r = svc.dispatch("processes", &json!({"since": since})).unwrap();
+            assert_eq!(r["unchanged"], false);
+            assert!(!r["rows"].as_array().unwrap().is_empty());
+        }
+        assert!(wait_for(3000, || svc
+            .processes_since(ProcSort::Cpu, true, None, Some(at))
+            .unix_ms
+            != at));
+        let next = svc.processes_since(ProcSort::Cpu, true, None, Some(at));
+        assert!(!next.unchanged && !next.rows.is_empty());
         svc.set_processes(false, None);
     }
 
