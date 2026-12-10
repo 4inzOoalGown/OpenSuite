@@ -52,12 +52,14 @@ async fn clean<R: Runtime>(
     ctx: State<'_, Ctx>,
     analysis: String,
     items: Vec<u64>,
+    confirm: Option<openclean_core::Confirm>,
 ) -> Result<CleanReport, String> {
     ctx.cancel.store(false, Ordering::Relaxed);
     service::clean(
         &ctx.data,
         &analysis,
         &items,
+        &confirm.unwrap_or_default(),
         &ctx.cancel,
         &mut |done, total| {
             let _ = app.emit(
@@ -75,8 +77,25 @@ async fn restore(ctx: State<'_, Ctx>, batch: String) -> Result<CleanReport, Stri
 }
 
 #[tauri::command]
-async fn purge(ctx: State<'_, Ctx>, batch: String) -> Result<openclean_core::PurgeReport, String> {
-    service::purge(&ctx.data, &batch).map_err(err)
+async fn rollback_restore(ctx: State<'_, Ctx>, batch: String) -> Result<CleanReport, String> {
+    service::rollback_restore(&ctx.data, &batch).map_err(err)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn purge(
+    ctx: State<'_, Ctx>,
+    batch: String,
+    even_if_changed: Option<bool>,
+) -> Result<openclean_core::PurgeReport, String> {
+    service::purge(&ctx.data, &batch, even_if_changed.unwrap_or(false)).map_err(err)
+}
+
+#[tauri::command]
+async fn verify(
+    ctx: State<'_, Ctx>,
+    batch: Option<String>,
+) -> Result<openclean_core::VerifyReport, String> {
+    service::verify(&ctx.data, batch.as_deref()).map_err(err)
 }
 
 #[tauri::command]
@@ -120,7 +139,9 @@ pub fn with_commands<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         cancel,
         clean,
         restore,
+        rollback_restore,
         purge,
+        verify,
         set_settings,
         pick_folder,
         reveal_path

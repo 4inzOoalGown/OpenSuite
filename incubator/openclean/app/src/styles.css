@@ -82,3 +82,7 @@ body { background: var(--ou-bg); }
   .oc-c-notes { width: 170px; }
   .oc-c-cat { width: 150px; }
 }
+.oc-interrupted { align-items: center; }
+.oc-interrupted > div:nth-child(2) { flex: 1; }
+.oc-banner-actions { display: flex; gap: 6px; flex: none; }
+.oc-net .ou-check { margin-top: 6px; }

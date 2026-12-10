@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, held, isDesktop, onProgress, type Analysis, type Category, type Options, type Progress, type Status } from './api';
 import { initialLang, translate, type Key, type Lang } from './i18n';
-import { baseName, capacity, defaultOptions, formatCount, formatSize, formatTime, GiB, MiB, parseAmount, recommended, selectDuplicatesKeepingOldest, selectionInfo, sortItems, type SortKey } from './model';
+import { baseName, capacity, defaultOptions, formatCount, formatSize, formatTime, GiB, MiB, parseAmount, recommended, remoteSelection, selectDuplicatesKeepingOldest, selectionInfo, sortItems, type SortKey } from './model';
 import { Confirm, Icon, Toasts, useSplitter, type ConfirmSpec, type Toast } from './ui';
 
 type View = 'all' | Category | 'quarantine' | 'history';
@@ -57,6 +57,7 @@ export function App() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [confirm, setConfirm] = useState<ConfirmSpec | null>(null);
   const [cleaning, setCleaning] = useState(false);
+  const [netOk, setNetOk] = useState(false);
   const [settings, setSettings] = useState(false);
   const [capDraft, setCapDraft] = useState<{ limit: string; margin: string } | null>(null);
   const [sideW, sideHandle] = useSplitter(300, 220, 480, 'before', 'openclean.sideWidth');
@@ -103,6 +104,7 @@ export function App() {
   const a: Analysis | null = status?.analysis ?? null;
   const byId = useMemo(() => new Map((a?.items ?? []).map((i) => [i.id, i])), [a]);
   const info = useMemo(() => selectionInfo(a, sel), [a, sel]);
+  const remote = useMemo(() => remoteSelection(a, sel), [a, sel]);
   const appData = useMemo(() => (a ? a.items.filter((i) => sel.has(i.id) && i.kind === 'app-data').length : 0), [a, sel]);
   const rows = useMemo(() => {
     if (!a || view === 'quarantine' || view === 'history') return [];
@@ -134,7 +136,7 @@ export function App() {
     setCleaning(false);
     setBusy('clean');
     try {
-      const r = await api.clean(a.id, [...sel]);
+      const r = await api.clean(a.id, [...sel], remote.count > 0 && netOk);
       if (r.cancelled) toast({ kind: 'warn', title: t('cleanStopped') });
       const space = r.moved > 0 ? t('cleanSpace', { same: formatSize(r.same_volume_bytes ?? 0, locale), other: formatSize(r.other_volume_bytes ?? 0, locale), later: formatSize(r.reclaimable_after_purge ?? 0, locale) }) : '';
       const skipped = r.failed.length ? `${t('cleanSkipped', { n: r.failed.length })}: ${r.failed[0].reason}` : '';
@@ -153,6 +155,33 @@ export function App() {
     toast({ kind: r.failed.length ? 'warn' : 'ok', title: t('restored', { n: r.moved }), text: r.failed.length ? `${t('restoreFailed', { n: r.failed.length })}: ${r.failed[0].reason}` : undefined });
     return load();
   }, fail);
+
+  const rollback = (id: string) => api.rollback(id).then((r) => {
+    toast({ kind: r.failed.length ? 'warn' : 'ok', title: t('rolledBack', { n: r.moved }), text: r.failed.length ? `${t('rollbackLeft', { n: r.failed.length })}: ${r.failed[0].reason}` : undefined });
+    return load();
+  }, fail);
+
+  const verify = () => api.verify().then((v) => {
+    const lines = [
+      v.damaged.length ? `${t('verifyBad', { n: v.damaged.length })}: ${v.damaged.map((d) => `${baseName(d.path)} (${d.reason})`).join('; ')}` : '',
+      v.unverifiable.length ? t('verifyNone', { n: v.unverifiable.length }) : '',
+    ].filter(Boolean);
+    toast({ kind: v.damaged.length ? 'error' : v.unverifiable.length ? 'warn' : 'ok', title: v.damaged.length ? t('verifyBad', { n: v.damaged.length }) : t('verifyOk', { n: v.ok }), text: lines.join(' ') || undefined });
+  }, fail);
+
+  const purged = (p: { bytes: number; reclaimable: number; free_before: number | null; free_after: number | null }) => {
+    const freed = p.free_before != null && p.free_after != null ? Math.max(0, p.free_after - p.free_before) : null;
+    toast({ kind: 'ok', title: t('purged', { size: formatSize(p.bytes, locale) }), text: freed === null ? t('purgedUnknown', { est: formatSize(p.reclaimable, locale) }) : t('purgedMeasured', { est: formatSize(p.reclaimable, locale), freed: formatSize(freed, locale) }) });
+    return load();
+  };
+  const purge = (id: string) => api.purge(id).then(purged, (e: unknown) => {
+    const msg = String((e as Error).message ?? e);
+    if (!msg.includes('no longer match their record')) return fail(e);
+    setConfirm({
+      title: t('confirm.purge.changed.title'), body: t('confirm.purge.changed.body', { text: msg.replace(/^refused: /, '') }), action: t('purgeAnyway'), danger: true,
+      run: () => { api.purge(id, true).then(purged, fail); },
+    });
+  });
 
   const openSettings = () => {
     const st = status?.settings;
@@ -216,7 +245,7 @@ export function App() {
           : <button className="ou-btn" disabled={busy !== null} onClick={() => void analyse()} title="F5"><Icon name="search" />{t('analyse')}</button>}
         <span className="ou-grow" />
         {a && <span className="oc-selinfo">{t('selected', { n: formatCount(info.count, locale), size: formatSize(info.bytes, locale) })}</span>}
-        <button className="ou-btn ou-primary" disabled={!a || info.count === 0 || busy !== null || info.wholeGroups.length > 0} onClick={() => setCleaning(true)}><Icon name="trash" />{t('toQuarantine')}</button>
+        <button className="ou-btn ou-primary" disabled={!a || info.count === 0 || busy !== null || info.wholeGroups.length > 0} onClick={() => { setNetOk(false); setCleaning(true); }}><Icon name="trash" />{t('toQuarantine')}</button>
         <button className="ou-icon-btn" aria-label={t('settings')} title={t('settings')} onClick={openSettings}><Icon name="gear" /></button>
       </div>
       <div className="ou-workspace">
@@ -253,6 +282,16 @@ export function App() {
         </aside>
         <div {...sideHandle} aria-label="Resize sidebar" />
         <main className="ou-panel oc-main" style={{ flex: 1 }}>
+          {(status.interrupted ?? []).map((r) => (
+            <div key={r.batch} className="ou-inline-msg ou-warn oc-banner oc-interrupted" role="alert">
+              <Icon name="alert" />
+              <div><b>{t('intTitle')}</b> {t('intText', { when: formatTime(r.started, locale), done: formatCount(r.restored, locale), left: formatCount(r.remaining, locale) })}</div>
+              <div className="oc-banner-actions">
+                <button className="ou-btn oc-mini" disabled={busy !== null} onClick={() => void restore(r.batch)}><Icon name="undo" />{t('resume')}</button>
+                <button className="ou-btn ou-ghost oc-mini" disabled={busy !== null} onClick={() => void rollback(r.batch)}>{t('undoRestore')}</button>
+              </div>
+            </div>
+          ))}
           {view === 'quarantine' ? (<>
             {usage && (
               <div className="oc-head oc-usage" aria-label={t('quarantine')}>
@@ -260,7 +299,10 @@ export function App() {
                   <b>{t('qUsage', { items: formatCount(usage.items, locale), batches: formatCount(usage.batches, locale), size: formatSize(usage.bytes, locale) })}{usage.attention > 0 && <span className="ou-badge ou-warn oc-att">{t('attention', { n: usage.attention })}</span>}</b>
                   <span>{t('qSpace', { free: freeText, limit: limitText, margin: formatSize(usage.margin, locale) })}</span>
                 </div>
-                <div className="oc-head-actions"><button className="ou-btn ou-ghost oc-mini" onClick={openSettings}>{t('qChange')}</button></div>
+                <div className="oc-head-actions">
+                  <button className="ou-btn ou-ghost oc-mini" disabled={busy !== null || status.batches.length === 0} onClick={() => void verify()}><Icon name="check" />{t('verify')}</button>
+                  <button className="ou-btn ou-ghost oc-mini" onClick={openSettings}>{t('qChange')}</button>
+                </div>
               </div>
             )}
             {status.batches.length === 0 ? <div className="ou-empty"><Icon name="shield" /><b>{t('noBatches')}</b><span>{t('noBatchesHint')}</span></div> : (
@@ -284,11 +326,7 @@ export function App() {
                             <button className="ou-btn oc-mini" disabled={busy !== null} onClick={() => void restore(b.id)}><Icon name="undo" />{t('restore')}</button>
                             <button className="ou-btn ou-ghost oc-mini" disabled={busy !== null} onClick={() => setConfirm({
                               title: t('confirm.purge.title'), body: t('confirm.purge.body', { n: live.length, size: formatSize(bytes, locale) }), action: t('purge'), danger: true,
-                              run: () => { api.purge(b.id).then((p) => {
-                                const freed = p.free_before != null && p.free_after != null ? Math.max(0, p.free_after - p.free_before) : null;
-                                toast({ kind: 'ok', title: t('purged', { size: formatSize(p.bytes, locale) }), text: freed === null ? t('purgedUnknown', { est: formatSize(p.reclaimable, locale) }) : t('purgedMeasured', { est: formatSize(p.reclaimable, locale), freed: formatSize(freed, locale) }) });
-                                return load();
-                              }, fail); },
+                              run: () => { void purge(b.id); },
                             })}>{t('purge')}</button>
                           </td>
                         </tr>
@@ -436,8 +474,9 @@ export function App() {
             <p className="oc-explain">{t('confirm.clean.space')}</p>
             {cap && <p className="oc-explain oc-capline">{t('qAfter', { after: formatSize(cap.after, locale), limit: limitText, free: freeText })}</p>}
             {cap?.overLimit && <div className="ou-inline-msg ou-error oc-over"><Icon name="alert" /><div>{t('qOver', { limit: limitText })}</div></div>}
+            {remote.count > 0 && <div className="ou-inline-msg ou-warn oc-net"><Icon name="alert" /><div>{t('netWarn', { n: formatCount(remote.count, locale), kinds: remote.kinds.join(', ') })}<label className="ou-check"><input type="checkbox" checked={netOk} onChange={(e) => setNetOk(e.target.checked)} />{t('netConfirm')}</label></div></div>}
           </div>
-          <footer><button className="ou-btn" autoFocus onClick={() => setCleaning(false)}>{t('cancel')}</button><button className="ou-btn ou-primary" disabled={cap?.overLimit === true} onClick={() => void clean()}>{t('toQuarantine')}</button></footer>
+          <footer><button className="ou-btn" autoFocus onClick={() => setCleaning(false)}>{t('cancel')}</button><button className="ou-btn ou-primary" disabled={cap?.overLimit === true || (remote.count > 0 && !netOk)} onClick={() => void clean()}>{t('toQuarantine')}</button></footer>
         </dialog>
       )}
       {settings && (

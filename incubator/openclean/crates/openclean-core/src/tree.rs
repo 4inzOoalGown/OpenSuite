@@ -97,6 +97,72 @@ pub fn digest(m: &Manifest) -> String {
     hex::encode(h.finalize())
 }
 
+pub fn meta_digest(m: &Manifest) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    for (rel, n) in m {
+        h.update(rel.to_string_lossy().as_bytes());
+        h.update([0]);
+        h.update(format!("{:?}", n.kind).as_bytes());
+        h.update(n.info.size.to_le_bytes());
+        h.update(n.info.mtime_ns.to_le_bytes());
+        let (a, b) = n.info.id.unwrap_or((0, 0));
+        h.update(a.to_le_bytes());
+        h.update(b.to_le_bytes());
+        if let Some(t) = &n.target {
+            h.update(t.to_string_lossy().as_bytes());
+        }
+        h.update([1]);
+    }
+    hex::encode(h.finalize())
+}
+
+pub fn listing_at(path: &Path) -> io::Result<Manifest> {
+    let (d, n) = split(path)?;
+    listing(&d, &n)
+}
+
+pub fn listing(dir: &Dir, name: &OsStr) -> io::Result<Manifest> {
+    let mut m = Manifest::new();
+    list(dir, name, PathBuf::new(), &mut m)?;
+    Ok(m)
+}
+
+fn list(dir: &Dir, name: &OsStr, rel: PathBuf, m: &mut Manifest) -> io::Result<()> {
+    let info = dir.stat(name)?;
+    let target = match info.kind {
+        Kind::Link => Some(dir.readlink(name)?),
+        _ => None,
+    };
+    m.insert(
+        rel.clone(),
+        Node {
+            kind: info.kind,
+            size: if info.kind == Kind::File { info.size } else { 0 },
+            sha256: None,
+            target,
+            info,
+        },
+    );
+    if info.kind == Kind::Dir {
+        let sub = dir.sub(name)?;
+        if !sub.info()?.same_object(&info) {
+            return Err(changed());
+        }
+        for n in sub.entries()? {
+            list(&sub, &n, rel.join(&n), m)?;
+        }
+    }
+    Ok(())
+}
+
+pub fn case_collision(names: &[OsString]) -> bool {
+    let mut seen = std::collections::HashSet::new();
+    names
+        .iter()
+        .any(|n| !seen.insert(n.to_string_lossy().to_lowercase()))
+}
+
 pub fn split(path: &Path) -> io::Result<(Dir, OsString)> {
     let name = path
         .file_name()
@@ -197,38 +263,37 @@ fn set_mode(f: &fs::File, info: &Info) {
 #[cfg(not(unix))]
 fn set_mode(_f: &fs::File, _info: &Info) {}
 
-pub fn copy_out(
-    dir: &Dir,
-    name: &OsStr,
-    dst: &Path,
-    budget: &mut u64,
-    probe: Probe,
-) -> io::Result<Manifest> {
+pub struct CopyCtx<'a> {
+    pub budget: u64,
+    pub probe: Probe<'a>,
+    pub fold_case: bool,
+    first: bool,
+}
+
+impl<'a> CopyCtx<'a> {
+    pub fn new(budget: u64, probe: Probe<'a>, fold_case: bool) -> CopyCtx<'a> {
+        CopyCtx {
+            budget,
+            probe,
+            fold_case,
+            first: true,
+        }
+    }
+}
+
+pub fn copy_out(dir: &Dir, name: &OsStr, dst: &Path, cx: &mut CopyCtx) -> io::Result<Manifest> {
     let mut m = Manifest::new();
-    let mut first = true;
-    copy_walk(
-        dir,
-        name,
-        dst,
-        PathBuf::new(),
-        &mut m,
-        budget,
-        probe,
-        &mut first,
-    )?;
+    copy_walk(dir, name, dst, PathBuf::new(), &mut m, cx)?;
     Ok(m)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn copy_walk(
     dir: &Dir,
     name: &OsStr,
     dst: &Path,
     rel: PathBuf,
     m: &mut Manifest,
-    budget: &mut u64,
-    probe: Probe,
-    first: &mut bool,
+    cx: &mut CopyCtx,
 ) -> io::Result<()> {
     let info = dir.stat(name)?;
     if info.placeholder {
@@ -240,18 +305,18 @@ fn copy_walk(
         Kind::File => {
             let at = dir.path().join(name);
             let (mut f, opened) = fsx::retry(|| {
-                probe("copy-open", &at)?;
+                (cx.probe)("copy-open", &at)?;
                 dir.open_file(name)
             })?;
             if !opened.same_object(&info) {
                 return Err(changed());
             }
-            let (sha, n) = fsx::copy_stream_hashed(&mut f, dst, budget)?;
+            let (sha, n) = fsx::copy_stream_hashed(&mut f, dst, &mut cx.budget)?;
             if let Ok(o) = fs::File::options().write(true).open(dst) {
                 set_mode(&o, &info);
             }
             set_times(dst, &info);
-            if std::mem::take(first) {
+            if std::mem::take(&mut cx.first) {
                 fsx::fault("mid-copy");
             }
             if fsx::hash_file(dst)? != sha {
@@ -288,17 +353,14 @@ fn copy_walk(
                     info,
                 },
             );
-            for n in sub.entries()? {
-                copy_walk(
-                    &sub,
-                    &n,
-                    &dst.join(&n),
-                    rel.join(&n),
-                    m,
-                    budget,
-                    probe,
-                    first,
-                )?;
+            let names = sub.entries()?;
+            if cx.fold_case && case_collision(&names) {
+                return Err(io::Error::other(
+                    "it holds names that differ only in upper and lower case, and the quarantine volume does not tell them apart",
+                ));
+            }
+            for n in names {
+                copy_walk(&sub, &n, &dst.join(&n), rel.join(&n), m, cx)?;
             }
             fsx::sync_dir(dst);
             Ok(())
@@ -354,7 +416,7 @@ pub fn remove_verified(dir: &Dir, name: &OsStr, m: &Manifest, probe: Probe) -> R
             let at = parent.path().join(&last);
             fsx::retry(|| {
                 probe("unlink", &at)?;
-                parent.remove_checked(&last, &node.info)
+                parent.remove_checked(&last, &node.info, probe)
             })
         })();
         if let Some(d) = cache.remove(rel.as_path()) {
@@ -420,7 +482,7 @@ pub fn put_back(dir: &Dir, name: &OsStr, m: &Manifest, copy: &Path) -> io::Resul
 
 #[cfg(unix)]
 mod imp {
-    use super::{Info, Kind};
+    use super::{Info, Kind, Probe};
     use rustix::fs::{self as rfs, AtFlags, FileType, Mode, OFlags, CWD};
     use std::ffi::{OsStr, OsString};
     use std::fs;
@@ -587,11 +649,12 @@ mod imp {
             Ok(PathBuf::from(OsStr::from_bytes(t.as_bytes())))
         }
 
-        pub fn remove_checked(&self, name: &OsStr, expect: &Info) -> io::Result<()> {
+        pub fn remove_checked(&self, name: &OsStr, expect: &Info, probe: Probe) -> io::Result<()> {
             let now = self.stat(name)?;
             if !now.unchanged(expect) {
                 return Err(super::changed());
             }
+            probe("unlink-window", &self.path.join(name))?;
             let flags = if now.kind == Kind::Dir {
                 AtFlags::REMOVEDIR
             } else {
@@ -604,6 +667,21 @@ mod imp {
             Ok(rfs::mkdirat(&self.fd, name, Mode::from_raw_mode(0o755))?)
         }
 
+        pub fn mkdir_private(&self, name: &OsStr) -> io::Result<Dir> {
+            rfs::mkdirat(&self.fd, name, Mode::from_raw_mode(0o700))?;
+            let made = self.stat(name)?;
+            let d = self.sub(name)?;
+            let i = d.info()?;
+            if !i.same_object(&made) || !i.owned || i.mode & 0o077 != 0 {
+                return Err(super::changed());
+            }
+            Ok(d)
+        }
+
+        pub fn rmdir(&self, name: &OsStr) -> io::Result<()> {
+            Ok(rfs::unlinkat(&self.fd, name, AtFlags::REMOVEDIR)?)
+        }
+
         pub fn create(&self, name: &OsStr) -> io::Result<fs::File> {
             let fd = rfs::openat(
                 &self.fd,
@@ -614,7 +692,20 @@ mod imp {
             Ok(fs::File::from(fd))
         }
 
-        pub fn rename(&self, name: &OsStr, to: &Dir, to_name: &OsStr) -> io::Result<()> {
+        pub fn rename(
+            &self,
+            name: &OsStr,
+            to: &Dir,
+            to_name: &OsStr,
+            expect: Option<&Info>,
+            probe: Probe,
+        ) -> io::Result<()> {
+            if let Some(e) = expect {
+                if !self.stat(name)?.unchanged(e) {
+                    return Err(super::changed());
+                }
+            }
+            probe("rename-window", &self.path.join(name))?;
             #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
             match rfs::renameat_with(&self.fd, name, &to.fd, to_name, rfs::RenameFlags::NOREPLACE) {
                 Err(rustix::io::Errno::INVAL) | Err(rustix::io::Errno::NOSYS) => {}
@@ -633,7 +724,7 @@ mod imp {
 
 #[cfg(windows)]
 mod imp {
-    use super::{Info, Kind};
+    use super::{Info, Kind, Probe};
     use crate::fsx::{self, win};
     use std::ffi::{OsStr, OsString};
     use std::fs;
@@ -645,6 +736,7 @@ mod imp {
 
     pub struct Dir {
         path: PathBuf,
+        id: Option<(u64, u64)>,
     }
 
     fn info_of(m: &fs::Metadata, i: &win::Ident) -> Info {
@@ -685,24 +777,29 @@ mod imp {
             }
             Ok(Dir {
                 path: path.to_path_buf(),
+                id: win::ident(path).ok().map(|i| i.id),
             })
         }
 
         pub fn open_nofollow(real: &Path) -> io::Result<Dir> {
             let mut at = PathBuf::new();
+            let mut id = None;
             for c in real.components() {
                 at.push(c);
                 if let Component::Normal(_) = c {
-                    if stat_path(&at)?.kind != Kind::Dir {
+                    let i = stat_path(&at)?;
+                    if i.kind != Kind::Dir {
                         return Err(io::Error::new(
                             io::ErrorKind::NotADirectory,
                             "a folder on the way is a link or junction",
                         ));
                     }
+                    id = i.id;
                 }
             }
             Ok(Dir {
                 path: real.to_path_buf(),
+                id,
             })
         }
 
@@ -724,13 +821,14 @@ mod imp {
 
         pub fn sub(&self, name: &OsStr) -> io::Result<Dir> {
             let p = self.path.join(name);
-            if stat_path(&p)?.kind != Kind::Dir {
+            let i = stat_path(&p)?;
+            if i.kind != Kind::Dir {
                 return Err(io::Error::new(
                     io::ErrorKind::NotADirectory,
                     "not a folder or a link or junction",
                 ));
             }
-            Ok(Dir { path: p })
+            Ok(Dir { path: p, id: i.id })
         }
 
         pub fn entries(&self) -> io::Result<Vec<OsString>> {
@@ -756,12 +854,13 @@ mod imp {
             fs::read_link(self.path.join(name))
         }
 
-        pub fn remove_checked(&self, name: &OsStr, expect: &Info) -> io::Result<()> {
+        pub fn remove_checked(&self, name: &OsStr, expect: &Info, probe: Probe) -> io::Result<()> {
             let p = self.path.join(name);
             let now = stat_path(&p)?;
             if !now.unchanged(expect) {
                 return Err(super::changed());
             }
+            probe("unlink-window", &p)?;
             let dir = expect.kind == Kind::Dir;
             win::delete_checked(&p, &|i| {
                 Some(i.id) == expect.id && (dir || i.change == expect.ctime_ns)
@@ -772,6 +871,15 @@ mod imp {
             fs::create_dir(self.path.join(name))
         }
 
+        pub fn mkdir_private(&self, name: &OsStr) -> io::Result<Dir> {
+            self.mkdir(name)?;
+            self.sub(name)
+        }
+
+        pub fn rmdir(&self, name: &OsStr) -> io::Result<()> {
+            fs::remove_dir(self.path.join(name))
+        }
+
         pub fn create(&self, name: &OsStr) -> io::Result<fs::File> {
             fs::OpenOptions::new()
                 .write(true)
@@ -779,8 +887,27 @@ mod imp {
                 .open(self.path.join(name))
         }
 
-        pub fn rename(&self, name: &OsStr, to: &Dir, to_name: &OsStr) -> io::Result<()> {
-            win::move_noreplace(&self.path.join(name), &to.path.join(to_name))
+        pub fn rename(
+            &self,
+            name: &OsStr,
+            to: &Dir,
+            to_name: &OsStr,
+            expect: Option<&Info>,
+            probe: Probe,
+        ) -> io::Result<()> {
+            let at = self.path.join(name);
+            win::rename_by_handle(
+                &at,
+                &to.path,
+                to_name,
+                &|| probe("rename-window", &at),
+                &|i| {
+                    expect.is_none_or(|e| {
+                        Some(i.id) == e.id && (e.kind == Kind::Dir || i.change == e.ctime_ns)
+                    })
+                },
+                &|i| to.id.is_none_or(|id| i.id == id),
+            )
         }
     }
 }

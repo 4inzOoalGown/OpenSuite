@@ -79,6 +79,8 @@ pub struct Root {
     pub real: String,
     #[serde(default)]
     pub id: Option<String>,
+    #[serde(default)]
+    pub volume: Option<fsx::Volume>,
 }
 
 fn note_root(roots: &mut Vec<Root>, root: &Path) {
@@ -94,6 +96,7 @@ fn note_root(roots: &mut Vec<Root>, root: &Path) {
         .and_then(|m| fsx::id_string(fsx::meta(&real, &m).id));
     roots.push(Root {
         path,
+        volume: fsx::volume(&real).ok(),
         real: real.to_string_lossy().into_owned(),
         id,
     });
@@ -768,6 +771,15 @@ pub fn analyze_skipping(
         }
     })
     .collect();
+    for i in items.iter_mut() {
+        let vol = roots
+            .iter()
+            .find(|r| r.path == i.location)
+            .and_then(|r| r.volume.as_ref());
+        if vol.is_none_or(|v| v.needs_confirmation() || v.read_only) {
+            i.recommended = false;
+        }
+    }
     Ok(Analysis {
         id: unique_id(),
         created: now(),

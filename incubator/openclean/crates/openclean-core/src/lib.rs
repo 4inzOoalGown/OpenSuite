@@ -11,8 +11,8 @@ pub use analyze::{
     Options, Root, Summary,
 };
 pub use clean::{
-    Batch, CleanReport, Entry, HistoryEntry, Method, PurgeReport, RecoveryReport, Settings, State,
-    Store, Usage,
+    Batch, CleanReport, Confirm, Entry, HistoryEntry, Interrupted, Method, PurgeReport,
+    RecoveryReport, RestoreRun, RestoredAs, Settings, State, Store, Usage, VerifyReport,
 };
 pub use error::{Error, Result};
 pub use protect::{is_document, protected};

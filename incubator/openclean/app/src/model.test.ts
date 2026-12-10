@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Analysis, Item } from './api';
-import { capacity, formatSize, MiB, parseAmount, recommended, selectDuplicatesKeepingOldest, selectionInfo, sortItems } from './model';
+import { capacity, formatSize, MiB, parseAmount, recommended, remoteSelection, selectDuplicatesKeepingOldest, selectionInfo, sortItems } from './model';
 
 const item = (id: number, category: Item['category'], extra: Partial<Item> = {}): Item => ({
   id, category, path: `/x/${id}`, folder: false, size: id * 10, files: 1, mtime: 100 - id, group: null, location: '/x', documents: 0, ...extra,
@@ -15,6 +15,20 @@ const a: Analysis = {
   ],
   groups: [{ id: 1, size: 50, sha256: 'x', items: [5, 6, 7] }],
 };
+
+describe('file systems', () => {
+  const vol = (c: 'local' | 'network' | 'userspace', fs: string) => ({ fs_type: fs, class: c, read_only: false });
+  const b: Analysis = {
+    ...a,
+    roots: [{ path: '/x', real: '/x', volume: vol('local', 'ext') }, { path: '/net', real: '/net', volume: vol('network', 'nfs') }, { path: '/fuse', real: '/fuse', volume: vol('userspace', 'fuse') }],
+    items: [item(1, 'temp'), item(2, 'temp', { location: '/net' }), item(3, 'temp', { location: '/fuse' }), item(4, 'temp', { location: '/gone' })],
+  };
+  it('asks for a confirmation for every selected item that is not on a local volume', () => {
+    expect(remoteSelection(b, new Set([1]))).toEqual({ count: 0, kinds: [] });
+    expect(remoteSelection(b, new Set([1, 2, 3, 4]))).toEqual({ count: 3, kinds: ['network (nfs)', 'userspace (fuse)', 'unknown'] });
+    expect(remoteSelection(a, new Set([1, 2]))).toEqual({ count: 0, kinds: [] });
+  });
+});
 
 describe('selection', () => {
   it('selects only what the core marks as recommended', () => {

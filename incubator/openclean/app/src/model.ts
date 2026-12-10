@@ -12,6 +12,26 @@ export function recommended(a: Analysis): Set<number> {
   return new Set(a.items.filter(safe).map((i) => i.id));
 }
 
+export interface RemoteInfo {
+  count: number;
+  kinds: string[];
+}
+
+export function remoteSelection(a: Analysis | null, sel: Set<number>): RemoteInfo {
+  const out: RemoteInfo = { count: 0, kinds: [] };
+  if (!a?.roots) return out;
+  const roots = new Map(a.roots.map((r) => [r.path, r.volume ?? null]));
+  for (const i of a.items) {
+    if (!sel.has(i.id)) continue;
+    const v = roots.get(i.location) ?? null;
+    if (v && v.class === 'local') continue;
+    out.count++;
+    const k = v ? `${v.class} (${v.fs_type})` : 'unknown';
+    if (!out.kinds.includes(k)) out.kinds.push(k);
+  }
+  return out;
+}
+
 export interface Capacity {
   held: number;
   after: number;

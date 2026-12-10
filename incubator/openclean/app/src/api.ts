@@ -45,7 +45,21 @@ export interface Summary {
   reclaimable: number;
 }
 
+export interface Volume {
+  fs_type: string;
+  class: 'local' | 'network' | 'userspace' | 'unknown';
+  read_only: boolean;
+}
+
+export interface Root {
+  path: string;
+  real: string;
+  id?: string | null;
+  volume?: Volume | null;
+}
+
 export interface Analysis {
+  roots?: Root[];
   id: string;
   created: number;
   options: Options;
@@ -70,6 +84,8 @@ export interface Entry {
   method?: 'rename' | 'copy';
   links?: number;
   note?: string;
+  tree?: string | null;
+  meta?: string;
 }
 
 export const held = (e: Entry) => (e.state ? ['moved', 'attention', 'copied'].includes(e.state) : !e.restored);
@@ -78,11 +94,26 @@ export interface Batch {
   id: string;
   created: number;
   entries: Entry[];
+  restore?: { started: number; targets: number[] };
+}
+
+export interface Interrupted {
+  batch: string;
+  started: number;
+  restored: number;
+  remaining: number;
+}
+
+export interface VerifyReport {
+  checked: number;
+  ok: number;
+  damaged: { path: string; reason: string }[];
+  unverifiable: { path: string; reason: string }[];
 }
 
 export interface HistoryEntry {
   at: number;
-  action: 'clean' | 'restore' | 'purge' | 'recover';
+  action: 'clean' | 'restore' | 'purge' | 'recover' | 'rollback';
   batch: string;
   items: number;
   bytes: number;
@@ -116,6 +147,7 @@ export interface Status {
   quarantine_free?: number | null;
   quarantine?: Usage;
   settings?: Settings;
+  interrupted?: Interrupted[];
 }
 
 export interface CleanReport {
@@ -138,6 +170,9 @@ export interface PurgeReport {
   reclaimable: number;
   free_before: number | null;
   free_after: number | null;
+  verified?: number;
+  unverifiable?: number;
+  changed?: number;
 }
 
 export interface Progress {
@@ -164,9 +199,11 @@ export const api = {
   status: () => call<Status>('get_status'),
   analyze: (options: Options) => call<Analysis>('analyze', { options }),
   cancel: () => call<void>('cancel'),
-  clean: (analysis: string, items: number[]) => call<CleanReport>('clean', { analysis, items }),
+  clean: (analysis: string, items: number[], network = false) => call<CleanReport>('clean', { analysis, items, confirm: { network } }),
   restore: (batch: string) => call<CleanReport>('restore', { batch }),
-  purge: (batch: string) => call<PurgeReport>('purge', { batch }),
+  rollback: (batch: string) => call<CleanReport>('rollback_restore', { batch }),
+  purge: (batch: string, evenIfChanged = false) => call<PurgeReport>('purge', { batch, even_if_changed: evenIfChanged }),
+  verify: (batch?: string) => call<VerifyReport>('verify', { batch: batch ?? null }),
   setSettings: (settings: Settings) => call<Usage>('set_settings', { settings }),
   reveal: (path: string) => call<void>('reveal_path', { path }),
   pickFolder: () => call<string | null>('pick_folder'),

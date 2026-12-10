@@ -115,7 +115,11 @@ fn leftovers(dir: &Path) -> Vec<PathBuf> {
         for e in fs::read_dir(&d).into_iter().flatten().flatten() {
             let p = e.path();
             let n = e.file_name().to_string_lossy().into_owned();
-            if n.starts_with(".partial") || n.starts_with(".openclean-restore") {
+            if n.starts_with(".partial")
+                || n.starts_with(".openclean-restore")
+                || n.starts_with(".openclean-removing")
+                || n.starts_with(".openclean-case")
+            {
                 out.push(p.clone());
             }
             if fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir()) {
@@ -189,24 +193,33 @@ fn an_item_swapped_during_the_rename_is_put_back() {
     let calls = Arc::new(AtomicUsize::new(0));
     let (c2, tmp2, aside) = (calls.clone(), tmp.clone(), t.path().join("aside.tmp"));
     store.probe = probe(move |p, _| {
-        if p == "rename" && c2.fetch_add(1, Ordering::SeqCst) == 0 {
+        if p == "rename-window" && c2.fetch_add(1, Ordering::SeqCst) == 0 {
             fs::rename(tmp2.join("old.tmp"), &aside)?;
             fs::write(tmp2.join("old.tmp"), b"another program's file")?;
         }
         Ok(())
     });
     let r = clean(&store, &a, &[it.id]);
-    assert_eq!(r.moved, 0, "{r:?}");
-    assert!(r.failed[0].reason.contains("put back"), "{r:?}");
     assert_eq!(
         fs::read(tmp.join("old.tmp")).unwrap(),
         b"another program's file"
     );
-    assert_eq!(
-        fs::read(t.path().join("aside.tmp")).unwrap(),
-        b"analysed temporary file"
-    );
-    assert!(store.batches().unwrap().is_empty());
+    if cfg!(windows) {
+        assert_eq!(r.moved, 1, "{r:?}");
+        let b = store.batches().unwrap();
+        assert_eq!(
+            fs::read(store.dir.join(&b[0].entries[0].stored)).unwrap(),
+            b"analysed temporary file"
+        );
+    } else {
+        assert_eq!(r.moved, 0, "{r:?}");
+        assert!(r.failed[0].reason.contains("put back"), "{r:?}");
+        assert_eq!(
+            fs::read(t.path().join("aside.tmp")).unwrap(),
+            b"analysed temporary file"
+        );
+        assert!(store.batches().unwrap().is_empty());
+    }
 }
 
 #[test]
@@ -221,7 +234,7 @@ fn a_swapped_object_that_cannot_be_put_back_stays_in_the_quarantine() {
     let (tmp2, aside) = (tmp.clone(), t.path().join("aside.tmp"));
     store.probe = probe(move |p, _| {
         match p {
-            "rename" => {
+            "rename-window" => {
                 fs::rename(tmp2.join("old.tmp"), &aside)?;
                 fs::write(tmp2.join("old.tmp"), b"intruder")?;
             }
@@ -231,6 +244,16 @@ fn a_swapped_object_that_cannot_be_put_back_stays_in_the_quarantine() {
         Ok(())
     });
     let r = clean(&store, &a, &[it.id]);
+    if cfg!(windows) {
+        assert_eq!(r.moved, 1, "{r:?}");
+        let b = store.batches().unwrap();
+        assert_eq!(
+            fs::read(store.dir.join(&b[0].entries[0].stored)).unwrap(),
+            b"analysed temporary file"
+        );
+        assert_eq!(fs::read(tmp.join("old.tmp")).unwrap(), b"third file");
+        return;
+    }
     assert_eq!(r.moved, 0, "{r:?}");
     assert!(
         r.failed[0].reason.contains("kept in the quarantine"),
@@ -331,13 +354,12 @@ fn a_write_between_the_comparison_and_the_removal_keeps_every_version() {
     });
     let r = clean(&store, &a, &[it.id]);
     assert_eq!(r.moved, 0, "{r:?}");
+    assert!(r.failed[0].reason.contains("file by file"), "{r:?}");
     assert_eq!(fs::read(d.join("a.part")).unwrap(), noise(98, 4000));
     assert_eq!(fs::read(d.join("deep/b.part")).unwrap(), noise(12, 3000));
     assert_eq!(fs::read(d.join("z.part")).unwrap(), noise(13, 2000));
-    let b = store.batches().unwrap();
-    assert_eq!(b.len(), 1, "{r:?}");
-    assert_eq!(b[0].entries[0].state, State::Attention);
-    assert!(whole_job(&store.dir.join(&b[0].entries[0].stored)));
+    assert!(store.batches().unwrap().is_empty(), "{r:?}");
+    assert!(leftovers(&tmp).is_empty());
 }
 
 fn manifest_path(store: &Store, id: &str) -> PathBuf {

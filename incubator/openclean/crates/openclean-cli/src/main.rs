@@ -58,18 +58,31 @@ enum Cmd {
         items: Vec<u64>,
         #[arg(long)]
         yes: bool,
+        /// Also move items on network or user-space (FUSE) file systems
+        #[arg(long)]
+        allow_network: bool,
     },
     /// List quarantine batches
     Quarantine,
-    /// Move a quarantine batch back to its original locations
+    /// Move a quarantine batch back to its original locations (also resumes an interrupted restore)
     Restore {
         batch: String,
+        /// Undo an interrupted restore: move the items it already restored back into the quarantine
+        #[arg(long)]
+        rollback: bool,
     },
     /// Permanently delete a quarantine batch
     Purge {
         batch: String,
         #[arg(long)]
         yes: bool,
+        /// Delete even if items no longer match their record in the quarantine
+        #[arg(long)]
+        even_if_changed: bool,
+    },
+    /// Check the quarantine copies against their records (re-hashes copies)
+    Verify {
+        batch: Option<String>,
     },
     History,
     /// Show the size of the quarantine, free space and limits
@@ -138,10 +151,24 @@ fn default_data() -> PathBuf {
     base.join("OpenClean")
 }
 
+fn notice_interrupted(data: &std::path::Path) {
+    if let Ok(st) = service::status(data) {
+        for i in st.interrupted {
+            eprintln!(
+                "note: the restore of batch {} was interrupted ({} restored, {} still in the quarantine). Resume it with `openclean restore {}` or undo it with `openclean restore {} --rollback`",
+                i.batch, i.restored, i.remaining, i.batch, i.batch
+            );
+        }
+    }
+}
+
 fn run(cli: Cli) -> anyhow::Result<()> {
     let data = cli.data.unwrap_or_else(default_data);
     let data = data.as_path();
     let never = AtomicBool::new(false);
+    if !matches!(cli.cmd, Cmd::Ipc { .. } | Cmd::Restore { .. }) {
+        notice_interrupted(data);
+    }
     match cli.cmd {
         Cmd::Analyze {
             no_temp,
@@ -215,7 +242,11 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                 );
             }
         }
-        Cmd::Clean { items, yes } => {
+        Cmd::Clean {
+            items,
+            yes,
+            allow_network,
+        } => {
             let a = service::status(data)?.analysis.context("no analysis yet")?;
             if items.is_empty() {
                 bail!("name the item numbers to clean (see `openclean items`)");
@@ -233,7 +264,10 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                     mib(bytes)
                 );
             }
-            let r = service::clean(data, &a.id, &items, &never, &mut |_, _| {})?;
+            let confirm = openclean_core::Confirm {
+                network: allow_network,
+            };
+            let r = service::clean(data, &a.id, &items, &confirm, &never, &mut |_, _| {})?;
             println!(
                 "moved {} of {} selected items ({} of {}) into batch {}",
                 r.moved,
@@ -262,18 +296,57 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                 );
             }
         }
-        Cmd::Restore { batch } => {
-            let r = service::restore(data, &batch)?;
-            println!("restored {} items ({})", r.moved, mib(r.bytes));
-            for f in r.failed {
-                println!("not restored {}: {}", f.path, f.reason);
+        Cmd::Restore { batch, rollback } => {
+            if rollback {
+                let r = service::rollback_restore(data, &batch)?;
+                println!(
+                    "moved {} restored items ({}) back into the quarantine",
+                    r.moved,
+                    mib(r.bytes)
+                );
+                for f in r.failed {
+                    println!("left in place {}: {}", f.path, f.reason);
+                }
+            } else {
+                let r = service::restore(data, &batch)?;
+                println!("restored {} items ({})", r.moved, mib(r.bytes));
+                for f in r.failed {
+                    println!("not restored {}: {}", f.path, f.reason);
+                }
             }
         }
-        Cmd::Purge { batch, yes } => {
+        Cmd::Verify { batch } => {
+            let r = service::verify(data, batch.as_deref())?;
+            println!(
+                "checked {} items: {} match their record, {} changed, {} without a record",
+                r.checked,
+                r.ok,
+                r.damaged.len(),
+                r.unverifiable.len()
+            );
+            for f in &r.damaged {
+                println!("changed {}: {}", f.path, f.reason);
+            }
+            for f in &r.unverifiable {
+                println!("not verifiable {}: {}", f.path, f.reason);
+            }
+            if !r.damaged.is_empty() {
+                bail!("{} items in the quarantine changed", r.damaged.len());
+            }
+        }
+        Cmd::Purge {
+            batch,
+            yes,
+            even_if_changed,
+        } => {
             if !yes {
                 bail!("purging deletes batch {batch} permanently; repeat with --yes to confirm");
             }
-            let r = service::purge(data, &batch)?;
+            let r = service::purge(data, &batch, even_if_changed)?;
+            println!(
+                "verified before deletion: {} items, {} without a record, {} changed",
+                r.verified, r.unverifiable, r.changed
+            );
             println!(
                 "deleted {} items ({}); estimated space recovered {}",
                 r.items,

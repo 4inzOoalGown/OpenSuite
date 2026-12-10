@@ -96,6 +96,22 @@ await check('a quarantine limit is saved through Tauri IPC and blocks a move abo
 
 if (shots && process.env.DISPLAY) screenGrab(join(shots, 'openclean-native-linux-xvfb.png'));
 
+await check('the quarantine is verified and deleted through Tauri IPC', async () => {
+  await (await s.findText('button', 'Select none')).click();
+  await (await s.find(`.oc-items input[aria-label="${join(temp, 'old.log')}"]`)).click();
+  await (await s.findText('.ou-toolbar button', 'Move to quarantine')).click();
+  await (await s.find('dialog[open].oc-confirm button.ou-primary')).click();
+  await s.findText('.ou-toast', 'quarantine: 1', 20000);
+  await s.exec("document.querySelectorAll('.ou-toast button').forEach(b => b.click())");
+  await (await s.findText('.oc-nav button', 'Quarantine')).click();
+  await (await s.findText('.oc-usage button', 'Verify')).click();
+  await s.findText('.ou-toast', 'All 1 items match their record', 20000);
+  await (await s.findText('.oc-batches button', 'Delete permanently')).click();
+  await (await s.find('dialog[open] button.ou-danger')).click();
+  await s.findText('.ou-toast', 'deleted permanently', 20000);
+  assert(!existsSync(join(temp, 'old.log')) && existsSync(join(cache, 'thumbnails/t1.bin')), 'only the selected file deleted');
+});
+
 await s.close();
 driver.stop();
 process.exit(done() ? 0 : 1);

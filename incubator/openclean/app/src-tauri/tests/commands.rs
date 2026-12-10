@@ -106,9 +106,16 @@ fn analyse_clean_restore_purge() {
 
     let a = call(w, "analyze", json!({"options": options(&fx)})).unwrap();
     let first = a["groups"][0]["items"][0].as_u64().unwrap();
-    let r = call(w, "clean", json!({"analysis": a["id"], "items": [first]})).unwrap();
-    let n = call(w, "purge", json!({"batch": r["batch"]})).unwrap();
+    let r = call(w, "clean", json!({"analysis": a["id"], "items": [first], "confirm": {"network": false}})).unwrap();
+    let v = call(w, "verify", json!({"batch": r["batch"]})).unwrap();
+    assert_eq!((v["checked"].as_u64(), v["ok"].as_u64()), (Some(1), Some(1)), "{v}");
+    let e = call(w, "rollback_restore", json!({"batch": r["batch"]})).unwrap_err();
+    assert!(e.as_str().unwrap().contains("no interrupted restore"), "{e}");
+    let st = call(w, "get_status", json!({})).unwrap();
+    assert_eq!(st["interrupted"], json!([]));
+    let n = call(w, "purge", json!({"batch": r["batch"], "even_if_changed": false})).unwrap();
     assert_eq!(n["bytes"], 300_000);
+    assert_eq!(n["verified"], 1);
     let st = call(w, "get_status", json!({})).unwrap();
     let actions: Vec<&str> = st["history"]
         .as_array()

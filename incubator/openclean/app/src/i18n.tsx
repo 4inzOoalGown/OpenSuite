@@ -45,6 +45,12 @@ const en = {
   qRule: 'A move is refused when the quarantine would grow beyond the limit, or when copying from another volume would leave less free space than the margin.',
   qAfter: 'Quarantine after this move: {after} (limit {limit}). Free on the quarantine volume: {free}.', qOver: 'This is more than the quarantine limit of {limit}. Restore or delete older batches, or raise the limit in the settings.',
   qInvalid: 'Enter a number of zero or more', saved: 'Settings saved',
+  intTitle: 'A restore was interrupted', intText: 'Batch from {when}: {done} items are back at their places, {left} are still in the quarantine. Resume the restore, or undo it to move the restored items back into the quarantine.',
+  resume: 'Resume restore', undoRestore: 'Undo restore', rolledBack: 'Moved back into the quarantine: {n}', rollbackLeft: 'Left in place: {n}',
+  verify: 'Verify', verifyOk: 'All {n} items match their record', verifyBad: 'Changed in the quarantine: {n}', verifyNone: 'Without a record to compare: {n}',
+  'confirm.purge.changed.title': 'Items in this batch changed in the quarantine', 'confirm.purge.changed.body': '{text} Delete the batch anyway?', purgeAnyway: 'Delete anyway',
+  netWarn: 'Items on a network or user-space file system: {n} ({kinds}). There, file identity, atomic renames and locks are not reliable, so the safety checks are weaker.', netConfirm: 'Move them anyway',
+  'action.recover': 'Interrupted operation finished', 'action.rollback': 'Restore undone',
 } as const;
 
 export type Key = keyof typeof en;
@@ -96,6 +102,12 @@ const de: Record<Key, string> = {
   qRule: 'Ein Verschieben wird abgelehnt, wenn die Quarantäne über die Grenze wachsen würde oder wenn nach dem Kopieren von einem anderen Laufwerk weniger freier Speicher als die Reserve bliebe.',
   qAfter: 'Quarantäne nach dem Verschieben: {after} (Grenze {limit}). Frei auf dem Quarantäne-Laufwerk: {free}.', qOver: 'Das ist mehr als die Grenze der Quarantäne von {limit}. Stellen Sie ältere Stapel wieder her, löschen Sie sie oder erhöhen Sie die Grenze in den Einstellungen.',
   qInvalid: 'Geben Sie eine Zahl ab null ein', saved: 'Einstellungen gespeichert',
+  intTitle: 'Eine Wiederherstellung wurde unterbrochen', intText: 'Stapel vom {when}: {done} Elemente sind wieder an ihrem Ort, {left} sind noch in der Quarantäne. Setzen Sie die Wiederherstellung fort oder machen Sie sie rückgängig, um die wiederhergestellten Elemente zurück in die Quarantäne zu verschieben.',
+  resume: 'Wiederherstellung fortsetzen', undoRestore: 'Wiederherstellung rückgängig machen', rolledBack: 'Zurück in die Quarantäne verschoben: {n}', rollbackLeft: 'Am Ort belassen: {n}',
+  verify: 'Prüfen', verifyOk: 'Alle {n} Elemente stimmen mit ihrem Protokoll überein', verifyBad: 'In der Quarantäne verändert: {n}', verifyNone: 'Ohne Vergleichsdaten: {n}',
+  'confirm.purge.changed.title': 'Elemente dieses Stapels wurden in der Quarantäne verändert', 'confirm.purge.changed.body': '{text} Den Stapel trotzdem löschen?', purgeAnyway: 'Trotzdem löschen',
+  netWarn: 'Elemente auf einem Netzwerk- oder Benutzerbereich-Dateisystem: {n} ({kinds}). Dort sind Dateiidentität, atomares Umbenennen und Sperren nicht zuverlässig; die Sicherheitsprüfungen sind schwächer.', netConfirm: 'Trotzdem verschieben',
+  'action.recover': 'Unterbrochener Vorgang abgeschlossen', 'action.rollback': 'Wiederherstellung rückgängig gemacht',
 };
 
 export const dicts = { en, de };

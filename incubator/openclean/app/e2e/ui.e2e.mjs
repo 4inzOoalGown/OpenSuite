@@ -220,6 +220,105 @@ await check('purging needs a second confirmation and is recorded', async () => {
   assert(await page.locator('.oc-history tbody tr').count() === 4, 'four history rows');
 });
 
+const batchDirs = () => readdirSync(join(data, 'quarantine')).filter((d) => existsSync(join(data, 'quarantine', d, 'manifest.json')));
+const manifestOf = (id) => JSON.parse(readFileSync(join(data, 'quarantine', id, 'manifest.json'), 'utf8'));
+const moveOnly = async (path) => {
+  await clearToasts();
+  await view('All findings');
+  await page.click('button:has-text("Select none")');
+  await page.locator(`.oc-items input[aria-label="${path}"]`).check();
+  await page.click('.ou-toolbar button:has-text("Move to quarantine")');
+  await page.locator('dialog[open].oc-confirm button.ou-primary').click();
+  await page.locator('.ou-toast:has-text("quarantine: 1 (")').waitFor();
+  await clearToasts();
+};
+
+await check('verify finds a copy changed in the quarantine and a delete asks again', async () => {
+  await view('All findings');
+  await analyse();
+  await moveOnly(join(temp, 'session-1'));
+  assert(!existsSync(join(temp, 'session-1')), 'moved');
+  await view('Quarantine');
+  await page.click('.oc-usage button:has-text("Verify")');
+  await page.locator('.ou-toast:has-text("All 1 items match their record")').waitFor();
+  await clearToasts();
+  const [id] = batchDirs();
+  const stored = join(data, manifestOf(id).entries[0].stored);
+  writeFileSync(join(stored, 'a.tmp'), 'changed inside the quarantine');
+  await page.click('.oc-usage button:has-text("Verify")');
+  await page.locator('.ou-toast:has-text("Changed in the quarantine: 1")').waitFor();
+  await clearToasts();
+  await page.click('.oc-batches button:has-text("Delete permanently")');
+  await page.locator('dialog[open] button.ou-danger').click();
+  const again = page.locator('dialog[open]:has-text("changed in the quarantine")');
+  await again.waitFor();
+  assert(existsSync(stored), 'nothing deleted before the second confirmation');
+  await again.locator('button:has-text("Delete anyway")').click();
+  await page.locator('.ou-toast:has-text("deleted permanently")').waitFor();
+  assert(!existsSync(stored) && batchDirs().length === 0, 'deleted');
+});
+
+await check('an interrupted restore is offered on start, resumed or undone', async () => {
+  const shader = join(cache, 'shader');
+  for (const action of ['Resume restore', 'Undo restore']) {
+    await moveOnly(shader);
+    const [id] = batchDirs();
+    const m = manifestOf(id);
+    m.restore = { started: Math.floor(Date.now() / 1000), targets: [0] };
+    writeFileSync(join(data, 'quarantine', id, 'manifest.json'), JSON.stringify(m));
+    await page.reload();
+    const banner = page.locator('.oc-interrupted');
+    await banner.waitFor();
+    const text = await banner.innerText();
+    assert(text.includes('A restore was interrupted') && text.includes('1 are still in the quarantine'), text);
+    if (shots && action === 'Resume restore') await page.screenshot({ path: join(shots, 'openclean-interrupted-light-1280.png') });
+    await banner.locator(`button:has-text("${action}")`).click();
+    await banner.waitFor({ state: 'detached' });
+    if (action === 'Resume restore') {
+      await page.locator('.ou-toast:has-text("Restored: 1")').waitFor();
+      assert(existsSync(join(shader, 's.bin')) && batchDirs().length === 0, 'resumed');
+    } else {
+      await page.locator('.ou-toast:has-text("Moved back into the quarantine: 0")').waitFor();
+      assert(!existsSync(shader) && batchDirs().length === 1 && manifestOf(id).restore === undefined, 'undone');
+      await view('Quarantine');
+      await page.click('.oc-batches button:has-text("Restore")');
+      await page.locator('.ou-toast:has-text("Restored: 1")').waitFor();
+      assert(existsSync(join(shader, 's.bin')), 'restored afterwards');
+    }
+    await clearToasts();
+    await view('All findings');
+    await analyse();
+  }
+});
+
+await check('items on a network file system need an explicit confirmation', async () => {
+  const a = JSON.parse(readFileSync(join(data, 'analysis.json'), 'utf8'));
+  for (const r of a.roots) if (r.path === home) r.volume = { fs_type: 'nfs', class: 'network', read_only: false };
+  writeFileSync(join(data, 'analysis.json'), JSON.stringify(a));
+  await page.reload();
+  await page.locator('.oc-items').waitFor();
+  await page.click('button:has-text("Select none")');
+  const invoice = join(home, 'Downloads', 'Invoice.pdf');
+  await page.locator(`.oc-items input[aria-label="${invoice}"]`).check();
+  await page.click('.ou-toolbar button:has-text("Move to quarantine")');
+  const conf = page.locator('dialog[open].oc-confirm');
+  await conf.locator('.oc-net:has-text("network (nfs)")').waitFor();
+  assert(await conf.locator('button.ou-primary').isDisabled(), 'move allowed without confirmation');
+  if (shots) await page.screenshot({ path: join(shots, 'openclean-network-light-1280.png') });
+  await conf.locator('.oc-net input[type="checkbox"]').check();
+  await conf.locator('button.ou-primary').click();
+  await page.locator('.ou-toast:has-text("quarantine: 1 (")').waitFor();
+  assert(!existsSync(invoice), 'moved after the confirmation');
+  await clearToasts();
+  await view('Quarantine');
+  await page.click('.oc-batches button:has-text("Restore")');
+  await page.locator('.ou-toast:has-text("Restored: 1")').waitFor();
+  assert(existsSync(invoice), 'restored');
+  await clearToasts();
+  await view('All findings');
+  await analyse();
+});
+
 await check('a quarantine limit is saved, shown before a move and blocks a move above it', async () => {
   await page.click('button[aria-label="Settings"]');
   const dlg = page.locator('dialog[open]');
