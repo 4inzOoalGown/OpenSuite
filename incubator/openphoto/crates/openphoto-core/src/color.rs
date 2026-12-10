@@ -237,12 +237,29 @@ pub fn icc_profile(space: crate::edit::OutSpace) -> Vec<u8> {
         crate::edit::OutSpace::Srgb => moxcms::ColorProfile::new_srgb(),
         crate::edit::OutSpace::DisplayP3 => moxcms::ColorProfile::new_display_p3(),
     };
-    p.encode().unwrap_or_default()
+    let mut icc = p.encode().unwrap_or_default();
+    if let Some(date) = icc.get_mut(24..36) {
+        date.copy_from_slice(&[0x07, 0xEA, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0]);
+    }
+    icc
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn icc_profile_is_deterministic() {
+        for space in [
+            crate::edit::OutSpace::Srgb,
+            crate::edit::OutSpace::DisplayP3,
+        ] {
+            let a = icc_profile(space);
+            assert!(a.len() > 128);
+            assert_eq!(&a[24..36], &[0x07, 0xEA, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0]);
+            assert_eq!(a, icc_profile(space));
+        }
+    }
 
     #[test]
     fn transfer_round_trip() {
