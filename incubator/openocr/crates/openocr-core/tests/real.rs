@@ -298,6 +298,7 @@ fn exports_are_valid_contain_the_corrections_and_never_overwrite() {
     assert!(t2.contains("Rechnung") && !t2.contains("Invoice"), "{t2}");
     if tool("pdftotext") {
         let o = Command::new("pdftotext")
+            .args(["-enc", "UTF-8"])
             .arg(&path)
             .arg("-")
             .output()
