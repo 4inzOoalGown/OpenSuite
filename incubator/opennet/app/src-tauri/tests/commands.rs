@@ -161,12 +161,35 @@ fn targets_history_limits_and_report_through_tauri_ipc() {
     )
     .unwrap();
     let id = t["id"].as_i64().unwrap();
-    assert_eq!(call(w, "check", json!({ "id": id })).unwrap()["up"], true);
+    let tcp_ok = |c: &Value| {
+        c["probes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["method"] == "tcp")
+            .unwrap()["ok"]
+            .clone()
+    };
+    let icmp_ok = |c: &Value| {
+        c["probes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["method"] == "icmp" && p["ok"] == true)
+    };
+    let first = call(w, "check", json!({ "id": id })).unwrap();
+    assert_eq!(tcp_ok(&first), true);
+    assert_eq!(first["up"], true);
     drop(l);
-    assert_eq!(call(w, "check", json!({ "id": id })).unwrap()["up"], false);
+    let second = call(w, "check", json!({ "id": id })).unwrap();
+    assert_eq!(tcp_ok(&second), false);
+    assert_eq!(second["up"], icmp_ok(&second));
     let h = call(w, "history", json!({ "id": id, "range": "1h" })).unwrap();
     assert_eq!(h["availability"]["checks"], 2);
-    assert_eq!(h["availability"]["up"], 1);
+    assert_eq!(
+        h["availability"]["up"],
+        if icmp_ok(&second) { 2 } else { 1 }
+    );
     assert_eq!(
         err_code(
             call(
