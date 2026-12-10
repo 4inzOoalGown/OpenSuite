@@ -147,7 +147,10 @@
         "Restore without overwriting, permanent purge with second confirmation, history.jsonl, operation lock",
         "CLI with --yes confirmations; desktop UI with categories, details, keep-oldest selection, quarantine and history views, de/en, light/dark",
         "Session 3: atomic quarantine journal with crash recovery, verified cross-volume copy, conservative preselection, junction tests; review fixes: link-safe removal, exact restore check, kept copies across categories, folders with links/special/foreign entries held back, size limits",
-        "Session 4: handle-based moves (openat/renameat2 RENAME_NOREPLACE on Linux, renameatx_np on macOS, handle-based removal on Windows), root and identity re-checks before every step, verified cross-volume copy with per-entry manifest, safe recovery of partial removals, retries for transient locks, quarantine size limit and free-space margin; 7 regression tests that failed on the earlier code"
+        "Session 4: handle-based moves (openat/renameat2 RENAME_NOREPLACE on Linux, renameatx_np on macOS, handle-based removal on Windows), root and identity re-checks before every step, verified cross-volume copy with per-entry manifest, safe recovery of partial removals, retries for transient locks, quarantine size limit and free-space margin; 7 regression tests that failed on the earlier code",
+        "Session 5: Windows rename through the checked handle with the destination folder handle (no path-based call; refused where unsupported); type-checked and run in Windows CI only",
+        "Session 5 confirmed defects fixed with regression tests (3 of 4 new tests failed on the session 4 code): a file locked with flock was moved (Linux /proc/locks now checked); a file swapped in by name before unlinkat was deleted (removal now inside a private folder, entry checked right before unlinkat); a permanent delete removed a batch whose quarantine copy had changed (every entry verified first); a protected folder under a root given by another spelling was listed",
+        "Session 5: quarantine verification on demand and before every permanent delete; restore journal; network, read-only and case-insensitive destination checks"
       ],
       "missing": [
         "Windows Recycle Bin integration",
@@ -168,7 +171,7 @@
         "status": "potential-conflict",
         "note": "OpenClean (Python data-cleaning library)"
       },
-      "notes": "Private repository filled with history on branch claude/import-from-opensuite (its default branch until the owner creates main); the incubator copy in OpenSuite stays the working copy for now."
+      "notes": "Private repository filled with history on branch claude/import-from-opensuite (its default branch until the owner creates main); the incubator copy in OpenSuite stays the working copy for now. Session 5: still one AI-agent review only per session, no human review; residual TOCTOU windows listed in the README risk table."
     },
     {
       "id": "A04",
@@ -366,14 +369,18 @@
         "Encrypted deduplicating repository: FastCDC chunking, BLAKE3 ids, XChaCha20-Poly1305, Argon2id key file (no custom crypto)",
         "Profiles with sources and exclusions, backup, verify (re-reads every chunk), restore with plan, conflict handling (skip/rename/ask) and free-space check, prune and forget",
         "forget refuses the last verified snapshot; restore never overwrites silently; .part files and no-overwrite rename",
-        "History and JSON reports, CLI with --password-file, desktop app (snapshots, restore browser, search, history), EN/DE, light/dark"
+        "History and JSON reports, CLI with --password-file, desktop app (snapshots, restore browser, search, history), EN/DE, light/dark",
+        "Session 5: scheduled backups and scheduled verification (full or random sample) while the app is open, missed runs, desktop notifications per kind; no system service yet",
+        "Session 5: destination checks before every scheduled run (repository id, writable probe, mounted network share with recorded mount point and file system type; never writes into an empty mount-point folder)",
+        "Session 5: fixes from an AI-agent review (docs/REVIEW-S5.md): encryption downgrade through an unauthenticated config refused, Argon2 and FastCDC parameters from the config bounded and validated, untrusted sizes capped before allocation, locks of running operations no longer deleted (heartbeats), damage messages name the full chunk id, leftover temp files listed and removed by prune; fault injection tests"
       ],
       "missing": [
         "Repository format has had no independent review (FORMAT.md)",
-        "Scheduling and notifications",
         "Network and cloud destinations",
         "Power-loss testing",
-        "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)"
+        "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)",
+        "Scheduler only while the app is open (no OS service or task)",
+        "Open format-level limits from the review: unencrypted repositories have no authentication; rollback or deletion of whole snapshot/index files is not detected; verified markers are unauthenticated; restore applies setuid/setgid bits"
       ],
       "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408608 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138.",
       "tests": "Linux: rust 40, vitest 11, browser e2e 20, native GUI 6; Windows runner: rust 38, vitest 11, native GUI 6 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408608 on bf8edd7 (success).",
@@ -387,7 +394,7 @@
         "status": "unchecked",
         "note": "No conflict known; not verified against trademark databases"
       },
-      "notes": null
+      "notes": "Session 5: docs/REVIEW-S5.md is an AI-agent review of the format and code (not a human or independent audit); it weighs moving to an established engine."
     },
     {
       "id": "A09",
