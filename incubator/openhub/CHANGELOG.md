@@ -2,6 +2,7 @@
 
 ## 0.3.0 (unreleased)
 
+- Version numbers aligned at 0.3.0 in Cargo, package.json, tauri.conf.json, installers and the ecosystem registry; the session 4 preview builds were named 0.1.0 although they already contained these changes
 - TUF update metadata (format 2) with `tough` 0.24.1: root, targets, snapshot and timestamp roles, thresholds, expiry, root rotation chain, rollback protection in tough's datastore and in `state.json`, fast-forward recovery by key rotation, consistent and plain snapshots, size limits, OpenHub's HTTPS transport (TLS validation, proxy and CA settings unchanged)
 - Catalogue schema 2 as the TUF target `catalog.json`; artifacts must match the signed target entries
 - Recovery from invalid repository metadata: the last verified state stays usable, the error is stored per source, nothing is installed from unverified metadata
@@ -12,7 +13,7 @@
 - Test-only `openhub dev tuf-init|tuf-publish|tuf-rotate|tuf-timestamp` (requires `OPENHUB_DEV_TOOLS=1`, marks roots as test repositories)
 - 75 TUF tests against a local folder and the local HTTPS server; WINDOWS-CODE-SIGNING.md
 
-## 0.2.0 (unreleased)
+## 0.2.0 (development milestone, not released)
 
 - Process-wide OS file lock with owner information and `busy` errors; operation journal and recovery of interrupted installs, rollbacks and uninstalls
 - Download cancellation, retries with backoff for network errors, installer retention setting
@@ -21,7 +22,7 @@
 - Shared service layer used by the CLI (`openhub ipc`) and the desktop commands; native command tests on Tauri's mock runtime
 - Desktop: Integrity tab compares installed and available package, Stop button for downloads, trust and retention settings, setup with several keys, interface size setting, persistent pane sizes, toasts inside the list panel, two-line names in narrow layouts
 
-## 0.1.0 (unreleased)
+## 0.1.0 (development milestone, not released)
 
 - Catalogue format, Ed25519 signing and verification with threshold, expiry and sequence checks
 - Streaming SHA-256 verification with size limit; HTTPS-only network sources

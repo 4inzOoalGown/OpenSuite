@@ -3,9 +3,9 @@ name: Registry and OpenUI
 on:
   push:
     branches: [main, 'claude/**']
-    paths: ['ecosystem/**', 'incubator/openui/**', '.github/workflows/registry.yml']
+    paths: ['ecosystem/**', 'incubator/openui/**', 'incubator/*/Cargo.toml', 'incubator/*/CHANGELOG.md', 'incubator/*/app/package.json', 'incubator/*/app/src-tauri/tauri.conf.json', '.github/workflows/registry.yml']
   pull_request:
-    paths: ['ecosystem/**', 'incubator/openui/**', '.github/workflows/registry.yml']
+    paths: ['ecosystem/**', 'incubator/openui/**', 'incubator/*/Cargo.toml', 'incubator/*/CHANGELOG.md', 'incubator/*/app/package.json', 'incubator/*/app/src-tauri/tauri.conf.json', '.github/workflows/registry.yml']
   workflow_dispatch:
   workflow_call:
 
@@ -22,6 +22,7 @@ jobs:
           node-version: 24
       - run: node --test ecosystem/tools/registry.test.mjs
       - run: node ecosystem/tools/registry.mjs
+      - run: node --test ecosystem/tools/versions.test.mjs && node ecosystem/tools/versions.mjs
       - run: node tools/build.mjs && node --test tools/build.test.mjs
         working-directory: incubator/openui
       - run: git diff --exit-code -- incubator/openui/dist

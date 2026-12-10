@@ -22,9 +22,10 @@ wf=".github/workflows/$app.yml"
 fault=$(sed -n 's/^      fault_crate: //p' "$wf")
 smoke=$(sed -n 's/^      cli_smoke: //p' "$wf")
 native=$(sed -n 's/^      native: //p' "$wf")
-python3 - "$dest" "$app" "$fault" "$smoke" "${native:-false}" <<'PY'
+deps=$(sed -n "s/^      deps: '\?\([^']*\)'\?/\1/p" "$wf")
+python3 - "$dest" "$app" "$fault" "$smoke" "${native:-false}" "$deps" <<'PY'
 import re, sys
-dest, app, fault, smoke, native = sys.argv[1:]
+dest, app, fault, smoke, native, deps = sys.argv[1:]
 s = open('.github/workflows/incubator-app.yml').read()
 s = s.split('jobs:', 1)[1]
 s = s.replace('incubator/${{ inputs.app }}/', '').replace('incubator/${{ inputs.app }}', '.')
@@ -35,14 +36,17 @@ s = s.replace('${{ inputs.fault_crate }}', fault)
 s = s.replace("inputs.cli_smoke != ''", 'true' if smoke else 'false').replace('${{ inputs.cli_smoke }}', smoke or 'true')
 s = s.replace('inputs.native', native).replace('inputs.extended', 'false')
 s = s.replace(' -App ' + app, '')
+s = re.sub(r"contains\(inputs\.deps, '([a-z]+)'\)", lambda m: 'true' if m.group(1) in deps.split() else 'false', s)
+s = s.replace(f'node ecosystem/tools/versions.mjs {app}', 'node .github/scripts/versions.mjs --dir .')
 steps = s.split('\n      - ')
 keep = []
 for st in steps:
-    if st.startswith('if: false\n') or '&& false &&' in st.split('\n', 1)[0]:
+    first = st.split('\n', 1)[0]
+    if st.startswith('if: false\n') or '&& false &&' in first or first.endswith('&& false'):
         continue
     if st.startswith('if: true\n'):
         st = st[len('if: true\n'):].lstrip()
-    st = st.replace('if: true && ', 'if: ')
+    st = st.replace('if: true && ', 'if: ').replace(' && true\n', '\n', 1)
     keep.append(st)
 s = '\n      - '.join(keep)
 s = s.replace('    defaults:\n      run:\n        working-directory: .\n', '').replace('\n        working-directory: .\n', '\n')
@@ -65,7 +69,9 @@ open(f'{dest}/.github/workflows/ci.yml', 'w').write(head + s)
 ps = open('.github/scripts/windows-installer-smoke.ps1').read()
 ps = ps.replace('param([Parameter(Mandatory)][string]$App,', "param([string]$App = 'app',").replace('"incubator/$App/target/', '"target/')
 open(f'{dest}/.github/scripts/windows-installer-smoke.ps1', 'w').write(ps)
-for extra in ['windows-edgedriver.ps1']:
+open(f'{dest}/.github/scripts/versions.mjs', 'w').write(open('ecosystem/tools/versions.mjs').read())
+extras = ['windows-edgedriver.ps1'] + (['windows-deps.ps1'] if deps else [])
+for extra in extras:
     open(f'{dest}/.github/scripts/{extra}', 'w').write(open(f'.github/scripts/{extra}').read())
 if app == 'openhub':
     sig = open('.github/scripts/windows-test-signing.ps1').read().replace('incubator/openhub/target', 'target').replace('Push-Location incubator/openhub', 'Push-Location .')

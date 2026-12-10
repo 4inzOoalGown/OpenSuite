@@ -4,6 +4,7 @@ on:
   push:
     branches: ['claude/**']
     paths: ['ecosystem/releases/preview.txt']
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,22 +15,58 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
+  list:
     runs-on: ubuntu-latest
+    outputs:
+      apps: ${{ steps.list.outputs.apps }}
     steps:
       - uses: actions/checkout@v5
-      - name: Collect unsigned preview builds from successful CI runs
+      - id: list
+        run: |
+          apps=$(grep -vE '^\s*(#|$)' ecosystem/releases/preview.txt | awk '{printf "%s{\"app\":\"%s\",\"run\":\"%s\"}", (NR>1?",":""), $1, $2}')
+          echo "apps=[$apps]" >> "$GITHUB_OUTPUT"
+          echo "[$apps]"
+
+  app:
+    needs: list
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.list.outputs.apps) }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Collect the unsigned build of ${{ matrix.app }} from CI run ${{ matrix.run }}
         env:
           GH_TOKEN: ${{ github.token }}
           OUT: ${{ runner.temp }}/preview
         run: |
-          grep -vE '^\s*(#|$)' ecosystem/releases/preview.txt | while read -r app run; do
-            bash ecosystem/tools/prerelease.sh "$app" "$run"
-          done
-          (cd "$OUT" && find . -mindepth 2 -type f ! -name '*.png' ! -name notes.md ! -name SHA256SUMS.txt | sort | xargs sha256sum > /tmp/sums && mv /tmp/sums SHA256SUMS-all.txt)
-          cat "$OUT/SHA256SUMS-all.txt"
+          bash ecosystem/tools/prerelease.sh "${{ matrix.app }}" "${{ matrix.run }}"
+          cat "$OUT"/*/notes.md
+      - uses: actions/upload-artifact@v5
+        with:
+          name: ${{ matrix.app }}-unsigned-preview
+          path: ${{ runner.temp }}/preview
+          retention-days: 90
+
+  combined:
+    needs: app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: '*-unsigned-preview'
+          merge-multiple: true
+          path: preview
+      - run: |
+          cd preview
+          find . -mindepth 2 -type f ! -name '*.png' ! -name notes.md ! -name SHA256SUMS.txt ! -name TAG | sort | xargs sha256sum > /tmp/sums
+          mv /tmp/sums SHA256SUMS-all.txt
+          cat SHA256SUMS-all.txt
       - uses: actions/upload-artifact@v5
         with:
           name: unsigned-preview-builds
-          path: ${{ runner.temp }}/preview
+          path: preview
           retention-days: 90

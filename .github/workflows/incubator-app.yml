@@ -18,6 +18,9 @@ on:
       extended:
         type: boolean
         default: false
+      deps:
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -47,6 +50,16 @@ jobs:
           workspaces: incubator/${{ inputs.app }}
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+        working-directory: .
+      - if: runner.os == 'Linux' && contains(inputs.deps, 'tesseract')
+        run: sudo apt-get install -y tesseract-ocr tesseract-ocr-eng tesseract-ocr-deu
+        working-directory: .
+      - if: runner.os == 'Windows' && contains(inputs.deps, 'tesseract')
+        shell: pwsh
+        run: ./.github/scripts/windows-deps.ps1 tesseract
+        working-directory: .
+      - if: runner.os == 'Linux'
+        run: node ecosystem/tools/versions.mjs ${{ inputs.app }}
         working-directory: .
       - run: npm ci
         working-directory: incubator/${{ inputs.app }}/app
@@ -98,6 +111,16 @@ jobs:
         id: winbuild
         run: npx tauri build
         working-directory: incubator/${{ inputs.app }}/app
+      - if: runner.os == 'Windows' && steps.winbuild.outcome == 'success'
+        shell: pwsh
+        run: |
+          $v = (Get-Content app/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $exe = Get-ChildItem target/release -Filter '*-app.exe' | Select-Object -First 1
+          "$($exe.Name): ProductVersion $($exe.VersionInfo.ProductVersion), FileVersion $($exe.VersionInfo.FileVersion), expected $v"
+          if (-not ($exe.VersionInfo.ProductVersion -like "$v*")) { throw "executable version does not match $v" }
+          $bundles = Get-ChildItem target/release/bundle -Recurse -Include *.msi,*-setup.exe
+          if (-not $bundles) { throw 'no installers found' }
+          foreach ($f in $bundles) { $f.Name; if ($f.Name -notlike "*_$($v)_*") { throw "$($f.Name) does not carry version $v" } }
       - if: ${{ !cancelled() && steps.winbuild.outcome == 'success' && inputs.native && runner.os == 'Windows' }}
         shell: pwsh
         run: ./.github/scripts/windows-installer-smoke.ps1 -App ${{ inputs.app }} -Kind nsis

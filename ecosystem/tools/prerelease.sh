@@ -28,12 +28,17 @@ cat > "$work/notes.md" <<NOTES
 - Tested only on GitHub's Windows Server runners and Linux under Xvfb. Not verified on physical Windows 10/11 hardware yet; see ecosystem/WINDOWS-MANUAL-TEST.md.
 - Screenshots in the assets are from the CI native test on the Windows runner.
 
-Install and limitations: see incubator/$app/README.md at $sha.
+Install and full documentation: incubator/$app/README.md at $sha.
+
+## Known limitations (from the README at ${sha:0:7})
+
 NOTES
+{ git -C "$root" show "$sha:incubator/$app/README.md" 2>/dev/null || cat "$root/incubator/$app/README.md"; } | python3 "$root/ecosystem/tools/readme-limits.py" >> "$work/notes.md"
 echo "$tag"; cat "$work/assets/SHA256SUMS.txt"
 if [ -n "${OUT:-}" ]; then
   mkdir -p "$OUT/$tag"
   cp "$work"/assets/* "$work/notes.md" "$OUT/$tag/"
+  echo "$tag" > "$OUT/$tag/TAG"
 fi
 if [ "$publish" = --publish ]; then
   gh release create "$tag" --repo "$repo" --target "$sha" --prerelease --title "$name $ver preview (${sha:0:7}, unsigned)" --notes-file "$work/notes.md" "$work"/assets/*

@@ -2070,7 +2070,7 @@
       "dependencies": [
         "OpenUI"
       ],
-      "version": "0.2.0",
+      "version": "0.3.0",
       "stage": "Functional prototype",
       "implemented": [
         "Signed catalogue (Ed25519, threshold, expiry, sequence rollback protection); key add/remove and threshold settings",
