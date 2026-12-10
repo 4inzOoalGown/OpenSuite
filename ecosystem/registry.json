@@ -207,8 +207,8 @@
         "One unexplained web-process peak (333 MB RSS) during the 60-minute run while the VM was busy; not reproduced",
         "Session-5 measurements are debug builds only (no release build, disk space); WebView2 memory on Windows not measured"
       ],
-      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766731 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766731): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
-      "tests": "CI run 48652766731 on 4425d15: Linux rust 45, vitest 12, browser e2e 28, native GUI 3; Windows runner rust 43, vitest 12, native GUI 3 (Rust counts include Tauri mock-runtime tests, which are not GUI tests).",
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48664356642 on 096731c (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48664356642): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48664356642 on 096731c: Linux rust 46, vitest 16, browser e2e 29, native GUI 4; Windows runner rust 44, vitest 16, native GUI 4 (Rust counts include Tauri mock-runtime tests, which are not GUI tests).",
       "knownBugs": [],
       "securityIssues": [],
       "nextMilestone": "Measure on real hardware with a GPU and on Windows",

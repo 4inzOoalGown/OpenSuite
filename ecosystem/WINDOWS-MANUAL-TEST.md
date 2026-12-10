@@ -23,7 +23,7 @@ Record for each run: Windows edition and build (`winver`), display resolution an
 
 ## Main workflow (per app)
 
-- [ ] OpenHub: list the catalogue, open an app's details; trust status is shown. Do not install unknown packages.
+- [ ] OpenHub: list the catalogue, open an app's details; trust status is shown. Do not install unknown packages. Settings: the catalogue sources table and its test button; Downloads page: pause and cancel a queued download; with the network unplugged the offline banner appears and nothing new installs; an error opens its details dialog and the copied report contains no proxy password. Programs installed outside OpenHub with the same name appear read-only and are not changed.
 - [ ] OpenClean: scan a test folder, review the list, move items to quarantine, restore them. Only use a folder with copies of files.
 - [ ] OpenDisk: drive list shows the real drives; sizes match Explorer; nothing is written.
 - [ ] OpenMonitor: processor, memory and process list update; note the app's own memory in Task Manager after 1 minute and after 10 minutes.

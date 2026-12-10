@@ -87,3 +87,20 @@ Details: `ecosystem/handover/SESSION-3.md`.
 - Any app on a physical Windows PC; Windows display scaling (runner display too small); real drives, GPUs and game stores; CI in the private standalone repositories (billing).
 
 Details: `HANDOVER.md` and `ecosystem/handover/SESSION-4.md`.
+
+## 2026-12-10: Session 5
+
+### Done
+- New functional prototypes: OpenAsset (E07), OpenTransfer (D05), OpenOCR (F04), OpenSync (D04), OpenNet (D06), OpenDNS (working name, D01), OpenFPS (E02), OpenOBD (G01), OpenPrint (G03), OpenSchema (C04), OpenVault (working name, D02), OpenCable (C06), OpenBIM (C03), OpenAudit (working name, D09), OpenIndex (F08), OpenMesh3D (G05), OpenPhoto (B03), OpenTranslate (F06).
+- Existing apps: OpenClean (rename by handle, restore journal, quarantine verification), OpenBackup (config validation, KDF limits, lock heartbeats, fault injection, schedules), OpenLearn (crash-safe exam answers, FSRS, PDF material), OpenGarage (PDF report, maintenance templates, reminders, document expiry), OpenRecover (exFAT, ext2/3/4, NTFS attribute lists, image-file imaging), OpenPrivacy (three approved, journalled and reversible per-user changes), OpenParts (purchase orders, suppliers, EAN and Code128-C, label sheets, reports, attachments, schema 2), OpenBench (comparison rule), OpenDriver, OpenCalc, OpenLauncher fixes; OpenHub (named sources, installed-file checks, persistent download queue, offline and expiry states, OH-* error codes, per-application publisher keys, controlled HTTPS test catalogue on 127.0.0.1); OpenMonitor (cause of the Processes-view memory growth found: a new ICU number formatter per formatted value in WebKit; fixed and measured over 60 minutes).
+- Version check for all apps, per-app preview packages, licence check of shipped dependencies in the audit.
+- Defects found by tests and fixed: OpenPhoto saved a quick edit to the previously selected photo; OpenPhoto renders were not deterministic (ICC creation time); OpenGarage could overwrite a file created between check and rename; OpenMesh3D Windows bundle category; Windows CRLF in several source checks; Rust 1.100 clippy lint; OpenParts could hand any attached file, including executables, to the system opener (now documents and images only); OpenParts backup extraction failed on Windows (sync on a read-only handle); long content could widen OpenPhoto and OpenParts beyond the window (fixed in OpenUI for all apps and in both app layouts).
+
+### Verified
+- OpenSuite CI green for every app on the OpenUI commit 4425d15 (36 runs) and for OpenHub on bcb1d63; run IDs per app in `HANDOVER.md` (Linux and the GitHub Windows runner only).
+- 30 standalone repositories updated by fast-forward merges with the OpenSuite source commit recorded; their own CI was not run.
+
+### Not verified
+- Any app on a physical Windows PC; real drives, GPUs, printers, scanners, vehicles and network devices; CI in the standalone repositories.
+
+Details: `HANDOVER.md` and `ecosystem/handover/SESSION-5.md`.

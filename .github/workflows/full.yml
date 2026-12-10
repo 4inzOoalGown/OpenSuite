@@ -17,11 +17,26 @@ permissions:
 jobs:
   registry:
     uses: ./.github/workflows/registry.yml
+  openasset:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: openasset
+      native: true
+      cli_smoke: cargo run --locked -q -p openasset-cli -- --help
+      extended: ${{ github.event_name == 'push' || inputs.extended }}
+  openaudit:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: openaudit
+      native: true
+      cli_smoke: cargo run --locked -q -p openaudit-cli -- --help
+      extended: ${{ github.event_name == 'push' || inputs.extended }}
   openbackup:
     uses: ./.github/workflows/incubator-app.yml
     with:
       app: openbackup
       native: true
+      fault_crate: openbackup-cli
       cli_smoke: cargo run --locked -q -p openbackup-cli -- --help
       extended: ${{ github.event_name == 'push' || inputs.extended }}
   openbench:
@@ -30,6 +45,20 @@ jobs:
       app: openbench
       native: true
       cli_smoke: cargo run --locked -q -p openbench-cli -- --help
+      extended: ${{ github.event_name == 'push' || inputs.extended }}
+  openbim:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: openbim
+      native: true
+      cli_smoke: cargo run --locked -q -p openbim-cli -- --help
+      extended: ${{ github.event_name == 'push' || inputs.extended }}
+  opencable:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: opencable
+      native: true
+      cli_smoke: cargo run --locked -q -p opencable-cli -- --help
       extended: ${{ github.event_name == 'push' || inputs.extended }}
   opencalc:
     uses: ./.github/workflows/incubator-app.yml
@@ -52,12 +81,26 @@ jobs:
       native: true
       cli_smoke: cargo run --locked -q -p opendisk-cli
       extended: ${{ github.event_name == 'push' || inputs.extended }}
+  opendns:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: opendns
+      native: true
+      cli_smoke: cargo run --locked -q -p opendns-cli -- --help
+      extended: ${{ github.event_name == 'push' || inputs.extended }}
   opendriver:
     uses: ./.github/workflows/incubator-app.yml
     with:
       app: opendriver
       native: true
       cli_smoke: cargo run --locked -q -p opendriver-cli -- --help
+      extended: ${{ github.event_name == 'push' || inputs.extended }}
+  openfps:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: openfps
+      native: true
+      cli_smoke: cargo run --locked -q -p openfps-cli -- --help && cargo run --locked -q -p openfps-cli -- --data target/cli-smoke sources
       extended: ${{ github.event_name == 'push' || inputs.extended }}
   opengarage:
     uses: ./.github/workflows/incubator-app.yml
@@ -73,6 +116,13 @@ jobs:
       native: true
       fault_crate: openhub-cli
       extended: ${{ github.event_name == 'push' || inputs.extended }}
+  openindex:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: openindex
+      native: true
+      cli_smoke: cargo run --locked -q -p openindex-cli -- --help
+      extended: ${{ github.event_name == 'push' || inputs.extended }}
   openlauncher:
     uses: ./.github/workflows/incubator-app.yml
     with:
@@ -85,7 +135,15 @@ jobs:
     with:
       app: openlearn
       native: true
+      fault_crate: openlearn-cli
       cli_smoke: cargo run --locked -q -p openlearn-cli -- --help
+      extended: ${{ github.event_name == 'push' || inputs.extended }}
+  openmesh3d:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: openmesh3d
+      native: true
+      cli_smoke: cargo run --locked -q -p openmesh3d-cli -- --help
       extended: ${{ github.event_name == 'push' || inputs.extended }}
   openmonitor:
     uses: ./.github/workflows/incubator-app.yml
@@ -93,12 +151,48 @@ jobs:
       app: openmonitor
       native: true
       extended: ${{ github.event_name == 'push' || inputs.extended }}
+  opennet:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: opennet
+      native: true
+      cli_smoke: cargo run --locked -q -p opennet-cli -- --help
+      extended: ${{ github.event_name == 'push' || inputs.extended }}
+  openobd:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: openobd
+      native: true
+      cli_smoke: cargo run --locked -q -p openobd-cli -- --help
+      extended: ${{ github.event_name == 'push' || inputs.extended }}
+  openocr:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: openocr
+      native: true
+      deps: tesseract
+      cli_smoke: cargo run --locked -q -p openocr-cli -- --help
+      extended: ${{ github.event_name == 'push' || inputs.extended }}
   openparts:
     uses: ./.github/workflows/incubator-app.yml
     with:
       app: openparts
       native: true
       cli_smoke: cargo run --locked -q -p openparts-cli -- --help
+      extended: ${{ github.event_name == 'push' || inputs.extended }}
+  openphoto:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: openphoto
+      native: true
+      cli_smoke: cargo run --locked -q -p openphoto-cli -- --help
+      extended: ${{ github.event_name == 'push' || inputs.extended }}
+  openprint:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: openprint
+      native: true
+      cli_smoke: cargo run --locked -q -p openprint-cli -- --help
       extended: ${{ github.event_name == 'push' || inputs.extended }}
   openprivacy:
     uses: ./.github/workflows/incubator-app.yml
@@ -114,9 +208,46 @@ jobs:
       native: true
       cli_smoke: cargo run --locked -q -p openrecover-cli -- --help
       extended: ${{ github.event_name == 'push' || inputs.extended }}
+  openschema:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: openschema
+      native: true
+      cli_smoke: cargo run --locked -q -p openschema-cli -- --help
+      extended: ${{ github.event_name == 'push' || inputs.extended }}
   opensearch:
     uses: ./.github/workflows/incubator-app.yml
     with:
       app: opensearch
       native: true
+      extended: ${{ github.event_name == 'push' || inputs.extended }}
+  opensync:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: opensync
+      native: true
+      fault_crate: opensync-core
+      cli_smoke: cargo run --locked -q -p opensync-cli -- --help
+      extended: ${{ github.event_name == 'push' || inputs.extended }}
+  opentransfer:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: opentransfer
+      native: true
+      fault_crate: opentransfer-core
+      cli_smoke: cargo run --locked -q -p opentransfer-cli -- --help
+      extended: ${{ github.event_name == 'push' || inputs.extended }}
+  opentranslate:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: opentranslate
+      native: true
+      cli_smoke: cargo run --locked -q -p opentranslate-cli -- --help
+      extended: ${{ github.event_name == 'push' || inputs.extended }}
+  openvault:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: openvault
+      native: true
+      cli_smoke: cargo run --locked -q -p openvault-cli -- --help
       extended: ${{ github.event_name == 'push' || inputs.extended }}
