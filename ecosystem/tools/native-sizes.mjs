@@ -14,7 +14,7 @@ const gi = argv.indexOf('--gdk-scale');
 const gdk = gi >= 0 ? Number(argv.splice(gi, 2)[1]) : 0;
 const out = resolve(argv.shift() ?? 'native-sizes');
 const explicit = argv.length > 0;
-const apps = argv.length ? argv : ['openhub', 'openclean', 'opendisk', 'openmonitor', 'opensearch', 'openrecover', 'openbackup', 'openbench', 'opengarage', 'openparts', 'opencalc', 'openlearn', 'openprivacy', 'opendriver', 'openlauncher', 'openasset', 'opentransfer', 'openocr', 'opensync', 'opennet', 'opendns', 'openfps', 'openprint', 'openschema', 'openvault', 'opencable', 'openbim', 'openaudit', 'openindex', 'openmesh3d', 'openphoto'];
+const apps = argv.length ? argv : ['openhub', 'openclean', 'opendisk', 'openmonitor', 'opensearch', 'openrecover', 'openbackup', 'openbench', 'opengarage', 'openparts', 'opencalc', 'openlearn', 'openprivacy', 'opendriver', 'openlauncher', 'openasset', 'opentransfer', 'openocr', 'opensync', 'opennet', 'opendns', 'openfps', 'openprint', 'openschema', 'openvault', 'opencable', 'openbim', 'openaudit', 'openindex', 'openmesh3d', 'openphoto', 'opentranslate'];
 const sizes = (process.env.NATIVE_SIZES ?? '1280x720,1920x1080,2560x1440,3440x1440,3840x2160').split(',').map((s) => s.split('x').map(Number));
 const win = process.platform === 'win32';
 mkdirSync(out, { recursive: true });

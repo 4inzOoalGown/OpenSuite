@@ -1906,30 +1906,47 @@
       "phase": 7,
       "repository": "https://github.com/4inzOoalGown/OpenTranslate.git",
       "repositoryStatus": "exists",
-      "location": "planned-repository",
-      "stack": "Rust + CTranslate2/Bergamot (MPL-2.0) local models",
+      "location": "OpenSuite/incubator/opentranslate",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); SQLite (translation memory, glossary, history), ureq + rustls with platform certificate verification, keyring; no bundled machine-translation model",
       "license": "MPL-2.0",
       "licenseStatus": "proposed",
       "dependencies": [
         "OpenUI"
       ],
-      "version": null,
-      "stage": "Not started",
-      "implemented": [],
-      "missing": [
-        "Everything in the assignment feature list"
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Text and document translation with a segment editor (approve, draft, tag and term checks), history, translation memory (exact and fuzzy matches, TMX import/export)",
+        "Glossary per language pair (CSV/TBX import/export) and dictionaries (CSV import); batch translation into a folder (never overwrites); copy result, paste source",
+        "Formats: text, Markdown, HTML, SRT, VTT, PO, XLIFF 1.2/2.0, DOCX, each with a table of what is preserved; other formats refused",
+        "Built-in engine uses only memory, dictionaries and terms (not machine translation); untranslated segments are marked",
+        "Local engines: LibreTranslate only on loopback addresses (checked when saving and when translating, no redirects, no proxy); a local program run without a shell, with an argument list, stdin/stdout and a timeout",
+        "Online engines (DeepL, Google v2) off by default: every text request is confirmed, documents and batches are confirmed by a fingerprint of the content; keys in the OS keychain, a plain file only after explicit consent; keys and texts are not logged",
+        "31 language codes; UI in English and German (de-CH formats), light/dark"
       ],
-      "build": "none",
-      "tests": "none",
-      "knownBugs": [],
+      "missing": [
+        "Bundled or tested local machine-translation model (CTranslate2/Bergamot not integrated)",
+        "Splitting and joining segments",
+        "QA beyond tag and term checks; inflection-aware term matching",
+        "Tests against real LibreTranslate, DeepL or Google and the real OS keychain",
+        "Windows run (CI pending); macOS"
+      ],
+      "build": "Linux local build and tests (session 5); CI pending",
+      "tests": "Linux local: rust 46 (31 unit, 4 engine tests against loopback fakes, 8 service, 1 CLI, 2 Tauri mock-runtime, not GUI tests), vitest 11, browser e2e 19 (2 consecutive runs), native GUI 6 (2 consecutive runs). Agent benchmark (synthetic, release, shared VM): 2,000-paragraph Markdown against a 5,000-unit TM in 4.5-7.2 s",
+      "knownBugs": [
+        "The online document confirmation counts characters that are later answered from the translation memory and not sent",
+        "Copy result includes untranslated segments in the source language",
+        "Fuzzy matching only considers the 5,000 most recently used memory entries per language pair"
+      ],
       "securityIssues": [],
-      "nextMilestone": "",
+      "nextMilestone": "Windows CI; owner decision on the licence and on a local machine-translation engine; tests with a real local LibreTranslate",
       "existingSeed": null,
       "nameCheck": {
         "status": "unchecked",
         "note": "No conflict known; not verified against trademark databases"
       },
-      "notes": null
+      "notes": null,
+      "licenseNote": "Code is currently licensed Apache-2.0; registry proposal is MPL-2.0. Owner decision needed."
     },
     {
       "id": "F07",

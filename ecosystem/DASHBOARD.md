@@ -4,8 +4,8 @@ Generated from [registry.json](registry.json) by `node ecosystem/tools/registry.
 
 | Stage | Projects |
 |---|---|
-| Not started | 25 |
-| Functional prototype | 38 |
+| Not started | 24 |
+| Functional prototype | 39 |
 | Alpha | 1 |
 | Beta | 1 |
 | **Total** | **65** |
@@ -98,7 +98,7 @@ Repositories that exist: 41. Names with a potential conflict to resolve before p
 | F03 | OpenCode ⚠ | 7 | Not started | – | Fork/extend Code-OSS (MIT) or Tauri + Monaco + LSP | MIT (proposed) | none | none | not found | – |
 | F04 | OpenOCR ⚠ | 2 | Functional prototype | 0.1.0 | Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); Tesseract (external, user-installed) via hOCR; lopdf | Apache-2.0 (proposed) | Linux local build and tests (session 5) with Tesseract 5.3.4; CI pending (Windows installs Tesseract via the predefined tesseract dependency) | Linux local: rust 48 (incl. 3 mock-runtime, not GUI tests; 8 real-Tesseract integration tests), vitest 12, browser e2e 17, native GUI 6. Accuracy on 11 generated fixtures (not real scans): CER 0-0.0057 except noisy page 0.0397 | [repo](https://github.com/4inzOoalGown/OpenOCR) | Windows CI run with Tesseract; real scan test set; vector PDF rendering |
 | F05 | OpenLearn ⚠ | 2 | Functional prototype | 0.1.0 | Rust core + CLI + Tauri 2 (React/TS UI, OpenUI) + SQLite | Apache-2.0 (proposed) | Session 5 changes: Linux local build and tests; CI pending. Earlier: CI run 48403408477 on bf8edd7 (success); Windows built and installer-smoke-tested on the GitHub windows-latest runner only. | Linux local (session 5): rust 37 (incl. 2 Tauri mock-runtime, not GUI tests) plus 9 fault-injection kill/resume tests, vitest 24, browser e2e 24 (2 consecutive runs), native GUI 7 (3 consecutive runs by the lead, 8 by the agent). Windows: CI pending | [repo](https://github.com/4inzOoalGown/OpenLearn) | Windows CI run of the exam persistence; teacher-reviewed question sets; fuzzing of the PDF import |
-| F06 | OpenTranslate | 7 | Not started | – | Rust + CTranslate2/Bergamot (MPL-2.0) local models | MPL-2.0 (proposed) | none | none | [repo](https://github.com/4inzOoalGown/OpenTranslate) | – |
+| F06 | OpenTranslate | 7 | Functional prototype | 0.1.0 | Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); SQLite (translation memory, glossary, history), ureq + rustls with platform certificate verification, keyring; no bundled machine-translation model | MPL-2.0 (proposed) | Linux local build and tests (session 5); CI pending | Linux local: rust 46 (31 unit, 4 engine tests against loopback fakes, 8 service, 1 CLI, 2 Tauri mock-runtime, not GUI tests), vitest 11, browser e2e 19 (2 consecutive runs), native GUI 6 (2 consecutive runs). Agent benchmark (synthetic, release, shared VM): 2,000-paragraph Markdown against a 5,000-unit TM in 4.5-7.2 s | [repo](https://github.com/4inzOoalGown/OpenTranslate) | Windows CI; owner decision on the licence and on a local machine-translation engine; tests with a real local LibreTranslate |
 | F07 | OpenVoiceAI | 7 | Not started | – | C++/Rust; whisper.cpp (MIT), Piper TTS (MIT) | MIT (proposed) | none | none | not found | – |
 | F08 | OpenIndex | 7 | Functional prototype | 0.1.0 | Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); SQLite FTS5 (BM25, EN/DE stemming), lexical character n-gram vectors (not neural); lopdf, zip + quick-xml extractors; optional OpenAI-compatible endpoint via ureq/rustls | Apache-2.0 (proposed) | Linux local build and tests (session 5); CI pending | Linux local: rust 48 (21 unit, 9 extraction, 12 service, 4 CLI incl. strace no-network and kill/resume with 3000 files, 2 Tauri mock-runtime, not GUI tests), vitest 7, browser e2e 18 (incl. Escape-cancels-pending-search regression check), native GUI 7 (2 consecutive runs) | [repo](https://github.com/4inzOoalGown/OpenIndex) | Windows CI run; folder overlap check case-insensitive on Windows; evaluate an offline neural embedding model |
 
