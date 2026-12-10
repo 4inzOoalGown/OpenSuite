@@ -1935,9 +1935,9 @@
         "Splitting and joining segments",
         "QA beyond tag and term checks; inflection-aware term matching",
         "Tests against real LibreTranslate, DeepL or Google and the real OS keychain",
-        "Windows run (CI pending); macOS"
+        "Manual test on a physical Windows desktop"
       ],
-      "build": "Linux local build and tests (session 5); CI pending",
+      "build": "Linux and Windows in GitHub Actions (CI run 48633477592 on 1da6f73, success: tests, release build, NSIS/MSI installer smoke and native GUI test on windows-latest); unsigned; never on physical hardware",
       "tests": "Linux local: rust 46 (31 unit, 4 engine tests against loopback fakes, 8 service, 1 CLI, 2 Tauri mock-runtime, not GUI tests), vitest 11, browser e2e 19 (2 consecutive runs), native GUI 6 (2 consecutive runs). Agent benchmark (synthetic, release, shared VM): 2,000-paragraph Markdown against a 5,000-unit TM in 4.5-7.2 s",
       "knownBugs": [
         "The online document confirmation counts characters that are later answered from the translation memory and not sent",
