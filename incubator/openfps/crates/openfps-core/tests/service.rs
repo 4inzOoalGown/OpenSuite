@@ -203,14 +203,15 @@ fn settings_are_validated_and_merged() {
     let h = host(d.path());
     let s = ok(&h, "settings", json!({}));
     assert_eq!(s["overlay"]["corner"], "top-left");
+    let logs = d.path().display().to_string();
     let s = ok(
         &h,
         "save_settings",
-        json!({ "settings": { "overlay": { "opacity": 0.5, "metrics": ["fps", "graph"] }, "mangohud": { "folder": "/tmp" } } }),
+        json!({ "settings": { "overlay": { "opacity": 0.5, "metrics": ["fps", "graph"] }, "mangohud": { "folder": logs } } }),
     );
     assert_eq!(s["overlay"]["opacity"], 0.5);
     assert_eq!(s["overlay"]["font_size"], 14);
-    assert_eq!(ok(&h, "settings", json!({}))["mangohud"]["folder"], "/tmp");
+    assert_eq!(ok(&h, "settings", json!({}))["mangohud"]["folder"], logs);
     assert_eq!(
         code(
             &h,
