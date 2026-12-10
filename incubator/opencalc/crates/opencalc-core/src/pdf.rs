@@ -185,6 +185,7 @@ const H2: Style = Style {
 struct Layout {
     pages: Vec<Vec<Item>>,
     y: f32,
+    cont: Option<String>,
 }
 
 fn lead(size: f32) -> f32 {
@@ -196,6 +197,7 @@ impl Layout {
         Layout {
             pages: vec![vec![]],
             y: TOP,
+            cont: None,
         }
     }
 
@@ -207,7 +209,22 @@ impl Layout {
     fn need(&mut self, h: f32) {
         if self.y + h > BOTTOM && self.y > TOP + 0.1 {
             self.page();
+            self.continued();
         }
+    }
+
+    fn continued(&mut self) {
+        let Some(title) = self.cont.clone() else {
+            return;
+        };
+        for l in Self::lines(&title, CONTENT_W, &H2) {
+            let y = self.y + H2.size * PT_MM;
+            self.draw_line(&l, ML, y, &H2);
+            self.y += lead(H2.size);
+        }
+        self.y += 0.3;
+        self.rule(0.75);
+        self.gap(1.0);
     }
 
     fn push(&mut self, it: Item) {
@@ -361,8 +378,14 @@ fn outcome(e: &Entry, lang: Lang, digits: u32) -> Option<Outcome> {
     Some(evaluate(def, &req, lang, digits))
 }
 
+fn continued(lang: Lang, name: &str) -> String {
+    trf(lang, "pdf.continued", &[("name", name.to_string())])
+}
+
 fn render_entry(l: &mut Layout, e: &Entry, lang: Lang, digits: u32) {
+    l.cont = None;
     l.block(&e.name, ML, CONTENT_W, &H1);
+    l.cont = Some(continued(lang, &e.name));
     let Some(o) = outcome(e, lang, digits) else {
         l.block(
             &format!("unknown calculation {}", e.calc),
@@ -520,6 +543,7 @@ pub fn render(
             l.block(&p.notes, ML, CONTENT_W, &BODY);
         }
         l.heading(tr(lang, "pdf.contents"));
+        l.cont = Some(continued(lang, tr(lang, "pdf.contents")));
         if entries.is_empty() {
             l.block(tr(lang, "pdf.empty"), ML, CONTENT_W, &BODY);
         }
@@ -535,11 +559,13 @@ pub fn render(
         }
     }
     for (i, e) in entries.iter().enumerate() {
+        l.cont = None;
         if only.is_none() || i > 0 {
             l.page();
         }
         render_entry(&mut l, e, lang, digits);
     }
+    l.cont = None;
     let total = l.pages.len();
     let header = format!("OpenCalc · {}", p.name);
     let day = date(today, lang);
@@ -592,6 +618,7 @@ pub fn render(
         let mut tmp = Layout {
             pages: vec![vec![]],
             y: 0.0,
+            cont: None,
         };
         for line in Layout::lines(tr(lang, "disclaimer"), CONTENT_W - pw - 6.0, &fs) {
             tmp.draw_line(&line, ML, y, &fs);

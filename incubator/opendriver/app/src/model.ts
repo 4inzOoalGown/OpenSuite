@@ -24,7 +24,7 @@ export function inView(d: Device, v: View): boolean {
 
 export function filterDevices(devs: Device[], view: View, cls: string | null, status: Status | 'all', q: string): Device[] {
   return devs.filter((d) =>
-    inView(d, view) && (cls == null || (d.class ?? '') === cls) && (status === 'all' || (d.status ?? 'unknown') === status) &&
+    inView(d, view) && (cls == null || norm((d.class ?? '').trim()) === norm(cls.trim())) && (status === 'all' || (d.status ?? 'unknown') === status) &&
     matches(q, d.name, d.class, d.driver, d.provider, d.module, d.manufacturer, d.inf, d.version, d.id, d.modalias, ...d.hardware_ids,
       d.problem ? `${d.problem.code} ${d.problem.meaning}` : null));
 }
@@ -40,9 +40,16 @@ export function viewCounts(devs: Device[], mods: Module[]): Record<View, number>
 }
 
 export function classCounts(devs: Device[]): [string, number][] {
-  const m = new Map<string, number>();
-  for (const d of devs) m.set(d.class ?? '', (m.get(d.class ?? '') ?? 0) + 1);
-  return [...m.entries()].sort((a, b) => a[0].toLowerCase().localeCompare(b[0].toLowerCase()));
+  const m = new Map<string, { n: number; spellings: Map<string, number> }>();
+  for (const d of devs) {
+    const c = (d.class ?? '').trim();
+    const g = m.get(norm(c)) ?? { n: 0, spellings: new Map<string, number>() };
+    g.n += 1;
+    g.spellings.set(c, (g.spellings.get(c) ?? 0) + 1);
+    m.set(norm(c), g);
+  }
+  const best = (s: Map<string, number>) => [...s.entries()].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+  return [...m.values()].map((g): [string, number] => [best(g.spellings), g.n]).sort((a, b) => norm(a[0]).localeCompare(norm(b[0])));
 }
 
 const GROUP: Record<Lang, string> = { en: ',', de: '’' };

@@ -42,6 +42,18 @@ describe('model (fixture data)', () => {
     expect(classCounts(fixture)).toEqual([['Display', 1], ['Net', 1], ['Ports', 1], ['SMBus', 1]]);
   });
 
+  it('groups classes that differ only in case and keeps the most common spelling', () => {
+    const list = [
+      dev({ id: 'a', class: 'Net' }), dev({ id: 'b', class: 'NET' }), dev({ id: 'c', class: 'Net' }), dev({ id: 'd', class: 'net ' }),
+      dev({ id: 'e', class: 'USB' }), dev({ id: 'f', class: 'USB' }), dev({ id: 'g', class: 'Usb' }), dev({ id: 'h', class: 'MEDIA' }),
+      dev({ id: 'i', class: 'DISPLAY' }), dev({ id: 'j', class: 'Display' }), dev({ id: 'k', class: null }),
+    ];
+    expect(classCounts(list)).toEqual([['', 1], ['DISPLAY', 2], ['MEDIA', 1], ['Net', 4], ['USB', 3]]);
+    expect(filterDevices(list, 'all', 'Net', 'all', '').map((d) => d.id)).toEqual(['a', 'b', 'c', 'd']);
+    expect(filterDevices(list, 'all', 'usb', 'all', '').length).toBe(3);
+    expect(filterDevices(list, 'all', '', 'all', '').map((d) => d.id)).toEqual(['k']);
+  });
+
   it('formats numbers, dates and paths for de-CH and en-GB', () => {
     expect(fmtInt(1234567, 'de')).toBe('1’234’567');
     expect(fmtInt(1234567, 'en')).toBe('1,234,567');

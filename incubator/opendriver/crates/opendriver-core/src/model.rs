@@ -45,6 +45,8 @@ pub struct Device {
     pub id: String,
     pub name: String,
     pub class: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub class_reported: Option<String>,
     pub bus: Option<String>,
     pub manufacturer: Option<String>,
     pub driver: Option<String>,
@@ -96,4 +98,117 @@ pub struct Inventory {
     pub errors: Vec<String>,
     pub devices: Vec<Device>,
     pub modules: Vec<Module>,
+}
+
+pub fn unify_classes(devices: &mut [Device]) {
+    use std::collections::HashMap;
+    let mut counts: HashMap<String, Vec<(String, usize, usize)>> = HashMap::new();
+    for (i, d) in devices.iter_mut().enumerate() {
+        d.class = d
+            .class
+            .as_deref()
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+            .map(str::to_string);
+        if let Some(c) = &d.class {
+            let v = counts.entry(c.to_lowercase()).or_default();
+            match v.iter_mut().find(|(s, _, _)| s == c) {
+                Some(e) => e.1 += 1,
+                None => v.push((c.clone(), 1, i)),
+            }
+        }
+    }
+    let chosen: HashMap<String, String> = counts
+        .into_iter()
+        .filter_map(|(k, v)| {
+            v.into_iter()
+                .min_by(|a, b| b.1.cmp(&a.1).then(a.2.cmp(&b.2)))
+                .map(|(s, _, _)| (k, s))
+        })
+        .collect();
+    for d in devices.iter_mut() {
+        if let Some(c) = d.class.clone() {
+            let best = &chosen[&c.to_lowercase()];
+            if *best != c {
+                d.class = Some(best.clone());
+                d.class_reported = Some(c);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dev(name: &str, class: Option<&str>) -> Device {
+        Device {
+            id: name.into(),
+            name: name.into(),
+            class: class.map(str::to_string),
+            ..Device::default()
+        }
+    }
+
+    fn classes(d: &[Device]) -> Vec<Option<&str>> {
+        d.iter().map(|d| d.class.as_deref()).collect()
+    }
+
+    #[test]
+    fn classes_differing_only_in_case_are_one_class() {
+        let mut d = vec![
+            dev("wifi", Some("Net")),
+            dev("eth", Some("Net")),
+            dev("wan1", Some("NET")),
+            dev("wan2", Some("NET")),
+            dev("vpn", Some("Net")),
+            dev("gpu", Some("Display")),
+            dev("odd", Some("display")),
+            dev("none", None),
+            dev("blank", Some("  ")),
+        ];
+        unify_classes(&mut d);
+        assert_eq!(
+            classes(&d),
+            [
+                Some("Net"),
+                Some("Net"),
+                Some("Net"),
+                Some("Net"),
+                Some("Net"),
+                Some("Display"),
+                Some("Display"),
+                None,
+                None
+            ]
+        );
+        assert_eq!(d[2].class_reported.as_deref(), Some("NET"));
+        assert_eq!(d[0].class_reported, None);
+        assert_eq!(d[6].class_reported.as_deref(), Some("display"));
+    }
+
+    #[test]
+    fn most_common_spelling_wins_then_first_seen() {
+        let mut d = vec![
+            dev("a", Some("USB")),
+            dev("b", Some("USB")),
+            dev("c", Some("Usb")),
+        ];
+        unify_classes(&mut d);
+        assert_eq!(classes(&d), [Some("USB"); 3]);
+        assert_eq!(d[2].class_reported.as_deref(), Some("Usb"));
+
+        let mut tie = vec![dev("a", Some("Net")), dev("b", Some("NET"))];
+        unify_classes(&mut tie);
+        assert_eq!(classes(&tie), [Some("Net"); 2]);
+        let mut tie2 = vec![dev("a", Some("NET")), dev("b", Some("Net"))];
+        unify_classes(&mut tie2);
+        assert_eq!(classes(&tie2), [Some("NET"); 2]);
+        assert_eq!(tie2[1].class_reported.as_deref(), Some("Net"));
+
+        let mut one = vec![dev("a", Some("MEDIA"))];
+        unify_classes(&mut one);
+        assert_eq!(classes(&one), [Some("MEDIA")]);
+        assert_eq!(one[0].class_reported, None);
+    }
 }

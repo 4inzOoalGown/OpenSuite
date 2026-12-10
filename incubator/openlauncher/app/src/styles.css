@@ -155,3 +155,5 @@ body { background: var(--ou-bg); }
   .ol-search kbd { display: none; }
   .ol-search .ou-input { padding-right: 8px; }
 }
+.ol-end { color: var(--ou-warn); }
+.ol-end-legend { margin-top: 4px; }

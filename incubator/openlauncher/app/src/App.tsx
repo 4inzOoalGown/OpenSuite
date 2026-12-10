@@ -390,7 +390,7 @@ export function App() {
           {sz && sz.skipped > 0 && <><span className="ou-key" /><span className="ou-val ol-warn">{t('sizeSkipped', { n: sz.skipped })}</span></>}
           <span className="ou-key">{t('field.reported')}</span><span className="ou-val">{game.reported_size != null ? fmtBytes(game.reported_size, locale) : <span className="ol-muted">{t('notReported')}</span>}</span>
           <span className="ou-key">{t('field.lastPlayed')}</span><span className="ou-val">{game.last_played ? fmtDate(game.last_played, locale) : <span className="ol-muted">{t('neverHere')}</span>}</span>
-          <span className="ou-key">{t('field.playTime')}</span><span className="ou-val">{game.tracked_sessions ? t('playTimeN', { d: fmtDuration(game.play_ms), n: game.tracked_sessions }) : <span className="ol-muted">{plan.tracked ? t('noTracked') : t('notTrackable')}</span>}</span>
+          <span className="ou-key">{t('field.playTime')}</span><span className="ou-val">{game.tracked_sessions ? `${t('playTimeN', { d: fmtDuration(game.play_ms), n: game.tracked_sessions })}${game.partial_sessions ? ` · ${t('partialN', { n: game.partial_sessions })}` : ''}` : <span className="ol-muted">{plan.tracked ? t('noTracked') : t('notTrackable')}</span>}</span>
           {game.version && <><span className="ou-key">{t('field.version')}</span><span className="ou-val">{game.version}</span></>}
           {game.platform && <><span className="ou-key">{t('field.platform')}</span><span className="ou-val">{game.platform}</span></>}
           {game.source && <><span className="ou-key">{t('field.source')}</span><span className="ou-val ou-mono">{game.source}</span></>}
@@ -407,16 +407,21 @@ export function App() {
         </div>
         <h4>{t('sessions')}</h4>
         {detail.sessions.length ? (
+          <>
           <table className="ou-table ou-dense ol-sessions">
             <thead><tr><th>{t('col.started')}</th><th className="ou-num">{t('col.duration')}</th><th className="ou-num">{t('col.exit')}</th></tr></thead>
             <tbody>{detail.sessions.slice(0, 20).map((s) => (
-              <tr key={s.session} title={s.command}>
+              <tr key={s.session} title={s.end_reason ? `${t(`end.${s.end_reason}`)}: ${t(`endHelp.${s.end_reason}`)}` : s.command}>
                 <td>{fmtDate(s.start, locale)}</td>
-                <td className="ou-num">{s.duration_ms != null ? fmtDuration(s.duration_ms) : s.tracked ? (game.running && !s.end ? t('stillRunning') : t('noEnd')) : t('notTracked')}</td>
+                <td className="ou-num">{s.duration_ms != null ? <span className={s.end_reason ? 'ol-end' : undefined} data-end={s.end_reason ?? undefined}>{s.end_reason ? '≥ ' : ''}{fmtDuration(s.duration_ms)}</span> : s.tracked ? (game.running && !s.end ? t('stillRunning') : t('noEnd')) : t('notTracked')}</td>
                 <td className="ou-num">{s.exit ?? '–'}</td>
               </tr>
             ))}</tbody>
           </table>
+          {detail.sessions.slice(0, 20).some((s) => s.end_reason) && (
+            <p className="ol-side-note ol-end-legend">{t('endLegend')} {(['estimated', 'launcher_closed'] as const).map((r) => [r, detail.sessions.slice(0, 20).filter((s) => s.end_reason === r).length] as const).filter(([, n]) => n > 0).map(([r, n]) => `${t(`end.${r}`)}: ${n}`).join(' · ')}</p>
+          )}
+          </>
         ) : <p className="ol-side-note">{t('noSessions')}</p>}
       </div>
     );

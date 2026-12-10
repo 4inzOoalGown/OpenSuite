@@ -2,6 +2,7 @@ mod common;
 use common::*;
 use openlauncher_core::env::{Env, Os};
 use openlauncher_core::launch::{self, Child, Plan, Spawner};
+use openlauncher_core::playlog::{self, Record};
 use openlauncher_core::service::{Host, Wait};
 use openlauncher_core::stores::Launch;
 use serde_json::{json, Value};
@@ -571,4 +572,161 @@ fn export_and_import_round_trip() {
         code(call(&h2, "export", json!({ "dir": junk }))),
         "not_a_folder"
     );
+}
+
+fn wait_until(mut f: impl FnMut() -> bool) {
+    let end = std::time::Instant::now() + Duration::from_secs(5);
+    while !f() {
+        assert!(std::time::Instant::now() < end, "timed out");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn launch_gated(t: &T) -> (String, String, Sender<i32>) {
+    let h = &t.host;
+    let prog = put(&t.dir.path().join("g/run"), "x");
+    let key = add_manual(h, &prog, "");
+    let (tx, rx): (Sender<i32>, Receiver<i32>) = channel();
+    *t.fake.gate.lock().unwrap() = Some(rx);
+    let fp = call(h, "launch_plan", json!({ "key": key })).unwrap()["plan"]["fingerprint"].clone();
+    let r = call(
+        h,
+        "launch",
+        json!({ "key": key, "fingerprint": fp, "confirm": true }),
+    )
+    .unwrap();
+    (key, r["session"].as_str().unwrap().to_string(), tx)
+}
+
+fn end_lines(data: &Path, session: &str) -> usize {
+    std::fs::read_to_string(playlog::path(data))
+        .unwrap()
+        .lines()
+        .filter(|l| l.contains("\"t\":\"end\"") && l.contains(session))
+        .count()
+}
+
+#[test]
+fn heartbeats_while_running_and_normal_end() {
+    let mut t = setup(Wait::Background);
+    t.host.beat_interval = Duration::from_millis(20);
+    let data = t.host.data.clone();
+    let (key, session, tx) = launch_gated(&t);
+    let first = playlog::read_beat(&data, &session).expect("beat at launch");
+    wait_until(|| playlog::read_beat(&data, &session).is_some_and(|b| b > first));
+    tx.send(0).unwrap();
+    wait_until(|| end_lines(&data, &session) == 1);
+    wait_until(|| playlog::read_beat(&data, &session).is_none());
+    let s = call(&t.host, "sessions", json!({ "key": key })).unwrap();
+    assert_eq!(s[0]["exit"], 0);
+    assert_eq!(s[0]["end_reason"], Value::Null);
+}
+
+#[test]
+fn launcher_exit_records_the_end_once() {
+    let t = setup(Wait::Background);
+    let data = t.host.data.clone();
+    let (key, session, tx) = launch_gated(&t);
+    assert_eq!(t.host.shutdown().unwrap(), 1);
+    assert!(t.host.running().is_empty());
+    assert!(playlog::read_beat(&data, &session).is_none());
+    let s = call(&t.host, "sessions", json!({ "key": key })).unwrap();
+    assert_eq!(s[0]["end_reason"], "launcher_closed");
+    assert_eq!(s[0]["exit"], Value::Null);
+    assert!(s[0]["duration_ms"].as_i64().unwrap() >= 0);
+    tx.send(0).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(end_lines(&data, &session), 1);
+    assert_eq!(t.host.shutdown().unwrap(), 0);
+    let g = call(&t.host, "game", json!({ "key": key })).unwrap();
+    assert_eq!(g["game"]["partial_sessions"], 1);
+    assert_eq!(g["game"]["tracked_sessions"], 1);
+}
+
+#[test]
+fn next_start_closes_open_sessions_at_the_last_heartbeat() {
+    let t = setup(Wait::Background);
+    let data = t.host.data.clone();
+    let now = openlauncher_core::now_ms();
+    let start = |s: &str, at: i64, tracked: bool| Record::Start {
+        session: s.into(),
+        key: format!("manual:{s}"),
+        at,
+        tracked,
+        command: "x".into(),
+    };
+    playlog::append(
+        &data,
+        &[
+            start("s-beat", now - 600_000, true),
+            start("s-nobeat", now - 3_600_000, true),
+            start("s-fresh", now - 600_000, true),
+            start("s-store", now - 3_600_000, false),
+            start("s-done", now - 900_000, true),
+            Record::End {
+                session: "s-done".into(),
+                at: now - 800_000,
+                exit: Some(0),
+                reason: None,
+            },
+        ],
+    )
+    .unwrap();
+    playlog::write_beat(&data, "s-beat", now - 300_000).unwrap();
+    playlog::write_beat(&data, "s-fresh", now - 10_000).unwrap();
+    playlog::write_beat(&data, "s-done", now - 800_000).unwrap();
+
+    assert_eq!(t.host.recover().unwrap(), 2);
+    let all = call(&t.host, "sessions", json!({})).unwrap();
+    let get = |s: &str| {
+        all.as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["session"] == s)
+            .unwrap()
+            .clone()
+    };
+    let b = get("s-beat");
+    assert_eq!(b["end"], now - 300_000);
+    assert_eq!(b["duration_ms"], 300_000);
+    assert_eq!(b["end_reason"], "estimated");
+    let n = get("s-nobeat");
+    assert_eq!(n["end"], now - 3_600_000);
+    assert_eq!(n["duration_ms"], 0);
+    assert_eq!(n["end_reason"], "estimated");
+    assert_eq!(get("s-fresh")["end"], Value::Null);
+    assert_eq!(get("s-store")["end"], Value::Null);
+    assert_eq!(get("s-done")["end_reason"], Value::Null);
+    assert!(playlog::read_beat(&data, "s-beat").is_none());
+    assert!(playlog::read_beat(&data, "s-done").is_none());
+    assert_eq!(playlog::read_beat(&data, "s-fresh"), Some(now - 10_000));
+    assert_eq!(t.host.recover().unwrap(), 0);
+    assert_eq!(end_lines(&data, "s-beat"), 1);
+    let later = playlog::recover(&data, now + playlog::STALE_MS + 1, &[]).unwrap();
+    assert_eq!(later, ["s-fresh"]);
+    assert_eq!(get_end(&t.host, "s-fresh"), now - 10_000);
+}
+
+fn get_end(h: &Host, s: &str) -> i64 {
+    call(h, "sessions", json!({}))
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["session"] == s)
+        .unwrap()["end"]
+        .as_i64()
+        .unwrap()
+}
+
+#[test]
+fn running_sessions_of_this_launcher_are_not_recovered() {
+    let t = setup(Wait::Background);
+    let data = t.host.data.clone();
+    let (_, session, tx) = launch_gated(&t);
+    playlog::write_beat(&data, &session, 0).unwrap();
+    assert_eq!(t.host.recover().unwrap(), 0);
+    assert_eq!(end_lines(&data, &session), 0);
+    tx.send(0).unwrap();
+    wait_until(|| end_lines(&data, &session) == 1);
 }

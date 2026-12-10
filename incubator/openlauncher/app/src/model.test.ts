@@ -5,7 +5,7 @@ import { filterGames, fmtBytes, fmtDate, fmtDuration, linesToList, nextSort, par
 const g = (p: Partial<Game>): Game => ({
   key: 'steam:1', store: 'steam', id: '1', name: 'A', install_dir: null, reported_size: null, launch: { kind: 'url', url: 'steam://rungameid/1' },
   source: null, runner: null, platform: null, version: null, issues: [], favourite: false, tags: [], size: null, last_played: null, play_ms: 0,
-  sessions: 0, tracked_sessions: 0, entry: null, running: false, ...p,
+  sessions: 0, tracked_sessions: 0, partial_sessions: 0, entry: null, running: false, ...p,
 });
 
 describe('formats', () => {

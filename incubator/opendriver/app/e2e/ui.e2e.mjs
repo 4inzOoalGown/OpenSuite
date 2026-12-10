@@ -143,8 +143,11 @@ await check('unsigned and not-present devices are marked', async () => {
 });
 
 await check('classes, search, status filter, sorting and keyboard', async () => {
+  assert(await page.locator('.od-nav button[data-class="NET"]').count() === 0, 'NET listed as its own class');
   await page.locator('.od-nav button[data-class="Net"]').click();
-  await count('.od-devtable tbody tr[data-id]', 5);
+  await count('.od-devtable tbody tr[data-id]', 6);
+  await row('WAN Miniport (IP)').click();
+  assert((await insp()).includes('Class as reported') && (await insp()).includes('NET'), 'reported spelling kept in the detail pane');
   await page.keyboard.press('Control+1');
   await count('.od-devtable tbody tr[data-id]', 25);
   await page.locator('.od-search input').fill('oem61');

@@ -54,7 +54,21 @@ fn fixture_example_merges_wmi_rows() {
 
     let wan = get("WAN Miniport (IP)");
     assert_eq!(wan.status, Some(Status::Unknown));
-    assert_eq!(wan.class.as_deref(), Some("NET"));
+    assert_eq!(wan.class.as_deref(), Some("Net"));
+    assert_eq!(wan.class_reported.as_deref(), Some("NET"));
+    let net = inv
+        .devices
+        .iter()
+        .filter(|d| d.class.as_deref() == Some("Net"))
+        .count();
+    assert_eq!(net, 6);
+    let mut seen: Vec<String> = inv.devices.iter().filter_map(|d| d.class.clone()).collect();
+    seen.sort();
+    seen.dedup();
+    let mut folded: Vec<String> = seen.iter().map(|c| c.to_lowercase()).collect();
+    folded.sort();
+    folded.dedup();
+    assert_eq!(seen.len(), folded.len(), "{seen:?}");
 
     let problems = inv
         .devices

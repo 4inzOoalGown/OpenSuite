@@ -1,7 +1,7 @@
 use crate::env::Env;
 use crate::launch::{self, Plan, Spawner, SystemSpawner};
 use crate::library::{self, Entry, Library, Meta, SizeInfo};
-use crate::playlog::{self, Record, Session, Stats};
+use crate::playlog::{self, EndReason, Record, Session, Stats};
 use crate::stores::{self, Extra, Game, StoreId};
 use crate::{now_ms, size, transfer, Error, Result};
 use serde::de::DeserializeOwned;
@@ -38,6 +38,7 @@ pub struct Host {
     pub env: Env,
     pub spawner: Arc<dyn Spawner>,
     pub wait: Wait,
+    pub beat_interval: std::time::Duration,
     state: Arc<Mutex<State>>,
     lock: Arc<Mutex<()>>,
 }
@@ -49,6 +50,7 @@ impl Host {
             env,
             spawner,
             wait,
+            beat_interval: std::time::Duration::from_millis(playlog::BEAT_INTERVAL_MS),
             state: Arc::new(Mutex::new(State::default())),
             lock: Arc::new(Mutex::new(())),
         }
@@ -64,6 +66,31 @@ impl Host {
     }
     pub fn running(&self) -> Vec<Running> {
         self.state().running.clone()
+    }
+    pub fn shutdown(&self) -> Result<usize> {
+        let at = now_ms();
+        let closed: Vec<Running> = std::mem::take(&mut self.state().running);
+        let recs: Vec<Record> = closed
+            .iter()
+            .filter(|r| r.tracked)
+            .map(|r| Record::End {
+                session: r.session.clone(),
+                at,
+                exit: None,
+                reason: Some(EndReason::LauncherClosed),
+            })
+            .collect();
+        if !recs.is_empty() {
+            playlog::append(&self.data, &recs)?;
+        }
+        for r in &closed {
+            playlog::remove_beat(&self.data, &r.session);
+        }
+        Ok(recs.len())
+    }
+    pub fn recover(&self) -> Result<usize> {
+        let skip: Vec<String> = self.running().into_iter().map(|r| r.session).collect();
+        Ok(playlog::recover(&self.data, now_ms(), &skip)?.len())
     }
     pub fn dispatch(&self, cmd: &str, args: &Value) -> std::result::Result<Value, String> {
         self.run(cmd, args).map_err(|e| e.to_json())
@@ -384,19 +411,35 @@ impl Host {
             tracked: plan.tracked,
         };
         if plan.tracked {
+            let _ = playlog::write_beat(&self.data, &session, started);
             self.state().running.push(info);
+            let (data, state, sess, every) = (
+                self.data.clone(),
+                self.state.clone(),
+                session.clone(),
+                self.beat_interval,
+            );
+            std::thread::spawn(move || loop {
+                std::thread::sleep(every);
+                let st = state.lock().unwrap_or_else(|e| e.into_inner());
+                if !st.running.iter().any(|r| r.session == sess) {
+                    break;
+                }
+                let _ = playlog::write_beat(&data, &sess, now_ms());
+            });
         }
         let data = self.data.clone();
         let state = self.state.clone();
         let tracked = plan.tracked;
         let sess = session.clone();
         let finish = move |exit: Option<i32>| -> Option<i64> {
-            state
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .running
-                .retain(|r| r.session != sess);
-            if !tracked {
+            let mine = {
+                let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
+                let n = st.running.len();
+                st.running.retain(|r| r.session != sess);
+                n != st.running.len()
+            };
+            if !tracked || !mine {
                 return None;
             }
             let end = now_ms();
@@ -406,8 +449,10 @@ impl Host {
                     session: sess.clone(),
                     at: end,
                     exit,
+                    reason: None,
                 }],
             );
+            playlog::remove_beat(&data, &sess);
             Some(end - started)
         };
         match self.wait {

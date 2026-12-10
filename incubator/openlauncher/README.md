@@ -50,14 +50,15 @@ The launch command is built and shown before anything starts ("Launch command" i
 - **Programs** (own entries, GOG): started with `std::process::Command` (no shell, arguments passed as a list), stdin/stdout/stderr closed. Arguments are split like a shell would for single and double quotes; there are no backslash escapes, so Windows paths work unchanged. Special cases: Windows `.lnk` and `.url` shortcuts go through the URL opener (not tracked); Linux `.desktop` files are read and their `Exec=` line is used (field codes like `%f` removed, `Path=` as working folder); macOS `.app` bundles run as `open -W -a <app> --args …`.
 - **Confirmation:** the first launch of a program command shows a dialog with program, each argument, working folder and the full command. Only after "Start" does it run. The confirmed command (program, arguments, working folder) is stored; any change of it asks again. Store URL launches need no confirmation. On the command line, `openlauncher launch <key>` prints the command and refuses without `--yes` if it was never confirmed.
 - **Race protection:** the launch request carries the command the user saw; if the entry changed in between, the launch is refused with "The command changed after it was shown".
-- **Play time:** for programs we start, a thread waits for the child process and writes the end time and exit code. Sessions from imported play logs are kept. Missing files and folders are shown as warnings before the launch.
+- **Play time:** for programs we start, a thread waits for the child process and writes the end time and exit code. While the program runs, the launcher writes a heartbeat (current time) to `heartbeats/<session>.json` every 30 s. When the app (or `openlauncher launch`) exits while programs still run, their sessions get an end record with the reason "launcher closed" (`"reason": "launcher_closed"`); the program keeps running and its real end is not recorded. At the next start of the app or of the command line (all commands except the internal `ipc`), every tracked session that is still open and whose last heartbeat is older than 2 minutes is closed with the time of that heartbeat (or its start time if no heartbeat exists) and marked "estimated end" (`"reason": "estimated"`). Both kinds count as play time; the table shows them as `≥ <duration>` with a legend, and the play time line says how many sessions have no recorded program end. Sessions from imported play logs are kept. Missing files and folders are shown as warnings before the launch.
 
 ## Data
 
 Stored in the app data folder (`%LOCALAPPDATA%\org.openecosystem.openlauncher` on Windows, `~/.local/share/org.openecosystem.openlauncher` on Linux; `OPENLAUNCHER_DATA` or `--data` override it):
 
 - `library.json` (`"format": "openlauncher-library", "version": 1`): own entries, favourites, tags, confirmed commands, last computed sizes, extra store folders. Written to a temporary file and renamed. If the file is damaged, the app shows the error and does not overwrite it.
-- `plays.jsonl`: one JSON record per line, `start` (session, game key, time, tracked, command) and `end` (session, time, exit code). Append-only; unreadable lines are counted and shown in the status bar.
+- `heartbeats/`: one small JSON file per running tracked session (last heartbeat time); removed when the session ends.
+- `plays.jsonl`: one JSON record per line, `start` (session, game key, time, tracked, command) and `end` (session, time, exit code, optional `reason`: `launcher_closed` or `estimated`). Append-only; the first `end` of a session counts; unreadable lines are counted and shown in the status bar.
 
 Export writes `openlauncher-library-<date>-<time>.json` (`"format": "openlauncher-export"`) into the chosen folder and never overwrites a file. Confirmed commands are not exported, so imported programs ask for confirmation again. Import refuses files over 32 MiB, other formats and newer versions, and lists every problem with its JSON path; plays are merged without duplicates.
 
@@ -68,22 +69,22 @@ openlauncher list | stores | show <key> | add <name> <program> [--args …] [--c
 openlauncher launch <key> [--yes] | size <key> | plays [<key>] | export --dir <folder> | import <file> [--commit]
 ```
 
-`openlauncher launch` waits for the program and records the session like the app.
+`openlauncher launch` waits for the program and records the session like the app. `openlauncher plays` marks sessions without a recorded program end with "(until the launcher closed)" or "(estimated end: last heartbeat)".
 
 ## Verification
 
-All results below were measured on 2026-12-09 in a cloud VM (Linux 6.18, 4 vCPU, rustc 1.97.0, Node 22.23, Playwright 1.63.0 with Chromium, WebKitGTK through tauri-driver under Xvfb). All test data is synthetic (invented games and IDs) and lives in temporary folders that are deleted afterwards (`KEEP=1` keeps them). No test starts a real store or opens a URL: the Rust tests use a fake spawner, and the browser and native tests only start `e2e/fake-game.mjs` (a Node script that writes a marker file and exits).
+The test results below were last run on 2026-12-10 (the measurements below on 2026-12-09, before the session end changes) in a cloud VM (Linux 6.18, 4 vCPU, rustc 1.97.0, Node 22.23, Playwright 1.63.0 with Chromium, WebKitGTK through tauri-driver under Xvfb). All test data is synthetic (invented games and IDs) and lives in temporary folders that are deleted afterwards (`KEEP=1` keeps them). No test starts a real store or opens a URL: the Rust tests use a fake spawner, and the browser and native tests only start `e2e/fake-game.mjs` (a Node script that writes a marker file and exits).
 
 | Suite | Command | Result |
 |---|---|---|
 | Core unit tests | `cargo test -p openlauncher-core --lib` | 10 passed |
 | Parser tests (synthetic fixture files for every store format, `crates/openlauncher-core/tests/fixtures`, see its README.txt) | `cargo test -p openlauncher-core --test parsers` | 6 passed |
 | Detection with a fake home folder (Linux and Windows layouts with games, empty home on Linux, Windows and macOS, extra folders, store files unchanged) | `cargo test -p openlauncher-core --test detection` | 4 passed |
-| Service: launch command construction, confirmation, play log, export/import (fake spawner, nothing is started) | `cargo test -p openlauncher-core --test service` | 9 passed |
-| CLI integration | `cargo test -p openlauncher-cli` | 1 passed |
-| Tauri commands with the Tauri mock runtime (not a GUI test) | `cargo test -p openlauncher-app` | 2 passed |
+| Service: launch command construction, confirmation, play log, heartbeats, end at launcher exit, recovery of open sessions, export/import (fake spawner, nothing is started) | `cargo test -p openlauncher-core --test service` | 13 passed |
+| CLI integration | `cargo test -p openlauncher-cli` | 2 passed |
+| Tauri commands with the Tauri mock runtime (not a GUI test), including the exit hook and the recovery at the next start | `cargo test -p openlauncher-app` | 3 passed |
 | Frontend unit tests | `npm test` (vitest) | 10 passed |
-| Browser end-to-end (Vite + Chromium, real CLI through the dev bridge) | `node e2e/ui.e2e.mjs` | 15 passed, 0 failed |
+| Browser end-to-end (Vite + Chromium, real CLI through the dev bridge) | `node e2e/ui.e2e.mjs` | 16 passed, 0 failed |
 | Native GUI (built app, WebKitGTK, Xvfb) | `xvfb-run -a -s "-screen 0 1280x800x24" node e2e/native.e2e.mjs` | 5 passed, 0 failed |
 | Lint | `cargo clippy --locked --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`, `npm run typecheck` | clean |
 | Cross-check | `cargo clippy --locked --target x86_64-pc-windows-msvc -p openlauncher-core -p openlauncher-cli --all-targets -- -D warnings` (same for `x86_64-apple-darwin`) | clean |
@@ -106,13 +107,14 @@ No release build was measured.
 - The store URL handlers (`steam://`, `com.epicgames.launcher://`, `heroic://`, `lutris:`) were never actually opened in tests.
 - Shortcut handling (`.lnk`, `.url`, `.desktop`, `.app`) is tested only for the command that is built.
 - Accessibility was not checked with a screen reader.
+- The end record at launcher exit is tested with the Tauri mock runtime (`RunEvent::Exit` passed to the exit handler) and in the core with a fake spawner, not by closing a real window; the native test stops the app by killing it. Recovery at the next start is tested in the core, the CLI, the mock runtime and the browser test with synthetic play logs, not after a real crash or with a real game running for hours. Heartbeat file renames were not tested on Windows.
 
 ## Limitations
 
 - Steam libraries on drives that are not listed in `libraryfolders.vdf` and Steam installed outside the default folders are only found if added as extra folders.
 - GOG Galaxy's database is not read; GOG games are found by their `goggame-*.info` files in the default folders and extra folders.
 - Lutris names come from the file name (slug).
-- Play time is only recorded for programs OpenLauncher started and waited for. If the app is closed while a game runs, that session has no end record and is not counted. Launchers that start the real game and exit immediately give very short sessions.
+- Play time is only recorded for programs OpenLauncher started and waited for. If the app is closed while a game runs, the session ends at the time the app closed ("launcher closed"); if the launcher was killed or crashed, it ends at the last heartbeat at the next start ("estimated end", up to 30 s too early). In both cases the real play time can be longer; the table marks such sessions with `≥`. Launchers that start the real game and exit immediately give very short sessions.
 - Size on disk adds up file lengths (no symlinks followed, no hard-link or sparse-file handling, no cluster rounding).
 
 ## Layout
@@ -139,7 +141,7 @@ The browser test starts Vite on port 5208 with a dev-only bridge (`/__bridge/cal
 
 ## Screenshots
 
-`docs/screenshots/`, all with synthetic games and paths. Browser screenshots (Chromium, from `SHOTS=<dir> node e2e/ui.e2e.mjs`): `openlauncher-light-1280.png` (library, English), `openlauncher-de-light-1280.png` (German, Swiss formats), `openlauncher-stores-light-1280.png` (store detection), `openlauncher-confirm-light-1280.png` (confirmation before the first launch), `openlauncher-dark-{1280,1920,2560,3440,3840}.png`. Native app screenshots from the native test on Linux: `openlauncher-native-linux-webdriver.png` and `openlauncher-native-linux-xvfb.png`.
+`docs/screenshots/`, all with synthetic games and paths. Browser screenshots (Chromium, from `SHOTS=<dir> node e2e/ui.e2e.mjs`): `openlauncher-light-1280.png` (library, English), `openlauncher-de-light-1280.png` (German, Swiss formats), `openlauncher-stores-light-1280.png` (store detection), `openlauncher-confirm-light-1280.png` (confirmation before the first launch), `openlauncher-sessions-light-1280.png` (a session closed at the last heartbeat, "estimated end"), `openlauncher-dark-{1280,1920,2560,3440,3840}.png`. Native app screenshots from the native test on Linux: `openlauncher-native-linux-webdriver.png` and `openlauncher-native-linux-xvfb.png`.
 
 ## CI verification
 
@@ -150,6 +152,7 @@ Last verified run before this section was written: [48395453464](https://github.
 - Rust counts include Tauri mock-runtime tests; those are not GUI tests.
 - Windows was verified only on the GitHub runner (Windows Server, virtual hardware). Standard user: in full regression run [48407692138](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48407692138) a new local account in the Users group only installed the NSIS build per user (no administrator rights), the app ran for 20 s as that user with its WebView2 process, and the same user uninstalled it. Not verified: physical Windows 10/11 PCs, an interactive desktop session of a standard user, display scaling of 125-200 % (the runner display is 1024x768). See ecosystem/WINDOWS-MANUAL-TEST.md.
 - Builds are unsigned development builds.
+- These CI runs predate the session end records (launcher closed, estimated end) and heartbeats; the counts above are from that older state. The current local counts are in the table under Verification.
 
 ## Licence
 

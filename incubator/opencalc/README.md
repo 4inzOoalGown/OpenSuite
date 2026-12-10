@@ -49,7 +49,7 @@ The core (`crates/opencalc-core`) returns a structured outcome for each calculat
 
 A project is one JSON file `<data>/projects/<id>.json` with a name, notes and named calculations (calculation, mode, inputs with units, notes, created and modified times). Writes are atomic: the data goes to a new temporary file, which is fsynced and renamed over the old file, and then the folder is fsynced on Unix. Damaged files are listed as unreadable and do not stop the app. IDs are checked, so paths cannot leave the folder. Projects can be created, renamed, duplicated and deleted. Calculations can be saved, saved as new, reopened, duplicated and deleted.
 
-The PDF export (`printpdf` 0.13, with DejaVu Sans embedded and subset) writes either a whole project, as a cover page with the list of contents and then one section per calculation, or a single calculation. Each section has the given values, the required quantities, conversions, all steps, results with precision, assumptions and notes. Every page has the header, the disclaimer and "Page n of m". The PDF can be in English or German. The file is written atomically, and an existing file is replaced only after confirmation. Tests extract the text again with `lopdf` and check the values.
+The PDF export (`printpdf` 0.13, with DejaVu Sans embedded and subset) writes either a whole project, as a cover page with the list of contents and then one section per calculation, or a single calculation. Each section has the given values, the required quantities, conversions, all steps, results with precision, assumptions and notes. Every page has the header, the disclaimer and "Page n of m". When a calculation (or the list of contents) continues on a new page, that page starts with its heading followed by "(continued)" / "(Fortsetzung)". The PDF can be in English or German. The file is written atomically, and an existing file is replaced only after confirmation. Tests extract the text again with `lopdf` and check the values.
 
 Data folder: the app's local data folder (`OPENCALC_DATA` overrides it); PDFs go to the Documents folder by default (`OPENCALC_EXPORT_DIR` overrides it).
 
@@ -73,17 +73,17 @@ Invalid input exits with code 2 and prints the field messages. `opencalc ipc <cm
 
 ## Verification
 
-Results on 2026-12-09 (cloud VM, Linux 6.18, 4 vCPU Intel Xeon 2.30 GHz, rustc 1.97.0, Node 22.23.5, Playwright 1.63.0, `CARGO_TARGET_DIR=/home/user/cargo-target-new`):
+Results on 2026-12-09 (cloud VM, Linux 6.18, 4 vCPU Intel Xeon 2.30 GHz, rustc 1.97.0, Node 22.23.5, Playwright 1.63.0, `CARGO_TARGET_DIR=/home/user/cargo-target-new`). Re-run on 2026-12-10 after the PDF continuation headings (same kind of VM and target dir); the counts below are from the re-run, except the Windows type check, which was not repeated (the change has no platform-specific code):
 
 | Kind | Command | Result |
 |---|---|---|
 | Unit (core) | `cargo test --workspace` | 17 passed (units, number formatting, text keys and glyph coverage, PDF markup, dates) |
 | Reference examples | same | 27 passed (`tests/reference.rs`, table in `TESTS.md`) |
-| Integration: projects and PDF | same | 11 passed (`tests/projects.rs`: store, atomic write, damaged files, ID checks, dispatch, PDF text extracted with lopdf, overwrite refusal, page breaks) |
+| Integration: projects and PDF | same | 12 passed (`tests/projects.rs`: store, atomic write, damaged files, ID checks, dispatch, PDF text extracted with lopdf, overwrite refusal, page breaks, continuation headings: a project with two long calculations in English and German and one single-calculation export, text extracted per page with lopdf; every page after the first page of a calculation must start with "<name> (continued)" / "(Fortsetzung)", first pages must not, and every page has the disclaimer) |
 | CLI | same | 6 passed (`crates/opencalc-cli/tests/cli.rs`) |
 | Tauri commands on the mock runtime (not a GUI test) | same | 3 passed (`app/src-tauri/tests/commands.rs`) |
 | Lint and format | `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check` | no warnings, clean |
-| Windows | `cargo check --target x86_64-pc-windows-msvc -p opencalc-core -p opencalc-cli`, and `-p opencalc-app` | passed (type check only, not run) |
+| Windows (2026-12-09 only) | `cargo check --target x86_64-pc-windows-msvc -p opencalc-core -p opencalc-cli`, and `-p opencalc-app` | passed (type check only, not run) |
 | Frontend unit | `npm run typecheck`, `npm test` (vitest), `npm run build` | passed; 16 vitest tests |
 | Browser e2e (Chromium, through the CLI bridge) | `node e2e/ui.e2e.mjs` | 27 passed, 0 failed |
 | Native GUI (WebKitGTK through tauri-driver, Xvfb) | `npx tauri build --debug --no-bundle`, then `xvfb-run -a -s "-screen 0 1280x800x24" node e2e/native.e2e.mjs` | 6 passed, 0 failed |
@@ -92,7 +92,7 @@ The browser test covers the catalogue and search, example values with every sect
 
 ### Measured
 
-Debug build of the CLI, same VM:
+Debug build of the CLI, same VM, 2026-12-09, before the continuation headings (page counts and sizes may be slightly higher now; not re-measured):
 
 | What | Result |
 |---|---|
@@ -115,7 +115,7 @@ Release builds, Windows, macOS and slower machines were not measured.
 
 - No standards data (NIN, IEC 60364, IEC 60909 factors, cable tables). The voltage factor c and all material and line constants are inputs or reference values.
 - Voltage drop is the usual approximation for small drops. The short-circuit current ignores source impedance unless it is included in Z_s or Z_k, motor contribution and DC components.
-- When a calculation continues on a new PDF page, that page has no heading naming the calculation.
+- The continuation heading repeats the calculation name only, not the section (for example "Steps") that continues. Table rows are not split across pages.
 - Only English and German.
 
 ## Layout
@@ -159,6 +159,7 @@ These come from the native app on Linux (WebKitGTK, Xvfb):
 
 Last verified run before this section was written: [48395454180](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48395454180) on commit 4ddb047, conclusion success.
 
+- (CI run before the continuation headings; local re-run after it: 65 Rust, 16 vitest, 27 browser e2e, 6 native GUI; CI not yet re-run.)
 - Linux (ubuntu-latest): 64 Rust tests, 16 vitest tests, 27 browser end-to-end tests, 6 native GUI tests (tauri-driver, Xvfb)
 - Windows (windows-latest runner): 64 Rust tests, 16 vitest tests, 6 native GUI tests (msedgedriver, WebView2); NSIS and MSI installers installed, started and uninstalled by the installer smoke test
 - Rust counts include Tauri mock-runtime tests; those are not GUI tests.

@@ -277,7 +277,8 @@
         "Flags problem devices, missing drivers, not-present devices and unsigned drivers",
         "Linux: devices from /sys/bus with bound driver and module, names from pci.ids/usb.ids, loaded modules with taint flags",
         "CSV (formula-safe) and JSON export without overwrite; never installs, updates, replaces or downloads drivers",
-        "Live WMI read verified on the GitHub Windows runner (67 devices)"
+        "Live WMI read verified on the GitHub Windows runner (67 devices)",
+        "Device classes grouped case-insensitively and trimmed; a device's own spelling kept as 'class as reported'"
       ],
       "missing": [
         "Driver update suggestions from trusted sources",
@@ -286,10 +287,8 @@
         "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)"
       ],
       "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48407678717 on ed5adf4 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138.",
-      "tests": "Linux: rust 13, vitest 8, browser e2e 11, native GUI 5; Windows runner: rust 12, vitest 8, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48407678717 on ed5adf4 (success).",
-      "knownBugs": [
-        "WMI class names that differ only in case (Net/NET) are listed as two classes"
-      ],
+      "tests": "Session 5 Linux local: rust 15 (incl. 3 mock-runtime, not GUI tests), vitest 9, browser e2e 11 (2 runs), native GUI 5 (2 runs). Earlier CI: Linux: rust 13, vitest 8, browser e2e 11, native GUI 5; Windows runner: rust 12, vitest 8, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48407678717 on ed5adf4 (success).",
+      "knownBugs": [],
       "securityIssues": [],
       "nextMilestone": "Run on real PCs with problem devices; design a safe, signed update-suggestion flow",
       "existingSeed": null,
@@ -297,7 +296,7 @@
         "status": "unchecked",
         "note": "No conflict known; not verified against trademark databases"
       },
-      "notes": "Stack changed from the proposed C#/.NET + Avalonia to the shared Rust/Tauri stack of the other incubator apps."
+      "notes": "Session 5: fixed 'WMI class names that differ only in case are listed as two classes'. CI for the session-5 changes pending."
     },
     {
       "id": "A07",
@@ -806,7 +805,8 @@
       "implemented": [
         "14 general electrical calculations in four groups (basics, AC circuits, installation: conductor resistance, voltage drop, simplified short-circuit current; energy and cost), each with formula, steps, assumptions and reference examples",
         "Projects, PDF export with fixed disclaimer on every page, CLI and desktop app, EN/DE",
-        "Cable sizing and protective device coordination shown as not available; no NIN/IEC tables or limits"
+        "Cable sizing and protective device coordination shown as not available; no NIN/IEC tables or limits",
+        "PDF pages after an automatic page break start with '<name> (continued)' / '(Fortsetzung)'; disclaimer on every page"
       ],
       "missing": [
         "Cable sizing and protective device coordination (needs licensed standards data)",
@@ -815,10 +815,8 @@
         "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)"
       ],
       "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408491 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138.",
-      "tests": "Linux: rust 64, vitest 16, browser e2e 27, native GUI 6; Windows runner: rust 64, vitest 16, native GUI 6 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408491 on bf8edd7 (success).",
-      "knownBugs": [
-        "A calculation continued on a new PDF page has no heading"
-      ],
+      "tests": "Session 5 Linux local: rust 65 (incl. 3 mock-runtime, not GUI tests), vitest 16, browser e2e 27 (2 runs), native GUI 6 (2 runs). Earlier CI: Linux: rust 64, vitest 16, browser e2e 27, native GUI 6; Windows runner: rust 64, vitest 16, native GUI 6 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408491 on bf8edd7 (success).",
+      "knownBugs": [],
       "securityIssues": [],
       "nextMilestone": "Review by a qualified person; decide how standards tables can be licensed",
       "existingSeed": "OpenSuite module 'Berechnungen' (src/modules/calc, NIN 2020 cable sizing, voltage drop, short circuit)",
@@ -826,7 +824,7 @@
         "status": "potential-conflict",
         "note": "Generic name, several small 'OpenCalc' projects"
       },
-      "notes": "LICENSE file is Apache-2.0; the registry had proposed GPL-3.0-or-later. Owner to decide."
+      "notes": "Session 5: fixed 'A calculation continued on a new PDF page has no heading'. CI for the session-5 changes pending."
     },
     {
       "id": "C06",
@@ -1426,19 +1424,19 @@
         "Read-only detection of Steam, Epic, GOG, Heroic and Lutris libraries with every searched path shown",
         "Own entries (program or shortcut), tags, favourites, recently played, play time for programs it starts",
         "Launch only on explicit action; store games through validated store URLs; programs run without a shell after the exact command was confirmed",
-        "JSON export/import (check then commit, no overwrite), CLI and desktop app, EN/DE"
+        "JSON export/import (check then commit, no overwrite), CLI and desktop app, EN/DE",
+        "Play sessions: heartbeat every 30 s, end record 'launcher_closed' on exit, stale sessions closed at the last heartbeat as 'estimated' at the next start and shown as '≥'"
       ],
       "missing": [
         "Binary Steam VDF, GOG Galaxy and Lutris databases",
         "Play time for store-launched games",
         "Tests with real store installs",
-        "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)"
+        "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)",
+        "Exit hook not verified by closing a real window during a real game"
       ],
       "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408550 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138.",
-      "tests": "Linux: rust 32, vitest 10, browser e2e 15, native GUI 5; Windows runner: rust 32, vitest 10, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408550 on bf8edd7 (success).",
-      "knownBugs": [
-        "A session has no end record if the app is closed while the game runs"
-      ],
+      "tests": "Session 5 Linux local: rust 38 (incl. 3 mock-runtime, not GUI tests), vitest 10, browser e2e 16 (2 runs), native GUI 5 (2 runs). Earlier CI: Linux: rust 32, vitest 10, browser e2e 15, native GUI 5; Windows runner: rust 32, vitest 10, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408550 on bf8edd7 (success).",
+      "knownBugs": [],
       "securityIssues": [],
       "nextMilestone": "Verify against real Steam/Epic/GOG installs on Windows",
       "existingSeed": null,
@@ -1446,7 +1444,7 @@
         "status": "unchecked",
         "note": "No conflict known; not verified against trademark databases"
       },
-      "notes": null
+      "notes": "Session 5: fixed 'A session has no end record if the app is closed while the game runs'. CI for the session-5 changes pending."
     },
     {
       "id": "E02",

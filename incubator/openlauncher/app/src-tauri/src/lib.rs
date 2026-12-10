@@ -1,7 +1,7 @@
 use openlauncher_core::service::{Host, Wait};
 use serde_json::Value;
 use std::path::PathBuf;
-use tauri::{AppHandle, Manager, Runtime, State};
+use tauri::{AppHandle, Manager, RunEvent, Runtime, State};
 
 pub struct Ctx {
     pub host: Host,
@@ -10,6 +10,22 @@ pub struct Ctx {
 impl Ctx {
     pub fn new(host: Host) -> Ctx {
         Ctx { host }
+    }
+    pub fn start(host: Host) -> Ctx {
+        if let Err(e) = host.recover() {
+            eprintln!("open sessions not closed: {}", e.to_json());
+        }
+        Ctx { host }
+    }
+}
+
+pub fn on_event<R: Runtime>(app: &AppHandle<R>, e: &RunEvent) {
+    if let RunEvent::Exit = e {
+        if let Some(ctx) = app.try_state::<Ctx>() {
+            if let Err(e) = ctx.host.shutdown() {
+                eprintln!("sessions not closed on exit: {}", e.to_json());
+            }
+        }
     }
 }
 
@@ -61,12 +77,13 @@ pub fn run() {
             let data = std::env::var_os("OPENLAUNCHER_DATA")
                 .map(PathBuf::from)
                 .unwrap_or(app.path().app_local_data_dir()?);
-            app.manage(Ctx::new(Host::system(data, Wait::Background)));
+            app.manage(Ctx::start(Host::system(data, Wait::Background)));
             main_window(app)?;
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running OpenLauncher");
+        .build(tauri::generate_context!())
+        .expect("error while running OpenLauncher")
+        .run(|app, e| on_event(app, &e));
 }
 
 fn main_window<R: tauri::Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {

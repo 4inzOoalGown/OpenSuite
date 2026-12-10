@@ -62,6 +62,7 @@ function DeviceInspector({ d, lang, linux, t }: { d: Device; lang: Lang; linux: 
     : [['p.class', d.class], ['p.manufacturer', d.manufacturer], ['p.status_text', d.status_text], ['p.driver', mono(d.driver)], ['p.provider', d.provider],
       ['p.version', d.version], ['p.date', d.date ? fmtDate(d.date, lang) : null], ['p.inf', mono(d.inf)], ['p.signed', yesNo(d.signed, t)],
       ['p.signer', d.signer], ['p.id', mono(d.id)]];
+  if (d.class_reported) rows.splice(1, 0, ['p.class_reported', d.class_reported]);
   return (
     <div className="od-insp">
       <div className="od-insp-head">

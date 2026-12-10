@@ -1,5 +1,6 @@
 import { createServer } from 'vite';
-import { mkdtempSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -181,6 +182,25 @@ await check('second launch needs no dialog; a changed command needs a new confir
   await details().locator('button.ol-launch').click();
   await page.locator('dialog[open][data-dialog="launch"]').waitFor();
   await page.locator('dialog[open] button', { hasText: 'Cancel' }).click();
+});
+
+await check('a session left open is closed at the next start with the last heartbeat (estimated end)', async () => {
+  const now = Date.now();
+  appendFileSync(join(data, 'plays.jsonl'), `${JSON.stringify({ t: 'start', session: 's-e2e-open', key: manualKey, at: now - 7_200_000, tracked: true, command: 'synthetic' })}\n`);
+  mkdirSync(join(data, 'heartbeats'), { recursive: true });
+  writeFileSync(join(data, 'heartbeats', 's-e2e-open.beat'), String(now - 7_140_000));
+  execFileSync(bin, ['list', '--json'], { env: { ...process.env, OPENLAUNCHER_DATA: data, OPENLAUNCHER_SCAN_ROOT: root }, stdio: 'pipe' });
+  const end = readFileSync(join(data, 'plays.jsonl'), 'utf8').split(/\r?\n/).filter((l) => l.includes('s-e2e-open') && l.includes('"end"'));
+  assert(end.length === 1 && end[0].includes('"reason":"estimated"') && end[0].includes(`"at":${now - 7_140_000}`), end.join('|'));
+  assert(!existsSync(join(data, 'heartbeats', 's-e2e-open.beat')), 'heartbeat removed');
+  await page.reload();
+  await row('Synthetic Test Game').click();
+  await page.locator('.ol-sessions .ol-end[data-end="estimated"]').waitFor();
+  assert((await page.locator('.ol-sessions .ol-end').innerText()) === '≥ 1 min', await page.locator('.ol-sessions .ol-end').innerText());
+  assert((await page.locator('.ol-end-legend').innerText()).includes('estimated end: 1'), 'legend');
+  const d = await details().innerText();
+  assert(d.includes('1 without a recorded program end'), d);
+  if (shots) { await page.locator('.ol-sessions').scrollIntoViewIfNeeded(); await page.screenshot({ path: join(shots, 'openlauncher-sessions-light-1280.png') }); }
 });
 
 await check('a game that cannot start on this system explains why', async () => {

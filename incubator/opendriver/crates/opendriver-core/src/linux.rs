@@ -398,6 +398,7 @@ pub fn scan(r: &Roots, lang: Lang) -> Scan {
         }
         devices.push(d);
     }
+    crate::model::unify_classes(&mut devices);
     Scan {
         devices,
         modules,

@@ -116,6 +116,11 @@ fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     let data = cli.data.clone().unwrap_or_else(default_data);
     let h = Host::system(data, Wait::Foreground);
+    if !matches!(cli.cmd, Cmd::Ipc { .. }) {
+        if let Err(e) = h.recover() {
+            eprintln!("warning: open sessions not closed: {}", e.to_json());
+        }
+    }
     match cli.cmd {
         Cmd::Ipc { cmd, args } => {
             let args: Value = serde_json::from_str(&args).context("ipc arguments must be JSON")?;
@@ -274,10 +279,14 @@ fn main() -> anyhow::Result<()> {
                     "{}  {:<34} {}",
                     openlauncher_core::iso(s["start"].as_i64().unwrap_or(0)),
                     s["key"].as_str().unwrap_or(""),
-                    match s["duration_ms"].as_i64() {
-                        Some(d) => duration(d),
-                        None if s["tracked"] == json!(true) => "not finished".into(),
-                        None => "not tracked".into(),
+                    match (s["duration_ms"].as_i64(), s["end_reason"].as_str()) {
+                        (Some(d), Some("launcher_closed")) =>
+                            format!("{} (until the launcher closed)", duration(d)),
+                        (Some(d), Some("estimated")) =>
+                            format!("{} (estimated end: last heartbeat)", duration(d)),
+                        (Some(d), _) => duration(d),
+                        (None, _) if s["tracked"] == json!(true) => "not finished".into(),
+                        (None, _) => "not tracked".into(),
                     }
                 );
             }

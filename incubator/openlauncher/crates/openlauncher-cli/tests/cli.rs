@@ -121,3 +121,27 @@ fn cli_lists_stores_adds_and_exports() {
         "{out}"
     );
 }
+
+#[test]
+fn cli_start_closes_stale_sessions_but_ipc_does_not() {
+    let d = tempfile::tempdir().unwrap();
+    let data = d.path().join("data");
+    let root = d.path().join("root");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        data.join("plays.jsonl"),
+        "{\"t\":\"start\",\"session\":\"s-1\",\"key\":\"manual:x\",\"at\":1000,\"tracked\":true,\"command\":\"x\"}\n",
+    )
+    .unwrap();
+    let (ok, out, _) = run(&data, &root, &["ipc", "sessions", "{}"]);
+    assert!(ok);
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["ok"][0]["end"], Value::Null);
+    let (ok, _, err) = run(&data, &root, &["list", "--json"]);
+    assert!(ok, "{err}");
+    let (_, out, _) = run(&data, &root, &["ipc", "sessions", "{}"]);
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["ok"][0]["end"], 1000);
+    assert_eq!(v["ok"][0]["end_reason"], "estimated");
+}

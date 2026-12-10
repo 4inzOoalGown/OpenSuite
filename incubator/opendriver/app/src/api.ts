@@ -4,7 +4,7 @@ export type Flag = 'problem' | 'unsigned' | 'no_driver' | 'not_present' | 'taint
 
 export interface Problem { code: number; meaning: string }
 export interface Device {
-  id: string; name: string; class: string | null; bus: string | null; manufacturer: string | null; driver: string | null; provider: string | null;
+  id: string; name: string; class: string | null; class_reported?: string | null; bus: string | null; manufacturer: string | null; driver: string | null; provider: string | null;
   version: string | null; date: string | null; inf: string | null; signer: string | null; signed: boolean | null; status: Status | null;
   status_text: string | null; problem: Problem | null; module: string | null; builtin: boolean | null; modalias: string | null;
   hardware_ids: string[]; path: string | null; taint: string | null; flags: Flag[];

@@ -29,6 +29,7 @@ export interface Game {
   play_ms: number;
   sessions: number;
   tracked_sessions: number;
+  partial_sessions: number;
   entry: Entry | null;
   running: boolean;
 }
@@ -52,7 +53,8 @@ export interface Plan {
   warnings: string[];
 }
 
-export interface Session { session: string; key: string; start: number; end: number | null; duration_ms: number | null; tracked: boolean; exit: number | null; command: string }
+export type EndReason = 'launcher_closed' | 'estimated';
+export interface Session { session: string; key: string; start: number; end: number | null; duration_ms: number | null; tracked: boolean; exit: number | null; end_reason: EndReason | null; command: string }
 export interface GameDetail { game: Game; plan: Plan; confirmed: boolean; sessions: Session[] }
 export interface Info { version: string; data: string; library_file: string; plays_file: string; os: 'linux' | 'windows' | 'macos'; scan_root: string | null }
 export interface Launched { session: string; tracked: boolean; command: string; finished: boolean; exit?: number | null; duration_ms?: number | null }

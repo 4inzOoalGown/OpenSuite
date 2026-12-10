@@ -391,3 +391,108 @@ fn long_projects_break_across_pages() {
     assert_eq!(r["pages"].as_u64().unwrap() as usize, pages);
     assert!(text.contains("R 20"), "list symbols");
 }
+
+fn page_texts(path: &Path) -> Vec<String> {
+    let doc = lopdf::Document::load(path).expect("pdf parses");
+    doc.get_pages()
+        .keys()
+        .map(|n| {
+            doc.extract_text(&[*n])
+                .expect("text")
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect()
+}
+
+#[test]
+fn continued_calculations_repeat_their_heading() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let s = Store::new(d);
+    let p = s.create("Long").unwrap();
+    let list: Vec<Value> = (1..=20)
+        .map(|i| json!({ "value": (i * 10).to_string(), "unit": "Ω" }))
+        .collect();
+    let mut ids = vec![];
+    for name in ["Bank A", "Bank B"] {
+        let (_, id) = s
+            .save_entry(
+                &p.id,
+                EntryInput {
+                    id: None,
+                    name: name.into(),
+                    calc: "resistors".into(),
+                    mode: "parallel".into(),
+                    inputs: inputs(json!({ "R": list })),
+                    notes: "Lorem ipsum dolor sit amet. ".repeat(80),
+                },
+            )
+            .unwrap();
+        ids.push(id);
+    }
+    for (lang, word, disclaimer) in [
+        ("en", "(continued)", "standards"),
+        ("de", "(Fortsetzung)", "Normen"),
+    ] {
+        let out = d.join(format!("long-{lang}.pdf"));
+        dispatch(
+            d,
+            "export_pdf",
+            &json!({ "project": p.id, "path": out, "lang": lang }),
+        )
+        .unwrap();
+        let pages = page_texts(&out);
+        assert!(pages.len() >= 5, "{lang}: {} pages", pages.len());
+        let mut cont = 0;
+        let mut current: Option<&str> = None;
+        for (i, t) in pages.iter().enumerate() {
+            assert!(t.contains(disclaimer), "{lang} page {}: disclaimer", i + 1);
+            for name in ["Bank A", "Bank B"] {
+                if t.starts_with(&format!("{name} {word}")) {
+                    assert_eq!(current, Some(name), "{lang} page {}", i + 1);
+                    cont += 1;
+                } else if t.starts_with(name) {
+                    assert!(!t.contains(word), "{lang} first page of {name}");
+                    current = Some(name);
+                }
+            }
+            if i > 0 && current.is_some() {
+                assert!(
+                    t.starts_with("Bank A") || t.starts_with("Bank B"),
+                    "{lang} page {} has no heading: {}",
+                    i + 1,
+                    &t[..t.len().min(120)]
+                );
+            }
+        }
+        assert!(cont >= 2, "{lang}: {cont} continuation pages");
+        let count = |n: &str| {
+            pages
+                .iter()
+                .filter(|t| t.starts_with(&format!("{n} {word}")))
+                .count()
+        };
+        assert!(count("Bank A") >= 1 && count("Bank B") >= 1, "{lang}");
+    }
+
+    let single = d.join("single.pdf");
+    let entry = ids[1].clone();
+    dispatch(
+        d,
+        "export_pdf",
+        &json!({ "project": p.id, "entry": entry, "path": single }),
+    )
+    .unwrap();
+    let pages = page_texts(&single);
+    assert!(pages.len() >= 2);
+    assert!(pages[0].starts_with("Bank B") && !pages[0].contains("(continued)"));
+    for t in &pages[1..] {
+        assert!(
+            t.starts_with("Bank B (continued)"),
+            "{}",
+            &t[..t.len().min(120)]
+        );
+    }
+}

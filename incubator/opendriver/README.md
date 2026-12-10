@@ -25,6 +25,8 @@ Rows are joined on `DeviceID` (case-insensitive). A driver row without a matchin
 
 A WMI error (for example access denied) is shown as a read error in a banner; nothing is invented.
 
+**Device classes.** `PNPClass` and `DeviceClass` do not always use the same spelling (for example `Net` from `Win32_PnPEntity` and `NET` from `Win32_PnPSignedDriver`). Classes that differ only in letter case (and surrounding spaces) are one class: the spelling used by most devices is shown; on a tie, the spelling seen first (device rows come before driver-only rows). A device whose reported spelling differs keeps it as "Class as reported" in the detail pane and as `class_reported` in the JSON export; the CSV export has the unified class. The same grouping is applied to the Linux list and, as a safeguard, in the class navigation of the app.
+
 ### Linux (sysfs and procfs)
 
 - Devices: every entry in `/sys/bus/*/devices/` except internal buses (cpu, memory, node, clocksource, workqueue and similar). Name from `pci.ids`/`usb.ids` (from `/usr/share/hwdata`, `/usr/share/misc` or `/usr/share`) or from sysfs attributes; class from the PCI/USB class code.
@@ -73,13 +75,13 @@ npx tauri build --debug --no-bundle
 xvfb-run -a -s "-screen 0 1280x800x24" node e2e/native.e2e.mjs   # native GUI test (WebDriver port 4514)
 ```
 
-Results on the development container (Linux x86_64, Rust 1.97, Node 24, Playwright 1.63 Chromium, WebKitGTK via tauri-driver), 09.12.2026:
+Results on the development container (Linux x86_64, Rust 1.97, Node 24, Playwright 1.63 Chromium, WebKitGTK via tauri-driver), 09.12.2026; re-run on 10.12.2026 after the class grouping fix with `CARGO_TARGET_DIR=/home/user/cargo-target-new` (counts below are from the re-run):
 
-- Rust: 13 tests passed (core: 4 Windows interpretation and export tests on the fixture, 2 Linux tests on a synthetic sysfs tree in a temp folder, 1 safety test; CLI: 3; mock runtime: 3). One more test (`live_wmi_inventory`) only runs on Windows and is not verified here.
-- vitest: 8 passed.
-- Browser e2e (Chromium, CLI bridge with a synthetic sysfs tree and the Windows fixture, not a GUI test): 11 passed.
+- Rust: 15 tests passed (core: 2 unit tests of the case-insensitive class grouping with synthetic device lists, 4 Windows interpretation and export tests on the fixture (the fixture test now also checks that `Net`/`NET` form one class of 6 devices), 2 Linux tests on a synthetic sysfs tree in a temp folder, 1 safety test; CLI: 3; mock runtime: 3, not GUI tests). One more test (`live_wmi_inventory`) only runs on Windows and is not verified here.
+- vitest: 9 passed (one new: class grouping and class filter on a synthetic device list with `Net`/`NET`/`net `, `USB`/`Usb`, `DISPLAY`/`Display`).
+- Browser e2e (Chromium, CLI bridge with a synthetic sysfs tree and the Windows fixture, not a GUI test): 11 passed (the class check now expects no separate `NET` class, 6 devices under `Net`, and "Class as reported: NET" in the detail pane).
 - Native GUI test (real Tauri window in Xvfb via WebDriver): 5 passed on Linux; the live part read 72 devices from the container's `/sys` (the container has no `/proc/modules`, shown as a read error). Windows: not verified here (runs in CI).
-- `cargo clippy -D warnings` clean for Linux and for `x86_64-pc-windows-msvc` (core and CLI); `cargo check --target x86_64-pc-windows-msvc -p opendriver-app` passes. Windows linking and running: not verified here.
+- `cargo clippy --workspace --all-targets -D warnings` and `cargo fmt --check` clean on Linux (10.12.2026). The `x86_64-pc-windows-msvc` clippy/check was run on 09.12.2026 only and not repeated after this change (the change has no platform-specific code). Windows linking and running: not verified here.
 
 ## Screenshots
 
@@ -91,11 +93,13 @@ Results on the development container (Linux x86_64, Rust 1.97, Node 24, Playwrig
 - Windows: no driver files, driver store packages, driver rank or catalog details; "signed" is what `Win32_PnPSignedDriver.IsSigned` reports. Hidden/non-present devices depend on what WMI returns.
 - Linux: signature state is only known through the module taint flag `E`; built-in drivers have no version. Device names depend on the installed `pci.ids`/`usb.ids`.
 - macOS: shows a "not available" notice and no devices.
+- Class grouping folds case with Unicode lower-casing; it was tested with synthetic device lists and the synthetic WMI fixture only, not with a real Windows inventory. Two genuinely different classes whose names differ only in case would be shown as one.
 
 ## CI verification
 
 Last verified run before this section was written: [48395453144](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48395453144) on commit 4ddb047, conclusion success.
 
+- (CI run before the class grouping fix; local re-run after it: 15 Rust, 9 vitest, 11 browser e2e, 5 native GUI; CI not yet re-run.)
 - Linux (ubuntu-latest): 13 Rust tests, 8 vitest tests, 11 browser end-to-end tests, 5 native GUI tests (tauri-driver, Xvfb)
 - Windows (windows-latest runner): 12 Rust tests, 8 vitest tests, 5 native GUI tests (msedgedriver, WebView2); NSIS and MSI installers installed, started and uninstalled by the installer smoke test
 - Rust counts include Tauri mock-runtime tests; those are not GUI tests.

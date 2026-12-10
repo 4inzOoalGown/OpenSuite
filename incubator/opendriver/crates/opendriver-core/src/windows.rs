@@ -158,6 +158,7 @@ pub fn devices(snap: &WmiSnapshot, lang: Lang) -> Vec<Device> {
         finish(&mut d, None, lang);
         out.push(d);
     }
+    crate::model::unify_classes(&mut out);
     out.sort_by(|a, b| {
         (
             a.class.as_deref().unwrap_or("~").to_lowercase(),
