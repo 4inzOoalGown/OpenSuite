@@ -19,7 +19,7 @@ impl Img {
     }
     pub fn filled(w: usize, h: usize, rgb: [f32; 3]) -> Img {
         let mut i = Img::new(w, h);
-        for p in i.data.chunks_exact_mut(3) {
+        for p in i.data.as_chunks_mut::<3>().0.iter_mut() {
             p.copy_from_slice(&rgb);
         }
         i
@@ -63,7 +63,7 @@ impl Img {
         let w = self.w;
         self.data
             .par_chunks_mut(w * 3 * BAND)
-            .for_each(|band| band.chunks_exact_mut(3).for_each(&f));
+            .for_each(|band| band.as_chunks_mut::<3>().0.iter_mut().for_each(|p| f(p)));
     }
     pub fn box_down(&self, factor: usize) -> Img {
         if factor <= 1 {

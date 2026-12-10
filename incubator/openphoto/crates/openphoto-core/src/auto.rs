@@ -29,12 +29,18 @@ pub fn suggest(src: &Img, full: (usize, usize), e: &Edit) -> Suggestion {
     let (ow, oh) = output_dims(full.0, full.1, e);
     let out = fit(ow, oh, 400, 400);
     let img = geometry(&prepare_source(src, full, e, out), full, e, out);
-    let mut lum: Vec<f32> = img.data.chunks_exact(3).map(luma).collect();
+    let mut lum: Vec<f32> = img
+        .data
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|p| luma(p))
+        .collect();
     let lo = percentile(&mut lum.clone(), 0.05);
     let hi = percentile(&mut lum, 0.95);
     let mut s = [0f64; 3];
     let mut used = 0usize;
-    for p in img.data.chunks_exact(3) {
+    for p in img.data.as_chunks::<3>().0.iter() {
         let l = luma(p);
         if l >= lo && l <= hi && p.iter().all(|c| *c < 0.98 && *c > 0.0005) {
             for c in 0..3 {
@@ -57,7 +63,9 @@ pub fn suggest(src: &Img, full: (usize, usize), e: &Edit) -> Suggestion {
     let m = wb_multipliers(temperature, tint);
     let mut lum: Vec<f32> = img
         .data
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .map(|p| luma(&[p[0] * m[0], p[1] * m[1], p[2] * m[2]]))
         .collect();
     let median = percentile(&mut lum.clone(), 0.5);

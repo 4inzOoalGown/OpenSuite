@@ -69,7 +69,7 @@ pub fn boolean(a: &Mesh, b: &Mesh, op: Op) -> Result<Mesh> {
             let r = compute_boolean(&ma, &mb, opt)?;
             let v: Vec<[f64; 3]> = r.ps.iter().map(|p| [p.x, p.y, p.z]).collect();
             let idx: Vec<u32> = r.hs.iter().map(|h| h.tail as u32).collect();
-            let f = idx.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+            let f = idx.as_chunks::<3>().0.to_vec();
             Ok((v, f))
         },
     );

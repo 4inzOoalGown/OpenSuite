@@ -280,7 +280,13 @@ fn bilateral(plane: &[f32], w: usize, h: usize, sigma_s: f32, sigma_r: f32) -> V
 fn luma_plane(img: &Img) -> Vec<f32> {
     img.data
         .par_chunks(3 * 1024)
-        .flat_map_iter(|c| c.chunks_exact(3).map(luma).collect::<Vec<_>>())
+        .flat_map_iter(|c| {
+            c.as_chunks::<3>()
+                .0
+                .iter()
+                .map(|p| luma(p))
+                .collect::<Vec<_>>()
+        })
         .collect()
 }
 
@@ -301,13 +307,17 @@ pub fn denoise(img: &mut Img, e: &Edit, scale: f32) {
         let l = luma_plane(img);
         let cr: Vec<f32> = img
             .data
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .zip(&l)
             .map(|(p, l)| p[0] - l)
             .collect();
         let cb: Vec<f32> = img
             .data
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .zip(&l)
             .map(|(p, l)| p[2] - l)
             .collect();
@@ -380,7 +390,7 @@ pub fn develop(img: &mut Img, e: &Edit, scale: f32) {
             .par_chunks_mut(w * 3 * BAND)
             .enumerate()
             .for_each(|(band, rows)| {
-                for (i, p) in rows.chunks_exact_mut(3).enumerate() {
+                for (i, p) in rows.as_chunks_mut::<3>().0.iter_mut().enumerate() {
                     let idx = band * BAND * w + i;
                     let (x, y) = (idx % w, idx / w);
                     if hs {
@@ -494,7 +504,9 @@ pub fn to_rgb8(img: &Img, space: OutSpace) -> Vec<u8> {
     img.data
         .par_chunks(3 * 1024)
         .flat_map_iter(|c| {
-            c.chunks_exact(3)
+            c.as_chunks::<3>()
+                .0
+                .iter()
                 .flat_map(|p| out_px(p, space).map(|v| (v * 255.0).round() as u8))
                 .collect::<Vec<_>>()
         })
@@ -505,7 +517,9 @@ pub fn to_rgb16(img: &Img, space: OutSpace) -> Vec<u16> {
     img.data
         .par_chunks(3 * 1024)
         .flat_map_iter(|c| {
-            c.chunks_exact(3)
+            c.as_chunks::<3>()
+                .0
+                .iter()
                 .flat_map(|p| out_px(p, space).map(|v| (v * 65535.0).round() as u16))
                 .collect::<Vec<_>>()
         })
@@ -534,7 +548,7 @@ pub fn histogram(rgb: &[u8]) -> Histogram {
         pixels: 0,
     };
     let (mut hi, mut lo) = (0u64, 0u64);
-    for p in rgb.chunks_exact(3) {
+    for p in rgb.as_chunks::<3>().0.iter() {
         h.r[p[0] as usize] += 1;
         h.g[p[1] as usize] += 1;
         h.b[p[2] as usize] += 1;
