@@ -6,7 +6,10 @@ fn sources() -> Vec<(String, String)> {
     fs::read_dir(dir)
         .unwrap()
         .map(|e| e.unwrap().path())
-        .map(|p| (p.display().to_string(), fs::read_to_string(&p).unwrap()))
+        .map(|p| {
+            let text = fs::read_to_string(&p).unwrap().replace("\r\n", "\n");
+            (p.display().to_string(), text)
+        })
         .collect()
 }
 
