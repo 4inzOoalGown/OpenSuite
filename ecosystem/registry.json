@@ -1103,25 +1103,38 @@
       "phase": 4,
       "repository": "https://github.com/4inzOoalGown/OpenTransfer.git",
       "repositoryStatus": "exists",
-      "location": "planned-repository",
-      "stack": "Rust; reuse OpenMesh pairing/transfer crates",
+      "location": "OpenSuite/incubator/opentransfer",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); QUIC (quinn) + rustls TLS 1.3 with pinned Ed25519 keys; BLAKE3",
       "license": "Apache-2.0",
       "licenseStatus": "proposed",
       "dependencies": [
         "OpenMesh",
         "OpenUI"
       ],
-      "version": null,
-      "stage": "Not started",
-      "implemented": [],
-      "missing": [
-        "Everything in the assignment feature list"
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Pairing by one-time code or QR (address, key fingerprint prefix, token) with a six-digit verification code confirmed on both devices",
+        "Mutual TLS 1.3 over QUIC accepting only paired keys; TLS resumption disabled; unpair removes trust",
+        "Receiving off by default; every incoming transfer needs approval (sender, key, files, size, destination, free space)",
+        "Files and folders with per-chunk and per-file BLAKE3 checks, resume via .part files, cancel on both sides, history",
+        "Destination path safety (no absolute paths, .., reserved names, symlinks, overwrite); optional mDNS discovery (off by default)",
+        "CLI and desktop app, EN/DE (de-CH), light/dark"
       ],
-      "build": "none",
-      "tests": "none",
+      "missing": [
+        "Relay for transfers across networks",
+        "Automated discovery test, IPv6 tests",
+        "File times and permissions",
+        "Windows and macOS runs, transfers between two real machines"
+      ],
+      "build": "Linux local build and tests (session 5); CI pending",
+      "tests": "Linux local: rust 25 (incl. 2 mock-runtime, not GUI tests), fault injection 6, vitest 13, browser e2e 11, native GUI 3",
       "knownBugs": [],
-      "securityIssues": [],
-      "nextMilestone": "",
+      "securityIssues": [
+        "Device key protected only by file permissions; database not encrypted",
+        "No post-quantum key exchange"
+      ],
+      "nextMilestone": "Windows CI run; test on two real machines; relay option",
       "existingSeed": null,
       "nameCheck": {
         "status": "unchecked",

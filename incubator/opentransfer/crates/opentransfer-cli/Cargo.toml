@@ -1,0 +1,19 @@
+[package]
+name = "opentransfer-cli"
+description = "Command line interface for OpenTransfer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "opentransfer"
+path = "src/main.rs"
+
+[dependencies]
+opentransfer-core.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

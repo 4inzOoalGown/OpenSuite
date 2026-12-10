@@ -4,8 +4,8 @@ Generated from [registry.json](registry.json) by `node ecosystem/tools/registry.
 
 | Stage | Projects |
 |---|---|
-| Not started | 41 |
-| Functional prototype | 22 |
+| Not started | 40 |
+| Functional prototype | 23 |
 | Alpha | 1 |
 | Beta | 1 |
 | **Total** | **65** |
@@ -59,7 +59,7 @@ Repositories that exist: 41. Names with a potential conflict to resolve before p
 |---|---|---|---|---|---|---|---|---|---|---|
 | D01 | OpenDNS ⚠ | 4 | Not started | – | Go (miekg/dns), DoH/DoT, web admin (React/TS) | AGPL-3.0-or-later (proposed) | none | none | [repo](https://github.com/4inzOoalGown/OpenDNS) | – |
 | D04 | OpenSync ⚠ | 4 | Not started | – | Rust; reuse OpenMesh libp2p node for transport | MPL-2.0 (proposed) | none | none | [repo](https://github.com/4inzOoalGown/OpenSync) | – |
-| D05 | OpenTransfer | 4 | Not started | – | Rust; reuse OpenMesh pairing/transfer crates | Apache-2.0 (proposed) | none | none | [repo](https://github.com/4inzOoalGown/OpenTransfer) | – |
+| D05 | OpenTransfer | 4 | Functional prototype | 0.1.0 | Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); QUIC (quinn) + rustls TLS 1.3 with pinned Ed25519 keys; BLAKE3 | Apache-2.0 (proposed) | Linux local build and tests (session 5); CI pending | Linux local: rust 25 (incl. 2 mock-runtime, not GUI tests), fault injection 6, vitest 13, browser e2e 11, native GUI 3 | [repo](https://github.com/4inzOoalGown/OpenTransfer) | Windows CI run; test on two real machines; relay option |
 | D06 | OpenNet | 4 | Not started | – | Go or Rust + Tauri; explicit scan scopes, rate limits | Apache-2.0 (proposed) | none | none | [repo](https://github.com/4inzOoalGown/OpenNet) | – |
 | X02 | OpenMesh ⚠ | 4 | Functional prototype | 0.1.0 | Rust (libp2p 0.57) + Tauri 2 + React/TS | MIT OR Apache-2.0 | GitHub Actions (ci.yml, windows.yml) | Rust suite + browser E2E (per its README) | [repo](https://github.com/4inzOoalGown/OpenMesh) | See its STATUS.md |
 | X05 | OpenDesk ⚠ | 6 | Functional prototype | 0.1.0 | Rust (QUIC, SPAKE2) + Tauri + React | Apache-2.0 | GitHub Actions (ci.yml, release.yml) | unit + 2 browser E2E (per its STATUS.md) | [repo](https://github.com/4inzOoalGown/OpenDesk) | See its STATUS.md |
