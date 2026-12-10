@@ -5,12 +5,12 @@ Generated from [registry.json](registry.json) by `node ecosystem/tools/registry.
 | Stage | Projects |
 |---|---|
 | Not started | 24 |
-| Functional prototype | 39 |
+| Functional prototype | 40 |
 | Alpha | 1 |
 | Beta | 1 |
-| **Total** | **65** |
+| **Total** | **66** |
 
-Repositories that exist: 41. Names with a potential conflict to resolve before public release: 37.
+Repositories that exist: 42. Names with a potential conflict to resolve before public release: 37.
 
 ## System software and Windows utilities
 
@@ -26,6 +26,7 @@ Repositories that exist: 41. Names with a potential conflict to resolve before p
 | A08 | OpenBackup | 3 | Functional prototype | 0.1.0 | Rust core + CLI + Tauri 2 (React/TS UI, OpenUI) | Apache-2.0 (proposed) | Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408608 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138. | Linux: rust 40, vitest 11, browser e2e 20, native GUI 6; Windows runner: rust 38, vitest 11, native GUI 6 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408608 on bf8edd7 (success). | [repo](https://github.com/4inzOoalGown/OpenBackup) | Independent review of FORMAT.md and the key handling; scheduled backups; Windows run on real hardware |
 | A09 | OpenBoot ⚠ | 3 | Not started | – | Rust (device prep) + GRUB2 bootloader; VM test harness (QEMU/OVMF) | GPL-3.0-or-later (proposed) | none | none | not found | – |
 | A10 | OpenDeploy | 3 | Not started | – | C#/.NET 8 + Avalonia; winget, DISM, unattend.xml | Apache-2.0 (proposed) | none | none | not found | – |
+| A11 | OpenOptimize | 3 | Functional prototype | 0.1.0 | Rust core + CLI + native Win32 window (no web view, for a footprint below 100 MB); PDH, Service Control Manager, Task Scheduler COM, WinVerifyTrust; OpenUI colour tokens only | Apache-2.0 (proposed) | Windows 11 x64 local release build (portable ZIP with SHA-256, unsigned); CI workflow written, never run | Windows 11 local, standard user: rust 48 (42 unit, 6 against the running system), CLI 4, native GUI 6 | [repo](https://github.com/4inzOoalGown/OpenOptimize) | Phase 2: journal and undo against a simulated system, then startup entries in a disposable Windows VM |
 | X04 | OpenVM ⚠ | 3 | Functional prototype | 0.1.0 | Tauri 2 + React/TS; drives QEMU/KVM/WHPX and Hyper-V | MIT OR Apache-2.0 | GitHub Actions | vitest + Rust tests (per repo) | [repo](https://github.com/4inzOoalGown/OpenVM) | See its STATUS.md |
 
 ## Professional applications

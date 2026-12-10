@@ -458,6 +458,62 @@
       "notes": null
     },
     {
+      "id": "A11",
+      "name": "OpenOptimize",
+      "category": "system",
+      "phase": 3,
+      "repository": "https://github.com/4inzOoalGown/OpenOptimize.git",
+      "repositoryStatus": "exists",
+      "location": "own-repository",
+      "stack": "Rust core + CLI + native Win32 window (no web view, for a footprint below 100 MB); PDH, Service Control Manager, Task Scheduler COM, WinVerifyTrust; OpenUI colour tokens only",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI",
+        "OpenHub",
+        "OpenMonitor",
+        "OpenFPS",
+        "OpenAudit",
+        "OpenPrivacy",
+        "OpenClean"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Read-only: no function changes the system",
+        "Memory by category with source and explanation; RAM and commit accounting without counting shared pages twice",
+        "Processes (private commit, private RAM, CPU, GPU, I/O, parent, services, startup origin, offline signature check) and application groups",
+        "Startup inventory: Run/RunOnce, startup folders, automatic services, logon and boot tasks, Explorer extensions",
+        "Services with dependencies and a class with its reason; unknown services stay unknown",
+        "Scheduled tasks with triggers, runs, results and actions",
+        "Observations on commit pressure, large groups, committed but not resident memory and kernel pool",
+        "Recording and trend analysis on the command line (suspected leaks only)",
+        "Native window EN/DE, light/dark, sorting, filter, CSV export"
+      ],
+      "missing": [
+        "Phase 2: reversible startup and background application management, journal and undo",
+        "Phase 3: optimisation profiles and gaming mode",
+        "Phase 4: on-demand management, long-term analysis in the window",
+        "Phase 5: startup profiler, before/after validation",
+        "MSI and NSIS installers, code signing",
+        "Network use per process, startup impact and boot duration (need administrator rights)",
+        "Connections to OpenHub, OpenMonitor, OpenFPS, OpenAudit, OpenPrivacy and OpenClean"
+      ],
+      "build": "Windows 11 x64 local release build (portable ZIP with SHA-256, unsigned); CI workflow written, never run",
+      "tests": "Windows 11 local, standard user: rust 48 (42 unit, 6 against the running system), CLI 4, native GUI 6",
+      "knownBugs": [
+        "Windows sometimes reports impossible GPU memory per process; values above the adapter's use are hidden, smaller errors cannot be recognised"
+      ],
+      "securityIssues": [],
+      "nextMilestone": "Phase 2: journal and undo against a simulated system, then startup entries in a disposable Windows VM",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "Not checked against existing projects or trademark databases"
+      },
+      "notes": "60th planned project, added on request of the owner after session 5 had started. Deviates from ADR 0002 (Tauri) because of its memory target; reasons in docs/ARCHITECTURE.md of the repository."
+    },
+    {
       "id": "B01",
       "name": "OpenCAD",
       "category": "professional",
