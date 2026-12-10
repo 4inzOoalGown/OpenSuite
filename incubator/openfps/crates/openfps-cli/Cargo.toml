@@ -1,0 +1,20 @@
+[package]
+name = "openfps-cli"
+description = "Command line interface for OpenFPS"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "openfps"
+path = "src/main.rs"
+
+[dependencies]
+openfps-core.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+serde_json.workspace = true

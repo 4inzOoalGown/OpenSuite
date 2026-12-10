@@ -4,8 +4,8 @@ Generated from [registry.json](registry.json) by `node ecosystem/tools/registry.
 
 | Stage | Projects |
 |---|---|
-| Not started | 36 |
-| Functional prototype | 27 |
+| Not started | 35 |
+| Functional prototype | 28 |
 | Alpha | 1 |
 | Beta | 1 |
 | **Total** | **65** |
@@ -81,7 +81,7 @@ Repositories that exist: 41. Names with a potential conflict to resolve before p
 | ID | Project | Phase | Stage | Version | Stack | Licence | Build | Tests | Repository | Next milestone |
 |---|---|---|---|---|---|---|---|---|---|---|
 | E01 | OpenLauncher | 6 | Functional prototype | 0.1.0 | Rust core + CLI + Tauri 2 (React/TS UI, OpenUI) | Apache-2.0 (proposed) | Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408550 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138. | Linux: rust 32, vitest 10, browser e2e 15, native GUI 5; Windows runner: rust 32, vitest 10, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408550 on bf8edd7 (success). | [repo](https://github.com/4inzOoalGown/OpenLauncher) | Verify against real Steam/Epic/GOG installs on Windows |
-| E02 | OpenFPS | 6 | Not started | – | C++/Rust; PresentMon (MIT) ETW telemetry, out-of-process overlay | Apache-2.0 (proposed) | none | none | [repo](https://github.com/4inzOoalGown/OpenFPS) | – |
+| E02 | OpenFPS | 6 | Functional prototype | 0.1.0 | Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); sysinfo; NVML loaded at run time, amdgpu/i915 sysfs, DXGI/PDH; SQLite runs | Apache-2.0 (proposed) | Linux local build and tests (session 5); CI pending | Linux local: rust 60 (incl. 4 mock-runtime, not GUI tests), vitest 15, browser e2e 19, native GUI 6; synthetic frame data only | [repo](https://github.com/4inzOoalGown/OpenFPS) | Windows CI run; test with PresentMon and a real game on Windows hardware |
 | E03 | OpenReplay ⚠ | 6 | Not started | – | C++ + libobs (GPL-2.0) or Windows Graphics Capture + Media Foundation | GPL-2.0-or-later (proposed) | none | none | not found | – |
 | E04 | OpenHost | 6 | Not started | – | Go agent + React/TS web UI; Docker, SteamCMD | AGPL-3.0-or-later (proposed) | none | none | not found | – |
 | E05 | OpenMod ⚠ | 6 | Not started | – | Rust + Tauri 2 (React/TS UI) | GPL-3.0-or-later (proposed) | none | none | not found | – |

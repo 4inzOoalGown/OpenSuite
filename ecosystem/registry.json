@@ -1379,25 +1379,36 @@
       "phase": 6,
       "repository": "https://github.com/4inzOoalGown/OpenFPS.git",
       "repositoryStatus": "exists",
-      "location": "planned-repository",
-      "stack": "C++/Rust; PresentMon (MIT) ETW telemetry, out-of-process overlay",
+      "location": "OpenSuite/incubator/openfps",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); sysinfo; NVML loaded at run time, amdgpu/i915 sysfs, DXGI/PDH; SQLite runs",
       "license": "Apache-2.0",
       "licenseStatus": "proposed",
       "dependencies": [
-        "OpenMonitor",
         "OpenUI"
       ],
-      "version": null,
-      "stage": "Not started",
-      "implemented": [],
-      "missing": [
-        "Everything in the assignment feature list"
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Live monitor: FPS, frame time, 1 % low, CPU per core, RAM, GPU load, VRAM and temperatures where a source exists; unavailable values shown with the reason",
+        "Frame sources: PresentMon installed by the user (exact command shown, never downloaded, never self-elevating; ETW access check with guidance), MangoHud log folder",
+        "Import of PresentMon 1.x/2.x CSV and MangoHud logs; statistics (average, 1 %/0.1 % low, percentiles, stutter count)",
+        "Recording with delay and duration, history with notes, comparison, CSV/JSON/Markdown/HTML export",
+        "Overlay window (transparent, always on top, click-through) with position and content settings",
+        "EN/DE (de-CH), light/dark, keyboard shortcuts"
       ],
-      "build": "none",
-      "tests": "none",
-      "knownBugs": [],
+      "missing": [
+        "Global hotkey",
+        "Overlay over exclusive full-screen games",
+        "PresentMon display-based metrics",
+        "Any run with a real game, real PresentMon/MangoHud output or real GPU sensors; Windows run"
+      ],
+      "build": "Linux local build and tests (session 5); CI pending",
+      "tests": "Linux local: rust 60 (incl. 4 mock-runtime, not GUI tests), vitest 15, browser e2e 19, native GUI 6; synthetic frame data only",
+      "knownBugs": [
+        "Always-on-top of the overlay not verifiable under Xvfb"
+      ],
       "securityIssues": [],
-      "nextMilestone": "",
+      "nextMilestone": "Windows CI run; test with PresentMon and a real game on Windows hardware",
       "existingSeed": null,
       "nameCheck": {
         "status": "unchecked",
