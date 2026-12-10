@@ -257,6 +257,21 @@ await check('German UI uses de-CH number formats', async () => {
   await shot('openmesh3d-analysis-de-light-1280x720');
 });
 
+await check('German toolbar fits the window at every screen size and keeps its labels when there is room', async () => {
+  for (const [w, h] of [[1280, 720], [1440, 900], [1920, 1080], [2560, 1440], [3440, 1440], [3840, 2160]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.waitForTimeout(300);
+    const m = await page.evaluate(() => {
+      const tb = document.querySelector('.om-toolbar');
+      const out = [...tb.querySelectorAll('button, select')].filter((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > innerWidth + 1).map((e) => e.innerText || e.getAttribute('aria-label'));
+      return { out, hscroll: document.documentElement.scrollWidth > innerWidth, compact: tb.dataset.compact, labels: [...tb.querySelectorAll('.om-tool span')].filter((e) => e.getBoundingClientRect().width > 0).length };
+    });
+    assert(!m.hscroll && m.out.length === 0, `${w}x${h}: ${m.out.join(', ')}`);
+    if (w >= 3440) assert(m.compact === '0' && m.labels > 0, `${w}x${h}: labels hidden (${m.compact})`);
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+});
+
 await check('dark theme at common screen sizes', async () => {
   await page.getByTestId('settings').click();
   await page.getByTestId('set-theme').selectOption('dark');

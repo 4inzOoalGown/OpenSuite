@@ -111,13 +111,9 @@ body { background: var(--ou-bg); }
 .om-propsgrid { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 12px; padding: 10px; border: 1px solid var(--ou-line); border-radius: var(--ou-radius-sm); background: var(--ou-surface-2); }
 .om-propsgrid > span { color: var(--ou-text-2); font-size: var(--ou-fs-sm); }
 .om-propsgrid code { overflow-wrap: anywhere; white-space: pre-wrap; }
-@media (max-width: 1700px) {
-  .om-tool span { display: none; }
-  .om-tool { padding: 0 8px; }
-}
+.om-toolbar[data-compact="1"] .om-tool span, .om-toolbar[data-compact="2"] .om-tool span, .om-toolbar[data-compact="2"] .om-tb-sec span { display: none; }
+.om-toolbar[data-compact="1"] .om-tool, .om-toolbar[data-compact="2"] .om-tool, .om-toolbar[data-compact="2"] .om-tb-sec { padding: 0 8px; }
 @media (max-width: 1300px) {
-  .om-tb-sec span { display: none; }
-  .om-tb-sec { padding: 0 8px; }
   .om-legend { max-width: calc(100% - 20px); bottom: auto; top: 46px; }
 }
 .om-pc { table-layout: fixed; }

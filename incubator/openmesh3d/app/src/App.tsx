@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, isDesktop, parseError, type Edit, type IcpResult, type Info, type ObjectSummary, type Overhang, type PrintOpts, type PrintReport, type Report, type Section, type Settings, type V3 } from './api';
 import { ExportDialog, OpenDialog, SettingsDialog } from './dialogs';
 import { has, initialLang, translate, translateError, type Key, type Lang, type Tr } from './i18n';
@@ -108,6 +108,21 @@ export function App() {
   const units = info?.units ?? ['micron', 'millimeter', 'centimeter', 'meter', 'inch', 'foot'];
 
   useEffect(() => { document.documentElement.lang = lang === 'de' ? 'de-CH' : 'en-GB'; }, [lang]);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = toolbarRef.current;
+    if (!el) return;
+    const fit = () => {
+      for (const level of ['0', '1', '2']) {
+        el.dataset.compact = level;
+        if (el.scrollWidth <= el.clientWidth + 1) break;
+      }
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [lang]);
   useEffect(() => {
     applyTheme(theme);
     V()?.setTheme(isDark(theme));
@@ -453,7 +468,7 @@ export function App() {
 
   return (
     <div className="ou-app om-app">
-      <div className="ou-toolbar om-toolbar" role="toolbar" aria-label="OpenMesh3D">
+      <div className="ou-toolbar om-toolbar" role="toolbar" aria-label="OpenMesh3D" ref={toolbarRef}>
         <Brand />
         <span className="ou-sep" />
         <button className="ou-btn ou-primary" title={`${t('open')} (Ctrl+O)`} onClick={() => setDlg({ k: 'open' })} data-testid="open"><Icon name="folder" /><span>{t('open')}</span></button>

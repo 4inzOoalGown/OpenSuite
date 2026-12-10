@@ -7,6 +7,11 @@ on:
   pull_request:
     paths: ['incubator/openparts/**', 'incubator/openui/**', '.github/workflows/openparts.yml', '.github/workflows/incubator-app.yml', '.github/scripts/**']
   workflow_dispatch:
+    inputs:
+      extended:
+        description: Native sizes, Windows scale emulation and standard-user start
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -22,3 +27,4 @@ jobs:
       app: openparts
       native: true
       cli_smoke: cargo run --locked -q -p openparts-cli -- --help
+      extended: ${{ inputs.extended == true }}
