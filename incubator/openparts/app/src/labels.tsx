@@ -35,7 +35,7 @@ export function LabelsHead({ t, templates, tid, setTid, skip, setSkip, sheet, bu
 }) {
   const tpl = templates.find((x) => x.id === tid);
   return (
-    <div className="op-head">
+    <div className="op-head op-head-wrap">
       <div className="op-head-text"><b>{t('view.labels')}</b><span title={t('labelsSub')}>{t('labelsSub')}</span></div>
       <select className="ou-select op-tpl-select" aria-label={t('template')} title={tpl?.name} value={tid ?? ''} onChange={(e) => setTid(Number(e.target.value))}>
         {templates.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
@@ -148,7 +148,7 @@ export function LabelsSide({ t, tErr, locale, templates, tid, queue, setQueue, a
             {tpl.sheet === 'a4' && <><span className="ou-key">{t('margins')}</span><span className="ou-val">{t('marginsValue', { t: fmtMm(tpl.margin_top, locale), l: fmtMm(tpl.margin_left, locale), x: fmtMm(tpl.gap_x, locale), y: fmtMm(tpl.gap_y, locale) })}</span></>}
             <span className="ou-key">{t('printerDpi')}</span><span className="ou-val">{tpl.dpi} dpi</span>
           </div>
-          <div className="op-row">
+          <div className="op-row op-row-wrap">
             <button className="ou-btn" onClick={() => onEdit(tpl)}><Icon name="pencil" />{t('editTemplate')}</button>
             <button className="ou-btn" onClick={() => onEdit(null)}><Icon name="plus" />{t('newTemplate')}</button>
             <button className="ou-btn ou-danger" disabled={templates.length < 2} onClick={() => onDelete(tpl)}>{t('delete')}</button>

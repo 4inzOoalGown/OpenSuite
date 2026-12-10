@@ -726,14 +726,19 @@ for (const [w, h] of [[1280, 720], [1920, 1080], [2560, 1440], [3440, 1440], [38
   });
 }
 
-await check('purchase orders, reports and label sheets in German fit at 1280x720 and 3840x2160', async () => {
-  for (const [w, h] of [[1280, 720], [3840, 2160]]) {
+await check('purchase orders, reports and label sheets in German fit at 960x640 (minimum window), 1280x720 and 3840x2160', async () => {
+  for (const [w, h] of [[960, 640], [1280, 720], [3840, 2160]]) {
     await page.setViewportSize({ width: w, height: h });
     for (const v of ['Bestellungen', 'Berichte', 'Etikettenbogen']) {
       await nav(v).click();
       await page.waitForTimeout(250);
       const m = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight, iw: innerWidth, ih: innerHeight }));
       assert(m.sw <= m.iw && m.sh <= m.ih, `${v} overflows: ${JSON.stringify(m)}`);
+      const outside = await page.evaluate(() => [...document.querySelectorAll('.op-app *')].filter((e) => {
+        const r = e.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden' && (r.right > innerWidth + 0.5 || r.left < -0.5);
+      }).slice(0, 4).map((e) => `${e.tagName}.${String(e.className).slice(0, 30)} ${e.textContent.trim().slice(0, 20)} right=${Math.round(e.getBoundingClientRect().right)}`));
+      assert(outside.length === 0, `${v} at ${w}: outside the window: ${outside.join(' | ')}`);
       for (const sel of ['.op-toolbar', '.op-head', '.op-details .ou-panel-head', '.ou-statusbar']) {
         const o = await page.locator(sel).first().evaluate((e) => ({ s: e.scrollWidth, c: e.clientWidth }));
         assert(o.s <= o.c, `${v} ${sel} overflows: ${JSON.stringify(o)}`);

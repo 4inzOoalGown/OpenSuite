@@ -335,8 +335,14 @@ fn extract_files(t: &Connection, data: &Path) -> Result<i64> {
             continue;
         }
         let part = d.join(format!(".{stored}.partial"));
-        std::fs::write(&part, &bytes)?;
-        std::fs::File::open(&part)?.sync_all()?;
+        let mut w = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&part)?;
+        std::io::Write::write_all(&mut w, &bytes)?;
+        w.sync_all()?;
+        drop(w);
         std::fs::rename(&part, &target)?;
         n += 1;
     }

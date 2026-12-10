@@ -1,6 +1,6 @@
 html, body, #root { height: 100%; margin: 0; }
 body { background: var(--ou-bg); }
-.op-app { grid-template-rows: auto minmax(0, 1fr) auto; }
+.op-app { grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); }
 .op-brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: var(--ou-fs-title); padding: 0 6px 0 2px; white-space: nowrap; }
 .op-brand svg { width: 20px; height: 20px; }
 .op-toolbar { flex-wrap: nowrap; gap: 6px; min-width: 0; }
@@ -160,7 +160,9 @@ body { background: var(--ou-bg); }
 .op-orders col.op-c-lines { width: 92px; }
 .op-receipts td:first-child { width: 108px; }
 .op-report-head { padding-top: 0; padding-bottom: 0; align-items: stretch; flex-wrap: wrap; row-gap: 4px; }
-.op-report-tabs { background: none; border-bottom: 0; padding: 0; }
+.op-report-tabs { background: none; border-bottom: 0; padding: 0; flex: 0 1 auto; min-width: 0; flex-wrap: wrap; }
+.op-head.op-head-wrap { flex-wrap: wrap; row-gap: 6px; }
+.op-row.op-row-wrap { flex-wrap: wrap; }
 .op-report-head .op-row { align-self: center; }
 .op-period .ou-input { width: 136px; }
 .op-period .ou-select { width: auto; }

@@ -2335,10 +2335,13 @@
         "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)"
       ],
       "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408531 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138.",
-      "tests": "Session 5 Linux local after the purchase order, EAN, label sheet, report and attachment work: rust 63 (incl. 3 mock-runtime, not GUI tests), vitest 20, browser e2e 31 (2 runs), native GUI 10 (2 runs); clippy with Rust 1.97 and 1.100 clean. Earlier CI run 48631121209 on 0980224 (success, Linux and Windows runner). CI for the latest changes: see build.",
+      "tests": "Session 5 Linux local after the purchase order, EAN, label sheet, report and attachment work: rust 63 (incl. 3 mock-runtime, not GUI tests), vitest 20, browser e2e 31 (5 runs after the layout fix: 4 passed, 1 timed out in the GTIN/scan check), native GUI 10 (2 runs); clippy with Rust 1.97 and 1.100 clean. Earlier CI run 48631121209 on 0980224 (success, Linux and Windows runner). CI for the latest changes: see build.",
       "knownBugs": [
         "Native test under WebKitGTK/WebDriver: Enter did not submit the label queue input (with a datalist), so the test clicks Add; whether Enter works for a real user is not known",
-        "On-screen label sheet preview aliases thin Code128 bars at small zoom; PDF and PNG output are dot-exact"
+        "On-screen label sheet preview aliases thin Code128 bars at small zoom; PDF and PNG output are dot-exact",
+        "Fixed 2026-12-10: restoring a backup with attachments failed on Windows with 'Access is denied' (flush on a read-only handle); found by the Windows CI runner",
+        "Fixed 2026-12-10: below about 1120 px (German) the status bar widened the whole window and the report tabs and label-sheet header did not fit, although the minimum window width is 960 px; the browser check now covers 960x640 and fails without the fix",
+        "Intermittent: the browser GTIN/scan check timed out once in 5 runs on 2026-12-10 (cause not found; it uses simulated scanner keystrokes)"
       ],
       "securityIssues": [],
       "nextMilestone": "Test barcodes with a real scanner and labels on a real printer; Windows run of the new native checks",
