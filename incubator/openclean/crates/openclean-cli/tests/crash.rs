@@ -473,7 +473,11 @@ fn a_rollback_leaves_an_item_that_changed_after_the_restore() {
     fs::write(&changed, b"edited after the restore").unwrap();
     let o = run(&c.data, &[], &["restore", &batch, "--rollback"]);
     assert!(o.status.success(), "{}", text(&o));
-    assert!(text(&o).contains("changed since it was restored"), "{}", text(&o));
+    assert!(
+        text(&o).contains("changed since it was restored"),
+        "{}",
+        text(&o)
+    );
     assert_eq!(fs::read(&changed).unwrap(), b"edited after the restore");
     assert!(!offered(&c, &batch));
 }
@@ -537,7 +541,11 @@ fn a_clean_on_a_network_file_system_needs_allow_network() {
 #[test]
 fn verify_and_purge_from_the_command_line() {
     let c = setup();
-    let o = run(&c.data, &[("OPENCLEAN_COPY_ALWAYS", "1")], &["clean", "1", "--yes"]);
+    let o = run(
+        &c.data,
+        &[("OPENCLEAN_COPY_ALWAYS", "1")],
+        &["clean", "1", "--yes"],
+    );
     assert!(o.status.success(), "{}", text(&o));
     let o = run(&c.data, &[], &["verify"]);
     assert!(o.status.success(), "{}", text(&o));
@@ -558,7 +566,11 @@ fn verify_and_purge_from_the_command_line() {
     let o = run(&c.data, &[], &["purge", &batch, "--yes"]);
     assert!(!o.status.success(), "{}", text(&o));
     assert!(held.exists());
-    let o = run(&c.data, &[], &["purge", &batch, "--yes", "--even-if-changed"]);
+    let o = run(
+        &c.data,
+        &[],
+        &["purge", &batch, "--yes", "--even-if-changed"],
+    );
     assert!(o.status.success(), "{}", text(&o));
     assert!(!held.exists());
 }

@@ -581,7 +581,7 @@ pub mod win {
     use std::os::windows::io::AsRawHandle;
     use std::path::Path;
     use windows_sys::Wdk::Storage::FileSystem::{
-        NtSetInformationFile, FileRenameInformation, FileRenameInformationEx,
+        FileRenameInformation, FileRenameInformationEx, NtSetInformationFile,
         FILE_INFORMATION_CLASS, FILE_RENAME_INFORMATION,
     };
     use windows_sys::Win32::Foundation::{
@@ -771,7 +771,10 @@ pub mod win {
     ) -> io::Result<()> {
         let name: Vec<u16> = dst_name.encode_wide().collect();
         if name.is_empty() || name.iter().any(|&c| c == b'\\' as u16 || c == b'/' as u16) {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a plain name"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "not a plain name",
+            ));
         }
         let h = open(src, DELETE | FILE_READ_ATTRIBUTES | SYNCHRONIZE)?;
         if !check(&ident_of(h.0)?) {
@@ -779,10 +782,17 @@ pub mod win {
         }
         let d = open(
             dst_dir,
-            FILE_TRAVERSE | FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+            FILE_TRAVERSE
+                | FILE_ADD_FILE
+                | FILE_ADD_SUBDIRECTORY
+                | FILE_READ_ATTRIBUTES
+                | SYNCHRONIZE,
         )?;
         let di = ident_of(d.0)?;
-        if di.attributes & ATTR_DIRECTORY == 0 || di.attributes & ATTR_REPARSE != 0 || !dir_check(&di) {
+        if di.attributes & ATTR_DIRECTORY == 0
+            || di.attributes & ATTR_REPARSE != 0
+            || !dir_check(&di)
+        {
             return Err(super::changed());
         }
         between()?;

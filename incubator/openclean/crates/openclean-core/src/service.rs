@@ -137,7 +137,10 @@ pub fn dispatch(
             &arg::<String>(args, "batch")?,
             arg::<Option<bool>>(args, "even_if_changed")?.unwrap_or(false)
         )?),
-        "verify" => json!(verify(dir, arg::<Option<String>>(args, "batch")?.as_deref())?),
+        "verify" => json!(verify(
+            dir,
+            arg::<Option<String>>(args, "batch")?.as_deref()
+        )?),
         "get_usage" => json!(usage(dir)?),
         "set_settings" => json!(set_settings(dir, &arg::<Settings>(args, "settings")?)?),
         other => return Err(Error::NotFound(format!("unknown command {other}"))),

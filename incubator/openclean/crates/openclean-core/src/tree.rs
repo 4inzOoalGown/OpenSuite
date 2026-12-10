@@ -138,7 +138,11 @@ fn list(dir: &Dir, name: &OsStr, rel: PathBuf, m: &mut Manifest) -> io::Result<(
         rel.clone(),
         Node {
             kind: info.kind,
-            size: if info.kind == Kind::File { info.size } else { 0 },
+            size: if info.kind == Kind::File {
+                info.size
+            } else {
+                0
+            },
             sha256: None,
             target,
             info,

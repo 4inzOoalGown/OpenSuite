@@ -293,7 +293,11 @@ fn volume_store(t: &Path, class: openclean_core::fsx::VolumeClass, read_only: bo
 #[test]
 fn items_on_network_and_user_space_file_systems_need_an_explicit_confirmation() {
     use openclean_core::fsx::VolumeClass;
-    for class in [VolumeClass::Network, VolumeClass::Userspace, VolumeClass::Unknown] {
+    for class in [
+        VolumeClass::Network,
+        VolumeClass::Userspace,
+        VolumeClass::Unknown,
+    ] {
         let t = tempfile::tempdir().unwrap();
         let tmp = t.path().join("tmp");
         write(&tmp.join("old.tmp"), b"on a share");
@@ -343,7 +347,10 @@ fn a_quarantine_on_a_network_file_system_needs_an_explicit_confirmation() {
     let e = store
         .clean(&a.id, &[item(&a, "old.tmp").id], &never(), &mut |_, _| {})
         .unwrap_err();
-    assert!(e.to_string().contains("quarantine folder is on a network"), "{e}");
+    assert!(
+        e.to_string().contains("quarantine folder is on a network"),
+        "{e}"
+    );
     assert!(tmp.join("old.tmp").exists());
 }
 
@@ -357,7 +364,10 @@ fn items_on_a_read_only_file_system_are_reported_and_left() {
     let a = analysed(&store, &temp_opts(&tmp));
     let r = clean(&store, &a, &[item(&a, "old.tmp").id]);
     assert_eq!(r.moved, 0, "{r:?}");
-    assert!(r.failed[0].reason.contains("read-only file system"), "{r:?}");
+    assert!(
+        r.failed[0].reason.contains("read-only file system"),
+        "{r:?}"
+    );
     assert!(tmp.join("old.tmp").exists());
 }
 
@@ -376,6 +386,11 @@ fn names_that_differ_only_in_case_are_refused_for_a_case_insensitive_quarantine(
     let t = tempfile::tempdir().unwrap();
     let tmp = t.path().join("tmp");
     let d = tmp.join("job");
+    fs::create_dir_all(&d).unwrap();
+    if openclean_core::fsx::folds_case(&d).unwrap() {
+        eprintln!("skipped: the source folder ignores case");
+        return;
+    }
     write(&d.join("Readme.txt"), b"first");
     write(&d.join("README.txt"), b"second");
     for f in ["Readme.txt", "README.txt"] {

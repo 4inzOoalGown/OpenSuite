@@ -246,8 +246,6 @@ pub enum Removal {
     Attention(String),
 }
 
-
-
 pub struct Lock(#[allow(dead_code)] fs::File);
 
 fn crosses(e: &io::Error) -> bool {
@@ -914,7 +912,9 @@ impl Store {
                             rep.completed += 1;
                         } else {
                             e.state = State::Moved;
-                            e.note = "something exists at the original place; nothing was overwritten".into();
+                            e.note =
+                                "something exists at the original place; nothing was overwritten"
+                                    .into();
                             rep.rolled_back += 1;
                         }
                     }
@@ -1021,7 +1021,13 @@ impl Store {
         cancel: &AtomicBool,
         progress: &mut dyn FnMut(u64, u64),
     ) -> Result<CleanReport> {
-        self.clean_with(analysis_id, selection, &Confirm::default(), cancel, progress)
+        self.clean_with(
+            analysis_id,
+            selection,
+            &Confirm::default(),
+            cancel,
+            progress,
+        )
     }
 
     fn check_volumes(
@@ -1350,9 +1356,7 @@ impl Store {
                         Ok(()) => {
                             batch.entries[k].method = Method::Copy;
                             self.save_batch(&batch)?;
-                            self.copy_in(
-                                &mut batch, k, it.size, &source, &dst, &recheck, &anchored,
-                            )
+                            self.copy_in(&mut batch, k, it.size, &source, &dst, &recheck, &anchored)
                         }
                     },
                 }
@@ -1510,7 +1514,9 @@ impl Store {
         }
         fault("before-source-removal");
         let _ = self.probe("before-source-removal", &at);
-        match self.remove_source(batch, k, &s.dir, &s.name, &cm, s.info.id, false, anchored, dst) {
+        match self.remove_source(
+            batch, k, &s.dir, &s.name, &cm, s.info.id, false, anchored, dst,
+        ) {
             Removal::Done => Ok(()),
             Removal::LeftInPlace(why) => {
                 discard(dst);
@@ -1612,7 +1618,10 @@ impl Store {
                     Removal::Done
                 }
                 Err(f) if f.removed == 0 => back(
-                    format!("could not be removed: {}; left in place", fsx::reason(&f.error)),
+                    format!(
+                        "could not be removed: {}; left in place",
+                        fsx::reason(&f.error)
+                    ),
                     batch,
                 ),
                 Err(f) => {
@@ -1880,10 +1889,7 @@ impl Store {
         if let Some(why) = protected(&original) {
             return Err(format!("protected ({why})"));
         }
-        let name = original
-            .file_name()
-            .ok_or("no file name")?
-            .to_os_string();
+        let name = original.file_name().ok_or("no file name")?.to_os_string();
         let gone = |er: io::Error| {
             format!(
                 "its folder was replaced or is no longer available ({}); it stays where it is",
@@ -1917,7 +1923,10 @@ impl Store {
             if e.folder {
                 let (t, special) = tree_sig(&original)
                     .map_err(|er| format!("cannot be read: {}", fsx::reason(&er)))?;
-                if special || t.bytes != ra.size || t.files != ra.files || t.newest_ns != ra.mtime_ns
+                if special
+                    || t.bytes != ra.size
+                    || t.files != ra.files
+                    || t.newest_ns != ra.mtime_ns
                 {
                     return Err("changed since it was restored; it stays where it is".into());
                 }
@@ -1936,7 +1945,12 @@ impl Store {
         let slot = stored.parent().ok_or("no quarantine place")?;
         let slot_dir = fs::create_dir_all(slot)
             .and_then(|_| Dir::open(slot))
-            .map_err(|er| format!("the quarantine folder cannot be written: {}", fsx::reason(&er)))?;
+            .map_err(|er| {
+                format!(
+                    "the quarantine folder cannot be written: {}",
+                    fsx::reason(&er)
+                )
+            })?;
         let dname = stored.file_name().ok_or("no file name")?.to_os_string();
         let data_volume = fsx::volume_of(&self.dir);
         let copy =
@@ -2061,8 +2075,9 @@ impl Store {
                     Ok(true) => rep.ok += 1,
                     Ok(false) => rep.unverifiable.push(Failure {
                         path: e.original.clone(),
-                        reason: "nothing was recorded to compare it with (moved by an older version)"
-                            .into(),
+                        reason:
+                            "nothing was recorded to compare it with (moved by an older version)"
+                                .into(),
                     }),
                     Err(reason) => rep.damaged.push(Failure {
                         path: e.original.clone(),
