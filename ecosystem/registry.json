@@ -1996,7 +1996,7 @@
         "Speaker notes; XLSX dates as dates"
       ],
       "build": "Linux local build and tests (session 5); CI pending",
-      "tests": "Linux local: rust 48 (21 unit, 9 extraction, 12 service, 4 CLI incl. strace no-network and kill/resume with 3000 files, 2 Tauri mock-runtime, not GUI tests), vitest 7, browser e2e 17 (2 consecutive runs), native GUI 7 (2 consecutive runs)",
+      "tests": "Linux local: rust 48 (21 unit, 9 extraction, 12 service, 4 CLI incl. strace no-network and kill/resume with 3000 files, 2 Tauri mock-runtime, not GUI tests), vitest 7, browser e2e 18 (incl. Escape-cancels-pending-search regression check), native GUI 7 (2 consecutive runs)",
       "knownBugs": [
         "XLSX dates appear as serial numbers",
         "Folder overlap check is case-sensitive (matters on Windows)",

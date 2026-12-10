@@ -145,6 +145,20 @@ await check('keyword mode stems German words and cites the DOCX page and paragra
   assert((await results().first().locator('.oi-snip mark').first().innerText()) === 'Kündigungsfrist', 'highlight');
 });
 
+await check('Escape discards a search that is still running', async () => {
+  let release;
+  const held = new Promise((r) => { release = r; });
+  await page.route('**/__bridge/search', async (route) => { await held; await route.continue(); });
+  const box = page.locator('input[type="search"]');
+  await box.fill('compressor');
+  await page.locator('.oi-searchform').evaluate((f) => f.requestSubmit());
+  await box.press('Escape');
+  release();
+  await page.waitForTimeout(1500);
+  await page.unroute('**/__bridge/search');
+  assert(!(await page.locator('.oi-results').count()), 'results came back after Escape');
+});
+
 await check('similar-words mode tolerates typos', async () => {
   await search('compresor maintenence', 2);
   assert((await results().first().innerText()).includes('heat-pump.pdf'), await results().first().innerText());

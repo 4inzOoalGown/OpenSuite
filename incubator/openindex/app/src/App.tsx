@@ -483,7 +483,7 @@ export function App() {
           <div className="ou-search oi-search">
             <Icon name="search" />
             <input ref={searchRef} className="ou-input" type="search" aria-label={t('search')} placeholder={t('searchPlaceholder')} value={q} spellCheck={false}
-              onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { setQ(''); setResults(null); } }} />
+              onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { searchSeq.current++; setSearching(false); setQ(''); setResults(null); } }} />
             <kbd>Ctrl K</kbd>
           </div>
           <div className="oi-seg" role="radiogroup" aria-label={t('mode')}>
