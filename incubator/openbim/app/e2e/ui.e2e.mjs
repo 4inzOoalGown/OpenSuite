@@ -142,8 +142,10 @@ await check('isolate, fit and a click on the canvas pick the element under the p
   await page.mouse.click(c.x, c.y);
   await page.getByTestId('element-inspector').waitFor();
   assert((await page.getByTestId('guid').innerText()) === guid, 'picked the isolated wall');
-  const s = await sb();
-  assert(/1 visible/.test(s) && /26 hidden/.test(s), s);
+  await page.waitForFunction(() => {
+    const t = document.querySelector('.ou-statusbar')?.innerText ?? '';
+    return /1 visible/.test(t) && /26 hidden/.test(t);
+  }, null, { timeout: 10000 }).catch(async () => assert(false, (await sb()).replace(/\s+/g, ' ')));
   await page.keyboard.press('Shift+H');
   await page.waitForFunction(() => window.__openbim.viewer.hiddenCount() === 0);
   await page.keyboard.press('h');
