@@ -70,7 +70,12 @@ await check('sample project is created and routed by the native core', async () 
 
 await check('selecting a cable shows its route on the plan', async () => {
   await click('.ou-nav button[data-view="cables"]');
-  await waitFor("return !!document.querySelector('.oc-cables tr[data-key=\"W1\"]')");
+  await waitFor("return document.querySelectorAll('.oc-cables tbody tr[data-key]').length > 0");
+  await waitFor(`const w = document.querySelector('.oc-cables');
+    if (w.querySelector('tr[data-key="W1"]')) return true;
+    w.scrollTop = w.scrollTop + w.clientHeight / 2 >= w.scrollHeight - w.clientHeight ? 0 : w.scrollTop + w.clientHeight / 2;
+    w.dispatchEvent(new Event('scroll'));
+    return false;`);
   await click('.oc-cables tr[data-key="W1"]');
   await waitFor("return document.querySelector('.oc-inspector')?.innerText.includes('Total length')");
   await s.exec("[...document.querySelectorAll('.oc-inspector button')].find((b) => b.innerText.includes('Show on plan')).click(); return null");
