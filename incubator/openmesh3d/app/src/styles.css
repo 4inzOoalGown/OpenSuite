@@ -111,8 +111,13 @@ body { background: var(--ou-bg); }
 .om-propsgrid { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 12px; padding: 10px; border: 1px solid var(--ou-line); border-radius: var(--ou-radius-sm); background: var(--ou-surface-2); }
 .om-propsgrid > span { color: var(--ou-text-2); font-size: var(--ou-fs-sm); }
 .om-propsgrid code { overflow-wrap: anywhere; white-space: pre-wrap; }
-.om-toolbar[data-compact="1"] .om-tool span, .om-toolbar[data-compact="2"] .om-tool span, .om-toolbar[data-compact="2"] .om-tb-sec span { display: none; }
-.om-toolbar[data-compact="1"] .om-tool, .om-toolbar[data-compact="2"] .om-tool, .om-toolbar[data-compact="2"] .om-tb-sec { padding: 0 8px; }
+.om-toolbar:is([data-compact="1"], [data-compact="2"], [data-compact="3"], [data-compact="4"]) .om-tool span,
+.om-toolbar:is([data-compact="2"], [data-compact="3"], [data-compact="4"]) .om-tb-sec span,
+.om-toolbar:is([data-compact="3"], [data-compact="4"]) .om-tb-main span { display: none; }
+.om-toolbar:is([data-compact="1"], [data-compact="2"], [data-compact="3"], [data-compact="4"]) .om-tool,
+.om-toolbar:is([data-compact="2"], [data-compact="3"], [data-compact="4"]) .om-tb-sec,
+.om-toolbar:is([data-compact="3"], [data-compact="4"]) .om-tb-main { padding: 0 8px; }
+.om-toolbar[data-compact="4"] { flex-wrap: wrap; row-gap: 4px; }
 @media (max-width: 1300px) {
   .om-legend { max-width: calc(100% - 20px); bottom: auto; top: 46px; }
 }

@@ -74,7 +74,7 @@ xvfb-run -a -s "-screen 0 1280x800x24" node e2e/native.e2e.mjs   # tauri-driver/
 
 The browser e2e test starts `openmesh3d ipc-serve` (one long-running process holding the workspace) behind the dev-only `/__bridge/*` route, which is only installed when `OPENMESH3D_BRIDGE_DATA` is set. Test meshes are synthetic (cubes, boxes, spheres, tori, grids) and are written to temporary folders that are deleted afterwards.
 
-The toolbar hides its button labels (icons and tooltips stay) only when the labels do not fit. The browser test checks the German toolbar at 1280x720 to 3840x2160 for horizontal scrolling and cut-off controls; the native size check (`ecosystem/tools/native-sizes.mjs`) found the cut-off at 1280x720 and 1920x1080 in session 5 before this was fixed.
+The toolbar hides its button labels (icons and tooltips stay) step by step only when they do not fit, and wraps to a second row as the last step. The browser test checks the German toolbar at 1024x768 to 3840x2160 for horizontal scrolling and cut-off controls; the native size check (`ecosystem/tools/native-sizes.mjs`) found the cut-off at 1280x720 and 1920x1080 in session 5 before this was fixed.
 
 ## Measured numbers
 

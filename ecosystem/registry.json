@@ -2262,7 +2262,7 @@
         "Thin-wall and small-feature checks are sampled heuristics",
         "Overhang treats faces at the lowest Z as resting on the bed",
         "No CLI integration test of its own (CLI paths covered through the browser e2e bridge)",
-        "Fixed 2026-12-10: German toolbar was cut off at 1280x720 and 1920x1080 (found by the native size check); labels are now hidden only when the toolbar overflows, and a browser check fails without the fix"
+        "Fixed 2026-12-10: German toolbar was cut off at 1280x720 and 1920x1080 (found by the native size check); labels are now hidden step by step only when the toolbar overflows (wrapping as the last step), and a browser check at 1024x768 to 3840x2160 fails without the fix"
       ],
       "securityIssues": [],
       "nextMilestone": "Windows CI run; real printed-part checks of the printability heuristics; texture/UV preservation",

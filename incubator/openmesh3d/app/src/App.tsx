@@ -113,7 +113,7 @@ export function App() {
     const el = toolbarRef.current;
     if (!el) return;
     const fit = () => {
-      for (const level of ['0', '1', '2']) {
+      for (const level of ['0', '1', '2', '3', '4']) {
         el.dataset.compact = level;
         if (el.scrollWidth <= el.clientWidth + 1) break;
       }
@@ -471,7 +471,7 @@ export function App() {
       <div className="ou-toolbar om-toolbar" role="toolbar" aria-label="OpenMesh3D" ref={toolbarRef}>
         <Brand />
         <span className="ou-sep" />
-        <button className="ou-btn ou-primary" title={`${t('open')} (Ctrl+O)`} onClick={() => setDlg({ k: 'open' })} data-testid="open"><Icon name="folder" /><span>{t('open')}</span></button>
+        <button className="ou-btn ou-primary om-tb-main" title={`${t('open')} (Ctrl+O)`} onClick={() => setDlg({ k: 'open' })} data-testid="open"><Icon name="folder" /><span>{t('open')}</span></button>
         <div className="om-rel">
           <button className="ou-btn om-tb-sec" aria-haspopup="menu" aria-expanded={shapeMenu} onClick={(e) => { e.stopPropagation(); setShapeMenu((x) => !x); }} data-testid="add-shape"><Icon name="plus" /><span>{t('addShape')}</span></button>
           {shapeMenu && (
@@ -502,7 +502,7 @@ export function App() {
           ))}
         </div>
         <span className="ou-grow" />
-        <button className="ou-btn" disabled={!sel || !!busy} onClick={() => { setTab('analysis'); void runAnalyze(); }} data-testid="tb-analyze"><Icon name="search" /><span>{t('analyze')}</span></button>
+        <button className="ou-btn om-tb-main" disabled={!sel || !!busy} onClick={() => { setTab('analysis'); void runAnalyze(); }} title={t('analyze')} data-testid="tb-analyze"><Icon name="search" /><span>{t('analyze')}</span></button>
         <button className="ou-icon-btn" aria-label={t('settings')} title={t('settings')} onClick={() => setDlg({ k: 'settings' })} data-testid="settings"><Icon name="gear" /></button>
       </div>
       <div className="ou-workspace">

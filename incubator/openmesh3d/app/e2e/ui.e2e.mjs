@@ -258,7 +258,7 @@ await check('German UI uses de-CH number formats', async () => {
 });
 
 await check('German toolbar fits the window at every screen size and keeps its labels when there is room', async () => {
-  for (const [w, h] of [[1280, 720], [1440, 900], [1920, 1080], [2560, 1440], [3440, 1440], [3840, 2160]]) {
+  for (const [w, h] of [[1024, 768], [1152, 720], [1280, 720], [1440, 900], [1920, 1080], [2560, 1440], [3440, 1440], [3840, 2160]]) {
     await page.setViewportSize({ width: w, height: h });
     await page.waitForTimeout(300);
     const m = await page.evaluate(() => {
