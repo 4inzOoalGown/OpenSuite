@@ -35,6 +35,7 @@ const typeChecked = async (css, value) => {
   for (let i = 1; ; i++) {
     const e = await s.find(css);
     await e.clear();
+    await pasteValue(css, '');
     await e.type(`${value}${TAB}`);
     const got = await s.exec(`return document.querySelector(${JSON.stringify(css)}).value`);
     if (got === value) return;
@@ -42,6 +43,8 @@ const typeChecked = async (css, value) => {
     if (i === 2) {
       const pasted = await pasteValue(css, value);
       if (pasted !== value) throw new Error(`could not enter ${JSON.stringify(value)} into ${css}`);
+      await new Promise((r) => setTimeout(r, 200));
+      await s.exec(`const e = document.querySelector(${JSON.stringify(css)}); e.focus(); e.blur(); return null`);
       console.log(`     entered the value as a paste (input event) instead`);
       return;
     }
