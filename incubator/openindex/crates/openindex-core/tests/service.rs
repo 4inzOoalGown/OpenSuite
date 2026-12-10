@@ -646,7 +646,10 @@ fn remote_endpoint_needs_confirmation_of_the_exact_passages() {
     assert!(!ps.is_empty() && ps.len() <= 5);
     assert_eq!(
         ps[0]["path"].as_str().unwrap(),
-        t.root().join("tech/heat-pump.pdf").to_string_lossy()
+        t.root()
+            .join("tech")
+            .join("heat-pump.pdf")
+            .to_string_lossy()
     );
     assert_eq!(
         t.fake.n.load(Ordering::SeqCst),
