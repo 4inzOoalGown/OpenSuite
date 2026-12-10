@@ -47,6 +47,7 @@ These definitions are tested against hand-computed values in `crates/openfps-cor
 - GPU load, VRAM and GPU temperature: NVML (loaded at run time if the NVIDIA driver provides it; nothing is bundled), Linux sysfs for amdgpu (`gpu_busy_percent`, `mem_info_vram_*`, hwmon temperature) and i915/xe, Windows DXGI adapter list plus PDH counters "GPU Engine" and "GPU Adapter Memory". PDH has no temperature; GPU temperature on Windows needs NVML.
 - CPU temperature: `sysinfo` components (hwmon on Linux, with k10temp, coretemp, zenpower and cpu_thermal preferred; WMI thermal zone on Windows, which usually needs administrator rights and is missing on many PCs).
 - MangoHud logs carry their own telemetry (CPU/GPU load, temperatures, VRAM, RAM); an all-zero column counts as "not supported or not enabled".
+- System telemetry runs on its own thread ("openfps-telemetry"), which is created on the first request after the main window is open; all COM, WMI, PDH, DXGI and NVML calls happen on that thread. If a source panics, or does not answer within 15 s, all system values become "unavailable" with the reason and the app keeps running. `openfps sources` takes one real sample and prints it (used as the CI smoke test on Windows and Linux).
 
 ## Data
 
@@ -71,13 +72,13 @@ All results below were measured on 2026-12-10 in a cloud VM (Linux 6.18, 4 vCPU 
 
 | Suite | Command | Result |
 |---|---|---|
-| Core unit tests (statistics helpers, PresentMon/MangoHud headers, sysfs GPU reader with a fake folder, access classification, dates) | `cargo test -p openfps-core --lib` | 18 passed |
+| Core unit tests (statistics helpers, PresentMon/MangoHud headers, sysfs GPU reader with a fake folder, access classification, dates, isolated telemetry thread with a panicking and a hanging fake source) | `cargo test -p openfps-core --lib` | 21 passed |
 | Parsers (PresentMon 1.x and 2.x, MangoHud log and sampled log, summary file and unknown format rejected) | `cargo test -p openfps-core --test parsers` | 11 passed |
 | Statistics against hand-computed values | `cargo test -p openfps-core --test stats` | 8 passed |
 | Recorder with a scripted frame source (delay, duration, stop, cancel, source failure) | `cargo test -p openfps-core --test recorder` | 5 passed |
 | Frame sources (MangoHud log tail, a fake PresentMon shell script, "access denied" classification; Unix only) | `cargo test -p openfps-core --test sources` | 5 passed |
 | Service commands (import, settings validation, export, comparison, recording with telemetry) | `cargo test -p openfps-core --test service` | 5 passed |
-| CLI integration | `cargo test -p openfps-cli` | 4 passed |
+| CLI integration (including `openfps sources` with one real telemetry sample of this computer) | `cargo test -p openfps-cli` | 5 passed |
 | Tauri commands and overlay window logic with the Tauri mock runtime (not a GUI test) | `cargo test -p openfps-app` | 4 passed |
 | Frontend unit tests | `npm test` (vitest) | 15 passed |
 | Browser end-to-end (Vite + Chromium, real CLI through the dev bridge) | `node e2e/ui.e2e.mjs` | 19 passed, 0 failed |

@@ -21,4 +21,4 @@ jobs:
     with:
       app: openfps
       native: true
-      cli_smoke: cargo run --locked -q -p openfps-cli -- --help
+      cli_smoke: cargo run --locked -q -p openfps-cli -- --help && cargo run --locked -q -p openfps-cli -- --data target/cli-smoke sources

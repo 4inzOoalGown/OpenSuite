@@ -2,6 +2,9 @@ use crate::gpu::{GpuReading, Gpus, ProviderStatus};
 use crate::Avail;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::mpsc;
+use std::time::Duration;
 use sysinfo::{Components, CpuRefreshKind, RefreshKind, System};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -301,6 +304,152 @@ impl Sampler for FakeSampler {
     }
 }
 
+pub const TELEMETRY_KEYS: [&str; 6] = ["cpu", "ram", "gpu_util", "vram", "cpu_temp", "gpu_temp"];
+
+pub fn failed_reading(reason: &str) -> Reading {
+    Reading {
+        sample: Sample {
+            t_ms: crate::now_ms() as f64,
+            ..Sample::default()
+        },
+        unavailable: TELEMETRY_KEYS
+            .iter()
+            .map(|k| (k.to_string(), reason.to_string()))
+            .collect(),
+        ..Reading::default()
+    }
+}
+
+enum Request {
+    Sample(mpsc::Sender<Reading>),
+    System(mpsc::Sender<SystemInfo>),
+}
+
+pub type MakeSampler = fn() -> Box<dyn Sampler>;
+
+pub struct IsolatedSampler {
+    make: MakeSampler,
+    tx: Option<mpsc::Sender<Request>>,
+    failed: Option<String>,
+    timeout: Duration,
+}
+
+fn panic_text(e: &(dyn std::any::Any + Send)) -> String {
+    e.downcast_ref::<&str>()
+        .map(|s| s.to_string())
+        .or_else(|| e.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "unknown error".into())
+}
+
+fn guarded<T>(
+    sampler: &mut Option<Box<dyn Sampler>>,
+    failed: &mut Option<String>,
+    make: MakeSampler,
+    f: impl FnOnce(&mut dyn Sampler) -> T,
+) -> Option<T> {
+    if failed.is_some() {
+        return None;
+    }
+    match catch_unwind(AssertUnwindSafe(|| {
+        f(sampler.get_or_insert_with(make).as_mut())
+    })) {
+        Ok(v) => Some(v),
+        Err(e) => {
+            std::mem::forget(sampler.take());
+            *failed = Some(format!(
+                "system telemetry failed: {}",
+                panic_text(e.as_ref())
+            ));
+            None
+        }
+    }
+}
+
+fn serve(make: MakeSampler, rx: mpsc::Receiver<Request>) {
+    let mut sampler: Option<Box<dyn Sampler>> = None;
+    let mut failed: Option<String> = None;
+    for req in rx {
+        match req {
+            Request::Sample(reply) => {
+                let r =
+                    guarded(&mut sampler, &mut failed, make, |s| s.sample()).unwrap_or_else(|| {
+                        failed_reading(failed.as_deref().unwrap_or("system telemetry failed"))
+                    });
+                let _ = reply.send(r);
+            }
+            Request::System(reply) => {
+                let r =
+                    guarded(&mut sampler, &mut failed, make, |s| s.system()).unwrap_or_default();
+                let _ = reply.send(r);
+            }
+        }
+    }
+}
+
+impl IsolatedSampler {
+    pub fn new(make: MakeSampler) -> IsolatedSampler {
+        IsolatedSampler {
+            make,
+            tx: None,
+            failed: None,
+            timeout: Duration::from_secs(15),
+        }
+    }
+
+    pub fn with_timeout(mut self, timeout: Duration) -> IsolatedSampler {
+        self.timeout = timeout;
+        self
+    }
+
+    fn ask<T>(&mut self, req: impl FnOnce(mpsc::Sender<T>) -> Request) -> Result<T, String> {
+        if let Some(f) = &self.failed {
+            return Err(f.clone());
+        }
+        if self.tx.is_none() {
+            let (tx, rx) = mpsc::channel();
+            let make = self.make;
+            std::thread::Builder::new()
+                .name("openfps-telemetry".into())
+                .spawn(move || serve(make, rx))
+                .map_err(|e| format!("could not start the telemetry thread: {e}"))?;
+            self.tx = Some(tx);
+        }
+        let (reply, answer) = mpsc::channel();
+        let sent = self
+            .tx
+            .as_ref()
+            .map(|tx| tx.send(req(reply)).is_ok())
+            .unwrap_or(false);
+        let res = if sent {
+            answer.recv_timeout(self.timeout).map_err(|e| match e {
+                mpsc::RecvTimeoutError::Timeout => format!(
+                    "system telemetry did not answer within {} s",
+                    self.timeout.as_secs()
+                ),
+                mpsc::RecvTimeoutError::Disconnected => "the telemetry thread stopped".to_string(),
+            })
+        } else {
+            Err("the telemetry thread stopped".to_string())
+        };
+        if let Err(e) = &res {
+            self.tx = None;
+            self.failed = Some(e.clone());
+        }
+        res
+    }
+}
+
+impl Sampler for IsolatedSampler {
+    fn sample(&mut self) -> Reading {
+        self.ask(Request::Sample)
+            .unwrap_or_else(|e| failed_reading(&e))
+    }
+
+    fn system(&mut self) -> SystemInfo {
+        self.ask(Request::System).unwrap_or_default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -344,5 +493,89 @@ mod tests {
         assert!(r.sample.gpu_util.is_none());
         assert!(r.unavailable.contains_key("gpu_util"));
         assert!(r.sample.cpu_temp.is_some() != r.unavailable.contains_key("cpu_temp"));
+    }
+
+    struct ThreadProbe;
+    static BUILT_ON: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+    impl Sampler for ThreadProbe {
+        fn sample(&mut self) -> Reading {
+            let mut r = Reading::default();
+            r.sample.cpu = Some(std::thread::current().name() == Some("openfps-telemetry"))
+                .map(|b| if b { 1.0 } else { 0.0 });
+            r
+        }
+        fn system(&mut self) -> SystemInfo {
+            SystemInfo {
+                cpu: "probe".into(),
+                ..SystemInfo::default()
+            }
+        }
+    }
+
+    #[test]
+    fn isolated_sampler_creates_and_uses_the_sampler_on_its_own_thread() {
+        let mut s = IsolatedSampler::new(|| {
+            *BUILT_ON.lock().unwrap() = std::thread::current().name().map(String::from);
+            Box::new(ThreadProbe)
+        });
+        assert!(BUILT_ON.lock().unwrap().is_none());
+        assert_eq!(s.sample().sample.cpu, Some(1.0));
+        assert_eq!(
+            BUILT_ON.lock().unwrap().as_deref(),
+            Some("openfps-telemetry")
+        );
+        assert_eq!(s.system().cpu, "probe");
+    }
+
+    struct Panics;
+    impl Sampler for Panics {
+        fn sample(&mut self) -> Reading {
+            panic!("driver exploded")
+        }
+        fn system(&mut self) -> SystemInfo {
+            panic!("driver exploded")
+        }
+    }
+
+    #[test]
+    fn isolated_sampler_turns_a_failure_into_unavailable_values() {
+        let mut s = IsolatedSampler::new(|| Box::new(Panics));
+        let r = s.sample();
+        assert!(r.sample.cpu.is_none() && r.sample.ram_used.is_none());
+        assert_eq!(
+            r.unavailable["cpu"],
+            "system telemetry failed: driver exploded"
+        );
+        assert_eq!(r.unavailable.len(), TELEMETRY_KEYS.len());
+        assert_eq!(
+            s.sample().unavailable["gpu_temp"],
+            "system telemetry failed: driver exploded"
+        );
+        assert_eq!(s.system(), SystemInfo::default());
+    }
+
+    struct Slow;
+    impl Sampler for Slow {
+        fn sample(&mut self) -> Reading {
+            std::thread::sleep(Duration::from_millis(400));
+            Reading::default()
+        }
+        fn system(&mut self) -> SystemInfo {
+            SystemInfo::default()
+        }
+    }
+
+    #[test]
+    fn isolated_sampler_gives_up_on_a_hanging_source() {
+        let mut s = IsolatedSampler::new(|| Box::new(Slow)).with_timeout(Duration::from_millis(50));
+        let r = s.sample();
+        assert!(
+            r.unavailable["ram"].contains("did not answer"),
+            "{:?}",
+            r.unavailable
+        );
+        let t = std::time::Instant::now();
+        assert!(s.sample().unavailable["ram"].contains("did not answer"));
+        assert!(t.elapsed() < Duration::from_millis(40));
     }
 }

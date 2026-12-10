@@ -4,7 +4,7 @@ use crate::live::Engine;
 use crate::sources::Spec;
 use crate::stats;
 use crate::store::{Session, Store};
-use crate::telemetry::{Sampler, SystemSampler};
+use crate::telemetry::{IsolatedSampler, Sampler, SystemSampler};
 use crate::{mangohud, now_ms, perm, presentmon, Error, Result};
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
@@ -182,7 +182,7 @@ impl Host {
             if std::env::var("OPENFPS_FAKE_TELEMETRY").is_ok_and(|v| v == "1") {
                 Box::new(crate::telemetry::FakeSampler { n: 0 })
             } else {
-                Box::new(SystemSampler::new(true))
+                Box::new(IsolatedSampler::new(|| Box::new(SystemSampler::new(true))))
             };
         Host::new(data, sampler, synthetic, Duration::from_millis(100))
     }

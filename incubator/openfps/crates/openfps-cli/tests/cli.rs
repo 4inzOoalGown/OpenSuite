@@ -143,3 +143,36 @@ fn help_lists_commands() {
     }
     assert!(!o.contains("ipc"));
 }
+
+#[test]
+fn sources_takes_one_real_telemetry_sample() {
+    let d = tempfile::tempdir().unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_openfps"))
+        .arg("--data")
+        .arg(d.path())
+        .arg("sources")
+        .env_remove("OPENFPS_FAKE_TELEMETRY")
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(o.status.success(), "{out}");
+    let docs: Vec<Value> = serde_json::Deserializer::from_str(&out)
+        .into_iter::<Value>()
+        .map(|v| v.unwrap())
+        .collect();
+    assert_eq!(docs.len(), 2, "{out}");
+    let r = &docs[1]["reading"];
+    for (k, f) in [
+        ("cpu", "cpu"),
+        ("ram", "ram_used"),
+        ("gpu_util", "gpu_util"),
+    ] {
+        let known = r["sample"][f].is_number();
+        let reason = r["unavailable"][k].as_str().is_some_and(|s| !s.is_empty());
+        assert!(known || reason, "{k}: {out}");
+    }
+    assert!(
+        docs[1]["system"]["cores_logical"].as_u64().unwrap_or(0) > 0,
+        "{out}"
+    );
+}
