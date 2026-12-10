@@ -1,0 +1,2 @@
+fixture-bash	5.2.26-3.fc40	x86_64
+fixture-glibc	2.39-15.fc40	x86_64

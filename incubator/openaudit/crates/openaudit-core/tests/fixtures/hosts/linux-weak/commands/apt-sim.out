@@ -1,0 +1,11 @@
+NOTE: This is only a simulation!
+      apt-get needs root privileges for real execution.
+Reading package lists...
+Building dependency tree...
+The following packages will be upgraded:
+  fixture-libssl3 fixture-tzdata fixture-curl
+3 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.
+Inst fixture-libssl3 [3.0.11-1~deb12u1] (3.0.15-1~deb12u1 Debian-Security:12/stable-security [amd64])
+Inst fixture-tzdata [2024a-0+deb12u1] (2025b-0+deb12u1 Debian:12.9/stable [all])
+Inst fixture-curl [7.88.1-10+deb12u5] (7.88.1-10+deb12u8 Debian:12.9/stable, Debian-Security:12/stable-security [amd64])
+Conf fixture-libssl3 (3.0.15-1~deb12u1 Debian-Security:12/stable-security [amd64])

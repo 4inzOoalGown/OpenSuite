@@ -1,0 +1,49 @@
+{
+ "schema_version": "1.6.0",
+ "id": "TEST-OSV-2026-0001",
+ "aliases": [
+  "CVE-0000-00001"
+ ],
+ "summary": "Synthetic: header parsing overflow in fixture-http",
+ "modified": "2026-11-01T00:00:00Z",
+ "published": "2026-10-01T00:00:00Z",
+ "affected": [
+  {
+   "package": {
+    "ecosystem": "crates.io",
+    "name": "fixture-http"
+   },
+   "ranges": [
+    {
+     "type": "SEMVER",
+     "events": [
+      {
+       "introduced": "0"
+      },
+      {
+       "fixed": "0.14.2"
+      },
+      {
+       "introduced": "1.0.0"
+      },
+      {
+       "fixed": "1.0.3"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "severity": [
+  {
+   "type": "CVSS_V3",
+   "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+  }
+ ],
+ "references": [
+  {
+   "type": "WEB",
+   "url": "https://example.invalid/TEST-OSV-2026-0001"
+  }
+ ]
+}

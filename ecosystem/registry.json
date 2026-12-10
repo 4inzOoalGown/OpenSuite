@@ -1362,31 +1362,48 @@
       "phase": 4,
       "repository": "https://github.com/4inzOoalGown/OpenAudit.git",
       "repositoryStatus": "exists",
-      "location": "planned-repository",
-      "stack": "Rust CLI + Tauri; CIS-style checks expressed as data",
+      "location": "OpenSuite/incubator/openaudit",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); checks and baselines as JSON data; offline OSV/RustSec advisory import",
       "license": "Apache-2.0",
       "licenseStatus": "proposed",
       "dependencies": [
         "OpenShield",
         "OpenUI"
       ],
-      "version": null,
-      "stage": "Not started",
-      "implemented": [],
-      "missing": [
-        "Everything in the assignment feature list"
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Read-only configuration review of this computer (Linux and Windows): updates, firewall, disk encryption, SSH server, RDP/NLA, SMB1, UAC, Defender, accounts and password policy, sudo rules, file permissions, world-writable and SUID files, kernel hardening sysctls, AppArmor/SELinux, Secure Boot, AutoRun, listening TCP ports; every value with its source and raw text, Unknown/Not checked with a reason instead of guesses",
+        "No elevation, no writes to system settings, no network scanning; /etc/shadow only stat'ed; commands without a shell, with timeouts and output limits; apt-get in simulation mode",
+        "Built-in baseline (75 rules, own text, no compliance claim) and user baselines: duplicate, edit, import/export JSON with validation, compare a stored run with another baseline",
+        "Documented risk formula (severity weight x exposure factor, listening-port aware) with the reason shown; score plus coverage",
+        "Software inventory (dpkg, rpm, Windows uninstall keys) with CSV export",
+        "Dependency advisories: lock files (Cargo, npm, PyPI pinned, poetry, Pipfile) matched offline against imported OSV/RustSec data (semver, PEP 440, CVSS v3 base score); never downloads",
+        "Reports HTML (no scripts, strict CSP), Markdown, JSON, CSV in EN/DE; run history with comparison (new, fixed, changed); fixture mode clearly labelled",
+        "CLI (run with --fail-on, findings, show, runs, compare, report, baseline, advisories, projects, deps, inventory, checks); EN/DE (de-CH), light/dark"
       ],
-      "build": "none",
-      "tests": "none",
-      "knownBugs": [],
+      "missing": [
+        "macOS checks",
+        "Evaluation of sshd Match blocks",
+        "Windows run on a real PC (only a synthetic fixture host and the CI runner)",
+        "Localised Windows output parsing (net accounts and netsh rely on English labels)",
+        "yarn/pnpm/go/composer lock files"
+      ],
+      "build": "Linux local build and tests (session 5); CI pending",
+      "tests": "Linux local: rust 46 (incl. 2 Tauri mock-runtime, not GUI tests), vitest 14, browser e2e 12 (2 consecutive runs), native GUI 4; clippy also for the Windows and macOS targets",
+      "knownBugs": [
+        "net accounts and netsh output is parsed by English labels: on a German or other localised Windows these values are reported as unknown",
+        "sshd Match blocks are not evaluated (noted in the result)"
+      ],
       "securityIssues": [],
-      "nextMilestone": "",
+      "nextMilestone": "Windows CI run and a manual run on a real Windows PC; localised Windows parsing; macOS decision",
       "existingSeed": null,
       "nameCheck": {
         "status": "potential-conflict",
         "note": "Open-AudIT (FirstWave network auditing)"
       },
-      "notes": null
+      "notes": null,
+      "licenseNote": "Code is licensed Apache-2.0, matching the registry proposal; licence status remains proposed until the owner confirms."
     },
     {
       "id": "E01",

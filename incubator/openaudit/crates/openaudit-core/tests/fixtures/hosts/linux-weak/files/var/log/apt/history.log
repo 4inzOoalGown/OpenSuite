@@ -1,0 +1,5 @@
+
+Start-Date: 2026-10-02  09:00:01
+Commandline: apt-get upgrade
+Upgrade: fixture-a:amd64 (1, 2)
+End-Date: 2026-10-02  09:01:10

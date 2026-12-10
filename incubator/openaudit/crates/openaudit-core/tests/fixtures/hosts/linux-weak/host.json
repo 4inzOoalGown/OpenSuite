@@ -1,0 +1,6 @@
+{
+ "os": "linux",
+ "hostname": "fixture-linux-01",
+ "admin": false,
+ "clock": "2026-12-01T12:00:00Z"
+}

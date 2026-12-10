@@ -1,0 +1,17 @@
+# SYNTHETIC
+[[package]]
+name = "Fixture_Yaml"
+version = "6.0b2"
+description = "synthetic"
+optional = false
+
+[[package]]
+name = "fixture-local"
+version = "0.1.0"
+
+[package.source]
+type = "directory"
+url = "../local"
+
+[metadata]
+lock-version = "2.0"

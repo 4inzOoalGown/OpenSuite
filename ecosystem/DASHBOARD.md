@@ -4,8 +4,8 @@ Generated from [registry.json](registry.json) by `node ecosystem/tools/registry.
 
 | Stage | Projects |
 |---|---|
-| Not started | 29 |
-| Functional prototype | 34 |
+| Not started | 28 |
+| Functional prototype | 35 |
 | Alpha | 1 |
 | Beta | 1 |
 | **Total** | **65** |
@@ -72,7 +72,7 @@ Repositories that exist: 41. Names with a potential conflict to resolve before p
 | D03 | OpenWall ⚠ | 4 | Not started | – | C#/.NET 8 + Avalonia; Windows Filtering Platform / INetFwPolicy2 COM API | GPL-3.0-or-later (proposed) | none | none | not found | – |
 | D07 | OpenPrivacy ⚠ | 2 | Functional prototype | 0.1.0 | Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); read-only WMI/registry | Apache-2.0 (proposed) | Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408636 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138. | Linux: rust 24, vitest 8, browser e2e 11, native GUI 5; Windows runner: rust 25, vitest 8, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408636 on bf8edd7 (success). | [repo](https://github.com/4inzOoalGown/OpenPrivacy) | Check against a real Windows 11 desktop with known settings |
 | D08 | OpenSandbox | 3 | Not started | – | C#/.NET 8; Windows Sandbox (.wsb), Hyper-V/OpenVM integration | Apache-2.0 (proposed) | none | none | not found | – |
-| D09 | OpenAudit ⚠ | 4 | Not started | – | Rust CLI + Tauri; CIS-style checks expressed as data | Apache-2.0 (proposed) | none | none | [repo](https://github.com/4inzOoalGown/OpenAudit) | – |
+| D09 | OpenAudit ⚠ | 4 | Functional prototype | 0.1.0 | Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); checks and baselines as JSON data; offline OSV/RustSec advisory import | Apache-2.0 (proposed) | Linux local build and tests (session 5); CI pending | Linux local: rust 46 (incl. 2 Tauri mock-runtime, not GUI tests), vitest 14, browser e2e 12 (2 consecutive runs), native GUI 4; clippy also for the Windows and macOS targets | [repo](https://github.com/4inzOoalGown/OpenAudit) | Windows CI run and a manual run on a real Windows PC; localised Windows parsing; macOS decision |
 | X03 | OpenShield | 4 | Functional prototype | – | Rust + Tauri 2 + React/TS; privileged Windows service | Apache-2.0 | GitHub Actions (ci.yml, release.yml) | per its STATUS.md | [repo](https://github.com/4inzOoalGown/OpenShield) | See its STATUS.md |
 | X06 | OpenNull | 4 | Functional prototype | 0.1.0 | Electron (Chromium) + React/TS monorepo | – | see repository | 133 automated tests (per its README) | [repo](https://github.com/4inzOoalGown/OpenNull) | See its README |
 
