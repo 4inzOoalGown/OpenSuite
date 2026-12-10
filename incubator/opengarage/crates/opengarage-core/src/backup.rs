@@ -21,6 +21,7 @@ pub const TABLES: &[&str] = &[
     "costs",
     "parts",
     "documents",
+    "item_events",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -52,6 +53,14 @@ pub struct Created {
 pub fn counts(c: &Connection) -> Result<BTreeMap<String, i64>> {
     let mut m = BTreeMap::new();
     for t in TABLES {
+        let exists: i64 = c.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+            [t],
+            |r| r.get(0),
+        )?;
+        if exists == 0 {
+            continue;
+        }
         m.insert(
             t.to_string(),
             c.query_row(&format!("SELECT COUNT(*) FROM {t}"), [], |r| r.get(0))?,
@@ -199,15 +208,7 @@ pub fn create(data: &Path, dest: &Path) -> Result<Created> {
         }
         let f = z.finish().map_err(Error::io)?;
         f.sync_all()?;
-        if dest.exists() {
-            return Err(Error::with(
-                "exists",
-                format!("{} already exists; choose a new file name", dest.display()),
-                json!({ "path": dest }),
-            ));
-        }
-        std::fs::rename(&part, dest)?;
-        Ok(())
+        crate::service::publish_new(&part, dest)
     })();
     if let Err(e) = res {
         let _ = std::fs::remove_file(&part);
@@ -222,6 +223,13 @@ pub fn create(data: &Path, dest: &Path) -> Result<Created> {
     })
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Step {
+    pub key: &'static str,
+    pub status: &'static str,
+    pub detail: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Inspection {
     pub path: PathBuf,
@@ -230,6 +238,29 @@ pub struct Inspection {
     pub problems: Vec<String>,
     pub attachments: usize,
     pub bytes: u64,
+    pub archive_size: u64,
+    pub archive_sha256: String,
+    pub db_counts: Option<BTreeMap<String, i64>>,
+    pub documents_checked: usize,
+    pub checks: Vec<Step>,
+}
+
+fn step(checks: &mut Vec<Step>, key: &'static str, ok: bool, detail: String) {
+    checks.push(Step {
+        key,
+        status: if ok { "ok" } else { "failed" },
+        detail,
+    });
+}
+
+fn skip(checks: &mut Vec<Step>, keys: &[&'static str]) {
+    for k in keys {
+        checks.push(Step {
+            key: k,
+            status: "skipped",
+            detail: String::new(),
+        });
+    }
 }
 
 fn safe_name(n: &str) -> bool {
@@ -337,8 +368,31 @@ fn rel_path(root: &Path, rel: &str) -> PathBuf {
 }
 
 pub fn inspect(archive: &Path, scratch: &Path) -> Result<Inspection> {
+    let (archive_sha256, archive_size) = crate::sha256_file(archive).map_err(|e| {
+        Error::with(
+            "archive_unreadable",
+            format!("cannot read {}: {e}", archive.display()),
+            json!({ "path": archive }),
+        )
+    })?;
     let mut z = open_zip(archive)?;
     let m = read_manifest(&mut z)?;
+    let mut checks = Vec::new();
+    step(
+        &mut checks,
+        "archive",
+        true,
+        format!("{} entries, {archive_size} bytes", z.len()),
+    );
+    step(
+        &mut checks,
+        "manifest",
+        m.schema_version <= SCHEMA_VERSION,
+        format!(
+            "{} {}, OpenGarage {}, schema {}",
+            m.format, m.version, m.app_version, m.schema_version
+        ),
+    );
     let mut problems = Vec::new();
     let listed: HashMap<&str, &FileEntry> = m.files.iter().map(|e| (e.path.as_str(), e)).collect();
     if listed.len() != m.files.len() {
@@ -367,21 +421,90 @@ pub fn inspect(archive: &Path, scratch: &Path) -> Result<Inspection> {
     if m.schema_version > SCHEMA_VERSION {
         problems.push(format!("the backup was made by a newer OpenGarage (schema {}, this version reads up to {SCHEMA_VERSION})", m.schema_version));
     }
+    step(
+        &mut checks,
+        "entries",
+        problems.is_empty(),
+        if problems.is_empty() {
+            format!("{} files listed, all paths safe", m.files.len())
+        } else {
+            problems.join("; ")
+        },
+    );
     let bytes: u64 = m.files.iter().map(|e| e.size).sum();
+    let mut db_counts = None;
+    let mut documents_checked = 0;
     if problems.is_empty() {
         let tmp = temp_in(scratch, "inspect")?;
+        let before = problems.len();
         for e in &m.files {
             let to = (e.path == DB_FILE).then(|| tmp.0.join(DB_FILE));
             if let Err(p) = extract_entry(&mut z, e, to.as_deref()) {
                 problems.push(p);
             }
         }
+        step(
+            &mut checks,
+            "files",
+            problems.len() == before,
+            if problems.len() == before {
+                format!(
+                    "size and SHA-256 of {} files match ({bytes} bytes)",
+                    m.files.len()
+                )
+            } else {
+                problems[before..].join("; ")
+            },
+        );
         if problems.is_empty() {
             match check_db(&tmp.0.join(DB_FILE), &m, &listed) {
-                Ok(mut p) => problems.append(&mut p),
-                Err(e) => problems.push(format!("the database cannot be read: {e}")),
+                Ok(r) => {
+                    step(
+                        &mut checks,
+                        "database",
+                        r.integrity == "ok",
+                        format!("PRAGMA integrity_check: {}", r.integrity),
+                    );
+                    step(
+                        &mut checks,
+                        "counts",
+                        r.counts_ok,
+                        r.counts
+                            .iter()
+                            .map(|(k, v)| format!("{k} {v}"))
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                    );
+                    step(
+                        &mut checks,
+                        "documents",
+                        r.doc_problems.is_empty(),
+                        if r.doc_problems.is_empty() {
+                            format!("{} document hashes match the archive", r.documents)
+                        } else {
+                            r.doc_problems.join("; ")
+                        },
+                    );
+                    documents_checked = r.documents;
+                    db_counts = Some(r.counts.clone());
+                    problems.extend(r.problems);
+                }
+                Err(e) => {
+                    problems.push(format!("the database cannot be read: {e}"));
+                    step(
+                        &mut checks,
+                        "database",
+                        false,
+                        format!("the database cannot be read: {e}"),
+                    );
+                    skip(&mut checks, &["counts", "documents"]);
+                }
             }
+        } else {
+            skip(&mut checks, &["database", "counts", "documents"]);
         }
+    } else {
+        skip(&mut checks, &["files", "database", "counts", "documents"]);
     }
     Ok(Inspection {
         path: archive.to_path_buf(),
@@ -390,10 +513,61 @@ pub fn inspect(archive: &Path, scratch: &Path) -> Result<Inspection> {
         bytes,
         manifest: Some(m),
         problems,
+        archive_size,
+        archive_sha256,
+        db_counts,
+        documents_checked,
+        checks,
     })
 }
 
-fn check_db(p: &Path, m: &Manifest, listed: &HashMap<&str, &FileEntry>) -> Result<Vec<String>> {
+pub fn verify(archive: &Path, scratch: &Path) -> Inspection {
+    match inspect(archive, scratch) {
+        Ok(i) => i,
+        Err(e) => {
+            let mut checks = vec![Step {
+                key: "archive",
+                status: "failed",
+                detail: e.msg.clone(),
+            }];
+            skip(
+                &mut checks,
+                &[
+                    "manifest",
+                    "entries",
+                    "files",
+                    "database",
+                    "counts",
+                    "documents",
+                ],
+            );
+            Inspection {
+                path: archive.to_path_buf(),
+                ok: false,
+                manifest: None,
+                problems: vec![e.msg],
+                attachments: 0,
+                bytes: 0,
+                archive_size: std::fs::metadata(archive).map(|m| m.len()).unwrap_or(0),
+                archive_sha256: String::new(),
+                db_counts: None,
+                documents_checked: 0,
+                checks,
+            }
+        }
+    }
+}
+
+struct DbCheck {
+    integrity: String,
+    counts: BTreeMap<String, i64>,
+    counts_ok: bool,
+    documents: usize,
+    doc_problems: Vec<String>,
+    problems: Vec<String>,
+}
+
+fn check_db(p: &Path, m: &Manifest, listed: &HashMap<&str, &FileEntry>) -> Result<DbCheck> {
     let c = db::open_existing_readonly(p)?;
     let mut problems = Vec::new();
     let ic: String = c.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
@@ -403,7 +577,9 @@ fn check_db(p: &Path, m: &Manifest, listed: &HashMap<&str, &FileEntry>) -> Resul
     if db::version(&c)? != m.schema_version {
         problems.push("the database schema does not match the manifest".into());
     }
-    if counts(&c)? != m.counts {
+    let counts = counts(&c)?;
+    let counts_ok = counts == m.counts;
+    if !counts_ok {
         problems.push("the record counts do not match the manifest".into());
     }
     let mut s = c.prepare("SELECT name, stored, sha256 FROM documents")?;
@@ -416,16 +592,25 @@ fn check_db(p: &Path, m: &Manifest, listed: &HashMap<&str, &FileEntry>) -> Resul
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    for (name, stored, sha) in docs {
+    let mut doc_problems = Vec::new();
+    for (name, stored, sha) in &docs {
         match listed.get(stored.as_str()) {
-            None => problems.push(format!("attachment of {name:?} is not in the archive")),
-            Some(e) if e.sha256 != sha => problems.push(format!(
+            None => doc_problems.push(format!("attachment of {name:?} is not in the archive")),
+            Some(e) if &e.sha256 != sha => doc_problems.push(format!(
                 "attachment of {name:?} does not match its recorded SHA-256"
             )),
             _ => {}
         }
     }
-    Ok(problems)
+    problems.extend(doc_problems.iter().cloned());
+    Ok(DbCheck {
+        integrity: ic,
+        counts,
+        counts_ok,
+        documents: docs.len(),
+        doc_problems,
+        problems,
+    })
 }
 
 fn refuse(i: &Inspection) -> Error {

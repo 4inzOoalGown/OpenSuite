@@ -136,7 +136,7 @@ fn km_only_interval_uses_projection_and_reading() {
     let b = rem(d, s.v, "2024-12-01", s.brakes);
     assert_eq!(
         (b["status"].as_str(), b["estimated"].as_bool()),
-        (Some("due"), Some(true))
+        (Some("overdue"), Some(true))
     );
     let f = rem(d, s.v, "2024-08-01", s.filter);
     assert_eq!(f["due_km"], 35_000);
@@ -147,7 +147,7 @@ fn km_only_interval_uses_projection_and_reading() {
             f["due_by"].as_str(),
             f["estimated"].as_bool()
         ),
-        (Some("due"), Some("km"), Some(false))
+        (Some("overdue"), Some("km"), Some(false))
     );
     save(
         d,

@@ -183,3 +183,34 @@ fn data_survives_an_app_restart_and_backups_restore() {
         "Panda"
     );
 }
+
+#[test]
+fn pdf_report_opens_from_exports_and_backup_is_verified_through_ipc() {
+    let a = app_at(tempfile::tempdir().unwrap());
+    let w = &a.win;
+    let v = garage(w, "save_vehicle", json!({ "vehicle": { "kind": "car", "name": "Fabia", "fuel": "petrol", "currency": "CHF", "purchase_date": "2024-01-01", "purchase_km": 5_000 } }))["vehicle"]["id"].clone();
+    let item = garage(w, "apply_templates", json!({ "vehicle_id": v, "items": [{ "template": "mfk", "name": "MFK", "interval_months": 12 }] }))["created"][0].clone();
+    let done = garage(
+        w,
+        "complete_item",
+        json!({ "item_id": item, "date": "2024-06-01", "kind": "inspection", "amount": 6_000 }),
+    );
+    assert_eq!(done["service"]["items"], json!([item]));
+    let r = garage(
+        w,
+        "export",
+        json!({ "vehicle_id": v, "kind": "pdf", "lang": "de", "today": "2024-06-02" }),
+    );
+    let p = r["path"].as_str().unwrap().to_string();
+    assert!(p.ends_with(".pdf"));
+    assert!(std::fs::read(&p).unwrap().starts_with(b"%PDF-"));
+    invoke(w, "open_export", json!({ "path": p })).unwrap();
+    assert_eq!(a.opened.lock().unwrap().len(), 1);
+    let zip = a.dir.path().join("fabia.zip");
+    let b = garage(w, "backup", json!({ "path": zip, "verify": true }));
+    assert_eq!(b["verification"]["ok"], true);
+    let i = garage(w, "verify_backup", json!({ "path": zip }));
+    assert_eq!(i["checks"].as_array().unwrap().len(), 7);
+    let s = garage(w, "settings", json!({}));
+    assert_eq!(s["last_verified_backup"]["path"], zip.to_str().unwrap());
+}

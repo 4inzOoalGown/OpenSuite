@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { seed } from './fixture.mjs';
+import { pdfText, seed } from './fixture.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const { startDriver, openSession, screenGrab, harness } = await import(new URL(existsSync(join(here, '../../vendor/openui')) ? '../../vendor/openui/tools/webdriver.mjs' : '../../../openui/tools/webdriver.mjs', import.meta.url));
@@ -145,7 +145,57 @@ await check('analysis and reminders render from real data in the native window',
   await click('button[data-tab="maintenance"]');
   await waitFor("return document.querySelectorAll('.og-tablewrap table.og-table tbody tr[data-id]').length === 5");
   const t = await text('.og-tablewrap');
-  assert(t.includes('Timing belt') && t.includes('Due'), t.slice(0, 300));
+  assert(t.includes('Timing belt') && t.includes('Overdue'), t.slice(0, 300));
+});
+
+const golfId = () => ipc('vehicles').ok.find((v) => v.vehicle.name === 'VW Golf Variant').vehicle.id;
+
+await check('an overdue reminder is marked done in one step and the service is stored', async () => {
+  const belt = ipc('list', { kind: 'item', vehicle_id: golfId() }).ok.find((i) => i.name === 'Timing belt');
+  await s.exec(`document.querySelector('.og-tablewrap tr[data-id="${belt.id}"]').click(); return null`);
+  await waitFor("return !!document.querySelector('.og-inspector [data-act=\"done\"]')");
+  await click('.og-inspector [data-act="done"]');
+  await s.find('[data-dialog="done"] #done-km');
+  await fill('#done-date', '05/12/2026');
+  await fill('#done-km', '81950');
+  await fill('#done-workshop', 'Garage Native');
+  await click('[data-dialog="done"] footer button.ou-primary');
+  await waitFor(`return !document.querySelector('[data-dialog="done"]')`);
+  await waitFor(`return document.querySelector('.og-tablewrap tr[data-id="${belt.id}"]')?.innerText.includes('OK')`);
+  const svc = ipc('list', { kind: 'service', vehicle_id: golfId() }).ok.filter((x) => x.workshop === 'Garage Native');
+  assert(svc.length === 1 && svc[0].items.includes(belt.id) && svc[0].km === 81950 && svc[0].date === '2026-12-05', JSON.stringify(svc));
+  const h = ipc('item_history', { item_id: belt.id, today: '2026-12-10' }).ok;
+  assert(h.entries[0].type === 'done' && h.entries[0].from_reminder === true && h.reminder.status === 'ok', JSON.stringify(h.entries[0]));
+});
+
+await check('a PDF report is written into the exports folder and parses', async () => {
+  await menu('Export', 'export-pdf');
+  await s.find('[data-dialog="pdf"] [data-preset="all"]');
+  await click('[data-dialog="pdf"] [data-preset="all"]');
+  await click('[data-dialog="pdf"] footer button.ou-primary');
+  await waitFor("return !!document.querySelector('[data-dialog=\"export\"] .og-export-path')");
+  const p = (await text('[data-dialog="export"] .og-export-path')).trim();
+  assert(p.startsWith(join(data, 'exports')) && p.endsWith('.pdf') && existsSync(p), p);
+  const buf = readFileSync(p);
+  const txt = pdfText(buf);
+  assert(buf.subarray(0, 5).toString() === '%PDF-' && txt.includes('Vehicle report – VW Golf Variant') && txt.includes('05/12/2026\nService\n81,950 km\nTiming belt') && txt.includes('Insurance policy 2026 (expires)'), txt.slice(-1200));
+  await click('[data-dialog="export"] footer button.ou-primary');
+});
+
+await check('a backup is verified right after it is written and recorded as the last verified one', async () => {
+  const zip = join(dir, 'native-backup.zip');
+  await menu('File', 'backup');
+  await s.find('[data-dialog="backup"] #bk-path');
+  await fill('#bk-path', zip);
+  assert(await s.exec("return document.querySelector('[data-dialog=\"backup\"] input[name=\"verify\"]').checked"), 'verify is on by default');
+  await click('[data-dialog="backup"] footer button.ou-primary');
+  await waitFor("return !!document.querySelector('[data-dialog=\"backup\"] [data-testid=\"verification\"]')", 60000);
+  const steps = await s.exec("return [...document.querySelectorAll('[data-dialog=\"backup\"] tr[data-step]')].map((r) => r.dataset.step + ':' + r.dataset.status).join(' ')");
+  assert(steps === 'archive:ok manifest:ok entries:ok files:ok database:ok counts:ok documents:ok', steps);
+  if (shots) await s.screenshot(join(shots, `opengarage-native-${platform}-backup-verified.png`));
+  await click('[data-dialog="backup"] footer button.ou-primary');
+  const st = ipc('settings').ok;
+  assert(st.last_verified_backup?.path === zip && existsSync(zip), JSON.stringify(st));
 });
 
 if (shots) await s.screenshot(join(shots, `opengarage-native-${platform}-webdriver.png`));

@@ -20,6 +20,8 @@ clap = { version = "4", features = ["derive", "env"] }
 anyhow = "1"
 open = "5"
 tempfile = "3"
+pdf-writer = "0.15"
+lopdf = { version = "0.48", default-features = false }
 
 [profile.release]
 lto = "thin"

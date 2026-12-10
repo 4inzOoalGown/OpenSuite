@@ -96,11 +96,65 @@ pub struct Period {
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct TrendPoint {
+    pub month: String,
+    pub currency: Currency,
+    pub from: Date,
+    pub to: Date,
+    pub cost: i64,
+    pub distance: Option<i64>,
+    pub per_km: Option<f64>,
+    pub complete: bool,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Report {
     pub currencies: Vec<Currency>,
     pub years: Vec<Period>,
     pub months: Vec<Period>,
     pub all: Period,
+    pub trend_months: i32,
+    pub trend: Vec<TrendPoint>,
+}
+
+pub const TREND_MONTHS: i32 = 12;
+
+pub fn trend(es: &[Entry], pts: &[(Date, i64)], window: i32) -> Vec<TrendPoint> {
+    let mut out = Vec::new();
+    let (Some(first), Some(last_cost)) = (
+        es.iter().map(|e| e.date).min(),
+        es.iter().map(|e| e.date).max(),
+    ) else {
+        return out;
+    };
+    let end = pts.last().map_or(last_cost, |p| p.0.max(last_cost));
+    let currencies: std::collections::BTreeSet<Currency> = es.iter().map(|e| e.currency).collect();
+    let (fy, fm, _) = first.ymd();
+    let mut m = Date::from_ymd(fy, fm, 1).unwrap_or(first);
+    while m <= end {
+        let to_excl = m.add_months(1);
+        let from = to_excl.add_months(-window);
+        let (distance, complete) = distance(pts, from, to_excl);
+        for c in &currencies {
+            let cost: i64 = es
+                .iter()
+                .filter(|e| e.currency == *c && e.date >= from && e.date < to_excl)
+                .map(|e| e.amount)
+                .sum();
+            out.push(TrendPoint {
+                month: m.month_key(),
+                currency: *c,
+                from,
+                to: to_excl.add_days(-1),
+                cost,
+                distance,
+                per_km: distance.map(|d| cost as f64 / d as f64),
+                complete,
+            });
+        }
+        m = to_excl;
+    }
+    out
 }
 
 fn fill(p: &mut Period, e: &Entry) {
@@ -112,7 +166,7 @@ fn fill(p: &mut Period, e: &Entry) {
     );
 }
 
-fn distance(pts: &[(Date, i64)], from: Date, to_excl: Date) -> (Option<i64>, bool) {
+pub fn distance(pts: &[(Date, i64)], from: Date, to_excl: Date) -> (Option<i64>, bool) {
     if pts.len() < 2 {
         return (None, false);
     }
@@ -191,5 +245,7 @@ pub fn report(es: &[Entry], rs: &[Reading]) -> Report {
         years,
         months,
         all,
+        trend_months: TREND_MONTHS,
+        trend: trend(es, &pts, TREND_MONTHS),
     }
 }

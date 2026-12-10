@@ -134,3 +134,45 @@ body { background: var(--ou-bg); }
   .og-an-sec { max-width: none; }
 }
 .og-tabs [role="tab"] { padding: 0 10px; }
+.og-vtick { stroke: var(--ou-line); stroke-dasharray: 2 3; }
+.og-avg line { stroke: var(--ou-text-3); stroke-dasharray: 5 4; }
+.og-avg text { fill: var(--ou-text-2); font-size: var(--ou-fs-xs); }
+.og-pt { fill: var(--ou-accent); }
+.og-pt-dim { fill: var(--ou-surface); stroke: var(--ou-accent); stroke-width: 1.2; }
+.og-dim-line { opacity: .35; stroke-dasharray: 3 3; }
+.og-data { margin: 4px 0 8px; font-size: var(--ou-fs-sm); }
+.og-data summary { cursor: pointer; color: var(--ou-text-2); padding: 2px 0; width: max-content; }
+.og-data summary:focus-visible { outline: 2px solid var(--ou-focus); outline-offset: 2px; }
+.og-data-wrap { max-height: 260px; overflow: auto; border: 1px solid var(--ou-line); border-radius: var(--ou-radius-md); margin-top: 4px; max-width: 900px; }
+.og-data-table { table-layout: auto; }
+.og-table tr.og-st-overdue td:first-child { box-shadow: inset 3px 0 0 var(--ou-error); }
+.og-tl-expiry { background: transparent; border: 2px solid var(--og-c5); width: 9px; height: 9px; box-sizing: border-box; }
+.og-sub select.ou-select { height: 24px; }
+.og-sub label { display: inline-flex; align-items: center; gap: 6px; }
+.og-sub .og-sub-act { margin-left: auto; display: flex; gap: 6px; }
+.og-steps { width: 100%; }
+.og-steps td { vertical-align: top; }
+.og-steps td.og-step-detail { overflow-wrap: anywhere; white-space: normal; color: var(--ou-text-2); font-size: var(--ou-fs-sm); line-height: 1.4; padding-top: 4px; padding-bottom: 4px; }
+.og-hist { list-style: none; margin: 0; padding: 4px 12px 10px; display: grid; gap: 6px; font-size: var(--ou-fs-sm); }
+.og-hist li { display: grid; gap: 1px; border-left: 2px solid var(--ou-line); padding-left: 8px; }
+.og-hist li.og-h-done { border-left-color: var(--og-c2); }
+.og-hist li.og-h-postponed { border-left-color: var(--ou-warn); }
+.og-hist li span { color: var(--ou-text-2); font-variant-numeric: tabular-nums; }
+.og-hist button { justify-self: start; margin-top: 2px; }
+.og-tpl { display: grid; gap: 2px; max-height: 340px; overflow: auto; border: 1px solid var(--ou-line); border-radius: var(--ou-radius-md); padding: 6px 8px; }
+.og-presets { display: flex; gap: 6px; flex-wrap: wrap; }
+.og-lead { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.og-lead .ou-input { width: 90px; }
+.og-wide-dialog { width: min(760px, calc(100vw - 32px)); }
+.og-verification { display: grid; gap: 8px; margin-top: 10px; }
+.og-busy { display: flex; justify-content: center; padding: 12px; }
+.og-tpl-head, .og-tpl-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) 96px 96px; gap: 8px; align-items: center; min-height: 28px; }
+.og-tpl-head { color: var(--ou-text-2); font-size: var(--ou-fs-sm); position: sticky; top: 0; background: var(--ou-surface); }
+.og-tpl-row label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.og-tpl-row.og-tpl-exists label { color: var(--ou-text-3); }
+.og-tpl-note { margin: 0 0 8px; }
+.og-pp-cur { margin: 0; color: var(--ou-text-2); }
+.og-docbar { gap: 12px; }
+.og-docbar label { white-space: nowrap; }
+.og-docbar select.ou-select { width: auto; max-width: 170px; }
+.og-docbar .og-sub-act .ou-btn { height: 24px; }

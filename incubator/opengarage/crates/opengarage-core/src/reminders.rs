@@ -1,13 +1,43 @@
-use crate::odo::{self, Reading, Src};
-use crate::records::{Item, Service, Vehicle};
+use crate::maintenance::ItemEvent;
+use crate::odo::{self, Rate, Reading, Src};
+use crate::records::{Document, Item, Service, Vehicle};
 use crate::Date;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub const SOON_DAYS: i64 = 30;
 pub const SOON_KM: i64 = 1000;
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Lead {
+    pub days: i64,
+    pub km: i64,
+}
+
+impl Default for Lead {
+    fn default() -> Self {
+        Lead {
+            days: SOON_DAYS,
+            km: SOON_KM,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Postponed {
+    pub event_id: i64,
+    pub date: Date,
+    pub until_date: Option<Date>,
+    pub until_km: Option<i64>,
+    pub reason: String,
+    pub original_due_date: Option<Date>,
+    pub original_due_km: Option<i64>,
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Reminder {
+    pub source: &'static str,
+    pub document_id: Option<i64>,
+    pub category: Option<String>,
     pub vehicle_id: i64,
     pub vehicle: String,
     pub item_id: i64,
@@ -31,6 +61,10 @@ pub struct Reminder {
     pub status: &'static str,
     pub estimated: bool,
     pub reasons: Vec<&'static str>,
+    pub lead_days: i64,
+    pub lead_km: Option<i64>,
+    pub rate: Option<Rate>,
+    pub postponed: Option<Postponed>,
 }
 
 pub fn for_item(
@@ -39,7 +73,11 @@ pub fn for_item(
     services: &[Service],
     rs: &[Reading],
     today: Date,
+    lead: Lead,
+    events: &[ItemEvent],
 ) -> Reminder {
+    let lead_days = item.lead_days.unwrap_or(lead.days);
+    let lead_km = item.lead_km.unwrap_or(lead.km);
     let pts = odo::points(rs);
     let iid = item.id.unwrap_or_default();
     let mut reasons = Vec::new();
@@ -95,6 +133,24 @@ pub fn for_item(
         }
         _ => None,
     };
+    let postponed = events
+        .iter()
+        .filter(|e| e.item_id == iid && e.kind == "postponed" && e.ended.is_none())
+        .filter(|e| last_date.is_none_or(|ld| e.date >= ld))
+        .max_by_key(|e| (e.date, e.id))
+        .map(|e| Postponed {
+            event_id: e.id,
+            date: e.date,
+            until_date: e.until_date,
+            until_km: e.until_km,
+            reason: e.reason.clone(),
+            original_due_date: due_date,
+            original_due_km: due_km,
+        });
+    let (due_date, due_km) = match &postponed {
+        Some(p) => (p.until_date.or(due_date), p.until_km.or(due_km)),
+        None => (due_date, due_km),
+    };
     let cur = odo::current(rs);
     let rate = odo::km_per_day(&pts);
     let km_left = match (due_km, cur) {
@@ -129,6 +185,9 @@ pub fn for_item(
     };
     let date_reached = days_left.is_some_and(|d| d <= 0);
     let km_reached = km_left.is_some_and(|k| k <= 0);
+    let date_over = days_left.is_some_and(|d| d < 0);
+    let km_over = km_left.is_some_and(|k| k < 0);
+    let projected_over = projected_date.is_some_and(|p| p < today);
     let projected_reached = projected_date.is_some_and(|p| p <= today);
     let due_by = if km_reached && !date_reached {
         Some("km")
@@ -139,24 +198,31 @@ pub fn for_item(
     };
     let (status, estimated) = if due_date.is_none() && due_km.is_none() {
         ("unknown", false)
+    } else if date_over || km_over {
+        ("overdue", false)
     } else if date_reached || km_reached {
         ("due", false)
+    } else if projected_over {
+        ("overdue", true)
     } else if projected_reached {
         ("due", true)
-    } else if days_left.is_some_and(|d| d <= SOON_DAYS)
-        || km_left.is_some_and(|k| k <= SOON_KM)
-        || projected_date.is_some_and(|p| today.days_until(p) <= SOON_DAYS)
+    } else if days_left.is_some_and(|d| d <= lead_days)
+        || km_left.is_some_and(|k| k <= lead_km)
+        || projected_date.is_some_and(|p| today.days_until(p) <= lead_days)
     {
         (
             "soon",
-            projected_date.is_some_and(|p| today.days_until(p) <= SOON_DAYS)
-                && !days_left.is_some_and(|d| d <= SOON_DAYS)
-                && !km_left.is_some_and(|k| k <= SOON_KM),
+            projected_date.is_some_and(|p| today.days_until(p) <= lead_days)
+                && !days_left.is_some_and(|d| d <= lead_days)
+                && !km_left.is_some_and(|k| k <= lead_km),
         )
     } else {
         ("ok", false)
     };
     Reminder {
+        source: "item",
+        document_id: None,
+        category: None,
         vehicle_id: v.id.unwrap_or_default(),
         vehicle: v.name.clone(),
         item_id: iid,
@@ -180,15 +246,66 @@ pub fn for_item(
         status,
         estimated,
         reasons,
+        lead_days,
+        lead_km: Some(lead_km),
+        rate,
+        postponed,
     }
+}
+
+pub fn for_document(v: &Vehicle, d: &Document, today: Date, lead: Lead) -> Option<Reminder> {
+    let exp = d.expires?;
+    let left = today.days_until(exp);
+    let status = if left < 0 {
+        "overdue"
+    } else if left == 0 {
+        "due"
+    } else if left <= lead.days {
+        "soon"
+    } else {
+        "ok"
+    };
+    Some(Reminder {
+        source: "document",
+        document_id: Some(d.id),
+        category: Some(d.category.clone()),
+        vehicle_id: v.id.unwrap_or_default(),
+        vehicle: v.name.clone(),
+        item_id: 0,
+        item: d.name.clone(),
+        interval_km: None,
+        interval_months: None,
+        last_date: None,
+        last_km: None,
+        last_from: None,
+        last_service_id: None,
+        due_date: Some(exp),
+        due_km: None,
+        current_km: None,
+        current_date: None,
+        km_per_day: None,
+        projected_date: None,
+        km_left: None,
+        days_left: Some(left),
+        next_date: Some(exp),
+        due_by: Some("date"),
+        status,
+        estimated: false,
+        reasons: vec![],
+        lead_days: lead.days,
+        lead_km: None,
+        rate: None,
+        postponed: None,
+    })
 }
 
 pub fn rank(s: &str) -> u8 {
     match s {
-        "due" => 0,
-        "soon" => 1,
-        "ok" => 2,
-        _ => 3,
+        "overdue" => 0,
+        "due" => 1,
+        "soon" => 2,
+        "ok" => 3,
+        _ => 4,
     }
 }
 

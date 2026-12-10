@@ -31,6 +31,9 @@ pub const DOC_CATEGORIES: &[&str] = &[
     "registration",
     "insurance",
     "inspection",
+    "vignette",
+    "warranty",
+    "tax",
     "manual",
     "photo",
     "other",
@@ -406,6 +409,12 @@ pub struct Item {
     #[serde(default)]
     pub base_km: Option<i64>,
     #[serde(default)]
+    pub lead_days: Option<i64>,
+    #[serde(default)]
+    pub lead_km: Option<i64>,
+    #[serde(default)]
+    pub template: Option<String>,
+    #[serde(default)]
     pub note: String,
 }
 
@@ -422,6 +431,9 @@ pub struct Document {
     pub category: String,
     pub service_id: Option<i64>,
     pub note: String,
+    pub expires: Option<Date>,
+    pub cost_id: Option<i64>,
+    pub part_id: Option<i64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -578,7 +590,7 @@ pub fn parts(c: &Connection, vid: i64) -> Result<Vec<Part>> {
 }
 
 pub fn items(c: &Connection, vid: i64) -> Result<Vec<Item>> {
-    let mut s = c.prepare("SELECT id, vehicle_id, name, interval_km, interval_months, base_date, base_km, note FROM items WHERE vehicle_id = ?1 ORDER BY name COLLATE NOCASE, id")?;
+    let mut s = c.prepare("SELECT id, vehicle_id, name, interval_km, interval_months, base_date, base_km, note, lead_days, lead_km, template FROM items WHERE vehicle_id = ?1 ORDER BY name COLLATE NOCASE, id")?;
     let v = s
         .query_map([vid], |r| {
             Ok(Item {
@@ -590,6 +602,9 @@ pub fn items(c: &Connection, vid: i64) -> Result<Vec<Item>> {
                 base_date: odate(r.get(5)?)?,
                 base_km: r.get(6)?,
                 note: r.get(7)?,
+                lead_days: r.get(8)?,
+                lead_km: r.get(9)?,
+                template: r.get(10)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -597,12 +612,16 @@ pub fn items(c: &Connection, vid: i64) -> Result<Vec<Item>> {
 }
 
 pub fn documents(c: &Connection, vid: i64) -> Result<Vec<Document>> {
-    let mut s = c.prepare("SELECT id, vehicle_id, name, original_name, stored, size, sha256, added, category, service_id, note FROM documents WHERE vehicle_id = ?1 ORDER BY added, id")?;
+    let mut s = c.prepare(&format!(
+        "SELECT {DOC_COLS} FROM documents WHERE vehicle_id = ?1 ORDER BY added, id"
+    ))?;
     let v = s
         .query_map([vid], doc_row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(v)
 }
+
+pub const DOC_COLS: &str = "id, vehicle_id, name, original_name, stored, size, sha256, added, category, service_id, note, expires, cost_id, part_id";
 
 pub fn doc_row(r: &Row) -> rusqlite::Result<Document> {
     Ok(Document {
@@ -617,12 +636,15 @@ pub fn doc_row(r: &Row) -> rusqlite::Result<Document> {
         category: r.get(8)?,
         service_id: r.get(9)?,
         note: r.get(10)?,
+        expires: odate(r.get(11)?)?,
+        cost_id: r.get(12)?,
+        part_id: r.get(13)?,
     })
 }
 
 pub fn document(c: &Connection, id: i64) -> Result<Document> {
     c.query_row(
-        "SELECT id, vehicle_id, name, original_name, stored, size, sha256, added, category, service_id, note FROM documents WHERE id = ?1",
+        &format!("SELECT {DOC_COLS} FROM documents WHERE id = ?1"),
         [id],
         doc_row,
     )
@@ -705,13 +727,19 @@ fn upsert(
 }
 
 pub fn save(c: &mut Connection, kind: Kind, rec: &Value) -> Result<Value> {
-    let parse = |e: serde_json::Error| Error::invalid(format!("{}: {e}", kind.table()));
     let tx = c.transaction()?;
-    let id = match kind {
+    let id = save_in(&tx, kind, rec)?;
+    tx.commit()?;
+    get(c, kind, id)
+}
+
+pub fn save_in(tx: &Connection, kind: Kind, rec: &Value) -> Result<i64> {
+    let parse = |e: serde_json::Error| Error::invalid(format!("{}: {e}", kind.table()));
+    Ok(match kind {
         Kind::Odometer => {
             let mut r: Odometer = serde_json::from_value(rec.clone()).map_err(parse)?;
-            let v = vehicle(&tx, r.vehicle_id)?;
-            existing(&tx, kind, r.id, r.vehicle_id)?;
+            let v = vehicle(tx, r.vehicle_id)?;
+            existing(tx, kind, r.id, r.vehicle_id)?;
             r.note = text(&r.note, "note", 1000)?;
             nonneg(Some(r.km), "km")?;
             if !r.replaced {
@@ -719,7 +747,7 @@ pub fn save(c: &mut Connection, kind: Kind, rec: &Value) -> Result<Value> {
             }
             nonneg(r.old_final_km, "old_final_km")?;
             let id = upsert(
-                &tx,
+                tx,
                 "odometer",
                 &[
                     "vehicle_id",
@@ -739,17 +767,13 @@ pub fn save(c: &mut Connection, kind: Kind, rec: &Value) -> Result<Value> {
                     &r.note,
                 ],
             )?;
-            odo::check_all(
-                &tx,
-                v.id.unwrap_or_default(),
-                Some((odo::Src::Odometer, id)),
-            )?;
+            odo::check_all(tx, v.id.unwrap_or_default(), Some((odo::Src::Odometer, id)))?;
             id
         }
         Kind::Fuel => {
             let mut r: Fuel = serde_json::from_value(rec.clone()).map_err(parse)?;
-            let v = vehicle(&tx, r.vehicle_id)?;
-            existing(&tx, kind, r.id, r.vehicle_id)?;
+            let v = vehicle(tx, r.vehicle_id)?;
+            existing(tx, kind, r.id, r.vehicle_id)?;
             let unit = r.unit.clone().unwrap_or_else(|| {
                 if v.fuel == "electric" {
                     "kwh".into()
@@ -771,7 +795,7 @@ pub fn save(c: &mut Connection, kind: Kind, rec: &Value) -> Result<Value> {
             r.note = text(&r.note, "note", 1000)?;
             let cu = r.currency.unwrap_or(v.currency);
             let id = upsert(
-                &tx,
+                tx,
                 "fuel",
                 &[
                     "vehicle_id",
@@ -801,13 +825,13 @@ pub fn save(c: &mut Connection, kind: Kind, rec: &Value) -> Result<Value> {
                     &r.note,
                 ],
             )?;
-            odo::validate(&tx, r.vehicle_id, r.date, r.km, odo::Src::Fuel, id)?;
+            odo::validate(tx, r.vehicle_id, r.date, r.km, odo::Src::Fuel, id)?;
             id
         }
         Kind::Service => {
             let mut r: Service = serde_json::from_value(rec.clone()).map_err(parse)?;
-            let v = vehicle(&tx, r.vehicle_id)?;
-            existing(&tx, kind, r.id, r.vehicle_id)?;
+            let v = vehicle(tx, r.vehicle_id)?;
+            existing(tx, kind, r.id, r.vehicle_id)?;
             r.kind = one_of(&r.kind, SERVICE_KINDS, "kind")?;
             r.title = required(&r.title, "title", 200)?;
             r.workshop = text(&r.workshop, "workshop", 120)?;
@@ -815,11 +839,11 @@ pub fn save(c: &mut Connection, kind: Kind, rec: &Value) -> Result<Value> {
             nonneg(r.km, "km")?;
             nonneg(r.amount, "amount")?;
             for i in &r.items {
-                owned_by(&tx, "items", *i, r.vehicle_id)?;
+                owned_by(tx, "items", *i, r.vehicle_id)?;
             }
             let cu = r.currency.unwrap_or(v.currency);
             let id = upsert(
-                &tx,
+                tx,
                 "services",
                 &[
                     "vehicle_id",
@@ -853,14 +877,14 @@ pub fn save(c: &mut Connection, kind: Kind, rec: &Value) -> Result<Value> {
                 )?;
             }
             if let Some(km) = r.km {
-                odo::validate(&tx, r.vehicle_id, r.date, km, odo::Src::Service, id)?;
+                odo::validate(tx, r.vehicle_id, r.date, km, odo::Src::Service, id)?;
             }
             id
         }
         Kind::Cost => {
             let mut r: Cost = serde_json::from_value(rec.clone()).map_err(parse)?;
-            let v = vehicle(&tx, r.vehicle_id)?;
-            existing(&tx, kind, r.id, r.vehicle_id)?;
+            let v = vehicle(tx, r.vehicle_id)?;
+            existing(tx, kind, r.id, r.vehicle_id)?;
             r.category = one_of(&r.category, COST_CATEGORIES, "category")?;
             r.note = text(&r.note, "note", 1000)?;
             if let (Some(a), Some(b)) = (r.period_from, r.period_to) {
@@ -874,7 +898,7 @@ pub fn save(c: &mut Connection, kind: Kind, rec: &Value) -> Result<Value> {
             }
             let cu = r.currency.unwrap_or(v.currency);
             upsert(
-                &tx,
+                tx,
                 "costs",
                 &[
                     "vehicle_id",
@@ -901,8 +925,8 @@ pub fn save(c: &mut Connection, kind: Kind, rec: &Value) -> Result<Value> {
         }
         Kind::Part => {
             let mut r: Part = serde_json::from_value(rec.clone()).map_err(parse)?;
-            let v = vehicle(&tx, r.vehicle_id)?;
-            existing(&tx, kind, r.id, r.vehicle_id)?;
+            let v = vehicle(tx, r.vehicle_id)?;
+            existing(tx, kind, r.id, r.vehicle_id)?;
             r.name = required(&r.name, "name", 200)?;
             r.part_number = text(&r.part_number, "part_number", 80)?;
             r.brand = text(&r.brand, "brand", 80)?;
@@ -917,11 +941,11 @@ pub fn save(c: &mut Connection, kind: Kind, rec: &Value) -> Result<Value> {
             nonneg(r.km, "km")?;
             nonneg(r.amount, "amount")?;
             if let Some(s) = r.service_id {
-                owned_by(&tx, "services", s, r.vehicle_id)?;
+                owned_by(tx, "services", s, r.vehicle_id)?;
             }
             let cu = r.currency.unwrap_or(v.currency);
             let id = upsert(
-                &tx,
+                tx,
                 "parts",
                 &[
                     "vehicle_id",
@@ -954,14 +978,14 @@ pub fn save(c: &mut Connection, kind: Kind, rec: &Value) -> Result<Value> {
                 ],
             )?;
             if let Some(km) = r.km {
-                odo::validate(&tx, r.vehicle_id, r.date, km, odo::Src::Part, id)?;
+                odo::validate(tx, r.vehicle_id, r.date, km, odo::Src::Part, id)?;
             }
             id
         }
         Kind::Item => {
             let mut r: Item = serde_json::from_value(rec.clone()).map_err(parse)?;
-            vehicle(&tx, r.vehicle_id)?;
-            existing(&tx, kind, r.id, r.vehicle_id)?;
+            vehicle(tx, r.vehicle_id)?;
+            existing(tx, kind, r.id, r.vehicle_id)?;
             r.name = required(&r.name, "name", 120)?;
             r.note = text(&r.note, "note", 1000)?;
             if r.interval_km.is_none() && r.interval_months.is_none() {
@@ -981,8 +1005,23 @@ pub fn save(c: &mut Connection, kind: Kind, rec: &Value) -> Result<Value> {
                 ));
             }
             nonneg(r.base_km, "base_km")?;
+            nonneg(r.lead_days, "lead_days")?;
+            nonneg(r.lead_km, "lead_km")?;
+            if r.lead_days.is_some_and(|d| d > 3650) {
+                return Err(Error::with(
+                    "lead_range",
+                    "the lead time cannot exceed 3650 days",
+                    json!({ "field": "lead_days" }),
+                ));
+            }
+            let template = r
+                .template
+                .as_deref()
+                .map(|t| text(t, "template", 40))
+                .transpose()?
+                .filter(|t| !t.is_empty());
             upsert(
-                &tx,
+                tx,
                 "items",
                 &[
                     "vehicle_id",
@@ -992,6 +1031,9 @@ pub fn save(c: &mut Connection, kind: Kind, rec: &Value) -> Result<Value> {
                     "base_date",
                     "base_km",
                     "note",
+                    "lead_days",
+                    "lead_km",
+                    "template",
                 ],
                 r.id,
                 &[
@@ -1002,13 +1044,14 @@ pub fn save(c: &mut Connection, kind: Kind, rec: &Value) -> Result<Value> {
                     &ds(r.base_date),
                     &r.base_km,
                     &r.note,
+                    &r.lead_days,
+                    &r.lead_km,
+                    &template,
                 ],
             )?
         }
         Kind::Document => return Err(Error::invalid("documents are added with add_document")),
-    };
-    tx.commit()?;
-    get(c, kind, id)
+    })
 }
 
 pub fn get(c: &Connection, kind: Kind, id: i64) -> Result<Value> {

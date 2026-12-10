@@ -100,7 +100,10 @@ fn backup_verify_and_restore_from_the_command_line() {
     let (ok, out, err) = run(&d, &["backup", zip.to_str().unwrap()]);
     assert!(ok && out.contains("2 files"), "{out}{err}");
     let (ok, out, _) = run(&d, &["verify", zip.to_str().unwrap()]);
-    assert!(ok && out.starts_with("ok: 1 attachments"), "{out}");
+    assert!(
+        ok && out.contains("\nok: 1 attachments") && out.starts_with("ok       archive"),
+        "{out}"
+    );
     let (ok, _, err) = run(&d, &["restore", zip.to_str().unwrap(), "--replace"]);
     assert!(!ok && err.contains("--yes"), "{err}");
     let into = dir.path().join("copy");
@@ -126,4 +129,160 @@ fn backup_verify_and_restore_from_the_command_line() {
         &["restore", zip.to_str().unwrap(), "--replace", "--yes"],
     );
     assert!(ok && out.contains("previous data kept in"), "{out}{err}");
+}
+
+#[test]
+fn pdf_report_backup_verification_and_maintenance_from_the_command_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path().join("data");
+    let v = ipc(&d, "save_vehicle", json!({ "vehicle": { "kind": "car", "name": "CLI car", "fuel": "petrol", "currency": "CHF", "purchase_date": "2024-01-01", "purchase_km": 1_000 } }))["vehicle"]["id"].as_i64().unwrap();
+    let vs = v.to_string();
+    let (ok, out, err) = run(&d, &["templates", &vs]);
+    assert!(
+        ok && out.contains("timing_belt") && !out.contains("chain"),
+        "{out}{err}"
+    );
+    let item = ipc(&d, "apply_templates", json!({ "vehicle_id": v, "items": [{ "template": "oil", "name": "Oil and filter", "interval_km": 15_000, "interval_months": 12 }] }))["created"][0].as_i64().unwrap();
+    let is = item.to_string();
+    let (ok, out, err) = run(
+        &d,
+        &[
+            "--today",
+            "2024-06-01",
+            "postpone",
+            &is,
+            "--until",
+            "2025-03-01",
+            "--reason",
+            "Booked in March",
+        ],
+    );
+    assert!(
+        ok && out.contains("postponed until 2025-03-01"),
+        "{out}{err}"
+    );
+    let (ok, _, err) = run(
+        &d,
+        &[
+            "--today",
+            "2024-06-01",
+            "postpone",
+            &is,
+            "--until",
+            "2025-03-01",
+            "--reason",
+            " ",
+        ],
+    );
+    assert!(!ok && err.contains("reason"), "{err}");
+    let (ok, out, err) = run(
+        &d,
+        &[
+            "done",
+            &is,
+            "--date",
+            "2024-07-01",
+            "--km",
+            "9000",
+            "--amount",
+            "21000",
+        ],
+    );
+    assert!(
+        ok && out.contains("Oil and filter on 2024-07-01"),
+        "{out}{err}"
+    );
+    let (ok, out, _) = run(&d, &["--today", "2024-07-02", "history", &is]);
+    assert!(
+        ok && out.contains("2024-07-01  done") && out.contains("Booked in March"),
+        "{out}"
+    );
+
+    let pdf = dir.path().join("report.pdf");
+    let (ok, out, err) = run(
+        &d,
+        &[
+            "--today",
+            "2024-12-31",
+            "export",
+            &vs,
+            "pdf",
+            "--lang",
+            "de",
+            "--from",
+            "2024-01-01",
+            "--to",
+            "2024-12-31",
+            "--out",
+            pdf.to_str().unwrap(),
+        ],
+    );
+    assert!(ok, "{err}");
+    assert!(out.contains("report.pdf"));
+    let bytes = std::fs::read(&pdf).unwrap();
+    assert!(bytes.starts_with(b"%PDF-") && lopdf_like_trailer(&bytes));
+    let (ok, _, err) = run(&d, &["export", &vs, "pdf", "--out", pdf.to_str().unwrap()]);
+    assert!(!ok && err.contains("already exists"), "{err}");
+
+    let zip = dir.path().join("b.zip");
+    let (ok, out, err) = run(&d, &["backup", zip.to_str().unwrap(), "--verify"]);
+    assert!(ok, "{err}");
+    for k in [
+        "archive",
+        "manifest",
+        "entries",
+        "files",
+        "database",
+        "counts",
+        "documents",
+    ] {
+        assert!(
+            out.lines().any(|l| l.starts_with("ok") && l.contains(k)),
+            "{k}: {out}"
+        );
+    }
+    let (ok, out, _) = run(&d, &["verify", zip.to_str().unwrap()]);
+    assert!(ok && out.contains("integrity_check: ok"), "{out}");
+    let bad = dir.path().join("bad.zip");
+    std::fs::write(&bad, b"PK not really").unwrap();
+    let (ok, out, err) = run(&d, &["verify", bad.to_str().unwrap()]);
+    assert!(
+        !ok && out.starts_with("failed   archive") && err.contains("problem:"),
+        "{out}{err}"
+    );
+
+    let f = dir.path().join("vignette.pdf");
+    std::fs::write(&f, b"vignette").unwrap();
+    let doc = ipc(
+        &d,
+        "add_document",
+        json!({ "vehicle_id": v, "path": f, "name": "Vignette", "category": "vignette", "expires": "2025-01-31", "today": "2024-12-01" }),
+    );
+    let (ok, out, _) = run(
+        &d,
+        &["--today", "2025-01-10", "documents", "--expiring", "30"],
+    );
+    assert!(
+        ok && out.contains("Vignette") && out.contains("2025-01-31"),
+        "{out}"
+    );
+    let (ok, out, _) = run(&d, &["verify-documents"]);
+    assert!(ok && out.contains("1 documents checked: 1 ok"), "{out}");
+    let stored = doc["stored"]
+        .as_str()
+        .unwrap()
+        .split('/')
+        .fold(d.clone(), |p, s| p.join(s));
+    std::fs::write(&stored, b"changed").unwrap();
+    let (ok, out, err) = run(&d, &["verify-documents"]);
+    assert!(
+        !ok && out.contains("1 changed") && err.contains("changed: Vignette"),
+        "{out}{err}"
+    );
+    assert!(stored.exists());
+}
+
+fn lopdf_like_trailer(b: &[u8]) -> bool {
+    let tail = String::from_utf8_lossy(&b[b.len().saturating_sub(64)..]).into_owned();
+    tail.contains("startxref") && tail.trim_end().ends_with("%%EOF")
 }

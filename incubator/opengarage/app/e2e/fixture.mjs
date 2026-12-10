@@ -11,6 +11,43 @@ export function ipcClient(bin, data) {
   };
 }
 
+export function pdfText(buf) {
+  const win = new TextDecoder('windows-1252');
+  const raw = buf.toString('latin1');
+  const out = [];
+  const esc = { n: '\n', r: '\r', t: '\t', b: '\b', f: '\f' };
+  for (let i = 0; i < raw.length; i++) {
+    let str = null;
+    let end = i;
+    if (raw[i] === '(') {
+      let depth = 1, k = i + 1, body = '';
+      while (k < raw.length && depth > 0) {
+        const ch = raw[k];
+        if (ch === '\\') {
+          const oct = /^[0-7]{1,3}/.exec(raw.slice(k + 1, k + 4));
+          if (oct) { body += String.fromCharCode(parseInt(oct[0], 8)); k += 1 + oct[0].length; continue; }
+          body += esc[raw[k + 1]] ?? raw[k + 1];
+          k += 2;
+          continue;
+        }
+        if (ch === '(') depth++;
+        if (ch === ')' && --depth === 0) break;
+        body += ch;
+        k++;
+      }
+      str = body;
+      end = k;
+    } else if (raw[i] === '<' && raw[i + 1] !== '<') {
+      const m = /^<([0-9A-Fa-f\s]*)>/.exec(raw.slice(i, i + 4096));
+      if (m) { str = Buffer.from(m[1].replace(/\s/g, ''), 'hex').toString('latin1'); end = i + m[0].length - 1; }
+    }
+    if (str == null) continue;
+    if (/^\s*Tj/.test(raw.slice(end + 1, end + 8))) out.push(win.decode(Buffer.from(str, 'latin1')));
+    i = end;
+  }
+  return out.join('\n');
+}
+
 function rng(seed) {
   let s = seed >>> 0;
   return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 2 ** 32; };
@@ -71,20 +108,25 @@ export function seed(bin, data, dir, until = '2026-12-05') {
   cost('2025-02-03', 'tax', 41_200, 'Canton Zurich');
   cost('2025-05-21', 'parking', 2_400);
   cost('2025-09-06', 'cleaning', 3_500, 'Interior cleaning');
-  cost('2026-01-09', 'insurance', 108_560, 'Full coverage 2026', { period_from: '2026-01-01', period_to: '2026-12-31' });
-  cost('2026-01-14', 'vignette', 4_000, 'Motorway vignette 2026');
+  const ins26 = cost('2026-01-09', 'insurance', 108_560, 'Full coverage 2026', { period_from: '2026-01-01', period_to: '2026-12-31' });
+  const vig26 = cost('2026-01-14', 'vignette', 4_000, 'Motorway vignette 2026');
   cost('2026-02-02', 'tax', 41_200, 'Canton Zurich');
   cost('2026-06-12', 'toll', 4_850, 'Grand St Bernard tunnel', { currency: 'EUR' });
   cost('2026-08-22', 'parking', 3_600);
   const part = (rec) => ipc('save', { kind: 'part', record: { vehicle_id: golf, ...rec, ...(rec.km ? { km: kmAt(rec.date) } : {}) } });
   part({ date: '2025-03-12', name: 'Oil filter', part_number: '04E 115 561 H', brand: 'VW', amount: 2_890, km: 64_480, service_id: s1 });
-  part({ date: '2025-08-14', name: 'Brake pads front', part_number: '5Q0 698 151 D', brand: 'ATE', quantity: 1, amount: 13_900, km: 71_260, service_id: s3, warranty_until: '2027-08-14' });
+  const pads = part({ date: '2025-08-14', name: 'Brake pads front', part_number: '5Q0 698 151 D', brand: 'ATE', quantity: 1, amount: 13_900, km: 71_260, service_id: s3, warranty_until: '2027-08-14' });
   part({ date: '2025-08-14', name: 'Brake discs front', part_number: '5Q0 615 301 G', brand: 'Brembo', quantity: 2, amount: 21_800, km: 71_260, service_id: s3, warranty_until: '2027-08-14' });
   part({ date: '2025-11-02', name: 'Wiper blades', part_number: '3 397 007 187', brand: 'Bosch', quantity: 2, amount: 3_990 });
   const pdf = (name, text) => { const p = join(files, name); writeFileSync(p, `%PDF-1.4\n% synthetic test document\n${text}\n%%EOF\n`); return p; };
   ipc('add_document', { vehicle_id: golf, path: pdf('service-2025-03.pdf', 'Annual service invoice CHF 485.50'), name: 'Service invoice March 2025', category: 'invoice', service_id: s1, today: '2025-03-13' });
   ipc('add_document', { vehicle_id: golf, path: pdf('brakes-2025-08.pdf', 'Brake repair invoice CHF 612.40'), name: 'Brake repair invoice', category: 'invoice', service_id: s3, today: '2025-08-15' });
   ipc('add_document', { vehicle_id: golf, path: pdf('fahrzeugausweis.pdf', 'Registration document'), name: 'Registration document', category: 'registration', today: '2025-01-02' });
+  ipc('add_document', { vehicle_id: golf, path: pdf('policy-2026.pdf', 'Insurance policy 2026'), name: 'Insurance policy 2026', category: 'insurance', cost_id: ins26.id, expires: '2026-12-31', today: '2026-01-09' });
+  ipc('add_document', { vehicle_id: golf, path: pdf('vignette-2026.pdf', 'Vignette receipt 2026'), name: 'Motorway vignette 2026', category: 'vignette', cost_id: vig26.id, expires: '2027-01-31', today: '2026-01-14' });
+  ipc('add_document', { vehicle_id: golf, path: pdf('warranty-brakes.pdf', 'Warranty card brake parts'), name: 'Brake parts warranty', category: 'warranty', part_id: pads.id, expires: '2027-08-14', today: '2025-08-15' });
+  ipc('complete_item', { item_id: mfk, date: '2026-11-28', km: kmAt('2026-11-28'), kind: 'inspection', title: 'MFK inspection passed', workshop: 'Strassenverkehrsamt Zürich', amount: 6_000 });
+  ipc('postpone_item', { item_id: tyres, date: '2026-11-02', until_date: '2026-12-20', reason: 'Winter tyres fitted at the first snow' });
 
   const bike = ipc('save_vehicle', { vehicle: { kind: 'motorcycle', name: 'Honda Africa Twin', make: 'Honda', model: 'CRF1100L', year: 2021, id_kind: 'frame', vin: 'JH2SD1100MK0012', plate: 'ZH 23 187', fuel: 'petrol', currency: 'EUR', purchase_date: '2023-04-02', purchase_price: 1_450_000, purchase_km: 4_200 } }).vehicle.id;
   let bk = 15_300;
@@ -96,6 +138,7 @@ export function seed(bin, data, dir, until = '2026-12-05') {
   const bikeOil = ipc('save', { kind: 'item', record: { vehicle_id: bike, name: 'Oil and filter', interval_km: 6_000, interval_months: 12 } }).id;
   ipc('save', { kind: 'service', record: { vehicle_id: bike, date: '2026-03-28', km: 15_100, title: 'Spring service', workshop: 'Moto Center', amount: 34_000, items: [bikeOil] } });
   void chain;
+  ipc('apply_templates', { vehicle_id: bike, items: [{ template: 'chain_lube', name: 'Chain cleaning and lubrication', interval_km: 1_000 }, { template: 'valves', name: 'Valve clearance', interval_km: 24_000, base_km: 4_200 }] });
   ipc('save', { kind: 'cost', record: { vehicle_id: bike, date: '2026-03-01', category: 'insurance', amount: 39_000, period_from: '2026-03-01', period_to: '2026-10-31' } });
 
   const zoe = ipc('save_vehicle', { vehicle: { kind: 'car', name: 'Renault Zoe', make: 'Renault', model: 'Zoe R135', year: 2022, vin: 'VF1AG000966123456', plate: 'ZH 771 204', fuel: 'electric', currency: 'CHF', purchase_date: '2024-02-10', purchase_km: 12_000 } }).vehicle.id;

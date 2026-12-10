@@ -24,14 +24,17 @@ describe('i18n', () => {
     const need = [
       ...FUELS.map((x) => `fuel.${x}`), ...COST_CATEGORIES.map((x) => `cat.${x}`), ...SERVICE_KINDS.map((x) => `svc.${x}`), ...DOC_CATEGORIES.map((x) => `doccat.${x}`),
       ...CHART_GROUPS.map((x) => `grp.${x}`), ...['fuel', 'maintenance', 'repair', 'inspection', 'parts'].map((x) => `cat.${x}`),
-      ...['due', 'soon', 'ok', 'unknown'].map((x) => `status.${x}`),
+      ...['overdue', 'due', 'soon', 'ok', 'unknown'].map((x) => `status.${x}`),
+      ...['archive', 'manifest', 'entries', 'files', 'database', 'counts', 'documents'].map((x) => `step.${x}`), ...['ok', 'failed', 'skipped'].map((x) => `st.${x}`),
+      ...['expired', 'expiring', 'valid', 'ok', 'missing', 'changed'].map((x) => `doc.${x}`),
       ...['no_baseline', 'no_date_baseline', 'no_km_baseline', 'no_readings', 'no_rate', 'no_distance'].map((x) => `reason.${x}`),
       ...['reference', 'partial', 'missed', 'no_full_before', 'no_distance'].map((x) => `fill.${x}`),
       ...['purchase', 'odometer', 'fuel', 'service', 'part'].map((x) => `src.${x}`),
       ...Object.values(FORMS).flat().map((f) => `f.${f.key}`),
       ...['archive_invalid', 'archive_unreadable', 'backup_invalid', 'confirm_required', 'db', 'document_changed', 'document_missing', 'exists', 'frame_invalid', 'interval_required',
         'invalid', 'invalid_choice', 'io', 'negative', 'no_folder', 'not_found', 'odometer_backwards', 'odometer_old_final', 'period_order', 'positive', 'required', 'schema_newer',
-        'source_missing', 'source_not_file', 'source_too_large', 'target_not_empty', 'too_long', 'vin_chars', 'vin_length', 'year_range', 'desktop_only', 'outside_exports'].map((x) => `e.${x}`),
+        'source_missing', 'source_not_file', 'source_too_large', 'target_not_empty', 'too_long', 'vin_chars', 'vin_length', 'year_range', 'desktop_only', 'outside_exports',
+        'lead_range', 'link_other_vehicle', 'postpone_target', 'postpone_date', 'postpone_km', 'upgrade_backup'].map((x) => `e.${x}`),
     ];
     for (const k of need) expect(keys, k).toContain(k);
   });

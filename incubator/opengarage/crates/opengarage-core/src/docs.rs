@@ -2,7 +2,7 @@ use crate::db::ATTACH_DIR;
 use crate::records::{self, Document, DOC_CATEGORIES};
 use crate::{hex, Date, Error, Result};
 use rusqlite::Connection;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
@@ -42,8 +42,57 @@ pub struct NewDoc<'a> {
     pub name: Option<String>,
     pub category: Option<String>,
     pub service_id: Option<i64>,
+    pub cost_id: Option<i64>,
+    pub part_id: Option<i64>,
+    pub expires: Option<Date>,
     pub note: String,
     pub today: Date,
+}
+
+fn check_link(c: &Connection, table: &str, id: Option<i64>, vid: i64) -> Result<()> {
+    if let Some(id) = id {
+        let owner: Option<i64> = rusqlite::OptionalExtension::optional(c.query_row(
+            &format!("SELECT vehicle_id FROM {table} WHERE id = ?1"),
+            [id],
+            |r| r.get(0),
+        ))?;
+        match owner {
+            None => return Err(Error::not_found(table, id)),
+            Some(o) if o != vid => {
+                return Err(Error::with(
+                    "link_other_vehicle",
+                    format!("{table} {id} belongs to another vehicle"),
+                    json!({ "what": table }),
+                ))
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn check_links(
+    c: &Connection,
+    vid: i64,
+    service: Option<i64>,
+    cost: Option<i64>,
+    part: Option<i64>,
+) -> Result<()> {
+    check_link(c, "services", service, vid)?;
+    check_link(c, "costs", cost, vid)?;
+    check_link(c, "parts", part, vid)
+}
+
+fn clean_note(note: &str) -> Result<String> {
+    let n = note.trim();
+    if n.chars().count() > 2000 {
+        return Err(Error::with(
+            "too_long",
+            "note is longer than 2000 characters",
+            json!({ "field": "note", "max": 2000 }),
+        ));
+    }
+    Ok(n.to_string())
 }
 
 pub fn add(c: &mut Connection, data: &Path, d: NewDoc) -> Result<Document> {
@@ -75,6 +124,8 @@ pub fn add(c: &mut Connection, data: &Path, d: NewDoc) -> Result<Document> {
             "unknown document category {category:?}"
         )));
     }
+    let note = clean_note(&d.note)?;
+    check_links(c, d.vehicle_id, d.service_id, d.cost_id, d.part_id)?;
     let original = d
         .source
         .file_name()
@@ -109,19 +160,10 @@ pub fn add(c: &mut Connection, data: &Path, d: NewDoc) -> Result<Document> {
     };
     let res = (|| -> Result<i64> {
         let tx = c.transaction()?;
-        if let Some(s) = d.service_id {
-            let vid: i64 = tx
-                .query_row("SELECT vehicle_id FROM services WHERE id = ?1", [s], |r| {
-                    r.get(0)
-                })
-                .map_err(|_| Error::not_found("service", s))?;
-            if vid != d.vehicle_id {
-                return Err(Error::invalid("the service belongs to another vehicle"));
-            }
-        }
+        check_links(&tx, d.vehicle_id, d.service_id, d.cost_id, d.part_id)?;
         tx.execute(
-            "INSERT INTO documents (vehicle_id, name, original_name, stored, size, sha256, added, category, service_id, note) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
-            rusqlite::params![d.vehicle_id, name, original, stored, size as i64, sha, d.today.to_string(), category, d.service_id, d.note.trim()],
+            "INSERT INTO documents (vehicle_id, name, original_name, stored, size, sha256, added, category, service_id, note, expires, cost_id, part_id) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+            rusqlite::params![d.vehicle_id, name, original, stored, size as i64, sha, d.today.to_string(), category, d.service_id, note, d.expires.map(|x| x.to_string()), d.cost_id, d.part_id],
         )?;
         let id = tx.last_insert_rowid();
         tx.commit()?;
@@ -158,9 +200,30 @@ fn copy_hashing(src: &Path, dst: &Path) -> Result<(String, u64)> {
     Ok((hex(&h.finalize()), n))
 }
 
-pub fn update(c: &Connection, id: i64, name: &str, category: &str, note: &str) -> Result<Document> {
-    records::document(c, id)?;
-    let name = name.trim();
+#[derive(Debug, Clone, Deserialize)]
+pub struct DocUpdate {
+    pub id: i64,
+    pub name: String,
+    #[serde(default = "other")]
+    pub category: String,
+    #[serde(default)]
+    pub note: String,
+    #[serde(default)]
+    pub expires: Option<Date>,
+    #[serde(default)]
+    pub service_id: Option<i64>,
+    #[serde(default)]
+    pub cost_id: Option<i64>,
+    #[serde(default)]
+    pub part_id: Option<i64>,
+}
+
+fn other() -> String {
+    "other".into()
+}
+
+pub fn update(c: &mut Connection, u: &DocUpdate) -> Result<Document> {
+    let name = u.name.trim();
     if name.is_empty() {
         return Err(Error::with(
             "required",
@@ -168,16 +231,164 @@ pub fn update(c: &Connection, id: i64, name: &str, category: &str, note: &str) -
             json!({ "field": "name" }),
         ));
     }
-    if !DOC_CATEGORIES.contains(&category) {
+    if name.chars().count() > 200 {
+        return Err(Error::with(
+            "too_long",
+            "name is longer than 200 characters",
+            json!({ "field": "name", "max": 200 }),
+        ));
+    }
+    if !DOC_CATEGORIES.contains(&u.category.as_str()) {
         return Err(Error::invalid(format!(
-            "unknown document category {category:?}"
+            "unknown document category {:?}",
+            u.category
         )));
     }
-    c.execute(
-        "UPDATE documents SET name = ?1, category = ?2, note = ?3 WHERE id = ?4",
-        rusqlite::params![name, category, note.trim(), id],
+    let note = clean_note(&u.note)?;
+    let tx = c.transaction()?;
+    let d = records::document(&tx, u.id)?;
+    check_links(&tx, d.vehicle_id, u.service_id, u.cost_id, u.part_id)?;
+    tx.execute(
+        "UPDATE documents SET name = ?1, category = ?2, note = ?3, expires = ?4, service_id = ?5, cost_id = ?6, part_id = ?7 WHERE id = ?8",
+        rusqlite::params![name, u.category, note, u.expires.map(|x| x.to_string()), u.service_id, u.cost_id, u.part_id, u.id],
     )?;
-    records::document(c, id)
+    tx.commit()?;
+    records::document(c, u.id)
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Filter {
+    #[serde(default)]
+    pub vehicle_id: Option<i64>,
+    #[serde(default)]
+    pub q: Option<String>,
+    #[serde(default)]
+    pub category: Option<String>,
+    #[serde(default)]
+    pub expiring_within: Option<i64>,
+    #[serde(default)]
+    pub linked: Option<String>,
+}
+
+pub fn matches(d: &Document, f: &Filter, today: Date) -> bool {
+    if f.vehicle_id.is_some_and(|v| v != d.vehicle_id) {
+        return false;
+    }
+    if let Some(c) = f.category.as_deref().filter(|c| !c.is_empty()) {
+        if d.category != c {
+            return false;
+        }
+    }
+    if let Some(n) = f.expiring_within {
+        if !d.expires.is_some_and(|e| today.days_until(e) <= n) {
+            return false;
+        }
+    }
+    match f.linked.as_deref() {
+        Some("service") if d.service_id.is_none() => return false,
+        Some("cost") if d.cost_id.is_none() => return false,
+        Some("part") if d.part_id.is_none() => return false,
+        Some("none") if d.service_id.is_some() || d.cost_id.is_some() || d.part_id.is_some() => {
+            return false
+        }
+        _ => {}
+    }
+    if let Some(q) = f.q.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
+        let q = q.to_lowercase();
+        let hay = [&d.name, &d.original_name, &d.note, &d.category];
+        if !hay.iter().any(|h| h.to_lowercase().contains(&q)) && !d.sha256.starts_with(&q) {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn find(c: &Connection, f: &Filter, today: Date) -> Result<Vec<Document>> {
+    let mut s = c.prepare(&format!(
+        "SELECT {} FROM documents ORDER BY vehicle_id, added, id",
+        records::DOC_COLS
+    ))?;
+    let all = s
+        .query_map([], records::doc_row)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(all.into_iter().filter(|d| matches(d, f, today)).collect())
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Verified {
+    pub id: i64,
+    pub vehicle_id: i64,
+    pub name: String,
+    pub stored: String,
+    pub expected_sha256: String,
+    pub actual_sha256: Option<String>,
+    pub expected_size: i64,
+    pub actual_size: Option<u64>,
+    pub ok: bool,
+    pub problem: Option<&'static str>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct VerifyReport {
+    pub checked: usize,
+    pub ok: usize,
+    pub missing: usize,
+    pub changed: usize,
+    pub files: usize,
+    pub bytes: u64,
+    pub documents: Vec<Verified>,
+}
+
+pub fn verify_all(c: &Connection, data: &Path, vehicle: Option<i64>) -> Result<VerifyReport> {
+    let docs = find(
+        c,
+        &Filter {
+            vehicle_id: vehicle,
+            ..Default::default()
+        },
+        Date::from_days(0),
+    )?;
+    let mut cache: std::collections::HashMap<String, Option<(String, u64)>> =
+        std::collections::HashMap::new();
+    let mut out = Vec::new();
+    for d in docs {
+        let got = cache
+            .entry(d.stored.clone())
+            .or_insert_with(|| {
+                stored_path(data, &d.stored)
+                    .and_then(|p| crate::sha256_file(&p))
+                    .ok()
+            })
+            .clone();
+        let problem = match &got {
+            None => Some("missing"),
+            Some((sha, size)) if *sha != d.sha256 || *size as i64 != d.size => Some("changed"),
+            _ => None,
+        };
+        out.push(Verified {
+            id: d.id,
+            vehicle_id: d.vehicle_id,
+            name: d.name,
+            stored: d.stored,
+            expected_sha256: d.sha256,
+            actual_sha256: got.as_ref().map(|g| g.0.clone()),
+            expected_size: d.size,
+            actual_size: got.as_ref().map(|g| g.1),
+            ok: problem.is_none(),
+            problem,
+        });
+    }
+    let files = cache.len();
+    let bytes = cache.values().flatten().map(|v| v.1).sum();
+    Ok(VerifyReport {
+        checked: out.len(),
+        ok: out.iter().filter(|v| v.ok).count(),
+        missing: out.iter().filter(|v| v.problem == Some("missing")).count(),
+        changed: out.iter().filter(|v| v.problem == Some("changed")).count(),
+        files,
+        bytes,
+        documents: out,
+    })
 }
 
 pub fn delete(c: &mut Connection, data: &Path, id: i64) -> Result<()> {

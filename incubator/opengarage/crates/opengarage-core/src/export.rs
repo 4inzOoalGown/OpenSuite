@@ -1,9 +1,10 @@
 use crate::consumption::{self, Consumption};
 use crate::costs::{self, Entry};
+use crate::maintenance::{self, ItemEvent};
 use crate::money::{format_minor, Currency};
 use crate::odo::{self, Reading};
 use crate::records::{self, Cost, Document, Fuel, Item, Part, Service, Vehicle};
-use crate::reminders::{self, Reminder};
+use crate::reminders::{self, Lead, Reminder};
 use crate::{Date, Error, Result};
 use rusqlite::Connection;
 
@@ -25,6 +26,8 @@ pub struct Data {
     pub parts: Vec<Part>,
     pub items: Vec<Item>,
     pub documents: Vec<Document>,
+    pub events: Vec<ItemEvent>,
+    pub lead: Lead,
 }
 
 impl Data {
@@ -38,6 +41,8 @@ impl Data {
             parts: records::parts(c, vid)?,
             items: records::items(c, vid)?,
             documents: records::documents(c, vid)?,
+            events: maintenance::events(c, vid)?,
+            lead: maintenance::lead(c)?,
         })
     }
     pub fn entries(&self) -> Vec<Entry> {
@@ -56,8 +61,33 @@ impl Data {
         let mut r: Vec<Reminder> = self
             .items
             .iter()
-            .map(|i| reminders::for_item(&self.vehicle, i, &self.services, &self.readings, today))
+            .map(|i| {
+                reminders::for_item(
+                    &self.vehicle,
+                    i,
+                    &self.services,
+                    &self.readings,
+                    today,
+                    self.lead,
+                    &self.events,
+                )
+            })
             .collect();
+        reminders::sort(&mut r);
+        r
+    }
+    pub fn expiries(&self, today: Date) -> Vec<Reminder> {
+        let mut r: Vec<Reminder> = self
+            .documents
+            .iter()
+            .filter_map(|d| reminders::for_document(&self.vehicle, d, today, self.lead))
+            .collect();
+        reminders::sort(&mut r);
+        r
+    }
+    pub fn all_reminders(&self, today: Date) -> Vec<Reminder> {
+        let mut r = self.reminders(today);
+        r.extend(self.expiries(today));
         reminders::sort(&mut r);
         r
     }
@@ -287,10 +317,12 @@ pub fn csv(d: &Data, kind: &str, today: Date) -> Result<String> {
                 "next_date",
                 "due_by",
                 "status",
+                "source",
+                "postponed_reason",
             ]);
-            for r in d.reminders(today) {
+            for r in d.all_reminders(today) {
                 w.row(
-                    &[0],
+                    &[0, 12],
                     vec![
                         r.item.clone(),
                         opt(r.interval_km),
@@ -303,6 +335,11 @@ pub fn csv(d: &Data, kind: &str, today: Date) -> Result<String> {
                         opt(r.next_date),
                         opt(r.due_by),
                         r.status.into(),
+                        r.source.into(),
+                        r.postponed
+                            .as_ref()
+                            .map(|p| p.reason.clone())
+                            .unwrap_or_default(),
                     ],
                 );
             }
@@ -428,6 +465,7 @@ const LABELS: &[(&str, &str, &str)] = &[
     ("yes", "yes", "ja"),
     ("no", "no", "nein"),
     ("records", "records", "Datensätze"),
+    ("status.overdue", "overdue", "überfällig"),
     ("status.due", "due", "fällig"),
     ("status.soon", "due soon", "bald fällig"),
     ("status.ok", "ok", "in Ordnung"),
@@ -625,7 +663,7 @@ pub fn html(d: &Data, lang: &str, today: Date) -> String {
     }
     h.push_str("</section>\n");
 
-    let rem = d.reminders(today);
+    let rem = d.all_reminders(today);
     push(
         &mut h,
         format!("<section id=\"reminders\"><h2>{}</h2>", t("reminders")),

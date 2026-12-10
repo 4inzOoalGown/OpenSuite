@@ -2084,7 +2084,7 @@
       "repository": "https://github.com/4inzOoalGown/OpenGarage.git",
       "repositoryStatus": "exists",
       "location": "OpenSuite/incubator/opengarage",
-      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI) + SQLite",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI) + SQLite; pdf-writer for PDF reports",
       "license": "Apache-2.0",
       "licenseStatus": "proposed",
       "dependencies": [
@@ -2096,17 +2096,23 @@
       "implemented": [
         "Vehicles with VIN check, odometer rules (never decreasing, replaced odometer), fuel and charging with full-to-full consumption, services, parts, maintenance intervals and reminders by date and km, costs per currency, documents stored by SHA-256",
         "Cost per km, formula-safe CSV exports, printable HTML report, zip backup with manifest and SHA-256, SQLite storage",
-        "CLI and desktop app, EN/DE, CHF/EUR, light/dark"
+        "CLI and desktop app, EN/DE, CHF/EUR, light/dark",
+        "Session 5: PDF report per vehicle and period (DE/EN, costs per category and year, cost per km, consumption, services, open reminders), multi-page with page numbers; files written atomically and never overwritten",
+        "Session 5: maintenance templates per vehicle type, due by km or months (whichever first), mark done from a reminder (one transaction, odometer must not go backwards), postponement with reason, item history",
+        "Session 5: reminder states overdue/due/soon with configurable lead time in days and km; expiring documents (insurance, MFK, vignette, warranty, tax) as reminders",
+        "Session 5: document expiry dates, links to a service, cost or part (same vehicle only), filter and search, re-verification of every stored SHA-256 without changing files",
+        "Session 5: backup verification (archive and per-file SHA-256, manifest, paths, SQLite integrity_check on a copy, record counts); last verified backup recorded, a failed check does not replace it",
+        "Session 5: SVG charts (cost per month by category, cost per km over time, consumption) with table fallback; schema v3 with a copy before upgrading"
       ],
       "missing": [
         "Notifications outside the app",
         "Import from other apps",
-        "PDF export of its own",
         "Encryption of the data folder",
+        "PDF checked in a real viewer or against PDF/A (only parsed with lopdf in tests)",
         "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)"
       ],
       "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408469 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138.",
-      "tests": "Linux: rust 34, vitest 18, browser e2e 18, native GUI 7; Windows runner: rust 34, vitest 18, native GUI 7 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408469 on bf8edd7 (success).",
+      "tests": "Session 5, Linux local: rust 56 (includes 4 Tauri mock-runtime tests, not GUI tests), vitest 27, browser e2e 25 (2 consecutive runs), native GUI 10 (2 consecutive runs); PDF text checked by parsing with lopdf. Earlier CI run 48403408469 on bf8edd7 (success); session 5 CI pending.",
       "knownBugs": [],
       "securityIssues": [],
       "nextMilestone": "Use with real vehicle records over several months; Windows run on real hardware",

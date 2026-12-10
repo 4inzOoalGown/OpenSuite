@@ -126,6 +126,31 @@ CREATE INDEX parts_vehicle ON parts(vehicle_id, date);
 CREATE INDEX documents_vehicle ON documents(vehicle_id);
 CREATE INDEX documents_sha ON documents(stored);
 "#,
+    r#"
+ALTER TABLE items ADD COLUMN lead_days INTEGER CHECK (lead_days IS NULL OR lead_days >= 0);
+ALTER TABLE items ADD COLUMN lead_km INTEGER CHECK (lead_km IS NULL OR lead_km >= 0);
+ALTER TABLE items ADD COLUMN template TEXT;
+ALTER TABLE documents ADD COLUMN expires TEXT;
+ALTER TABLE documents ADD COLUMN cost_id INTEGER REFERENCES costs(id) ON DELETE SET NULL;
+ALTER TABLE documents ADD COLUMN part_id INTEGER REFERENCES parts(id) ON DELETE SET NULL;
+CREATE TABLE item_events (
+  id INTEGER PRIMARY KEY,
+  item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('done', 'postponed')),
+  date TEXT NOT NULL,
+  until_date TEXT,
+  until_km INTEGER CHECK (until_km IS NULL OR until_km >= 0),
+  reason TEXT NOT NULL DEFAULT '',
+  service_id INTEGER REFERENCES services(id) ON DELETE SET NULL,
+  ended TEXT
+);
+CREATE INDEX item_events_item ON item_events(item_id, date);
+CREATE INDEX documents_expires ON documents(expires);
+CREATE TABLE settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+"#,
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -168,8 +193,48 @@ pub fn open(data: &Path) -> Result<Connection> {
         .map_err(|e| Error::io(format!("cannot create data folder {}: {e}", data.display())))?;
     let mut c = Connection::open(db_path(data))?;
     configure(&c)?;
+    let v = version(&c)?;
+    if (1..SCHEMA_VERSION).contains(&v) {
+        backup_before_upgrade(&c, data, v)?;
+    }
     migrate(&mut c)?;
     Ok(c)
+}
+
+pub fn backup_before_upgrade(c: &Connection, data: &Path, v: i64) -> Result<PathBuf> {
+    let mut p = data.join(format!("{DB_FILE}.v{v}.bak"));
+    let mut n = 2;
+    while p.exists() {
+        p = data.join(format!("{DB_FILE}.v{v}-{n}.bak"));
+        n += 1;
+    }
+    c.execute("VACUUM INTO ?1", [p.to_string_lossy()])
+        .map_err(|e| {
+            Error::with(
+                "upgrade_backup",
+                format!("cannot back up the database before the upgrade: {e}"),
+                json!({ "path": p }),
+            )
+        })?;
+    Ok(p)
+}
+
+pub fn setting(c: &Connection, key: &str) -> Result<Option<String>> {
+    use rusqlite::OptionalExtension;
+    Ok(
+        c.query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| {
+            r.get(0)
+        })
+        .optional()?,
+    )
+}
+
+pub fn set_setting(c: &Connection, key: &str, value: &str) -> Result<()> {
+    c.execute(
+        "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [key, value],
+    )?;
+    Ok(())
 }
 
 pub fn open_existing_readonly(path: &Path) -> Result<Connection> {
@@ -206,6 +271,77 @@ mod tests {
         drop(c);
         let c = open(dir.path()).unwrap();
         assert_eq!(version(&c).unwrap(), SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn upgrades_a_version_2_database_and_keeps_a_copy_first() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let c = Connection::open(db_path(dir.path())).unwrap();
+            c.execute_batch(MIGRATIONS[0]).unwrap();
+            c.execute_batch(MIGRATIONS[1]).unwrap();
+            c.pragma_update(None, "user_version", 2).unwrap();
+            c.execute_batch(
+                "INSERT INTO vehicles (kind, name, fuel, currency) VALUES ('car', 'V2 car', 'petrol', 'CHF');
+                 INSERT INTO items (vehicle_id, name, interval_km) VALUES (1, 'Oil', 15000);
+                 INSERT INTO documents (vehicle_id, name, original_name, stored, size, sha256, added) VALUES (1, 'Invoice', 'a.pdf', 'attachments/ab/ab.pdf', 3, 'ab', '2024-01-01');",
+            )
+            .unwrap();
+        }
+        let c = open(dir.path()).unwrap();
+        assert_eq!(version(&c).unwrap(), SCHEMA_VERSION);
+        let (lead, expires): (Option<i64>, Option<String>) = c
+            .query_row(
+                "SELECT i.lead_days, d.expires FROM items i, documents d",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((lead, expires), (None, None));
+        let n: i64 = c
+            .query_row("SELECT COUNT(*) FROM item_events", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 0);
+        let bak = dir.path().join(format!("{DB_FILE}.v2.bak"));
+        let b = Connection::open(&bak).unwrap();
+        assert_eq!(version(&b).unwrap(), 2);
+        let name: String = b
+            .query_row("SELECT name FROM vehicles", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(name, "V2 car");
+        drop(c);
+        let c = open(dir.path()).unwrap();
+        assert_eq!(version(&c).unwrap(), SCHEMA_VERSION);
+        assert!(!dir.path().join(format!("{DB_FILE}.v2-2.bak")).exists());
+        assert!(!dir.path().join(format!("{DB_FILE}.v3.bak")).exists());
+    }
+
+    #[test]
+    fn upgrade_copy_never_overwrites_an_earlier_one() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(format!("{DB_FILE}.v2.bak")), b"older").unwrap();
+        {
+            let c = Connection::open(db_path(dir.path())).unwrap();
+            c.execute_batch(MIGRATIONS[0]).unwrap();
+            c.execute_batch(MIGRATIONS[1]).unwrap();
+            c.pragma_update(None, "user_version", 2).unwrap();
+        }
+        open(dir.path()).unwrap();
+        assert_eq!(
+            std::fs::read(dir.path().join(format!("{DB_FILE}.v2.bak"))).unwrap(),
+            b"older"
+        );
+        assert!(dir.path().join(format!("{DB_FILE}.v2-2.bak")).exists());
+    }
+
+    #[test]
+    fn settings_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = open(dir.path()).unwrap();
+        assert_eq!(setting(&c, "soon_days").unwrap(), None);
+        set_setting(&c, "soon_days", "14").unwrap();
+        set_setting(&c, "soon_days", "21").unwrap();
+        assert_eq!(setting(&c, "soon_days").unwrap().as_deref(), Some("21"));
     }
 
     #[test]

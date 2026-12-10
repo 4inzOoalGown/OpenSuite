@@ -261,7 +261,7 @@ fn exports_contain_the_recorded_data() {
     let rem = parse_csv(&read("reminders"));
     assert_eq!(col(&rem, "item"), vec!["Oil"]);
     assert_eq!(col(&rem, "due_date"), vec!["2024-03-10"]);
-    assert_eq!(col(&rem, "status"), vec!["due"]);
+    assert_eq!(col(&rem, "status"), vec!["overdue"]);
     let html = read("report");
     assert!(html.contains("Golf &quot;Daily&quot;, blue"));
     assert!(html.contains("WVWZZZ1JZ3W386752"));

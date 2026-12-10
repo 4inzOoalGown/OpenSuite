@@ -1,6 +1,6 @@
 use crate::export::{self, Data};
 use crate::records::{self, Kind, Vehicle};
-use crate::{backup, costs, db, docs, odo, reminders, vin, Date, Error, Result};
+use crate::{backup, costs, db, docs, maintenance, odo, pdf, reminders, vin, Date, Error, Result};
 use rusqlite::Connection;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
@@ -24,24 +24,98 @@ fn today(args: &Value) -> Result<Date> {
 }
 
 pub fn summary(c: &Connection, v: &Vehicle, today: Date) -> Result<Value> {
-    let vid = v.id.unwrap_or_default();
-    let rs = odo::readings(c, vid)?;
-    let items = records::items(c, vid)?;
-    let services = records::services(c, vid)?;
-    let mut rem: Vec<_> = items
-        .iter()
-        .map(|i| reminders::for_item(v, i, &services, &rs, today))
-        .collect();
-    reminders::sort(&mut rem);
-    let cur = odo::current(&rs);
+    let d = Data::load(c, v.id.unwrap_or_default())?;
+    let rem = d.all_reminders(today);
+    let cur = odo::current(&d.readings);
     Ok(json!({
         "vehicle": v,
         "current_km": cur.map(|c| c.1),
         "current_date": cur.map(|c| c.0),
+        "overdue": rem.iter().filter(|r| r.status == "overdue").count(),
         "due": rem.iter().filter(|r| r.status == "due").count(),
         "soon": rem.iter().filter(|r| r.status == "soon").count(),
         "next": rem.first(),
     }))
+}
+
+pub(crate) fn publish_new(tmp: &Path, path: &Path) -> Result<()> {
+    let exists = || {
+        Error::with(
+            "exists",
+            format!("{} already exists; choose a new file name", path.display()),
+            json!({ "path": path }),
+        )
+    };
+    match std::fs::hard_link(tmp, path) {
+        Ok(()) => {
+            let _ = std::fs::remove_file(tmp);
+            Ok(())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(exists()),
+        Err(_) => {
+            if path.exists() {
+                return Err(exists());
+            }
+            std::fs::rename(tmp, path)?;
+            Ok(())
+        }
+    }
+}
+
+pub fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
+    let exists = |p: &Path| {
+        Error::with(
+            "exists",
+            format!("{} already exists; choose a new file name", p.display()),
+            json!({ "path": p }),
+        )
+    };
+    if path.exists() {
+        return Err(exists(path));
+    }
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    if !parent.is_dir() {
+        return Err(Error::with(
+            "no_folder",
+            format!("the folder {} does not exist", parent.display()),
+            json!({ "path": parent }),
+        ));
+    }
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let tmp = parent.join(format!(
+        ".{name}.{}-{}.part",
+        std::process::id(),
+        crate::now_secs()
+    ));
+    let res = (|| -> Result<()> {
+        let mut f = std::fs::File::create_new(&tmp)
+            .map_err(|e| Error::io(format!("cannot write {}: {e}", tmp.display())))?;
+        std::io::Write::write_all(&mut f, bytes)?;
+        f.sync_all()?;
+        drop(f);
+        publish_new(&tmp, path)
+    })();
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res
+}
+
+fn record_verified(data: &Path, i: &backup::Inspection) {
+    if !i.ok {
+        return;
+    }
+    if let Ok(c) = db::open(data) {
+        let v = json!({ "path": i.path, "sha256": i.archive_sha256, "size": i.archive_size, "verified_at": crate::now_secs(),
+            "created": i.manifest.as_ref().map(|m| m.created) });
+        let _ = db::set_setting(&c, "last_verified_backup", &v.to_string());
+    }
 }
 
 fn slug(s: &str) -> String {
@@ -73,22 +147,34 @@ pub fn export(c: &Connection, data: &Path, args: &Value) -> Result<Value> {
     let lang: String = arg(args, "lang")?.unwrap_or_else(|| "en".into());
     let t = today(args)?;
     let d = Data::load(c, vid)?;
-    let (body, ext) = if kind == "report" {
-        (export::html(&d, &lang, t), "html")
-    } else {
-        (export::csv(&d, &kind, t)?, "csv")
+    let (from, to): (Option<Date>, Option<Date>) = (arg(args, "from")?, arg(args, "to")?);
+    if let (Some(a), Some(b)) = (from, to) {
+        if b < a {
+            return Err(Error::with(
+                "period_order",
+                "the period ends before it starts",
+                json!({}),
+            ));
+        }
+    }
+    let (body, ext) = match kind.as_str() {
+        "report" => (export::html(&d, &lang, t).into_bytes(), "html"),
+        "pdf" => (
+            pdf::report(
+                &d,
+                &pdf::Options {
+                    from,
+                    to,
+                    lang: lang.clone(),
+                    today: t,
+                },
+            )?,
+            "pdf",
+        ),
+        _ => (export::csv(&d, &kind, t)?.into_bytes(), "csv"),
     };
     let path = match arg::<PathBuf>(args, "path")? {
-        Some(p) => {
-            if p.exists() {
-                return Err(Error::with(
-                    "exists",
-                    format!("{} already exists; choose a new file name", p.display()),
-                    json!({ "path": p }),
-                ));
-            }
-            p
-        }
+        Some(p) => p,
         None => {
             let dir = data.join("exports");
             std::fs::create_dir_all(&dir)?;
@@ -106,12 +192,9 @@ pub fn export(c: &Connection, data: &Path, args: &Value) -> Result<Value> {
             p
         }
     };
-    let mut f = std::fs::File::create_new(&path)
-        .map_err(|e| Error::io(format!("cannot write {}: {e}", path.display())))?;
-    std::io::Write::write_all(&mut f, body.as_bytes())?;
-    f.sync_all()?;
+    write_new(&path, &body)?;
     Ok(
-        json!({ "path": path, "bytes": body.len(), "sha256": crate::sha256_bytes(body.as_bytes()), "kind": kind }),
+        json!({ "path": path, "bytes": body.len(), "sha256": crate::sha256_bytes(&body), "kind": kind }),
     )
 }
 
@@ -134,9 +217,14 @@ pub fn timeline(c: &Connection, vid: i64, today: Date) -> Result<Value> {
     for p in &d.parts {
         out.push(json!({ "when": p.date, "km": p.km, "type": "part", "title": p.name, "detail": p.part_number, "items": [], "amount": p.amount, "currency": p.currency, "id": p.id, "future": false }));
     }
-    for r in d.reminders(today) {
+    for r in d.all_reminders(today) {
         if let Some(n) = r.next_date {
-            out.push(json!({ "when": n, "km": r.due_km, "type": "due", "title": r.item, "detail": r.due_by, "items": [], "amount": null, "currency": null, "id": r.item_id, "future": true, "status": r.status, "estimated": r.estimated }));
+            let (ty, id) = if r.source == "document" {
+                ("expiry", r.document_id.unwrap_or_default())
+            } else {
+                ("due", r.item_id)
+            };
+            out.push(json!({ "when": n, "km": r.due_km, "type": ty, "title": r.item, "detail": r.due_by, "items": [], "amount": null, "currency": null, "id": id, "future": true, "status": r.status, "estimated": r.estimated }));
         }
     }
     out.sort_by(|a, b| {
@@ -151,10 +239,21 @@ pub fn timeline(c: &Connection, vid: i64, today: Date) -> Result<Value> {
 pub fn dispatch(data: &Path, cmd: &str, args: &Value) -> Result<Value> {
     match cmd {
         "backup" => {
-            return Ok(json!(backup::create(
-                data,
-                &need::<PathBuf>(args, "path")?
-            )?))
+            let p: PathBuf = need(args, "path")?;
+            let created = backup::create(data, &p)?;
+            let mut out = json!(created);
+            if arg::<bool>(args, "verify")?.unwrap_or(false) {
+                let i = backup::verify(&p, data);
+                record_verified(data, &i);
+                out["verification"] = json!(i);
+            }
+            return Ok(out);
+        }
+        "verify_backup" => {
+            std::fs::create_dir_all(data)?;
+            let i = backup::verify(&need::<PathBuf>(args, "path")?, data);
+            record_verified(data, &i);
+            return Ok(json!(i));
         }
         "inspect_backup" => {
             std::fs::create_dir_all(data)?;
@@ -184,6 +283,7 @@ pub fn dispatch(data: &Path, cmd: &str, args: &Value) -> Result<Value> {
                 "service_kinds": records::SERVICE_KINDS,
                 "doc_categories": records::DOC_CATEGORIES,
                 "exports": export::CSV_KINDS,
+                "trend_months": costs::TREND_MONTHS,
                 "soon_days": reminders::SOON_DAYS,
                 "soon_km": reminders::SOON_KM,
             }))
@@ -261,7 +361,7 @@ pub fn dispatch(data: &Path, cmd: &str, args: &Value) -> Result<Value> {
             };
             let mut all = Vec::new();
             for id in ids {
-                all.extend(Data::load(c, id)?.reminders(t));
+                all.extend(Data::load(c, id)?.all_reminders(t));
             }
             reminders::sort(&mut all);
             json!(all)
@@ -283,18 +383,56 @@ pub fn dispatch(data: &Path, cmd: &str, args: &Value) -> Result<Value> {
                     name: arg(args, "name")?,
                     category: arg(args, "category")?,
                     service_id: arg(args, "service_id")?,
+                    cost_id: arg(args, "cost_id")?,
+                    part_id: arg(args, "part_id")?,
+                    expires: arg(args, "expires")?,
                     note: arg(args, "note")?.unwrap_or_default(),
                     today: today(args)?,
                 },
             )?)
         }
-        "update_document" => json!(docs::update(
+        "update_document" => {
+            let u: docs::DocUpdate = serde_json::from_value(args.clone())
+                .map_err(|e| Error::invalid(format!("update_document: {e}")))?;
+            json!(docs::update(c, &u)?)
+        }
+        "find_documents" => {
+            let f: docs::Filter = serde_json::from_value(args.clone())
+                .map_err(|e| Error::invalid(format!("find_documents: {e}")))?;
+            json!(docs::find(c, &f, today(args)?)?)
+        }
+        "verify_documents" => json!(docs::verify_all(c, data, arg(args, "vehicle_id")?)?),
+        "settings" => {
+            let last: Option<Value> =
+                db::setting(c, "last_verified_backup")?.and_then(|s| serde_json::from_str(&s).ok());
+            json!({ "lead": maintenance::lead(c)?, "last_verified_backup": last })
+        }
+        "set_lead" => json!(maintenance::set_lead(c, need(args, "lead")?)?),
+        "templates" => maintenance::templates(
             c,
-            need(args, "id")?,
-            &need::<String>(args, "name")?,
-            &arg::<String>(args, "category")?.unwrap_or_else(|| "other".into()),
-            &arg::<String>(args, "note")?.unwrap_or_default()
-        )?),
+            need(args, "vehicle_id")?,
+            &arg::<String>(args, "lang")?.unwrap_or_else(|| "en".into()),
+        )?,
+        "apply_templates" => maintenance::apply_templates(
+            c,
+            need(args, "vehicle_id")?,
+            &need::<Vec<maintenance::NewItem>>(args, "items")?,
+        )?,
+        "complete_item" => {
+            let d: maintenance::Done = serde_json::from_value(args.clone())
+                .map_err(|e| Error::invalid(format!("complete_item: {e}")))?;
+            maintenance::complete(c, &d)?
+        }
+        "postpone_item" => {
+            let p: maintenance::Postpone = serde_json::from_value(args.clone())
+                .map_err(|e| Error::invalid(format!("postpone_item: {e}")))?;
+            json!(maintenance::postpone(c, &p)?)
+        }
+        "cancel_postponement" => {
+            maintenance::cancel_postponement(c, need(args, "id")?, today(args)?)?;
+            Value::Null
+        }
+        "item_history" => maintenance::history(c, need(args, "item_id")?, today(args)?)?,
         "delete_document" => {
             docs::delete(c, data, need(args, "id")?)?;
             Value::Null

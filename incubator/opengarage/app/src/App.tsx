@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   api, isDesktop, parseError, type Consumption, type Cost, type CostData, type Currency, type Doc, type DocCheck, type ExportResult, type Fuel, type Info, type Item,
-  type Odometer, type Part, type Reading, type Readings, type Reminder, type Service, type TimelineRow, type VehicleSummary,
+  type ItemHistory, type Odometer, type Part, type Reading, type Readings, type Reminder, type Service, type Settings, type TimelineRow, type VehicleSummary, type VerifyReport,
 } from './api';
-import { Bars, DataTable, LineChart, MenuList, Menubar, Modal, StackedBars, type Col, type Menu, type MenuItem } from './components';
-import { BackupDialog, DocumentDialog, RecordDialog, RestoreDialog, VehicleDialog } from './dialogs';
-import { fmtBytes, fmtDate, fmtKm, fmtMoney, fmtMonth, fmtNum, fmtQty, shortHash, todayIso, type Lang } from './format';
+import { Bars, DataDetails, DataTable, LineChart, MenuList, Menubar, Modal, StackedBars, type Col, type Menu, type MenuItem } from './components';
+import { BackupDialog, DocumentDialog, DoneDialog, PdfDialog, PostponeDialog, RecordDialog, RestoreDialog, TemplateDialog, VehicleDialog, VerifyBackupDialog } from './dialogs';
+import { fmtBytes, fmtDate, fmtKm, fmtMoney, fmtMonth, fmtNum, fmtQty, parseIntStrict, shortHash, todayIso, type Lang } from './format';
 import { has, initialLang, translate, type Key, type Tr } from './i18n';
-import { CHART_GROUPS, categoryRows, emptyVehicle, EXPORTS, groupOf, groupValues, matches, monthBars, statusClass, type FormKind } from './model';
+import {
+  CHART_GROUPS, categoryRows, consumptionPoints, DOC_CATEGORIES, emptyVehicle, expiryState, EXPORTS, filterDocs, groupOf, groupValues, matches, monthBars, statusClass, trendPoints,
+  type DocFilter, type FormKind,
+} from './model';
 import { Confirm, Icon, Toasts, useSplitter, type ConfirmSpec, type Toast } from './ui';
 
 type Tab = 'overview' | 'timeline' | 'fuel' | 'services' | 'maintenance' | 'costs' | 'parts' | 'odometer' | 'documents' | 'analysis';
@@ -84,6 +87,9 @@ export function App() {
   const [anYear, setAnYear] = useState('');
   const [anCur, setAnCur] = useState<Currency | ''>('');
   const [loadErr, setLoadErr] = useState<string | null>(null);
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [docFilter, setDocFilter] = useState<Omit<DocFilter, 'within'>>({ category: '', expiry: 'all', linked: 'all' });
+  const [history, setHistory] = useState<ItemHistory | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const [sideW, sideHandle] = useSplitter(210, 170, 420, 'before', 'opengarage.side');
   const [insW, insHandle] = useSplitter(290, 240, 560, 'after', 'opengarage.inspector');
@@ -124,10 +130,11 @@ export function App() {
 
   const refresh = useCallback(async (keepView = true) => {
     try {
-      const [vs, rem, inf] = await Promise.all([api.vehicles(today), api.reminders(today), api.info()]);
+      const [vs, rem, inf, st] = await Promise.all([api.vehicles(today), api.reminders(today), api.info(), api.settings()]);
       setVehicles(vs);
       setAllRem(rem);
       setInfo(inf);
+      setSettings(st);
       setLoadErr(null);
       setView((v) => {
         if (keepView && v?.kind === 'reminders') return v;
@@ -152,6 +159,14 @@ export function App() {
   const kind = TAB_KIND[tab];
   const selId = sel[view?.kind === 'reminders' ? 'reminders' : tab] ?? null;
   const select = (id: number | null) => setSel((s) => ({ ...s, [view?.kind === 'reminders' ? 'reminders' : tab]: id }));
+
+  useEffect(() => {
+    setHistory(null);
+    if (tab !== 'maintenance' || selId == null || vid == null || !data) return;
+    let live = true;
+    api.itemHistory(selId, today).then((h) => { if (live) setHistory(h); }).catch(() => { if (live) setHistory(null); });
+    return () => { live = false; };
+  }, [tab, selId, vid, data, today]);
 
   const recordFor = (k: FormKind, id: number): Record<string, unknown> | null => {
     if (!data) return null;
@@ -181,9 +196,38 @@ export function App() {
     run: () => void api.deleteVehicle(vehicle.id!).then(() => { toast('ok', t('deleted')); void refresh(false); }).catch(fail),
   });
   const addDocument = () => vehicle && data && setDialog(
-    <DocumentDialog vehicle={vehicle} services={data.services} t={t} lang={lang} today={today} errText={errText} onClose={() => setDialog(null)}
+    <DocumentDialog vehicle={vehicle} services={data.services} costs={data.costs} parts={data.parts} t={t} lang={lang} today={today} errText={errText} onClose={() => setDialog(null)}
       onSaved={(d) => { setDialog(null); toast('ok', t('doc.added'), d.name); setTab('documents'); void reloadAll().then(() => setSel((s) => ({ ...s, documents: d.id }))); }} />,
   );
+  const editDocument = (d: Doc) => vehicle && data && setDialog(
+    <DocumentDialog vehicle={vehicle} doc={d} services={data.services} costs={data.costs} parts={data.parts} t={t} lang={lang} today={today} errText={errText} onClose={() => setDialog(null)}
+      onSaved={() => { setDialog(null); toast('ok', t('saved')); void reloadAll(); }} />,
+  );
+  const showTemplates = () => vehicle && setDialog(
+    <TemplateDialog vehicle={vehicle} t={t} lang={lang} errText={errText} onClose={() => setDialog(null)}
+      onDone={(n, skipped) => { setDialog(null); toast('ok', t('tpl.done', { n }), skipped.length ? t('tpl.skipped', { names: skipped.join(', ') }) : undefined); setTab('maintenance'); void reloadAll(); }} />,
+  );
+  const markDone = (r: Reminder) => {
+    const v = vehicles.find((x) => x.vehicle.id === r.vehicle_id)?.vehicle;
+    if (!v || r.source !== 'item') return;
+    setDialog(<DoneDialog r={r} vehicle={v} t={t} lang={lang} today={today} errText={errText} onClose={() => setDialog(null)}
+      onSaved={(s) => { setDialog(null); toast('ok', t('done.saved'), `${s.title} · ${fmtDate(s.date, lang)}`); void reloadAll().then(() => setHistory(null)); }} />);
+  };
+  const postpone = (r: Reminder) => r.source === 'item' && setDialog(
+    <PostponeDialog r={r} t={t} lang={lang} today={today} errText={errText} onClose={() => setDialog(null)}
+      onSaved={() => { setDialog(null); toast('ok', t('pp.saved'), r.item); void reloadAll().then(() => setHistory(null)); }} />,
+  );
+  const cancelPostponement = (r: Reminder) => r.postponed && setConfirm({
+    title: t('m.cancelPostpone'), body: t('m.cancelPostponeText', { item: r.item }), action: t('m.cancelPostpone'),
+    run: () => void api.cancelPostponement(r.postponed!.event_id, today).then(() => { toast('ok', t('saved')); void reloadAll().then(() => setHistory(null)); }).catch(fail),
+  });
+  const verifyDocuments = async () => {
+    try {
+      const r = await api.verifyDocuments(vehicle?.id ?? null);
+      setDialog(<DocVerifyDialog r={r} t={t} lang={lang} onClose={() => setDialog(null)} />);
+      if (vehicle) void reloadVehicle();
+    } catch (e) { fail(e); }
+  };
 
   const newEntry = () => {
     if (!vehicle) return;
@@ -192,6 +236,11 @@ export function App() {
   };
 
   const odoRows: OdoRow[] = useMemo(() => (data?.readings.readings ?? []).map((r, i) => ({ ...r, rid: r.id, id: i + 1 })), [data]);
+
+  const remFor = (id: number) => data?.reminders.find((r) => r.source === 'item' && r.item_id === id);
+  const lead = settings?.lead ?? { days: 30, km: 1000 };
+  const selRem: Reminder | undefined = view?.kind === 'reminders' ? (selId != null ? allRem[selId - 1] : undefined) : tab === 'maintenance' && selId != null ? remFor(selId) : undefined;
+  const itemRem = selRem?.source === 'item' ? selRem : undefined;
 
   const editSelected = () => {
     if (selId == null || !data) return;
@@ -232,22 +281,27 @@ export function App() {
     });
   };
 
+  const showExport = (k: string, r: ExportResult, period?: { from: string | null; to: string | null }) => vehicle && setDialog(
+    <ExportDialog res={r} t={t} lang={lang} onClose={() => setDialog(null)} fail={fail}
+      saveCopy={async () => {
+        const ext = k === 'report' ? 'html' : k === 'pdf' ? 'pdf' : 'csv';
+        const p = await api.pickSave(r.path.split(/[\\/]/).pop() ?? `export.${ext}`, ext).catch(fail);
+        if (p) await api.exportData(vehicle.id!, k, lang, today, p, period).then((x) => toast('ok', t('ex.done'), x.path)).catch(fail);
+      }} />,
+  );
   const exportData = async (k: string) => {
     if (!vehicle) return;
-    try {
-      const r = await api.exportData(vehicle.id!, k, lang, today);
-      setDialog(<ExportDialog res={r} t={t} lang={lang} onClose={() => setDialog(null)} fail={fail}
-        saveCopy={async () => {
-          const ext = k === 'report' ? 'html' : 'csv';
-          const p = await api.pickSave(r.path.split(/[\\/]/).pop() ?? `export.${ext}`, ext).catch(fail);
-          if (p) await api.exportData(vehicle.id!, k, lang, today, p).then((x) => toast('ok', t('ex.done'), x.path)).catch(fail);
-        }} />);
-    } catch (e) { fail(e); }
+    try { showExport(k, await api.exportData(vehicle.id!, k, lang, today)); } catch (e) { fail(e); }
   };
+  const showPdf = () => vehicle && setDialog(
+    <PdfDialog vehicle={vehicle} t={t} lang={lang} today={today} errText={errText} onClose={() => setDialog(null)} onDone={(r) => showExport('pdf', r)} />,
+  );
 
-  const showBackup = () => setDialog(<BackupDialog t={t} lang={lang} today={today} errText={errText} onClose={() => setDialog(null)} />);
-  const showRestore = () => setDialog(<RestoreDialog t={t} lang={lang} errText={errText} onClose={() => setDialog(null)} onRestored={() => { setData(null); void refresh(false); }} />);
-  const showSettings = () => setDialog(<SettingsDialog t={t} lang={lang} setLang={setLang} theme={theme} setTheme={setTheme} info={info} onClose={() => setDialog(null)} />);
+  const showBackup = () => setDialog(<BackupDialog t={t} lang={lang} today={today} errText={errText} onClose={() => { setDialog(null); void refresh(); }} />);
+  const showVerify = () => setDialog(<VerifyBackupDialog t={t} lang={lang} errText={errText} onClose={() => setDialog(null)} onVerified={() => void refresh()} />);
+  const showRestore = () => setDialog(<RestoreDialog t={t} lang={lang} errText={errText} onClose={() => setDialog(null)} onRestored={() => { setData(null); void refresh(false).then(() => reloadVehicle()); }} />);
+  const showSettings = () => setDialog(<SettingsDialog t={t} lang={lang} setLang={setLang} theme={theme} setTheme={setTheme} info={info} settings={settings} errText={errText}
+    onLead={() => { toast('ok', t('saved')); void reloadAll(); }} onClose={() => setDialog(null)} />);
 
   const can = { entry: !!vehicle && tab !== 'overview' && tab !== 'timeline' && tab !== 'analysis', row: selId != null && !!vehicle && view?.kind === 'vehicle' };
   const menus: Menu[] = [
@@ -257,6 +311,8 @@ export function App() {
       { sep: true },
       { label: t('backup'), onClick: showBackup, id: 'backup' },
       { label: t('restore'), onClick: showRestore, id: 'restore' },
+      { label: t('verifyBackup'), onClick: showVerify, id: 'verify-backup' },
+      { label: t('verifyDocs'), onClick: () => void verifyDocuments(), id: 'verify-docs' },
       { sep: true },
       { label: t('settings'), kbd: 'Ctrl+,', onClick: showSettings, id: 'settings' },
     ] },
@@ -264,6 +320,11 @@ export function App() {
       { label: t('addEntry'), kbd: 'Ctrl+N', disabled: !can.entry, onClick: newEntry, id: 'new-entry' },
       { label: tab === 'documents' ? t('open') : t('edit'), kbd: 'Enter', disabled: !can.row, onClick: editSelected, id: 'edit' },
       { label: t('delete'), kbd: 'Del', disabled: !can.row, onClick: deleteSelected, id: 'delete' },
+      { sep: true },
+      { label: t('m.templates'), disabled: !vehicle, onClick: showTemplates, id: 'templates' },
+      { label: t('m.done'), disabled: !itemRem, onClick: () => itemRem && markDone(itemRem), id: 'mark-done' },
+      { label: t('m.postpone'), disabled: !itemRem, onClick: () => itemRem && postpone(itemRem), id: 'postpone' },
+      { label: t('doc.editDetails'), disabled: !(tab === 'documents' && can.row), onClick: () => { const d = data?.documents.find((x) => x.id === selId); if (d) editDocument(d); }, id: 'edit-document' },
       { sep: true },
       { label: t('editVehicle'), disabled: !vehicle, onClick: editVehicle, id: 'edit-vehicle' },
       { label: t('deleteVehicle'), disabled: !vehicle, onClick: deleteVehicle, id: 'delete-vehicle' },
@@ -278,6 +339,7 @@ export function App() {
       ...EXPORTS.map((x) => ({ label: t('exportCsv', { what: t(`exp.${x}` as Key) }), disabled: !vehicle, onClick: () => void exportData(x), id: `export-${x}` })),
       { sep: true },
       { label: t('report'), disabled: !vehicle, onClick: () => void exportData('report'), id: 'export-report' },
+      { label: t('reportPdf'), disabled: !vehicle, onClick: showPdf, id: 'export-pdf' },
     ] },
   ];
 
@@ -298,6 +360,9 @@ export function App() {
   const rowMenu = (x: number, y: number) => setCtx({ x, y });
   const rowItems = (): MenuItem[] => [
     { label: tab === 'documents' ? t('open') : t('edit'), onClick: editSelected, id: 'ctx-edit' },
+    ...(tab === 'documents' ? [{ label: t('doc.editDetails'), onClick: () => { const d = data?.documents.find((x) => x.id === selId); if (d) editDocument(d); }, id: 'ctx-edit-document' }] : []),
+    ...(itemRem ? [{ label: t('m.done'), onClick: () => markDone(itemRem), id: 'ctx-done' }, { label: t('m.postpone'), onClick: () => postpone(itemRem), id: 'ctx-postpone' }] : []),
+    { sep: true },
     { label: t('delete'), onClick: deleteSelected, id: 'ctx-delete' },
   ];
 
@@ -308,11 +373,23 @@ export function App() {
   const filtered = <T,>(rows: T[], f: (r: T) => (string | number | null | undefined)[]) => rows.filter((r) => matches(query, ...f(r)));
 
   const fillFor = (id: number) => data?.consumption.fills.find((f) => f.id === id);
-  const remFor = (id: number) => data?.reminders.find((r) => r.item_id === id);
   const itemNames = (ids: number[]) => ids.map((i) => data?.items.find((x) => x.id === i)?.name).filter(Boolean).join(', ');
   const consUnit = (u: string) => (u === 'kwh' ? 'kWh/100 km' : 'l/100 km');
   const interval = (km: number | null, months: number | null) => [km != null ? t('everyKm', { n: fmtNum(km, 0, L) }) : null, months != null ? t('everyMonths', { n: months }) : null].filter(Boolean).join(` ${t('or')} `) || '–';
+  const remName = (r: Reminder) => (r.source === 'document' ? `${r.item} (${t('rem.expires')})` : r.item);
   const reasonText = (r: Reminder) => r.reasons.map((x) => t(`reason.${x}` as Key)).join('; ');
+  const docLinks = (d: Doc) => {
+    if (!data) return '';
+    const s = data.services.find((x) => x.id === d.service_id);
+    const c = data.costs.find((x) => x.id === d.cost_id);
+    const p = data.parts.find((x) => x.id === d.part_id);
+    return [s ? `${t('df.link.service')}: ${fmtDate(s.date, L)} ${s.title}` : null, c ? `${t('df.link.cost')}: ${t(`cat.${c.category}` as Key)} ${money(c.amount, c.currency)}` : null, p ? `${t('df.link.part')}: ${p.name}` : null].filter(Boolean).join(' · ');
+  };
+  const openReminder = (r: Reminder) => {
+    setView({ kind: 'vehicle', id: r.vehicle_id });
+    if (r.source === 'document') { setTab('documents'); setDocFilter({ category: '', expiry: 'all', linked: 'all' }); setSel((s) => ({ ...s, documents: r.document_id })); }
+    else { setTab('maintenance'); setSel((s) => ({ ...s, maintenance: r.item_id })); }
+  };
 
   const tableFor = (): ReactNode => {
     if (!data || !vehicle) return null;
@@ -346,7 +423,7 @@ export function App() {
       case 'maintenance': {
         const cols: Col<Item>[] = [
           { key: 'name', label: t('f.name'), render: (r) => r.name, sort: (r) => r.name.toLowerCase() },
-          { key: 'status', label: t('col.status'), width: 130, render: (r) => { const m = remFor(r.id); return m ? <Badge status={m.status} t={t} estimated={m.estimated} /> : '–'; }, title: (r) => { const m = remFor(r.id); return m ? reasonText(m) : ''; }, sort: (r) => remFor(r.id)?.next_date },
+          { key: 'status', label: t('col.status'), width: 130, render: (r) => { const m = remFor(r.id); return m ? <Badge status={m.status} t={t} estimated={m.estimated} /> : '–'; }, title: (r) => { const m = remFor(r.id); return m ? [reasonText(m), m.postponed ? `${t('m.postponed')}: ${m.postponed.reason}` : ''].filter(Boolean).join(' · ') : ''; }, sort: (r) => remFor(r.id)?.next_date },
           { key: 'next', label: t('col.next'), width: 108, render: (r) => fmtDate(remFor(r.id)?.next_date, L), sort: (r) => remFor(r.id)?.next_date },
           { key: 'interval', label: t('col.interval'), width: 196, render: (r) => interval(r.interval_km, r.interval_months) },
           { key: 'last', label: t('col.lastDone'), width: 180, render: (r) => { const m = remFor(r.id); return m?.last_date || m?.last_km != null ? [m.last_date ? fmtDate(m.last_date, L) : null, m.last_km != null ? fmtKm(m.last_km, L) : null].filter(Boolean).join(' · ') : '–'; } },
@@ -394,12 +471,15 @@ export function App() {
         const cols: Col<Doc>[] = [
           { key: 'name', label: t('f.name'), render: (r) => r.name, sort: (r) => r.name.toLowerCase() },
           { key: 'category', label: t('f.category'), width: 140, render: (r) => t(`doccat.${r.category}` as Key), sort: (r) => r.category },
+          { key: 'expires', label: t('col.expires'), width: 150, render: (r) => { const st = expiryState(r, today, lead.days); return st ? <><span className={`ou-badge ${st === 'expired' ? 'ou-error' : st === 'expiring' ? 'ou-warn' : 'ou-ok'}`}>{t(`doc.${st}` as Key)}</span> {fmtDate(r.expires, L)}</> : '–'; }, sort: (r) => r.expires },
+          { key: 'links', label: t('col.links'), width: 170, render: (r) => docLinks(r) || '–', title: (r) => docLinks(r) },
           { key: 'added', label: t('col.added'), width: 108, render: (r) => fmtDate(r.added, L), sort: (r) => r.added },
           { key: 'size', label: t('col.size'), num: true, width: 90, render: (r) => fmtBytes(r.size, L), sort: (r) => r.size },
           { key: 'sha', label: t('col.sha'), width: 140, render: (r) => <span className="ou-mono">{shortHash(r.sha256)}</span>, title: (r) => r.sha256 },
           { key: 'check', label: t('col.check'), width: 110, render: (r) => { const c = chk(r.id); return c ? <span className={`ou-badge ${c.ok ? 'ou-ok' : 'ou-error'}`}>{t(c.ok ? 'doc.ok' : `doc.${c.problem}` as Key)}</span> : '–'; } },
         ];
-        return <DataTable key={tab} {...common} label={t('tab.documents')} cols={cols} rows={filtered(data.documents, (r) => [r.name, r.original_name, r.note, t(`doccat.${r.category}` as Key)])} />;
+        const docs = filterDocs(data.documents, { ...docFilter, within: lead.days }, today);
+        return <DataTable key={tab} {...common} empty={query || docs.length < data.documents.length ? t('noMatch') : t('noRows')} label={t('tab.documents')} cols={cols} rows={filtered(docs, (r) => [r.name, r.original_name, r.note, t(`doccat.${r.category}` as Key), docLinks(r)])} rowClass={(r) => { const st = expiryState(r, today, lead.days); return st === 'expired' ? 'og-st-overdue' : st === 'expiring' ? 'og-st-soon' : ''; }} />;
       }
       default:
         return null;
@@ -408,8 +488,16 @@ export function App() {
 
   const inspector = (): ReactNode => {
     if (view?.kind === 'reminders') {
-      const r = allRem.find((x) => x.item_id === selId);
-      return r ? <ReminderProps r={r} t={t} lang={L} /> : <p className="og-side-note">{t('selectHint')}</p>;
+      const r = selRem;
+      if (!r) return <p className="og-side-note">{t('selectHint')}</p>;
+      return <>
+        <div className="og-insp-actions">
+          {r.source === 'item' && <button className="ou-btn" data-act="done" onClick={() => markDone(r)}><Icon name="check" />{t('m.done')}</button>}
+          {r.source === 'item' && <button className="ou-btn" data-act="postpone" onClick={() => postpone(r)}>{t('m.postpone')}</button>}
+          <button className="ou-btn" onClick={() => openReminder(r)}>{t('open')}</button>
+        </div>
+        <ReminderProps r={r} t={t} lang={L} />
+      </>;
     }
     if (!vehicle || !data) return null;
     const actions = (extra?: ReactNode) => (
@@ -446,7 +534,16 @@ export function App() {
         }
         case 'maintenance': {
           const it = data.items.find((x) => x.id === selId); const m = remFor(selId);
-          if (it && m) return <>{actions()}<ReminderProps r={m} t={t} lang={L} />{it.note && <Props rows={[[t('f.note'), it.note]]} />}</>;
+          if (it && m) return <>
+            {actions(<>
+              <button className="ou-btn" data-act="done" onClick={() => markDone(m)}><Icon name="check" />{t('m.done')}</button>
+              <button className="ou-btn" data-act="postpone" onClick={() => postpone(m)}>{t('m.postpone')}</button>
+              {m.postponed && <button className="ou-btn" data-act="cancel-postpone" onClick={() => cancelPostponement(m)}>{t('m.cancelPostpone')}</button>}
+            </>)}
+            <ReminderProps r={m} t={t} lang={L} />
+            {it.note && <Props rows={[[t('f.note'), it.note]]} />}
+            <HistoryList h={history?.item.id === it.id ? history : null} t={t} lang={L} />
+          </>;
           break;
         }
         case 'costs': {
@@ -479,9 +576,15 @@ export function App() {
           const d = data.documents.find((x) => x.id === selId); const c = data.checks.find((x) => x.id === selId);
           if (d) {
             const s = data.services.find((x) => x.id === d.service_id);
-            return <>{actions()}<Props label={d.name} rows={[
+            const co = data.costs.find((x) => x.id === d.cost_id);
+            const pa = data.parts.find((x) => x.id === d.part_id);
+            const st = expiryState(d, today, lead.days);
+            return <>{actions(<button className="ou-btn" data-act="edit-document" onClick={() => editDocument(d)}>{t('doc.editDetails')}</button>)}<Props label={d.name} rows={[
               [t('f.category'), t(`doccat.${d.category}` as Key)], [t('doc.file'), d.original_name], [t('col.added'), fmtDate(d.added, L)], [t('col.size'), fmtBytes(d.size, L)],
-              [t('col.check'), c ? t(c.ok ? 'doc.ok' : `doc.${c.problem}` as Key) : '–'], [t('f.service_id'), s ? `${fmtDate(s.date, L)} · ${s.title}` : '–'], [t('f.note'), d.note || '–'],
+              [t('f.expires'), d.expires ? `${fmtDate(d.expires, L)}${st ? ` · ${t(`doc.${st}` as Key)}` : ''}` : '–'],
+              [t('col.check'), c ? t(c.ok ? 'doc.ok' : `doc.${c.problem}` as Key) : '–'], [t('f.service_id_doc'), s ? `${fmtDate(s.date, L)} · ${s.title}` : '–'],
+              [t('f.cost_id'), co ? `${fmtDate(co.date, L)} · ${t(`cat.${co.category}` as Key)} · ${money(co.amount, co.currency)}` : '–'], [t('f.part_id'), pa ? `${fmtDate(pa.date, L)} · ${pa.name}` : '–'],
+              [t('f.note'), d.note || '–'],
             ]} /><div className="og-hash"><span className="ou-label">{t('col.sha')}</span><code className="ou-mono">{d.sha256}</code></div></>;
           }
           break;
@@ -530,7 +633,7 @@ export function App() {
           [t('ov.costsYear', { year }), perCur(yr?.totals)],
           [t('ov.costsAll'), perCur(cd.all.totals)],
           [t('ov.perKm'), perKm.length ? perKm.map(([c, v]) => `${c} ${fmtNum(v / 100, 3, L)}/km`).join(' · ') : `${t('unavailable')}: ${Object.keys(cd.all.totals).length ? t('why.distance') : t('why.costs')}`],
-          [t('ov.next'), current.next ? `${current.next.item} · ${fmtDate(current.next.next_date, L)} · ${t(`status.${current.next.status}` as Key)}` : '–'],
+          [t('ov.next'), current.next ? `${remName(current.next)} · ${fmtDate(current.next.next_date, L)} · ${t(`status.${current.next.status}` as Key)}` : '–'],
           [t('ov.records'), t('ov.recordsVal', { fuel: data.fuel.length, services: data.services.length, costs: data.costs.length, docs: data.documents.length })],
         ]} />
         </div>
@@ -539,9 +642,9 @@ export function App() {
         {!data.reminders.length ? <p className="og-side-note">{t('rem.none')}</p> : (
           <table className="ou-table og-table og-mini">
             <thead><tr><th>{t('f.name')}</th><th>{t('col.next')}</th><th>{t('col.dueBy')}</th><th className="ou-num">{t('col.left')}</th><th>{t('col.status')}</th></tr></thead>
-            <tbody>{data.reminders.map((r) => (
-              <tr key={r.item_id} onDoubleClick={() => { setTab('maintenance'); setSel((s) => ({ ...s, maintenance: r.item_id })); }}>
-                <td>{r.item}</td><td>{fmtDate(r.next_date, L)}</td><td>{r.due_by ? t(`dueBy.${r.due_by}` as Key) : '–'}</td>
+            <tbody>{data.reminders.map((r, i) => (
+              <tr key={i} data-source={r.source} onDoubleClick={() => openReminder(r)}>
+                <td>{remName(r)}</td><td>{fmtDate(r.next_date, L)}</td><td>{r.due_by ? t(`dueBy.${r.due_by}` as Key) : '–'}</td>
                 <td className="ou-num">{remaining(r, t, L)}</td><td><Badge status={r.status} t={t} estimated={r.estimated} /></td>
               </tr>
             ))}</tbody>
@@ -561,14 +664,15 @@ export function App() {
     const row = (r: TimelineRow, i: number) => (
       <tr key={`${r.type}-${r.id}-${i}`} className={r.future ? 'og-future' : ''} onDoubleClick={() => {
         if (r.type === 'due') { setTab('maintenance'); setSel((s) => ({ ...s, maintenance: r.id })); }
+        else if (r.type === 'expiry') { setTab('documents'); setSel((s) => ({ ...s, documents: r.id })); }
         else if (r.type === 'part') { setTab('parts'); setSel((s) => ({ ...s, parts: r.id })); }
         else { setTab('services'); setSel((s) => ({ ...s, services: r.id })); }
       }}>
         <td><span className={`og-tl-dot og-tl-${r.type}`} />{fmtDate(r.when, L)}</td>
         <td className="ou-num">{r.km != null ? fmtKm(r.km, L) : '–'}</td>
-        <td>{r.type === 'due' ? <Badge status={r.status ?? 'unknown'} t={t} estimated={r.estimated} /> : r.type === 'part' ? t('tl.part') : t(`svc.${r.type}` as Key)}</td>
-        <td>{r.title}</td>
-        <td className="ou-muted">{r.type === 'due' ? (r.detail ? `${t('col.dueBy')}: ${t(`dueBy.${r.detail}` as Key)}` : '') : [r.detail, r.items.join(', ')].filter(Boolean).join(' · ')}</td>
+        <td>{r.type === 'due' || r.type === 'expiry' ? <Badge status={r.status ?? 'unknown'} t={t} estimated={r.estimated} /> : r.type === 'part' ? t('tl.part') : t(`svc.${r.type}` as Key)}</td>
+        <td>{r.type === 'expiry' ? `${r.title} (${t('rem.expires')})` : r.title}</td>
+        <td className="ou-muted">{r.type === 'expiry' ? '' : r.type === 'due' ? (r.detail ? `${t('col.dueBy')}: ${t(`dueBy.${r.detail}` as Key)}` : '') : [r.detail, r.items.join(', ')].filter(Boolean).join(' · ')}</td>
         <td className="ou-num">{money(r.amount, r.currency)}</td>
       </tr>
     );
@@ -605,9 +709,15 @@ export function App() {
       ? rep.years.map((p) => ({ label: p.key, values: groupValues(p, cur) as Record<string, number> }))
       : monthBars(data.costData, yr, cur).map((m) => ({ label: fmtMonth(m.month, L).slice(0, 2), values: m.values as Record<string, number> }));
     const perKmYears = rep.years;
-    const fills = data.consumption.fills.filter((f) => f.consumption != null);
-    const mainUnit = data.consumption.units.find((u) => u.unit === (vehicle.fuel === 'electric' ? 'kwh' : 'l'))?.unit ?? data.consumption.units[0]?.unit;
-    const pts = fills.filter((f) => f.unit === mainUnit).map((f) => ({ x: f.date, y: f.consumption! }));
+    const mainSummary = data.consumption.units.find((u) => u.unit === (vehicle.fuel === 'electric' ? 'kwh' : 'l')) ?? data.consumption.units[0];
+    const mainUnit = mainSummary?.unit;
+    const pts = consumptionPoints(data.consumption.fills, mainUnit);
+    const consFills = data.consumption.fills.filter((f) => f.unit === mainUnit && f.consumption != null);
+    const trend = trendPoints(rep.trend, cur);
+    const trendRows = rep.trend.filter((p) => p.currency === cur);
+    const tick = (d: string) => (d.slice(5, 7) === '01' ? d.slice(0, 4) : fmtMonth(d.slice(0, 7), L));
+    const range = (xs: { x: string }[]) => (xs.length ? t('an.desc', { n: xs.length, from: fmtDate(xs[0].x, L), to: fmtDate(xs[xs.length - 1].x, L) }) : '');
+    const usedGroups = CHART_GROUPS.filter((g) => bars.some((b) => (b.values[g] ?? 0) !== 0));
     const hasData = period && (period.totals[cur] ?? 0) !== 0;
     return (
       <div className="ou-panel-body og-analysis">
@@ -621,8 +731,11 @@ export function App() {
         <div className="og-an-grid">
         <section className="og-an-sec" aria-label={t('an.monthly', { year: yr === 'all' ? t('an.allYears') : yr })}>
           <h3>{yr === 'all' ? t('an.yearly') : t('an.monthly', { year: yr })} <span className="ou-muted">({cur})</span></h3>
-          {hasData ? <StackedBars label={t('an.monthly', { year: yr })} labels={bars.map((b) => b.label)} series={series} values={bars.map((b) => b.values)} fmt={fmtShort} />
-            : <p className="og-side-note">{t('an.noData', { year: yr === 'all' ? t('an.allYears') : yr, cur })}</p>}
+          {hasData ? <>
+            <StackedBars label={yr === 'all' ? t('an.yearly') : t('an.monthly', { year: yr })} desc={t('an.descBars', { cur })} labels={bars.map((b) => b.label)} series={series} values={bars.map((b) => b.values)} fmt={fmtShort} />
+            <DataDetails testId="table-monthly" summary={t('an.table')} head={[{ label: yr === 'all' ? t('col.year') : t('col.month') }, ...usedGroups.map((g) => ({ label: t(`grp.${g}` as Key), num: true })), { label: t('col.total'), num: true }]}
+              rows={bars.map((b, i) => [yr === 'all' ? b.label : fmtMonth(`${yr}-${String(i + 1).padStart(2, '0')}`, L), ...usedGroups.map((g) => money(b.values[g] ?? 0, cur)), money(usedGroups.reduce((sum, g) => sum + (b.values[g] ?? 0), 0), cur)])} />
+          </> : <p className="og-side-note">{t('an.noData', { year: yr === 'all' ? t('an.allYears') : yr, cur })}</p>}
         </section>
         <section className="og-an-sec">
           <h3>{t('an.byCategory', { year: yr === 'all' ? t('an.allYears') : yr })} <span className="ou-muted">({cur})</span></h3>
@@ -637,6 +750,16 @@ export function App() {
               <tfoot><tr><td>{t('col.total')}</td><td className="ou-num">{money(period?.totals[cur] ?? 0, cur)}</td><td /></tr></tfoot>
             </table>
           ) : <p className="og-side-note">{t('an.noData', { year: yr === 'all' ? t('an.allYears') : yr, cur })}</p>}
+        </section>
+        <section className="og-an-sec" data-testid="trend">
+          <h3>{t('an.trend', { n: rep.trend_months })} <span className="ou-muted">({cur}/km)</span></h3>
+          {trend.length ? <>
+            <LineChart testId="chart-trend" zero label={t('an.trend', { n: rep.trend_months })} desc={range(trend)} points={trend} fmt={(v) => fmtNum(v, 3, L)} fmtX={(x) => fmtDate(x, L)} fmtTick={tick} />
+            <p className="ou-hint">{t('an.trendNote', { n: rep.trend_months })}</p>
+            <DataDetails testId="table-trend" summary={t('an.table')} head={[{ label: t('col.period') }, { label: t('col.costs'), num: true }, { label: t('col.distance'), num: true }, { label: t('col.perKm'), num: true }]}
+              rows={trendRows.map((p) => [`${fmtDate(p.from, L)} – ${fmtDate(p.to, L)}`, money(p.cost, cur), p.distance != null ? `${fmtKm(p.distance, L)}${p.complete ? '' : ' *'}` : <span className="ou-muted">{t('unavailable')}</span>,
+                p.per_km != null && p.distance ? `${cur} ${fmtNum(p.per_km / 100, 3, L)}` : <span className="ou-muted" title={t('why.distance')}>{t('unavailable')}</span>])} />
+          </> : <p className="og-side-note">{t('an.noTrend')}</p>}
         </section>
         <section className="og-an-sec">
           <h3>{t('an.perKm')} <span className="ou-muted">({cur}/km)</span></h3>
@@ -656,7 +779,12 @@ export function App() {
         </section>
         <section className="og-an-sec">
           <h3>{t('an.consumption')} {mainUnit && <span className="ou-muted">({consUnit(mainUnit)})</span>}</h3>
-          {pts.length ? <LineChart label={t('an.consumption')} points={pts} fmt={(v) => fmtNum(v, 1, L)} fmtX={(x) => fmtDate(x, L)} /> : <p className="og-side-note">{t('an.noConsumption')}</p>}
+          {pts.length ? <>
+            <LineChart testId="chart-consumption" label={t('an.consumption')} desc={range(pts)} points={pts} fmt={(v) => fmtNum(v, 1, L)} fmtX={(x) => fmtDate(x, L)} fmtTick={tick}
+              avg={mainSummary?.average ?? null} avgLabel={mainSummary?.average != null ? t('an.avgLine', { v: fmtNum(mainSummary.average, 2, L) }) : undefined} />
+            <DataDetails testId="table-consumption" summary={t('an.table')} head={[{ label: t('f.date') }, { label: t('col.km'), num: true }, { label: t('col.distance'), num: true }, { label: t('col.consumption'), num: true }]}
+              rows={consFills.map((f) => [fmtDate(f.date, L), fmtKm(f.km, L), fmtKm(f.distance, L), `${fmtNum(f.consumption!, 2, L)} ${consUnit(f.unit)}`])} />
+          </> : <p className="og-side-note">{t('an.noConsumption')}</p>}
           {data.consumption.mixed && <p className="ou-hint">{t('mixedNote')}</p>}
         </section>
         </div>
@@ -667,26 +795,28 @@ export function App() {
   const remindersView = (): ReactNode => {
     const cols: Col<Reminder & { id: number }>[] = [
       { key: 'vehicle', label: t('col.vehicle'), width: 160, render: (r) => r.vehicle, sort: (r) => r.vehicle.toLowerCase() },
-      { key: 'item', label: t('f.name'), render: (r) => r.item, sort: (r) => r.item.toLowerCase() },
-      { key: 'status', label: t('col.status'), width: 130, render: (r) => <Badge status={r.status} t={t} estimated={r.estimated} />, title: (r) => reasonText(r) },
+      { key: 'item', label: t('f.name'), render: (r) => remName(r), sort: (r) => r.item.toLowerCase() },
+      { key: 'status', label: t('col.status'), width: 150, render: (r) => <Badge status={r.status} t={t} estimated={r.estimated} />, title: (r) => [reasonText(r), r.postponed ? `${t('m.postponed')}: ${r.postponed.reason}` : ''].filter(Boolean).join(' · '), sort: (r) => ['overdue', 'due', 'soon', 'ok', 'unknown'].indexOf(r.status) },
       { key: 'next', label: t('col.next'), width: 108, render: (r) => fmtDate(r.next_date, L), sort: (r) => r.next_date },
-      { key: 'interval', label: t('col.interval'), width: 196, render: (r) => interval(r.interval_km, r.interval_months) },
+      { key: 'interval', label: t('col.interval'), width: 196, render: (r) => (r.source === 'document' ? t(`doccat.${r.category ?? 'other'}` as Key) : interval(r.interval_km, r.interval_months)) },
       { key: 'due_date', label: t('col.dueDate'), width: 108, render: (r) => fmtDate(r.due_date, L), sort: (r) => r.due_date },
       { key: 'due_km', label: t('col.dueKm'), num: true, width: 104, render: (r) => fmtKm(r.due_km, L), sort: (r) => r.due_km },
       { key: 'proj', label: t('col.projected'), width: 116, render: (r) => fmtDate(r.projected_date, L), sort: (r) => r.projected_date },
     ];
-    const rows = allRem.map((r) => ({ ...r, id: r.item_id })).filter((r) => matches(query, r.vehicle, r.item));
+    const rows = allRem.map((r, i) => ({ ...r, id: i + 1 })).filter((r) => matches(query, r.vehicle, r.item));
     return (
       <>
-        <div className="og-head"><div className="og-head-text"><b>{t('nav.reminders')}</b><span>{t('rem.rule', { days: 30, km: fmtNum(1000, 0, L) })}</span></div></div>
+        <div className="og-head"><div className="og-head-text"><b>{t('nav.reminders')}</b><span>{t('rem.rule', { days: lead.days, km: fmtNum(lead.km, 0, L) })}</span></div></div>
         <DataTable label={t('nav.reminders')} cols={cols} rows={rows} sel={selId} onSelect={(id) => select(id)} empty={allRem.length ? t('noMatch') : t('rem.none')}
-          onOpen={(r) => { setView({ kind: 'vehicle', id: r.vehicle_id }); setTab('maintenance'); setSel((s) => ({ ...s, maintenance: r.item_id })); }} rowClass={(r) => `og-st-${r.status}`} />
+          onContext={(_, x, y) => rowMenu(x, y)} onOpen={(r) => openReminder(r)} rowClass={(r) => `og-st-${r.status}`} />
       </>
     );
   };
 
+  const overdueTotal = vehicles.reduce((s, v) => s + v.overdue, 0);
   const dueTotal = vehicles.reduce((s, v) => s + v.due, 0);
   const soonTotal = vehicles.reduce((s, v) => s + v.soon, 0);
+  const urgentTotal = overdueTotal + dueTotal;
 
   return (
     <div className="ou-app og-app">
@@ -714,7 +844,7 @@ export function App() {
             <nav className="ou-nav og-nav" aria-label={t('nav.vehicles')}>
               <button className="og-nav-rem" aria-current={view?.kind === 'reminders' ? 'page' : undefined} onClick={() => setView({ kind: 'reminders' })}>
                 <Icon name="clock" /><span>{t('nav.reminders')}</span>
-                {dueTotal > 0 ? <span className="ou-badge ou-error og-count">{dueTotal}</span> : soonTotal > 0 ? <span className="ou-badge ou-warn og-count">{soonTotal}</span> : null}
+                {urgentTotal > 0 ? <span className="ou-badge ou-error og-count">{urgentTotal}</span> : soonTotal > 0 ? <span className="ou-badge ou-warn og-count">{soonTotal}</span> : null}
               </button>
               <h4>{t('nav.vehicles')}</h4>
               {!vehicles.length && <p className="og-side-note">{t('noVehicles')}</p>}
@@ -725,7 +855,7 @@ export function App() {
                     <b>{v.vehicle.name}</b>
                     <span>{[t(`kind.${v.vehicle.kind}` as Key), v.vehicle.plate, v.current_km != null ? fmtKm(v.current_km, L) : null, v.vehicle.archived ? t('archived') : null].filter(Boolean).join(' · ')}</span>
                   </span>
-                  {v.due > 0 ? <span className="ou-dot ou-error" title={t('sb.due', { n: v.due })} /> : v.soon > 0 ? <span className="ou-dot ou-warn" title={t('sb.soon', { n: v.soon })} /> : null}
+                  {v.overdue + v.due > 0 ? <span className="ou-dot ou-error" title={[v.overdue ? t('sb.overdue', { n: v.overdue }) : '', v.due ? t('sb.due', { n: v.due }) : ''].filter(Boolean).join(' · ')} /> : v.soon > 0 ? <span className="ou-dot ou-warn" title={t('sb.soon', { n: v.soon })} /> : null}
                 </button>
               ))}
             </nav>
@@ -752,7 +882,7 @@ export function App() {
               <div className="ou-tabs og-tabs" role="tablist" aria-label={vehicle.name}>
                 {TABS.map((x, i) => (
                   <button key={x} role="tab" aria-selected={tab === x} data-tab={x} title={`Alt+${(i + 1) % 10}`} onClick={() => setTab(x)}>{t(`tab.${x}` as Key)}
-                    {x === 'maintenance' && current && current.due + current.soon > 0 && <span className={`ou-dot ${current.due ? 'ou-error' : 'ou-warn'} og-tabdot`} />}
+                    {x === 'maintenance' && current && current.overdue + current.due + current.soon > 0 && <span className={`ou-dot ${current.overdue + current.due ? 'ou-error' : 'ou-warn'} og-tabdot`} />}
                   </button>
                 ))}
               </div>
@@ -761,6 +891,28 @@ export function App() {
                   {data.consumption.units.length ? data.consumption.units.map((u) => (
                     <span key={u.unit} className="og-sub-item">{u.average != null ? t('fuelAvg', { v: fmtNum(u.average, 2, L), unit: u.unit === 'kwh' ? 'kWh' : 'l', km: fmtKm(u.distance, L), n: u.segments }) : t('fuelNone', { why: t('why.full') })}</span>
                   )) : <span className="og-sub-item ou-muted">{t('fuelNone', { why: t('why.full') })}</span>}
+                </div>
+              )}
+              {tab === 'maintenance' && data && (
+                <div className="og-sub">
+                  <span className="og-sub-item">{t('m.leadInfo', { days: lead.days, km: fmtKm(lead.km, L) })}</span>
+                  <span className="og-sub-act">
+                    <button className="ou-btn" data-act="templates" onClick={showTemplates}>{t('m.templates')}</button>
+                  </span>
+                </div>
+              )}
+              {tab === 'documents' && data && (
+                <div className="og-sub og-docbar">
+                  <label>{t('f.category')} <select className="ou-select" name="doc-category" value={docFilter.category} onChange={(e) => setDocFilter((f) => ({ ...f, category: e.target.value }))}>
+                    <option value="">{t('df.all')}</option>{DOC_CATEGORIES.map((c) => <option key={c} value={c}>{t(`doccat.${c}` as Key)}</option>)}
+                  </select></label>
+                  <label>{t('df.expiry')} <select className="ou-select" name="doc-expiry" value={docFilter.expiry} onChange={(e) => setDocFilter((f) => ({ ...f, expiry: e.target.value as DocFilter['expiry'] }))}>
+                    {(['all', 'expiring', 'expired', 'none'] as const).map((x) => <option key={x} value={x}>{t(`df.exp.${x}` as Key, { days: lead.days })}</option>)}
+                  </select></label>
+                  <label>{t('df.linked')} <select className="ou-select" name="doc-linked" value={docFilter.linked} onChange={(e) => setDocFilter((f) => ({ ...f, linked: e.target.value as DocFilter['linked'] }))}>
+                    {(['all', 'service', 'cost', 'part', 'none'] as const).map((x) => <option key={x} value={x}>{t(`df.link.${x}` as Key)}</option>)}
+                  </select></label>
+                  <span className="og-sub-act"><button className="ou-btn" data-act="verify-docs" onClick={() => void verifyDocuments()}>{t('verifyDocs')}</button></span>
                 </div>
               )}
               {!data ? <div className="ou-empty"><span className="ou-spinner" /></div>
@@ -778,7 +930,8 @@ export function App() {
       <footer className="ou-statusbar">
         <span className="og-sb-path" title={info?.data}>{info ? t('sb.data', { path: info.data }) : ''}</span>
         <span>{t('sb.vehicles', { n: vehicles.length })}</span>
-        {dueTotal > 0 && <span className="og-sb-due">{t('sb.due', { n: dueTotal })}</span>}
+        {overdueTotal > 0 && <span className="og-sb-due" data-sb="overdue">{t('sb.overdue', { n: overdueTotal })}</span>}
+        {dueTotal > 0 && <span className="og-sb-due" data-sb="due">{t('sb.due', { n: dueTotal })}</span>}
         {soonTotal > 0 && <span className="og-sb-soon">{t('sb.soon', { n: soonTotal })}</span>}
         <span className="ou-grow" />
         <span>{t('sb.today', { date: fmtDate(today, L) })}</span>
@@ -792,6 +945,17 @@ export function App() {
 }
 
 function ReminderProps({ r, t, lang }: { r: Reminder; t: Tr; lang: Lang }) {
+  if (r.source === 'document') {
+    return (
+      <Props label={`${r.item} · ${r.vehicle}`} rows={[
+        [t('col.status'), <Badge key="b" status={r.status} t={t} />],
+        [t('f.category'), t(`doccat.${r.category ?? 'other'}` as Key)],
+        [t('f.expires'), fmtDate(r.due_date, lang)],
+        [t('col.left'), remaining(r, t, lang)],
+        [t('m.lead'), t('daysN', { n: r.lead_days })],
+      ]} />
+    );
+  }
   const interval = [r.interval_km != null ? t('everyKm', { n: fmtNum(r.interval_km, 0, lang) }) : null, r.interval_months != null ? t('everyMonths', { n: r.interval_months }) : null].filter(Boolean).join(` ${t('or')} `);
   const un = (why: string | undefined) => `${t('unavailable')}${why ? `: ${why}` : ''}`;
   const reason = (k: string) => (r.reasons.includes(k) ? t(`reason.${k}` as Key) : undefined);
@@ -807,12 +971,18 @@ function ReminderProps({ r, t, lang }: { r: Reminder; t: Tr; lang: Lang }) {
       [t('ov.rate'), r.km_per_day != null ? t('perDay', { v: fmtNum(r.km_per_day, 1, lang) }) : un(t('why.readings'))],
       [t('col.projected'), r.interval_km == null ? '–' : r.projected_date ? fmtDate(r.projected_date, lang) : r.km_left != null && r.km_left <= 0 ? '–' : un(reason('no_rate') ?? reason('no_distance') ?? reason('no_readings'))],
       [t('col.next'), r.next_date ? `${fmtDate(r.next_date, lang)}${r.due_by ? ` (${t(`dueBy.${r.due_by}` as Key)})` : ''}` : '–'],
+      [t('m.basis'), r.interval_km == null ? '–' : r.rate ? t('m.basisVal', { v: fmtNum(r.rate.km_per_day, 1, lang), km: fmtKm(r.rate.km, lang), days: fmtNum(r.rate.days, 0, lang), from: fmtDate(r.rate.from, lang), to: fmtDate(r.rate.to, lang) }) : un(t('why.readings'))],
+      [t('m.lead'), [t('daysN', { n: fmtNum(r.lead_days, 0, lang) }), r.lead_km != null ? fmtKm(r.lead_km, lang) : null].filter(Boolean).join(' · ')],
+      ...(r.postponed ? [
+        [t('m.postponed'), `${[r.postponed.until_date ? fmtDate(r.postponed.until_date, lang) : null, r.postponed.until_km != null ? fmtKm(r.postponed.until_km, lang) : null].filter(Boolean).join(' · ')} · ${r.postponed.reason}`] as [string, ReactNode],
+        [t('m.original'), [r.postponed.original_due_date ? fmtDate(r.postponed.original_due_date, lang) : null, r.postponed.original_due_km != null ? fmtKm(r.postponed.original_due_km, lang) : null].filter(Boolean).join(' · ') || '–'] as [string, ReactNode],
+      ] : []),
     ]} />
   );
 }
 
 function remaining(r: Reminder, t: Tr, lang: Lang): string {
-  const parts = [r.interval_months != null && r.days_left != null ? t('daysN', { n: fmtNum(r.days_left, 0, lang) }) : null, r.km_left != null ? fmtKm(r.km_left, lang) : null].filter(Boolean);
+  const parts = [(r.interval_months != null || r.source === 'document') && r.days_left != null ? t('daysN', { n: fmtNum(r.days_left, 0, lang) }) : null, r.km_left != null ? fmtKm(r.km_left, lang) : null].filter(Boolean);
   return parts.length ? parts.join(' · ') : '–';
 }
 
@@ -829,14 +999,85 @@ function ExportDialog({ res, t, lang, onClose, fail, saveCopy }: { res: ExportRe
   );
 }
 
-function SettingsDialog({ t, lang, setLang, theme, setTheme, info, onClose }: { t: Tr; lang: Lang; setLang: (l: Lang) => void; theme: string; setTheme: (x: string) => void; info: Info | null; onClose: () => void }) {
+function SettingsDialog({ t, lang, setLang, theme, setTheme, info, settings, errText, onLead, onClose }: {
+  t: Tr; lang: Lang; setLang: (l: Lang) => void; theme: string; setTheme: (x: string) => void; info: Info | null; settings: Settings | null; errText: (e: unknown) => string; onLead: () => void; onClose: () => void;
+}) {
+  const [days, setDays] = useState(String(settings?.lead.days ?? 30));
+  const [km, setKm] = useState(String(settings?.lead.km ?? 1000));
+  const [err, setErr] = useState<string | null>(null);
+  const saveLead = async () => {
+    const d = parseIntStrict(days), k = parseIntStrict(km);
+    if (d == null || d < 0 || d > 3650 || k == null || k < 0) { setErr(t('e.lead_range')); return; }
+    setErr(null);
+    try { await api.setLead({ days: d, km: k }); onLead(); } catch (e) { setErr(errText(e)); }
+  };
+  const lv = settings?.last_verified_backup;
   return (
     <Modal id="settings" title={t('settings').replace('…', '')} onClose={onClose} footer={<button className="ou-btn ou-primary" autoFocus onClick={onClose}>{t('ok')}</button>}>
       <div className="ou-settings og-settings">
         <div className="ou-setting"><div>{t('language')}</div><select className="ou-select" aria-label={t('language')} value={lang} onChange={(e) => setLang(e.target.value as Lang)}><option value="en">English</option><option value="de">Deutsch</option></select></div>
         <div className="ou-setting"><div>{t('theme')}</div><select className="ou-select" aria-label={t('theme')} value={theme} onChange={(e) => setTheme(e.target.value)}><option value="system">{t('theme.system')}</option><option value="light">{t('theme.light')}</option><option value="dark">{t('theme.dark')}</option></select></div>
+        <div className="ou-setting"><div>{t('set.lead')}<p>{t('set.leadNote')}</p>
+          <div className="og-lead">
+            <label>{t('set.leadDays')} <input className="ou-input og-num" name="lead-days" inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} /></label>
+            <label>{t('set.leadKm')} <input className="ou-input og-num" name="lead-km" inputMode="numeric" value={km} onChange={(e) => setKm(e.target.value)} /></label>
+            <button className="ou-btn" data-act="save-lead" onClick={() => void saveLead()}>{t('save')}</button>
+          </div>
+          {err && <p className="ou-error-text" role="alert">{err}</p>}
+        </div></div>
+        <div className="ou-setting"><div>{t('set.lastVerified')}
+          {lv ? <><p className="ou-mono" data-testid="last-verified">{lv.path}</p><p>{t('set.lastVerifiedVal', { date: fmtDate(new Date(lv.verified_at * 1000).toISOString().slice(0, 10), lang), size: fmtBytes(lv.size, lang), sha: shortHash(lv.sha256) })}</p></>
+            : <p data-testid="last-verified">{t('set.lastVerifiedNone')}</p>}
+        </div></div>
         {info && <div className="ou-setting"><div>{t('dataFolder')}<p className="ou-mono">{info.data}</p><p>{t('version', { v: info.version })} · {t('schema', { v: info.schema_version })}</p></div></div>}
       </div>
+    </Modal>
+  );
+}
+
+function HistoryList({ h, t, lang }: { h: ItemHistory | null; t: Tr; lang: Lang }) {
+  return (
+    <div className="og-history" data-testid="history">
+      <div className="ou-props og-props"><div className="ou-group">{t('m.history')}</div></div>
+      {!h ? <div className="og-busy"><span className="ou-spinner" /></div> : !h.entries.length ? <p className="og-side-note">{t('h.none')}</p> : (
+        <ul className="og-hist">{h.entries.map((e, i) => {
+          if (e.type === 'done') {
+            const since = [e.days_since != null ? t('daysN', { n: fmtNum(e.days_since, 0, lang) }) : null, e.km_since != null ? fmtKm(e.km_since, lang) : null].filter(Boolean).join(' · ');
+            return <li key={i} className="og-h-done" data-type="done"><b>{fmtDate(e.date, lang)} · {t('h.done')}{e.km != null ? ` · ${fmtKm(e.km, lang)}` : ''}</b>
+              <span>{[e.title, e.workshop, e.amount != null ? fmtMoney(e.amount, e.currency, lang) : null].filter(Boolean).join(' · ')}</span>
+              {since && <span>{t('h.since', { what: since })}</span>}{e.from_reminder && <span>{t('h.fromReminder')}</span>}</li>;
+          }
+          if (e.type === 'postponed') {
+            const to = [e.until_date ? fmtDate(e.until_date, lang) : null, e.until_km != null ? fmtKm(e.until_km, lang) : null].filter(Boolean).join(' · ');
+            return <li key={i} className="og-h-postponed" data-type="postponed"><b>{fmtDate(e.date, lang)} · {t('h.postponed')}</b><span>{t('h.until', { what: to })}</span><span>{t('h.reason', { r: e.reason })}</span>{e.ended && <span>{t('h.ended', { date: fmtDate(e.ended, lang) })}</span>}</li>;
+          }
+          return <li key={i} data-type="base"><b>{e.date ? fmtDate(e.date, lang) : '–'} · {t('h.base')}</b>{e.km != null && <span>{fmtKm(e.km, lang)}</span>}</li>;
+        })}</ul>
+      )}
+    </div>
+  );
+}
+
+function DocVerifyDialog({ r, t, lang, onClose }: { r: VerifyReport; t: Tr; lang: Lang; onClose: () => void }) {
+  const bad = r.documents.filter((d) => !d.ok);
+  return (
+    <Modal id="verify-docs" className="og-form-dialog og-wide-dialog" title={t('dv.title')} onClose={onClose} footer={<button className="ou-btn ou-primary" autoFocus onClick={onClose}>{t('close')}</button>}>
+      <div className={`ou-inline-msg ${bad.length ? 'ou-error' : 'ou-ok'} og-insp`} role="status" data-testid="doc-verify" data-problems={bad.length}>
+        <Icon name={bad.length ? 'alert' : 'check'} />
+        <div><b>{bad.length ? t('dv.problems', { n: bad.length }) : t('dv.allOk')}</b>
+          <p>{t('dv.summary', { n: r.checked, ok: r.ok, missing: r.missing, changed: r.changed, files: r.files, size: fmtBytes(r.bytes, lang) })}</p></div>
+      </div>
+      {bad.length > 0 && (
+        <table className="ou-table og-table og-steps">
+          <colgroup><col /><col style={{ width: 110 }} /><col style={{ width: 200 }} /></colgroup>
+          <thead><tr><th scope="col">{t('f.name')}</th><th scope="col">{t('col.status')}</th><th scope="col">{t('col.sha')}</th></tr></thead>
+          <tbody>{bad.map((d) => (
+            <tr key={d.id} data-doc={d.id}><td>{d.name}</td><td><span className="ou-badge ou-error">{t(`doc.${d.problem}` as Key)}</span></td>
+              <td className="og-step-detail"><span className="ou-mono" title={d.expected_sha256}>{t('dv.expected', { sha: shortHash(d.expected_sha256) })}</span>{d.actual_sha256 && <><br /><span className="ou-mono" title={d.actual_sha256}>{t('dv.actual', { sha: shortHash(d.actual_sha256) })}</span></>}</td></tr>
+          ))}</tbody>
+        </table>
+      )}
+      <p className="ou-hint">{t('dv.note')}</p>
     </Modal>
   );
 }

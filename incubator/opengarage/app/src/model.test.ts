@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { CostData, Period } from './api';
-import { categoryRows, emptyForm, fromRecord, groupOf, matches, monthBars, niceMax, slug, sortBy, toRecord } from './model';
+import type { CostData, Doc, Fill, Period, TrendPoint } from './api';
+import {
+  categoryRows, consumptionPoints, emptyForm, expiryState, filterDocs, fromRecord, groupOf, isoAddDays, matches, monthBars, niceMax, periodPreset, slug, sortBy, statusClass, timeScale, toRecord, trendPoints, yearTicks,
+  type DocFilter,
+} from './model';
 
 const period = (key: string, by: Record<string, Record<string, number>>): Period => ({
   key, from: null, to: null, totals: {}, by_category: by, distance: null, distance_complete: false, per_km: {},
@@ -50,7 +53,7 @@ describe('forms', () => {
 
 describe('cost charts', () => {
   const months = [period('2026-01', { insurance: { CHF: 108560 }, vignette: { CHF: 4000 } }), period('2026-03', { maintenance: { CHF: 52310 }, fuel: { CHF: 9000, EUR: 4850 } })];
-  const data = { report: { currencies: ['CHF', 'EUR'], years: [], months, all: period('all', {}) }, entries: [], purchase: { amount: null, currency: 'CHF' } } as CostData;
+  const data = { report: { currencies: ['CHF', 'EUR'], years: [], months, all: period('all', {}), trend_months: 12, trend: [] }, entries: [], purchase: { amount: null, currency: 'CHF' } } as CostData;
 
   it('builds twelve stacked months per currency without mixing currencies', () => {
     const bars = monthBars(data, '2026', 'CHF');
@@ -83,5 +86,90 @@ describe('tables', () => {
     expect(slug('VW Golf Variant (2019)')).toBe('vw-golf-variant-2019');
     expect(slug('Ölwechsel')).toBe('lwechsel');
     expect(slug('ÄÖÜ')).toBe('vehicle');
+  });
+});
+
+const doc = (id: number, extra: Partial<Doc>): Doc => ({
+  id, vehicle_id: 1, name: `D${id}`, original_name: 'x.pdf', stored: 'x', size: 1, sha256: 'a', added: '2026-01-01', category: 'invoice', service_id: null, cost_id: null, part_id: null, expires: null, note: '', ...extra,
+});
+
+describe('documents', () => {
+  const docs = [
+    doc(1, { category: 'insurance', expires: '2026-12-01' }),
+    doc(2, { category: 'inspection', expires: '2026-12-20', service_id: 4 }),
+    doc(3, { category: 'vignette', expires: '2027-01-31', cost_id: 9 }),
+    doc(4, { category: 'invoice', part_id: 2 }),
+  ];
+  const all: DocFilter = { category: '', expiry: 'all', linked: 'all', within: 30 };
+
+  it('classifies expiry dates against today and the lead time', () => {
+    expect(docs.map((d) => expiryState(d, '2026-12-10', 30))).toEqual(['expired', 'expiring', 'valid', null]);
+    expect(expiryState(doc(5, { expires: '2026-12-10' }), '2026-12-10', 0)).toBe('expiring');
+  });
+
+  it('filters by category, validity and link', () => {
+    const ids = (f: Partial<DocFilter>) => filterDocs(docs, { ...all, ...f }, '2026-12-10').map((d) => d.id);
+    expect(ids({})).toEqual([1, 2, 3, 4]);
+    expect(ids({ category: 'vignette' })).toEqual([3]);
+    expect(ids({ expiry: 'expiring' })).toEqual([1, 2]);
+    expect(ids({ expiry: 'expired' })).toEqual([1]);
+    expect(ids({ expiry: 'none' })).toEqual([4]);
+    expect(ids({ linked: 'service' })).toEqual([2]);
+    expect(ids({ linked: 'cost' })).toEqual([3]);
+    expect(ids({ linked: 'part' })).toEqual([4]);
+    expect(ids({ linked: 'none' })).toEqual([1]);
+  });
+});
+
+describe('time charts', () => {
+  const tp = (month: string, currency: 'CHF' | 'EUR', per_km: number | null, complete = true, distance: number | null = 1000): TrendPoint => ({
+    month, currency, from: `${month}-01`, to: `${month}-28`, cost: 1, distance, per_km, complete,
+  });
+
+  it('keeps one currency per trend line and marks partial windows', () => {
+    const pts = trendPoints([tp('2026-01', 'CHF', 18.5, false), tp('2026-01', 'EUR', 9), tp('2026-02', 'CHF', 20), tp('2026-03', 'CHF', null, true, null)], 'CHF');
+    expect(pts).toEqual([{ x: '2026-01-28', y: 0.185, dim: true }, { x: '2026-02-28', y: 0.2, dim: false }]);
+  });
+
+  it('takes consumption points of one unit only', () => {
+    const f = (date: string, unit: 'l' | 'kwh', consumption: number | null) => ({ date, unit, consumption } as Fill);
+    expect(consumptionPoints([f('2026-01-01', 'l', 7.1), f('2026-01-02', 'kwh', 18), f('2026-02-01', 'l', null), f('2026-03-01', 'l', 6.9)], 'l'))
+      .toEqual([{ x: '2026-01-01', y: 7.1 }, { x: '2026-03-01', y: 6.9 }]);
+  });
+
+  it('places points by date, not by index', () => {
+    const s = timeScale(['2026-01-01', '2026-01-11', '2026-04-11']);
+    expect(s('2026-01-01')).toBe(0);
+    expect(s('2026-04-11')).toBe(1);
+    expect(s('2026-01-11')).toBeCloseTo(10 / 100, 5);
+    expect(timeScale(['2026-05-05'])('2026-05-05')).toBe(0.5);
+  });
+
+  it('picks year ticks for long ranges and month ticks for short ones', () => {
+    expect(yearTicks(['2021-03-01', '2026-11-01'])).toEqual(['2022-01-01', '2023-01-01', '2024-01-01', '2025-01-01', '2026-01-01']);
+    expect(yearTicks(['2026-01-15', '2026-04-20'])).toEqual(['2026-02-01', '2026-03-01', '2026-04-01']);
+  });
+});
+
+describe('periods and status', () => {
+  it('offers report periods relative to today', () => {
+    expect(periodPreset('year', '2026-12-10')).toEqual({ from: '2026-01-01', to: '2026-12-10' });
+    expect(periodPreset('last', '2026-12-10')).toEqual({ from: '2025-01-01', to: '2025-12-31' });
+    expect(periodPreset('12m', '2026-12-10')).toEqual({ from: '2025-12-11', to: '2026-12-10' });
+    expect(periodPreset('all', '2026-12-10')).toEqual({ from: null, to: null });
+    expect(isoAddDays('2024-02-28', 1)).toBe('2024-02-29');
+  });
+
+  it('shows overdue and due as errors', () => {
+    expect([statusClass('overdue'), statusClass('due'), statusClass('soon'), statusClass('ok'), statusClass('unknown')]).toEqual(['ou-error', 'ou-error', 'ou-warn', 'ou-ok', '']);
+  });
+
+  it('keeps the template of an edited maintenance item and checks the lead time', () => {
+    const f = fromRecord('item', { id: 3, name: 'MFK', interval_months: 24, template: 'mfk', lead_days: 60 }, 'de');
+    expect(f.lead_days).toBe('60');
+    const { record, errors } = toRecord('item', f, 1);
+    expect(errors).toEqual({});
+    expect(record).toMatchObject({ id: 3, template: 'mfk', lead_days: 60, lead_km: null });
+    expect(toRecord('item', { ...f, lead_days: '4000' }, 1).errors).toEqual({ lead_days: 'err.lead' });
   });
 });

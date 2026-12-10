@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { niceMax, sortBy, type SortDir } from './model';
+import { niceMax, sortBy, timeScale, yearTicks, type Pt, type SortDir } from './model';
 
 export interface MenuItem { label?: string; onClick?: () => void; disabled?: boolean; kbd?: string; checked?: boolean; sep?: boolean; id?: string }
 export interface Menu { label: string; items: MenuItem[] }
@@ -146,7 +146,7 @@ function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] 
 
 export interface Series { key: string; label: string; color: string }
 
-export function StackedBars({ labels, series, values, fmt, height = 220, label }: { labels: string[]; series: Series[]; values: Record<string, number>[]; fmt: (v: number) => string; height?: number; label: string }) {
+export function StackedBars({ labels, series, values, fmt, height = 220, label, desc }: { labels: string[]; series: Series[]; values: Record<string, number>[]; fmt: (v: number) => string; height?: number; label: string; desc?: string }) {
   const [ref, w] = useWidth<HTMLDivElement>();
   const left = 64, bottom = 22, top = 8, right = 8;
   const totals = values.map((v) => series.reduce((s, x) => s + Math.max(0, v[x.key] ?? 0), 0));
@@ -157,6 +157,7 @@ export function StackedBars({ labels, series, values, fmt, height = 220, label }
   return (
     <div ref={ref} className="og-chart">
       <svg className="ou-chart" width={w} height={height} role="img" aria-label={label}>
+        <title>{label}</title>{desc && <desc>{desc}</desc>}
         <g className="ou-grid">{ticks.map((t) => <line key={t} x1={left} x2={w - right} y1={top + ih * (1 - t)} y2={top + ih * (1 - t)} />)}</g>
         <g className="ou-axis">
           {ticks.map((t) => <text key={t} x={left - 6} y={top + ih * (1 - t) + 4} textAnchor="end">{fmt(max * t)}</text>)}
@@ -183,7 +184,7 @@ export function StackedBars({ labels, series, values, fmt, height = 220, label }
   );
 }
 
-export function Bars({ labels, values, fmt, height = 160, label, notes }: { labels: string[]; values: (number | null)[]; fmt: (v: number) => string; height?: number; label: string; notes?: (string | null)[] }) {
+export function Bars({ labels, values, fmt, height = 160, label, notes, desc }: { labels: string[]; values: (number | null)[]; fmt: (v: number) => string; height?: number; label: string; notes?: (string | null)[]; desc?: string }) {
   const [ref, w] = useWidth<HTMLDivElement>();
   const left = 64, bottom = 22, top = 16, right = 8;
   const max = niceMax(Math.max(0, ...values.map((v) => v ?? 0)));
@@ -192,6 +193,7 @@ export function Bars({ labels, values, fmt, height = 160, label, notes }: { labe
   return (
     <div ref={ref} className="og-chart">
       <svg className="ou-chart" width={w} height={height} role="img" aria-label={label}>
+        <title>{label}</title>{desc && <desc>{desc}</desc>}
         <g className="ou-grid">{[0, 0.5, 1].map((t) => <line key={t} x1={left} x2={w - right} y1={top + ih * (1 - t)} y2={top + ih * (1 - t)} />)}</g>
         <g className="ou-axis">
           {[0, 0.5, 1].map((t) => <text key={t} x={left - 6} y={top + ih * (1 - t) + 4} textAnchor="end">{fmt(max * t)}</text>)}
@@ -211,27 +213,50 @@ export function Bars({ labels, values, fmt, height = 160, label, notes }: { labe
   );
 }
 
-export function LineChart({ points, fmt, fmtX, height = 160, label }: { points: { x: string; y: number }[]; fmt: (v: number) => string; fmtX: (x: string) => string; height?: number; label: string }) {
+export function LineChart({ points, fmt, fmtX, fmtTick, height = 170, label, desc, avg, avgLabel, testId, zero }: {
+  points: Pt[]; fmt: (v: number) => string; fmtX: (x: string) => string; fmtTick: (x: string) => string; height?: number; label: string; desc?: string;
+  avg?: number | null; avgLabel?: string; testId?: string; zero?: boolean;
+}) {
   const [ref, w] = useWidth<HTMLDivElement>();
-  const left = 56, bottom = 22, top = 10, right = 12;
-  const ys = points.map((p) => p.y);
-  const lo = Math.max(0, Math.floor(Math.min(...ys) * 0.9));
-  const hi = niceMax(Math.max(...ys) * 1.05);
+  const left = 56, bottom = 22, top = 12, right = 14;
+  const ys = points.map((p) => p.y).concat(avg != null ? [avg] : []);
+  const lo = zero ? 0 : Math.max(0, Math.floor(Math.min(...ys) * 0.85));
+  const hi = niceMax(Math.max(...ys) * 1.08);
   const ih = height - top - bottom, iw = w - left - right;
-  const x = (i: number) => left + (points.length === 1 ? iw / 2 : (iw * i) / (points.length - 1));
+  const sx = timeScale(points.map((p) => p.x));
+  const x = (d: string) => left + sx(d) * iw;
   const y = (v: number) => top + ih - ((v - lo) / Math.max(1e-9, hi - lo)) * ih;
-  const step = Math.max(1, Math.ceil(points.length / Math.max(2, Math.floor(iw / 90))));
+  const ticks = yearTicks(points.map((p) => p.x));
+  const solid = points.filter((p) => !p.dim);
   return (
-    <div ref={ref} className="og-chart">
+    <div ref={ref} className="og-chart" data-testid={testId}>
       <svg className="ou-chart" width={w} height={height} role="img" aria-label={label}>
+        <title>{label}</title>{desc && <desc>{desc}</desc>}
         <g className="ou-grid">{[0, 0.5, 1].map((t) => <line key={t} x1={left} x2={w - right} y1={top + ih * (1 - t)} y2={top + ih * (1 - t)} />)}</g>
         <g className="ou-axis">
           {[0, 0.5, 1].map((t) => <text key={t} x={left - 6} y={top + ih * (1 - t) + 4} textAnchor="end">{fmt(lo + (hi - lo) * t)}</text>)}
-          {points.map((p, i) => i % step === 0 && <text key={i} x={x(i)} y={height - 6} textAnchor="middle">{fmtX(p.x)}</text>)}
+          {ticks.map((d) => <text key={d} x={x(d)} y={height - 6} textAnchor="middle">{fmtTick(d)}</text>)}
         </g>
-        <polyline className="ou-series" points={points.map((p, i) => `${x(i)},${y(p.y)}`).join(' ')} />
-        {points.map((p, i) => <circle key={i} cx={x(i)} cy={y(p.y)} r={2.5} fill="var(--ou-accent)"><title>{`${fmtX(p.x)}: ${fmt(p.y)}`}</title></circle>)}
+        {ticks.map((d) => <line key={d} className="og-vtick" x1={x(d)} x2={x(d)} y1={top} y2={top + ih} />)}
+        {avg != null && <g className="og-avg"><line x1={left} x2={w - right} y1={y(avg)} y2={y(avg)} /><text x={w - right} y={y(avg) - 4} textAnchor="end">{avgLabel ?? fmt(avg)}</text></g>}
+        {points.length > 1 && <polyline className="ou-series og-dim-line" points={points.map((p) => `${x(p.x)},${y(p.y)}`).join(' ')} />}
+        {solid.length > 1 && <polyline className="ou-series" points={solid.map((p) => `${x(p.x)},${y(p.y)}`).join(' ')} />}
+        {points.map((p, i) => <circle key={i} cx={x(p.x)} cy={y(p.y)} r={p.dim ? 2 : 2.8} className={p.dim ? 'og-pt-dim' : 'og-pt'}><title>{`${fmtX(p.x)}: ${fmt(p.y)}`}</title></circle>)}
       </svg>
     </div>
+  );
+}
+
+export function DataDetails({ summary, head, rows, testId }: { summary: string; head: { label: string; num?: boolean }[]; rows: ReactNode[][]; testId?: string }) {
+  return (
+    <details className="og-data" data-testid={testId}>
+      <summary>{summary}</summary>
+      <div className="og-data-wrap">
+        <table className="ou-table og-table og-data-table">
+          <thead><tr>{head.map((h) => <th key={h.label} className={h.num ? 'ou-num' : undefined} scope="col">{h.label}</th>)}</tr></thead>
+          <tbody>{rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className={head[j]?.num ? 'ou-num' : undefined}>{c}</td>)}</tr>)}</tbody>
+        </table>
+      </div>
+    </details>
   );
 }
