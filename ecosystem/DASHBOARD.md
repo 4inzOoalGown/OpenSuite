@@ -4,8 +4,8 @@ Generated from [registry.json](registry.json) by `node ecosystem/tools/registry.
 
 | Stage | Projects |
 |---|---|
-| Not started | 35 |
-| Functional prototype | 28 |
+| Not started | 34 |
+| Functional prototype | 29 |
 | Alpha | 1 |
 | Beta | 1 |
 | **Total** | **65** |
@@ -106,7 +106,7 @@ Repositories that exist: 41. Names with a potential conflict to resolve before p
 
 | ID | Project | Phase | Stage | Version | Stack | Licence | Build | Tests | Repository | Next milestone |
 |---|---|---|---|---|---|---|---|---|---|---|
-| G01 | OpenOBD | 8 | Not started | – | Rust or C#; ELM327/STN serial + SAE J1979 PIDs, read-only | GPL-3.0-or-later (proposed) | none | none | [repo](https://github.com/4inzOoalGown/OpenOBD) | – |
+| G01 | OpenOBD | 8 | Functional prototype | 0.1.0 | Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); ELM327/STN11xx over serial (serialport) or TCP; SQLite logs; built-in ELM327 simulator | GPL-3.0-or-later (proposed) | Linux local build and tests (session 5); CI pending | Linux local: rust 43 (incl. 2 mock-runtime, not GUI tests), vitest 11, browser e2e 15, native GUI 6; simulator only (written by the same developer), no real adapter | [repo](https://github.com/4inzOoalGown/OpenOBD) | Test with a real ELM327 adapter on a vehicle; Windows CI run |
 | G02 | OpenGarage ⚠ | 2 | Functional prototype | 0.1.0 | Rust core + CLI + Tauri 2 (React/TS UI, OpenUI) + SQLite | Apache-2.0 (proposed) | Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408469 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138. | Linux: rust 34, vitest 18, browser e2e 18, native GUI 7; Windows runner: rust 34, vitest 18, native GUI 7 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408469 on bf8edd7 (success). | [repo](https://github.com/4inzOoalGown/OpenGarage) | Use with real vehicle records over several months; Windows run on real hardware |
 | G03 | OpenPrint | 8 | Not started | – | TypeScript; Moonraker, OctoPrint, PrusaLink, Bambu LAN (documented parts only) | GPL-3.0-or-later (proposed) | none | none | [repo](https://github.com/4inzOoalGown/OpenPrint) | – |
 | G04 | OpenSlicer | 8 | Not started | – | Evaluate OrcaSlicer/PrusaSlicer (AGPL-3.0) core vs. own Rust slicer | AGPL-3.0-or-later (proposed) | none | none | not found | – |

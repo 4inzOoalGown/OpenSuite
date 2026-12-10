@@ -1912,31 +1912,44 @@
       "phase": 8,
       "repository": "https://github.com/4inzOoalGown/OpenOBD.git",
       "repositoryStatus": "exists",
-      "location": "planned-repository",
-      "stack": "Rust or C#; ELM327/STN serial + SAE J1979 PIDs, read-only",
+      "location": "OpenSuite/incubator/openobd",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); ELM327/STN11xx over serial (serialport) or TCP; SQLite logs; built-in ELM327 simulator",
       "license": "GPL-3.0-or-later",
       "licenseStatus": "proposed",
       "dependencies": [
-        "OpenGarage",
         "OpenUI"
       ],
-      "version": null,
-      "stage": "Not started",
-      "implemented": [],
-      "missing": [
-        "Everything in the assignment feature list"
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Read-only diagnostics through an allowlist of adapter and OBD commands (modes 01, 02, 03, 07, 09, 0A); no ECU programming, coding, immobiliser or security-access commands",
+        "Clearing trouble codes (mode 04): off by default; refused while the engine runs (checked before the dialog and again right before sending); consequences dialog with acknowledgement; single-use 2-minute token; sent once; logged",
+        "CAN 11/29-bit with ISO-TP, K-line/J1850 frames; supported-PID bitmaps, 46 mode 01 PIDs, readiness monitors, VIN/CALID/CVN/ECU name, freeze frame",
+        "Trouble code decoding P/C/B/U (no descriptions: no freely licensed source); VIN check digit, region and model year",
+        "Fuel consumption estimate (PID 5E, MAF or speed-density) with formula and assumptions, always labelled as estimate",
+        "Live data, graphs, logging with CSV export, reports (HTML/Markdown/JSON), vehicle profiles",
+        "ELM327 simulator (4 scenarios incl. errors) over TCP loopback or a Linux PTY",
+        "EN/DE (de-CH), light/dark"
       ],
-      "build": "none",
-      "tests": "none",
-      "knownBugs": [],
+      "missing": [
+        "Trouble code descriptions and manufacturer (WMI) names",
+        "J1939, BLE, modes 05/06/08",
+        "Any test with a real adapter or vehicle; Windows run"
+      ],
+      "build": "Linux local build and tests (session 5); CI pending",
+      "tests": "Linux local: rust 43 (incl. 2 mock-runtime, not GUI tests), vitest 11, browser e2e 15, native GUI 6; simulator only (written by the same developer), no real adapter",
+      "knownBugs": [
+        "Details-pane width remembered from the first window size"
+      ],
       "securityIssues": [],
-      "nextMilestone": "",
+      "nextMilestone": "Test with a real ELM327 adapter on a vehicle; Windows CI run",
       "existingSeed": null,
       "nameCheck": {
         "status": "unchecked",
         "note": "No conflict known; not verified against trademark databases"
       },
-      "notes": null
+      "notes": null,
+      "licenseNote": "Code is currently licensed Apache-2.0; registry proposal is GPL-3.0-or-later. Owner decision needed."
     },
     {
       "id": "G02",
