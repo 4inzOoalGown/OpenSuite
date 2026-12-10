@@ -1999,31 +1999,47 @@
       "phase": 8,
       "repository": "https://github.com/4inzOoalGown/OpenPrint.git",
       "repositoryStatus": "exists",
-      "location": "planned-repository",
-      "stack": "TypeScript; Moonraker, OctoPrint, PrusaLink, Bambu LAN (documented parts only)",
+      "location": "OpenSuite/incubator/openprint",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); Moonraker, OctoPrint and PrusaLink HTTP APIs (documented endpoints only); rustls with platform verifier; SQLite; OS keychain via keyring; loopback fake printers for tests",
       "license": "GPL-3.0-or-later",
       "licenseStatus": "proposed",
       "dependencies": [
         "OpenSlicer",
         "OpenUI"
       ],
-      "version": null,
-      "stage": "Not started",
-      "implemented": [],
-      "missing": [
-        "Everything in the assignment feature list"
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Printer list and detail for Moonraker, OctoPrint (API key) and PrusaLink (digest or API key): state, progress, temperatures, remaining time, offline reason",
+        "Pause/resume; cancel and emergency stop only with confirmation (emergency stop only where the API documents it)",
+        "Temperature limit = lower of profile maximum and firmware maximum (Klipper configfile max_temp); values above the limit refused, values above a threshold need confirmation",
+        "G-code check before upload: firmware save/reset, PID/autotune, steps/motion limits, motor current, firmware update/restart, offsets/geometry, endstop disabling, cold extrusion and temperatures above the limit are reported with line numbers; a blocked file needs a per-file override bound to its SHA-256, re-checked at start",
+        "Queue per printer or any printer; every start needs the bed-clear confirmation; auto-start only opens that dialog",
+        "Printer files, filament spools with automatic deduction, profiles, SQLite history, notifications, maintenance intervals, mDNS discovery (off by default)",
+        "Credentials in the OS keychain; plain-file fallback only after explicit consent with a permanent warning; TLS validation cannot be disabled; plain-HTTP printers marked",
+        "EN/DE (de-CH), light/dark"
       ],
-      "build": "none",
-      "tests": "none",
-      "knownBugs": [],
+      "missing": [
+        "Jog/home controls (deliberately excluded), Moonraker WebSocket (polling instead), multi-tool/chamber display",
+        "Bambu Lab (no published local API)",
+        "Any test with a real printer; keychain round trip; Windows run"
+      ],
+      "build": "Linux local build and tests (session 5); CI pending",
+      "tests": "Linux local: rust 26 (incl. 3 mock-runtime, not GUI tests), vitest 12, browser e2e 22 (3 consecutive runs), native GUI 6; loopback fake printers only (written by the same developer from the documentation), no real printer",
+      "knownBugs": [
+        "OctoPrint reports Ready after a cancel; the history entry records the cancel from OpenPrint's own action",
+        "Maintenance 'Last done' shows the counter start date for tasks never done",
+        "Files already on the printer are not read and therefore not checked (a warning is shown)"
+      ],
       "securityIssues": [],
-      "nextMilestone": "",
+      "nextMilestone": "Test against a real Klipper/Moonraker and an OctoPrint instance; Windows CI run",
       "existingSeed": "OpenSuite module '3D-Druck' (src/modules/print, part designer, not printer management)",
       "nameCheck": {
         "status": "unchecked",
         "note": "No conflict known; not verified against trademark databases"
       },
-      "notes": null
+      "notes": null,
+      "licenseNote": "Code is currently licensed Apache-2.0; registry proposal is GPL-3.0-or-later. Owner decision needed."
     },
     {
       "id": "G04",
