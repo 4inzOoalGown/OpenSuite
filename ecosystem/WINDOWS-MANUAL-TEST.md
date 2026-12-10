@@ -38,7 +38,24 @@ Record for each run: Windows edition and build (`winver`), display resolution an
 - [ ] OpenPrivacy: compare at least five listed values with Windows Settings (telemetry level, advertising ID, location, camera, microphone); the app must not change anything.
 - [ ] OpenDriver: compare the device count and one problem device (if any) with Device Manager; the app must not install or change drivers.
 - [ ] OpenLauncher: with Steam, Epic or GOG installed, check that the games are found; start one game and check that the exact command was shown before it started.
+- [ ] OpenAsset: add a test folder with images, a PDF and a 3D file as library; check thumbnails, tags and search; the original files must stay unchanged (compare SHA-256 before and after).
+- [ ] OpenOCR: recognise a scanned test page (German and English) with Tesseract installed as the README says; export searchable PDF and text; compare a few lines by hand.
+- [ ] OpenFPS: with PresentMon installed by you, record a short run of a game you own; compare average FPS with the game's own counter or another tool; check the overlay over a windowed or borderless game (exclusive full screen is not supported).
 - [ ] Type a long path (more than 60 characters) into a path field of OpenBackup and OpenParts and check that every character arrives (on the CI runner, WebDriver typing dropped one character; see the app READMEs).
+
+## Network apps (only in your own network or one you are authorised to test)
+
+- [ ] OpenTransfer: pair two of your own PCs in the same network, compare the device codes on both screens, send a folder of copies, check the received files (SHA-256) and that a third, unpaired PC is refused.
+- [ ] OpenSync: sync a test folder between two of your own PCs; edit the same file on both while one is offline and check that a conflict copy is kept, not a silent overwrite.
+- [ ] OpenNet: confirm only your own home network range; latency and route trace to your router; bandwidth between two OpenNet PCs; check that an address outside the list is refused.
+- [ ] OpenDNS (working name): run it on 127.0.0.1 first and point one test PC's DNS to it; check blocking with a test list you wrote and that an address outside the allowed client range gets REFUSED. Do not expose it to the internet.
+- [ ] Windows Firewall prompts: note which app asked for network access and whether the prompt named the app correctly. Do not turn the firewall off.
+
+## Hardware-dependent values (stay "not verified" until checked here)
+
+- [ ] OpenFPS: GPU load, VRAM and temperatures against Task Manager or the GPU vendor's tool; values that are not available must say why, not show zero.
+- [ ] OpenDisk: SMART/NVMe values of a real drive against the drive vendor's tool.
+- [ ] OpenBench: note CPU, RAM and drive model next to the results.
 
 ## Settings and data
 
