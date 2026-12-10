@@ -4,7 +4,7 @@ import { parseError } from './api';
 
 const raw = (m: Record<string, unknown>) => Object.values(m as Record<string, string>).join('\n');
 const src = raw(import.meta.glob(['./*.tsx', '!./*.test.*'], { query: '?raw', import: 'default', eager: true }));
-const core = raw(import.meta.glob('../../crates/opentransfer-core/src/*.rs', { query: '?raw', import: 'default', eager: true }));
+const core = raw(import.meta.glob('../../crates/opentransfer-core/src/*.rs', { query: '?raw', import: 'default', eager: true })).replace(/\r\n/g, '\n');
 const holes = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',');
 const has = (k: string) => k in dicts.en;
 
