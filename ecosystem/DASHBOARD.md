@@ -4,8 +4,8 @@ Generated from [registry.json](registry.json) by `node ecosystem/tools/registry.
 
 | Stage | Projects |
 |---|---|
-| Not started | 33 |
-| Functional prototype | 30 |
+| Not started | 32 |
+| Functional prototype | 31 |
 | Alpha | 1 |
 | Beta | 1 |
 | **Total** | **65** |
@@ -45,7 +45,7 @@ Repositories that exist: 41. Names with a potential conflict to resolve before p
 | C01 | OpenElec ⚠ | 5 | Not started | – | TypeScript + Canvas/WebGL 2D CAD core, Tauri shell; shared engineering data packages | GPL-3.0-or-later (proposed) | none | none | not found | – |
 | C02 | OpenLux | 5 | Alpha | 0.6.0 | Electron + React/TS (existing OPENLUX repo) | GPL-3.0-or-later | see repository | calculation core tests (per its README, not re-run here) | [repo](https://github.com/4inzOoalGown/OPENLUX) | Share OpenUI tokens; publish via OpenHub |
 | C03 | OpenBIM ⚠ | 5 | Not started | – | TypeScript + web-ifc + three.js (as in OpenSuite), Tauri shell; BCF 2.1/3.0 | MPL-2.0 (proposed) | none | none | [repo](https://github.com/4inzOoalGown/OpenBIM) | – |
-| C04 | OpenSchema | 5 | Not started | – | TypeScript connectivity model + SVG/Canvas editor, Tauri shell | GPL-3.0-or-later (proposed) | none | none | [repo](https://github.com/4inzOoalGown/OpenSchema) | – |
+| C04 | OpenSchema | 5 | Functional prototype | 0.1.0 | Rust core + CLI + Tauri 2 (React/TS SVG editor, OpenUI); versioned JSON project file; own PDF and DXF R12 writers | GPL-3.0-or-later (proposed) | Linux local build and tests (session 5); CI pending | Linux local: rust 31 (incl. 4 mock-runtime, not GUI tests; ezdxf/pdftotext checks only where the tools exist), vitest 19, browser e2e 15 (2 consecutive runs), native GUI 6 | [repo](https://github.com/4inzOoalGown/OpenSchema) | Open exported PDF/DXF in CAD tools; review by an electrical engineer; Windows CI run |
 | C05 | OpenCalc ⚠ | 2 | Functional prototype | 0.1.0 | Rust core + CLI + Tauri 2 (React/TS UI, OpenUI) | Apache-2.0 (proposed) | Linux and Windows in GitHub Actions; unsigned MSI/NSIS. CI run 48403408491 on bf8edd7 (success). Windows: built, tested and installer-smoke-tested (NSIS and MSI install, start, uninstall) on the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling; per-user install, start and uninstall as a standard (non-administrator) user passed on the runner in full regression run 48407692138. | Linux: rust 64, vitest 16, browser e2e 27, native GUI 6; Windows runner: rust 64, vitest 16, native GUI 6 (Rust counts include mock-runtime tests, which are not GUI tests). CI run 48403408491 on bf8edd7 (success). | [repo](https://github.com/4inzOoalGown/OpenCalc) | Review by a qualified person; decide how standards tables can be licensed |
 | C06 | OpenCable ⚠ | 5 | Not started | – | TypeScript + Tauri; shares route model with OpenSuite Trassenplaner | GPL-3.0-or-later (proposed) | none | none | [repo](https://github.com/4inzOoalGown/OpenCable) | – |
 | C07 | OpenPanel ⚠ | 5 | Not started | – | TypeScript + three.js + Tauri; STEP export via occt | GPL-3.0-or-later (proposed) | none | none | not found | – |

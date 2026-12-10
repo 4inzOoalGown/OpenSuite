@@ -731,8 +731,8 @@
       "phase": 5,
       "repository": "https://github.com/4inzOoalGown/OpenSchema.git",
       "repositoryStatus": "exists",
-      "location": "planned-repository",
-      "stack": "TypeScript connectivity model + SVG/Canvas editor, Tauri shell",
+      "location": "OpenSuite/incubator/openschema",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS SVG editor, OpenUI); versioned JSON project file; own PDF and DXF R12 writers",
       "license": "GPL-3.0-or-later",
       "licenseStatus": "proposed",
       "dependencies": [
@@ -740,23 +740,37 @@
         "OpenPanel",
         "OpenUI"
       ],
-      "version": null,
-      "stage": "Not started",
-      "implemented": [],
-      "missing": [
-        "Everything in the assignment feature list"
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Project with circuit, single-line, distribution, principle and terminal pages; symbols with connection points, wires, devices with identifiers in the style of IEC 81346, cables with cores",
+        "Netlist by union-find over wires, bridging symbols, page connectors and named potentials; cross-references /page.column with contact mirrors",
+        "Deterministic wire numbering (3 schemes, locked numbers kept, new-wires-only mode)",
+        "25 check kinds with location and jump (unconnected pins, duplicate identifiers, shorts between named potentials, contacts without main device, reused cable cores, unpaired page connectors and more)",
+        "Reports (material, wire, terminal, cable, potential lists) as CSV with formula-injection guard; multi-page A3 PDF; DXF R12 per page",
+        "SVG editor with grid snap, place/wire/move/rotate/delete, undo/redo, inspector, library search; 24 symbols drawn in the style of IEC 60617 (not verified)",
+        "EN/DE (de-CH), light/dark; atomic save with .bak"
       ],
-      "build": "none",
-      "tests": "none",
-      "knownBugs": [],
+      "missing": [
+        "PLC I/O, macros/black boxes, revisions, free graphics/text, symbol editor, CAD import, electrical calculations",
+        "Review of symbols and identifiers by an electrical engineer",
+        "Windows run; PDF/DXF opened in CAD or Acrobat"
+      ],
+      "build": "Linux local build and tests (session 5); CI pending",
+      "tests": "Linux local: rust 31 (incl. 4 mock-runtime, not GUI tests; ezdxf/pdftotext checks only where the tools exist), vitest 19, browser e2e 15 (2 consecutive runs), native GUI 6",
+      "knownBugs": [
+        "Wires have at most one bend; T-joints need a junction symbol",
+        "Large projects are slow in the editor because the whole project crosses IPC on every analysis"
+      ],
       "securityIssues": [],
-      "nextMilestone": "",
+      "nextMilestone": "Open exported PDF/DXF in CAD tools; review by an electrical engineer; Windows CI run",
       "existingSeed": "OpenSuite pages 'Schema-Generator' and 'Schaltungen' (circuit simulation)",
       "nameCheck": {
         "status": "unchecked",
         "note": "No conflict known; not verified against trademark databases"
       },
-      "notes": null
+      "notes": "No conformance with IEC 60617, IEC 81346, EN 61082 or NIN is claimed or checked.",
+      "licenseNote": "Code is currently licensed Apache-2.0; registry proposal is GPL-3.0-or-later. Owner decision needed."
     },
     {
       "id": "C05",
