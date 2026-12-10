@@ -2,7 +2,7 @@ mod fixtures;
 
 use fixtures::*;
 use openbackup_core::backup::{backup, Options};
-use openbackup_core::destination::{self, Destination, Mount, Probe};
+use openbackup_core::destination::{self, Destination, Probe};
 use openbackup_core::profiles::{self, Profile};
 use openbackup_core::repo::Repo;
 use openbackup_core::report::Outcome;
@@ -523,6 +523,7 @@ fn read_only_destination_is_reported() {
 #[cfg(unix)]
 #[test]
 fn an_unmounted_network_share_is_detected_and_never_written_to() {
+    use openbackup_core::destination::Mount;
     let d = dest();
     let share = fs::canonicalize(d.t.p("share")).unwrap();
     let root = Mount {
