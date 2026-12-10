@@ -11,6 +11,7 @@ use std::time::Instant;
 pub struct Options {
     pub snapshots: Vec<String>,
     pub read_data: bool,
+    pub sample_percent: Option<u8>,
 }
 
 pub fn verify(repo: &Repo, o: &Options, env: &mut Env) -> Result<Report> {
@@ -123,6 +124,8 @@ pub fn verify(repo: &Repo, o: &Options, env: &mut Env) -> Result<Report> {
 
     let mut checked = 0u64;
     let mut bytes = 0u64;
+    let mut sampled = 0u64;
+    let full = o.read_data && o.sample_percent.is_none_or(|p| p >= 100);
     let res: Result<()> = (|| {
         if !o.read_data {
             return Ok(());
@@ -136,6 +139,22 @@ pub fn verify(repo: &Repo, o: &Options, env: &mut Env) -> Result<Report> {
                 }
             }
         }
+        if let Some(pc) = o.sample_percent.filter(|p| *p < 100) {
+            let keys: Vec<u32> = by_pack.keys().copied().collect();
+            let want = ((keys.len() * pc.max(1) as usize).div_ceil(100)).max(1);
+            let mut order: Vec<(u64, u32)> = keys
+                .into_iter()
+                .map(|k| {
+                    let mut b = [0u8; 8];
+                    getrandom::fill(&mut b).expect("system random number generator");
+                    (u64::from_le_bytes(b), k)
+                })
+                .collect();
+            order.sort();
+            let keep: HashSet<u32> = order.into_iter().take(want).map(|(_, k)| k).collect();
+            by_pack.retain(|k, _| keep.contains(k));
+        }
+        sampled = by_pack.len() as u64;
         prog.files_total = by_pack.len() as u64;
         prog.bytes_total = by_pack
             .values()
@@ -241,7 +260,7 @@ pub fn verify(repo: &Repo, o: &Options, env: &mut Env) -> Result<Report> {
             for id in &ids {
                 if damaged.contains_key(id) {
                     repo.unmark_verified(id);
-                } else if o.read_data && repo.mark_verified(id, &rep.id).is_ok() {
+                } else if full && repo.mark_verified(id, &rep.id).is_ok() {
                     marked += 1;
                 }
             }
@@ -273,7 +292,10 @@ pub fn verify(repo: &Repo, o: &Options, env: &mut Env) -> Result<Report> {
     rep.stat("chunks_missing", missing, "count");
     rep.stat("files_affected", affected, "count");
     rep.stat("snapshots_verified", marked, "count");
-    rep.details = serde_json::json!({ "read_data": o.read_data, "snapshots": ids, "damaged_snapshots": damaged });
+    if !full && o.read_data {
+        rep.stat("packs_sampled", sampled, "count");
+    }
+    rep.details = serde_json::json!({ "read_data": o.read_data, "sample_percent": o.sample_percent, "snapshots": ids, "damaged_snapshots": damaged });
     rep.finish();
     prog.done = true;
     prog.phase = "done".into();

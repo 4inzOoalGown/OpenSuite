@@ -2,8 +2,11 @@ use crate::crypto::KdfParams;
 use crate::fsutil::MARGIN;
 use crate::repo::{read_config, Repo};
 use crate::report::{self, Op, Progress, Report};
+use crate::schedule::{self, JobKind, VerifyMode};
 use crate::snapshot::{children, Mode};
-use crate::{backup, profiles, prune, restore, verify, Conflict, Decision, Env, FreeSpace};
+use crate::{
+    backup, destination, profiles, prune, restore, verify, Conflict, Decision, Env, FreeSpace,
+};
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -28,13 +31,66 @@ fn need<T: DeserializeOwned>(args: &Value, key: &str) -> Result<T> {
 
 type KeyCache = Mutex<HashMap<(String, String, [u8; 32]), crate::crypto::Keys>>;
 static KEYS: OnceLock<KeyCache> = OnceLock::new();
+type SessionKeys = Mutex<HashMap<String, (String, crate::crypto::Keys)>>;
+static SESSION: OnceLock<SessionKeys> = OnceLock::new();
+
+fn session_key(path: &Path) -> String {
+    std::fs::canonicalize(path)
+        .unwrap_or_else(|_| path.to_path_buf())
+        .display()
+        .to_string()
+}
+
+fn remember(path: &Path, cfg: &crate::repo::Config, keys: &crate::crypto::Keys) {
+    let enc = serde_json::to_string(&cfg.encryption).unwrap_or_default();
+    SESSION
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap()
+        .insert(session_key(path), (enc, keys.clone()));
+}
+
+pub fn session_unlocked(path: &Path) -> bool {
+    SESSION
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap()
+        .contains_key(&session_key(path))
+}
+
+pub fn open_session(path: &Path) -> Result<Repo> {
+    let cfg = read_config(path).map_err(String::from)?;
+    let known = SESSION
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap()
+        .get(&session_key(path))
+        .cloned();
+    match (&cfg.encryption, known) {
+        (None, Some(_)) => Err(format!(
+            "{} was unlocked as an encrypted repository in this session, but its config.json now says it is not encrypted; nothing was written",
+            path.display()
+        )),
+        (None, None) => Repo::open(path, None).map_err(String::from),
+        (Some(_), Some((enc, k))) if enc == serde_json::to_string(&cfg.encryption).unwrap_or_default() => {
+            Repo::with_keys(path, cfg, k).map_err(String::from)
+        }
+        (Some(_), _) => Err(
+            "password needed: unlock this repository in the app once; the key is kept in memory until the app closes".into(),
+        ),
+    }
+}
 
 fn open(args: &Value) -> Result<Repo> {
     let path: PathBuf = need(args, "repo")?;
     let pw: Option<String> = arg(args, "password")?;
     let cfg = read_config(&path).map_err(String::from)?;
     let (Some(_), Some(p)) = (&cfg.encryption, pw.as_deref().filter(|p| !p.is_empty())) else {
-        return Repo::open(&path, pw.as_deref()).map_err(String::from);
+        let r = Repo::open(&path, pw.as_deref()).map_err(String::from)?;
+        if cfg.encryption.is_none() && session_unlocked(&path) {
+            return open_session(&path);
+        }
+        return Ok(r);
     };
     let key = (
         path.display().to_string(),
@@ -47,7 +103,117 @@ fn open(args: &Value) -> Result<Repo> {
     }
     let r = Repo::open(&path, Some(p)).map_err(String::from)?;
     cache.lock().unwrap().insert(key, r.keys.clone());
+    remember(&path, &cfg, &r.keys);
     Ok(r)
+}
+
+pub fn scheduled_job(
+    data: &Path,
+    p: &profiles::Profile,
+    kind: JobKind,
+    env: &mut Env,
+) -> schedule::Outcome {
+    let repo = match open_session(Path::new(&p.repo)) {
+        Ok(r) => r,
+        Err(e) => {
+            return schedule::Outcome {
+                outcome: "failed".into(),
+                message: Some(e),
+                ..Default::default()
+            }
+        }
+    };
+    let res = match kind {
+        JobKind::Backup => {
+            let mut o = backup::Options::new(&p.source);
+            o.excludes = p.excludes.clone();
+            o.profile = Some(p.name.clone());
+            backup::backup(&repo, o, env)
+        }
+        JobKind::Verify => verify::verify(
+            &repo,
+            &verify::Options {
+                snapshots: vec![],
+                read_data: true,
+                sample_percent: (p.schedule.verify == VerifyMode::Sampled)
+                    .then_some(p.schedule.sample_percent),
+            },
+            env,
+        ),
+    };
+    match res {
+        Ok(r) => {
+            let v = finish(data, r);
+            schedule::Outcome {
+                outcome: v["outcome"].as_str().unwrap_or("failed").to_string(),
+                message: v["error"].as_str().map(String::from),
+                report: v["id"].as_str().map(String::from),
+                snapshot: v["snapshot"].as_str().map(String::from),
+                repo_id: Some(repo.config.id.clone()),
+            }
+        }
+        Err(e) => schedule::Outcome {
+            outcome: if matches!(e, crate::Error::Locked(_)) {
+                "locked".into()
+            } else {
+                "failed".into()
+            },
+            message: Some(e.to_string()),
+            ..Default::default()
+        },
+    }
+}
+
+pub fn schedule_status(data: &Path, now: i64) -> Result<Value> {
+    let ps = profiles::list(data)?;
+    let st = schedule::update(data, |st| {
+        schedule::anchor(now, &ps, st);
+        st.clone()
+    })?;
+    Ok(Value::Array(
+        ps.iter()
+            .map(|p| {
+                let s = st.get(&p.id).cloned().unwrap_or_default();
+                let encrypted = read_config(Path::new(&p.repo))
+                    .map(|c| c.encryption.is_some())
+                    .ok();
+                json!({
+                    "id": p.id,
+                    "name": p.name,
+                    "repo": p.repo,
+                    "schedule": p.schedule,
+                    "destination": p.destination,
+                    "next_backup": schedule::next_backup(&p.schedule, &s),
+                    "next_verify": schedule::next_verify(&p.schedule, &s),
+                    "last_backup": s.last_backup,
+                    "last_verify": s.last_verify,
+                    "missed": s.missed,
+                    "status": s.destination,
+                    "encrypted": encrypted,
+                    "unlocked": encrypted == Some(false) || session_unlocked(Path::new(&p.repo)),
+                })
+            })
+            .collect(),
+    ))
+}
+
+pub fn destination_check(args: &Value, free: &FreeSpace) -> Result<Value> {
+    let repo: PathBuf = need(args, "repo")?;
+    let mut d: destination::Destination = arg(args, "destination")?.unwrap_or_default();
+    let mounts = destination::mounts();
+    if let Err(e) = destination::prepare(&mut d, &repo.display().to_string(), &mounts) {
+        return Ok(json!({
+            "available": false, "code": "not_mounted", "message": e.to_string(), "checked": crate::now_ms(),
+            "mount_point": null, "fs_type": null, "free": null,
+        }));
+    }
+    let probe = destination::Probe {
+        mounts: &mounts,
+        write: &destination::probe_write,
+        free,
+        now: crate::now_ms(),
+    };
+    Ok(json!(destination::check(&repo, &d, None, &probe)))
 }
 
 pub fn defaults() -> Value {
@@ -255,8 +421,26 @@ pub fn dispatch(
         "repo_info" => repo_info(&need::<PathBuf>(args, "repo")?, free)?,
         "unlock" => {
             let r = open(args)?;
-            json!({ "removed": r.remove_stale_locks(arg::<bool>(args, "all")?.unwrap_or(false)) })
+            if arg::<bool>(args, "confirm")? != Some(true) {
+                return Err("removing a lock needs an explicit confirmation".into());
+            }
+            let all = arg::<bool>(args, "all")?.unwrap_or(false);
+            let files: Vec<String> = arg(args, "locks")?.unwrap_or_else(|| {
+                r.locks()
+                    .into_iter()
+                    .filter(|l| all || l.stale)
+                    .map(|l| l.file)
+                    .collect()
+            });
+            json!({ "removed": r.break_locks(&files, all)? })
         }
+        "locks" => json!(open(args)?.locks()),
+        "session_unlock" => {
+            let r = open(args)?;
+            json!({ "id": r.config.id, "encrypted": r.keys.encrypted() })
+        }
+        "schedule_status" => schedule_status(data, crate::now_ms())?,
+        "destination_check" => destination_check(args, free)?,
         "change_password" => {
             let mut r = open(args)?;
             r.change_password(
@@ -302,6 +486,7 @@ pub fn dispatch(
             let o = verify::Options {
                 snapshots: arg(args, "snapshots")?.unwrap_or_default(),
                 read_data: arg(args, "read_data")?.unwrap_or(true),
+                sample_percent: arg(args, "sample_percent")?,
             };
             finish(data, verify::verify(&r, &o, &mut env)?)
         }

@@ -49,6 +49,23 @@ Without encryption `encryption` is `null`, `hash` is `"blake3"` and
 `seeded` is `false`. The file is written once (temporary file, fsync, rename,
 directory fsync) and rewritten only by a password change.
 
+`config.json` is not authenticated, so every reader validates it before use
+and refuses the repository otherwise:
+
+- at most 64 KiB; `id` is 32 hex digits;
+- `chunker` must be exactly the version 1 values above;
+- `hash` and `seeded` must match the encryption (`blake3-keyed` and seeded
+  if, and only if, encrypted);
+- `pack_target` is between 1 MiB and 64 MiB;
+- Argon2id parameters: memory between 8·`p_cost` KiB and 1 GiB
+  (1 048 576 KiB), `t_cost` 1 to 10, `p_cost` 1 to 16, salt 16 to 64 bytes,
+  key nonce 24 bytes, wrapped key 48 bytes.
+
+A config that says "not encrypted" is refused when a password is given, and
+also when the existing snapshot or index files are not plain JSON. This stops
+a changed config from making OpenBackup write plain text into an encrypted
+repository.
+
 ## Chunking and chunk ids
 
 Files are split with FastCDC (the 2020 variant from the `fastcdc` crate,
@@ -98,6 +115,19 @@ bytes)`. The associated data binds each object to its role:
 
 Changing the password re-wraps the same master key (new salt and nonce); no
 data is rewritten. There is no password recovery.
+
+## Size limits on untrusted data
+
+Every file read from the repository is size-checked before it is read into
+memory:
+
+| file | limit |
+| --- | --- |
+| `config.json`, lock files, verified markers | 64 KiB |
+| index file | 128 MiB |
+| snapshot file | 1 GiB |
+| pack trailer | 128 MiB |
+| one stored chunk (from the index) | 4 MiB + 40 bytes (largest chunk plus nonce and tag) |
 
 ## Packs
 
@@ -149,26 +179,51 @@ new data is reused by the next backup or removed by `prune`.
 ## Verified markers and protection
 
 After a verification that re-read every chunk of a snapshot without errors,
-`verified/<snapshot id>.json` (`{snapshot, time, report}`) is written. A later
+`verified/<snapshot id>.json` (`{snapshot, time, report}`) is written. A
+*sampled* verification (`verify --sample PERCENT`, or a scheduled sampled
+check) re-reads a random part of the packs. It never writes markers. A later
 verification that finds damage removes the marker. `forget` and `prune` never
 remove the newest snapshot that has a marker (or, when none has, the newest
-readable snapshot).
+readable snapshot). Markers are plain JSON and not authenticated, even in
+encrypted repositories (see [docs/REVIEW-S5.md](docs/REVIEW-S5.md), finding 11).
 
 ## Locks
 
 `locks/<random>.json` contains `{exclusive, host, pid, time, heartbeat}`.
-Backups take a shared lock and refresh the heartbeat; restore takes a shared
-lock and verify an exclusive one when the destination is writable (a
-read-only destination can still be restored from). `forget` and `prune` take
-an exclusive lock. A lock is stale when its heartbeat is older than 15
-minutes, or when it was written on this computer by a process that no longer
-runs (checked on Linux via `/proc`; on other systems only the age counts).
+
+- Backups take a shared lock, so several backups (from several computers or
+  processes) can run at the same time; their packs and snapshots have
+  distinct random names.
+- Restore takes a shared lock, and verify an exclusive one, when the
+  destination is writable. A read-only destination can still be restored
+  from.
+- `forget` and `prune` take an exclusive lock.
+- Every lock holder rewrites the heartbeat every 60 seconds from a separate
+  thread for as long as it holds the lock.
+
+A lock *looks stale* when its heartbeat is older than 15 minutes, or when it
+was written on this computer by a process that no longer runs (checked on
+Linux via `/proc`; on other systems only the age counts).
+
+**Locks are never removed automatically.** Any conflicting lock refuses the
+operation, and the message says whether the lock looks stale. A shared lock
+left by a killed backup does not block the next backup, but it blocks verify,
+forget and prune. The user removes it explicitly: `openbackup unlock` lists
+the locks and asks for confirmation (`--yes` without a terminal, `--all` also
+for locks that look active), or "Remove stale locks…" in the app.
+
+## Files outside the repository
+
+The app keeps profiles (`profiles.json`), the schedule state
+(`schedule-state.json`: anchors, last scheduled runs, last destination check,
+repository id per profile), reports and `history.jsonl` in its data folder on
+the computer, never in the repository.
 
 ## Why a new format instead of embedding restic/rustic, borg or kopia
 
 - **rustic_core** (the Rust implementation of the restic format) was evaluated
   as a library: `cargo tree -e normal` for `rustic_core 0.14.0` lists 167
-  unique crates on Linux, among them `tokio`, `zstd` (C code), `aes`,
+  unique crates on Linux (measured again on 2026-12-10), among them `tokio`, `zstd` (C code), `aes`,
   `scrypt` and `rayon`; `openbackup-core` needs 52. Its API is built around
   restic's backend and repository abstractions, which would have to be
   wrapped again for the progress, cancellation, free-space and
@@ -184,3 +239,8 @@ runs (checked on Linux via `/proc`; on other systems only the age counts).
 The cost is that OpenBackup repositories cannot be read by restic, borg or
 kopia, and the format has not had outside review. Compression is not
 implemented in version 1.
+
+[docs/REVIEW-S5.md](docs/REVIEW-S5.md) (written by an AI agent, not an
+independent audit) weighs this again. It recommends moving **new**
+repositories to the restic format via `rustic_core`, once a spike shows the
+same guarantees hold, while keeping version 1 readable.

@@ -1,4 +1,4 @@
-import type { Child, HistoryEntry, Op, Outcome, Progress, Report, SnapshotRow, Stat } from './api';
+import type { Child, Destination, Every, HistoryEntry, Op, Outcome, Progress, Report, Schedule, ScheduledRun, ScheduleRow, SnapshotRow, Stat } from './api';
 
 export type Lang = 'en' | 'de';
 export const localeOf = (l: Lang) => (l === 'de' ? 'de-CH' : 'en-GB');
@@ -130,4 +130,69 @@ export function sortChildren(xs: Child[], key: 'name' | 'size' | 'mtime', dir: 1
     const v = key === 'name' ? a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) : key === 'size' ? a.size - b.size : a.mtime_ns - b.mtime_ns;
     return v * dir;
   });
+}
+
+export const MAX_MINUTES = 40_320;
+
+export const defaultSchedule = (): Schedule => ({
+  enabled: false, every: 'daily', minutes: 60, run_missed: true, verify: 'off', verify_every: 'weekly', verify_minutes: 1440, sample_percent: 10,
+  notify: { success: true, failure: true, missed: true },
+});
+
+export const defaultDestination = (): Destination => ({ network: false, mount_point: null, fs_type: null, repo_id: null });
+
+export function intervalMs(every: Every, minutes: number): number {
+  if (every === 'hourly') return 3_600_000;
+  if (every === 'daily') return 86_400_000;
+  if (every === 'weekly') return 7 * 86_400_000;
+  return Math.min(MAX_MINUTES, Math.max(1, Math.round(minutes))) * 60_000;
+}
+
+export function minutesParts(minutes: number): { n: number; unit: 'min' | 'h' | 'd' } {
+  if (minutes >= 1440 && minutes % 1440 === 0) return { n: minutes / 1440, unit: 'd' };
+  if (minutes >= 60 && minutes % 60 === 0) return { n: minutes / 60, unit: 'h' };
+  return { n: minutes, unit: 'min' };
+}
+
+export type ScheduleIssue = 'minutes' | 'verifyMinutes' | 'sample';
+
+export function scheduleIssues(s: Schedule): ScheduleIssue[] {
+  const ok = (m: number) => Number.isInteger(m) && m >= 1 && m <= MAX_MINUTES;
+  const out: ScheduleIssue[] = [];
+  if (s.every === 'custom' && !ok(s.minutes)) out.push('minutes');
+  if (s.verify !== 'off' && s.verify_every === 'custom' && !ok(s.verify_minutes)) out.push('verifyMinutes');
+  if (s.verify === 'sampled' && !(Number.isInteger(s.sample_percent) && s.sample_percent >= 1 && s.sample_percent <= 100)) out.push('sample');
+  return out;
+}
+
+export type SchedState = 'off' | 'unavailable' | 'needs_unlock' | 'failed' | 'warnings' | 'missed' | 'ok' | 'waiting';
+
+export function scheduleState(r: ScheduleRow): SchedState {
+  if (!r.schedule.enabled) return 'off';
+  if (r.status && !r.status.available) return 'unavailable';
+  if (r.encrypted && !r.unlocked) return 'needs_unlock';
+  const last = [r.last_backup, r.last_verify].filter((x): x is ScheduledRun => !!x).sort((a, b) => b.at - a.at)[0];
+  if (r.missed !== null && (!last || last.at < r.missed)) return 'missed';
+  if (!last) return 'waiting';
+  if (last.outcome === 'completed') return 'ok';
+  if (last.outcome === 'warnings') return 'warnings';
+  return 'failed';
+}
+
+export function nextScheduled(rows: ScheduleRow[]): { row: ScheduleRow; at: number } | null {
+  let best: { row: ScheduleRow; at: number } | null = null;
+  for (const row of rows) for (const at of [row.next_backup, row.next_verify]) if (at !== null && (!best || at < best.at)) best = { row, at };
+  return best;
+}
+
+export function savableSchedule(s: Schedule): Schedule {
+  if (s.enabled) return s;
+  const d = defaultSchedule();
+  const issues = scheduleIssues({ ...s, verify: s.verify === 'off' ? 'full' : s.verify, every: 'custom', verify_every: 'custom' });
+  return {
+    ...s,
+    minutes: issues.includes('minutes') ? d.minutes : s.minutes,
+    verify_minutes: issues.includes('verifyMinutes') ? d.verify_minutes : s.verify_minutes,
+    sample_percent: Number.isInteger(s.sample_percent) && s.sample_percent >= 1 && s.sample_percent <= 100 ? s.sample_percent : d.sample_percent,
+  };
 }

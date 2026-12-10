@@ -77,7 +77,7 @@ pub fn forget(repo: &Repo, ids: &[String], keep_last: Option<usize>) -> Result<R
         }
     }
     for id in &drop {
-        fs::remove_file(repo.root.join("snapshots").join(format!("{id}.json")))
+        crate::fsutil::remove(&repo.root.join("snapshots").join(format!("{id}.json")))
             .map_err(|e| Error::Destination(format!("cannot delete snapshot {id}: {e}")))?;
         repo.unmark_verified(id);
     }
@@ -153,6 +153,7 @@ pub fn prune(repo: &Repo, env: &mut Env) -> Result<Report> {
     let deleted = delete.len() as u64;
     let mut freed = 0u64;
     let mut new_bytes = 0u64;
+    let mut left: Vec<String> = Vec::new();
     let res: Result<()> = (|| {
         if !repack.is_empty() {
             prog.phase = "repack".into();
@@ -185,14 +186,14 @@ pub fn prune(repo: &Repo, env: &mut Env) -> Result<Report> {
         (env.progress)(&prog);
         for (file, _) in &delete {
             if let Some(f) = file {
-                fs::remove_file(repo.root.join("index").join(format!("{f}.json")))
+                crate::fsutil::remove(&repo.root.join("index").join(format!("{f}.json")))
                     .map_err(|e| Error::Destination(format!("cannot delete index {f}: {e}")))?;
             }
         }
         for (_, pack) in &delete {
             let p = repo.pack_path(pack);
             freed += on_disk.get(pack).copied().unwrap_or(0);
-            if let Err(e) = fs::remove_file(&p) {
+            if let Err(e) = crate::fsutil::remove(&p) {
                 if e.kind() != std::io::ErrorKind::NotFound {
                     return Err(Error::Destination(format!(
                         "cannot delete {}: {e}",
@@ -202,13 +203,21 @@ pub fn prune(repo: &Repo, env: &mut Env) -> Result<Report> {
             }
         }
         for t in repo.tmp_files() {
-            freed += fs::metadata(&t).map(|m| m.len()).unwrap_or(0);
-            let _ = fs::remove_file(&t);
+            let size = fs::metadata(&t).map(|m| m.len()).unwrap_or(0);
+            match crate::fsutil::remove(&t) {
+                Ok(()) => freed += size,
+                Err(e) => left.push(format!("{}: {e}", t.display())),
+            }
         }
         Ok(())
     })();
-    if let Err(e) = res {
-        rep.fail(&e);
+    for l in &left {
+        rep.problem("temporary_file", l, "temporary file not deleted");
+    }
+    match res {
+        Err(e) => rep.fail(&e),
+        Ok(()) if rep.problems_total > 0 => rep.outcome = Outcome::Warnings,
+        Ok(()) => {}
     }
     rep.stat("packs_deleted", deleted, "count");
     rep.stat("packs_repacked", repack.len() as u64, "count");

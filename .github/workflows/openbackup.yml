@@ -21,4 +21,5 @@ jobs:
     with:
       app: openbackup
       native: true
+      fault_crate: openbackup-cli
       cli_smoke: cargo run --locked -q -p openbackup-cli -- --help

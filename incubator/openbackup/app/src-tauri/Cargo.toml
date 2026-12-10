@@ -17,6 +17,7 @@ tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 serde_json.workspace = true
 openbackup-core.workspace = true
+tauri-plugin-notification = "2"
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }

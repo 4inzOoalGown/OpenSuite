@@ -1,5 +1,5 @@
 use crate::crypto::{self, Encryption, KdfParams, Keys};
-use crate::fsutil::{sync_dir, write_atomic};
+use crate::fsutil::{read_limited, sync_dir, write_atomic};
 use crate::snapshot::{Head, Snapshot};
 use crate::{hex, now_ms, random_id, unhex, Error, Result};
 use serde::{Deserialize, Serialize};
@@ -12,6 +12,25 @@ pub const FORMAT: &str = "openbackup-repository";
 pub const VERSION: u32 = 1;
 pub const DIRS: [&str; 6] = ["packs", "index", "snapshots", "locks", "verified", "tmp"];
 const STALE_MS: i64 = 15 * 60 * 1000;
+const HEARTBEAT_MS: u64 = 60_000;
+pub const MAX_CONFIG: u64 = 64 << 10;
+pub const MAX_SMALL: u64 = 64 << 10;
+pub const MAX_INDEX: u64 = 128 << 20;
+pub const MAX_SNAPSHOT: u64 = 1 << 30;
+pub const MAX_TRAILER: u64 = 128 << 20;
+pub const CHUNK_MIN: usize = 256 << 10;
+pub const CHUNK_AVG: usize = 1 << 20;
+pub const CHUNK_MAX: usize = 4 << 20;
+pub const MAX_BLOB: u32 = (CHUNK_MAX + crate::crypto::OVERHEAD) as u32;
+pub const PACK_TARGET_RANGE: (u64, u64) = (1 << 20, 64 << 20);
+
+pub fn meta_limit(dir: &str) -> u64 {
+    match dir {
+        "index" => MAX_INDEX,
+        "snapshots" => MAX_SNAPSHOT,
+        _ => MAX_SMALL,
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Chunker {
@@ -124,24 +143,39 @@ pub struct Repo {
 
 pub struct Lock {
     path: PathBuf,
-    info: LockInfo,
+    stop: Option<std::sync::mpsc::Sender<()>>,
+    beat: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Lock {
-    pub fn refresh(&mut self) {
-        let now = now_ms();
-        if now - self.info.heartbeat > 60_000 {
-            self.info.heartbeat = now;
-            let _ = write_atomic(
-                &self.path,
-                &serde_json::to_vec(&self.info).unwrap_or_default(),
-            );
+    fn start(path: PathBuf, mut info: LockInfo) -> Lock {
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        let p = path.clone();
+        let beat = std::thread::spawn(move || {
+            while let Err(std::sync::mpsc::RecvTimeoutError::Timeout) =
+                rx.recv_timeout(std::time::Duration::from_millis(HEARTBEAT_MS))
+            {
+                info.heartbeat = now_ms();
+                let _ = crate::fsutil::write_atomic_quiet(
+                    &p,
+                    &serde_json::to_vec(&info).unwrap_or_default(),
+                );
+            }
+        });
+        Lock {
+            path,
+            stop: Some(tx),
+            beat: Some(beat),
         }
     }
 }
 
 impl Drop for Lock {
     fn drop(&mut self) {
+        drop(self.stop.take());
+        if let Some(b) = self.beat.take() {
+            let _ = b.join();
+        }
         let _ = fs::remove_file(&self.path);
     }
 }
@@ -171,11 +205,12 @@ fn dest(e: io::Error, what: &Path) -> Error {
 
 pub fn read_config(root: &Path) -> Result<Config> {
     let p = root.join("config.json");
-    let b = fs::read(&p).map_err(|e| match e.kind() {
+    let b = read_limited(&p, MAX_CONFIG).map_err(|e| match e.kind() {
         io::ErrorKind::NotFound => Error::Refused(format!(
             "{} is not an OpenBackup repository (config.json is missing)",
             root.display()
         )),
+        io::ErrorKind::InvalidData => Error::Corrupt(format!("config.json is damaged: {e}")),
         _ => Error::Destination(format!("cannot read {}: {e}", p.display())),
     })?;
     let c: Config = serde_json::from_slice(&b)
@@ -192,13 +227,54 @@ pub fn read_config(root: &Path) -> Result<Config> {
             c.version
         )));
     }
+    validate_config(&c)?;
     Ok(c)
+}
+
+pub fn validate_config(c: &Config) -> Result<()> {
+    let bad = |m: &str| {
+        Err(Error::Corrupt(format!(
+            "config.json is damaged or not trusted: {m}"
+        )))
+    };
+    if c.id.len() != 32 || unhex(&c.id).is_none() {
+        return bad("invalid repository id");
+    }
+    let ch = &c.chunker;
+    if ch.algorithm != "fastcdc-2020"
+        || ch.min != CHUNK_MIN
+        || ch.avg != CHUNK_AVG
+        || ch.max != CHUNK_MAX
+    {
+        return bad("unsupported chunker parameters");
+    }
+    if ch.seeded != c.encryption.is_some() {
+        return bad("chunker seeding does not match the encryption setting");
+    }
+    let want_hash = if c.encryption.is_some() {
+        "blake3-keyed"
+    } else {
+        "blake3"
+    };
+    if c.hash != want_hash {
+        return bad("chunk hash does not match the encryption setting");
+    }
+    if c.pack_target < PACK_TARGET_RANGE.0 || c.pack_target > PACK_TARGET_RANGE.1 {
+        return bad("pack size outside the supported range");
+    }
+    if let Some(e) = &c.encryption {
+        e.params.validate()?;
+    }
+    Ok(())
 }
 
 impl Repo {
     pub fn init(root: &Path, password: Option<&str>, kdf: KdfParams) -> Result<Repo> {
         if root.as_os_str().is_empty() {
             return Err(Error::Refused("choose a destination folder".into()));
+        }
+        if password.is_some() {
+            kdf.validate()?;
         }
         match fs::read_dir(root) {
             Ok(mut d) => {
@@ -248,9 +324,9 @@ impl Repo {
             created: now_ms(),
             chunker: Chunker {
                 algorithm: "fastcdc-2020".into(),
-                min: 256 << 10,
-                avg: 1 << 20,
-                max: 4 << 20,
+                min: CHUNK_MIN,
+                avg: CHUNK_AVG,
+                max: CHUNK_MAX,
                 seeded: encryption.is_some(),
             },
             hash: if encryption.is_some() {
@@ -277,7 +353,16 @@ impl Repo {
     pub fn open(root: &Path, password: Option<&str>) -> Result<Repo> {
         let config = read_config(root)?;
         let keys = match (&config.encryption, password) {
-            (None, _) => Keys::plain(),
+            (None, Some(p)) if !p.is_empty() => {
+                return Err(Error::Refused(format!(
+                    "{} says it is not encrypted, but a password was given. If this repository was created with encryption, its config.json was replaced; nothing was read or written",
+                    root.display()
+                )))
+            }
+            (None, _) => {
+                plain_metadata_check(root)?;
+                Keys::plain()
+            }
             (Some(_), None) | (Some(_), Some("")) => {
                 return Err(Error::Password(
                     "this repository is encrypted; enter its password".into(),
@@ -333,8 +418,9 @@ impl Repo {
 
     pub fn read_meta(&self, dir: &str, aad: &[u8], id: &str) -> Result<Vec<u8>> {
         let p = self.root.join(dir).join(format!("{id}.json"));
-        let stored = fs::read(&p).map_err(|e| match e.kind() {
+        let stored = read_limited(&p, meta_limit(dir)).map_err(|e| match e.kind() {
             io::ErrorKind::NotFound => Error::Refused(format!("{dir}/{id} does not exist")),
+            io::ErrorKind::InvalidData => Error::Corrupt(format!("{dir}/{id}.json: {e}")),
             _ => Error::Destination(format!("cannot read {}: {e}", p.display())),
         })?;
         if hex(&blake3::hash(&stored).as_bytes()[..16]) != id {
@@ -438,7 +524,13 @@ impl Repo {
             .list("verified")
             .unwrap_or_default()
             .into_iter()
-            .filter_map(|id| fs::read(self.root.join("verified").join(format!("{id}.json"))).ok())
+            .filter_map(|id| {
+                read_limited(
+                    &self.root.join("verified").join(format!("{id}.json")),
+                    MAX_SMALL,
+                )
+                .ok()
+            })
             .filter_map(|b| serde_json::from_slice(&b).ok())
             .collect();
         v.sort_by_key(|x: &Verified| x.time);
@@ -480,7 +572,7 @@ impl Repo {
             if !n.ends_with(".json") || n.starts_with('.') {
                 continue;
             }
-            let Some(mut l) = fs::read(e.path())
+            let Some(mut l) = read_limited(&e.path(), MAX_SMALL)
                 .ok()
                 .and_then(|b| serde_json::from_slice::<LockInfo>(&b).ok())
             else {
@@ -494,18 +586,27 @@ impl Repo {
         out
     }
 
-    pub fn remove_stale_locks(&self, all: bool) -> usize {
+    pub fn break_locks(&self, files: &[String], all: bool) -> Result<usize> {
         let mut n = 0;
-        for l in self.locks() {
-            if (l.stale || all) && fs::remove_file(self.root.join("locks").join(&l.file)).is_ok() {
+        let locks = self.locks();
+        for f in files {
+            let Some(l) = locks.iter().find(|l| &l.file == f) else {
+                continue;
+            };
+            if !l.stale && !all {
+                return Err(Error::Refused(format!(
+                    "the lock of process {} on {} is not stale; it is only removed together with --all",
+                    l.pid, l.host
+                )));
+            }
+            if fs::remove_file(self.root.join("locks").join(&l.file)).is_ok() {
                 n += 1;
             }
         }
-        n
+        Ok(n)
     }
 
     pub fn lock(&self, exclusive: bool) -> Result<Lock> {
-        self.remove_stale_locks(false);
         let now = now_ms();
         let info = LockInfo {
             exclusive,
@@ -523,26 +624,24 @@ impl Repo {
             .create_new(true)
             .open(&path)
             .map_err(|e| dest(e, &path))?;
-        f.write_all(&serde_json::to_vec(&info).unwrap())
-            .and_then(|_| f.sync_all())
-            .map_err(|e| dest(e, &path))?;
-        let lock = Lock { path, info };
+        let written = f
+            .write_all(&serde_json::to_vec(&info).unwrap())
+            .and_then(|_| f.sync_all());
+        drop(f);
+        if let Err(e) = written {
+            let _ = fs::remove_file(&path);
+            return Err(dest(e, &path));
+        }
         let others: Vec<LockInfo> = self
             .locks()
             .into_iter()
-            .filter(|l| l.file != name && !l.stale)
+            .filter(|l| l.file != name)
             .collect();
         if let Some(o) = others.iter().find(|o| exclusive || o.exclusive) {
-            drop(lock);
-            return Err(Error::Locked(format!(
-                "the repository is in use by process {} on {} since {} ({} lock); if that process no longer runs, remove the stale lock with unlock",
-                o.pid,
-                o.host,
-                crate::stamp(o.time),
-                if o.exclusive { "exclusive" } else { "shared" }
-            )));
+            let _ = fs::remove_file(&path);
+            return Err(Error::Locked(lock_message(o)));
         }
-        Ok(lock)
+        Ok(Lock::start(path, info))
     }
 
     pub fn lock_if_writable(&self, exclusive: bool) -> Result<Option<Lock>> {
@@ -554,12 +653,26 @@ impl Repo {
     }
 
     pub fn tmp_files(&self) -> Vec<PathBuf> {
-        fs::read_dir(self.root.join("tmp"))
+        let mut out: Vec<PathBuf> = fs::read_dir(self.root.join("tmp"))
             .into_iter()
             .flatten()
             .flatten()
             .map(|e| e.path())
-            .collect()
+            .collect();
+        for d in ["index", "snapshots", "verified"] {
+            out.extend(
+                fs::read_dir(self.root.join(d))
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .filter(|e| {
+                        let n = e.file_name().to_string_lossy().into_owned();
+                        n.starts_with('.') && n.ends_with(".tmp")
+                    })
+                    .map(|e| e.path()),
+            );
+        }
+        out
     }
 
     pub fn all_packs(&self) -> Result<Vec<(String, u64)>> {
@@ -583,6 +696,53 @@ impl Repo {
     }
 }
 
+pub fn lock_message(o: &LockInfo) -> String {
+    let kind = if o.exclusive { "exclusive" } else { "shared" };
+    if o.stale {
+        format!(
+            "the repository has a stale {kind} lock of process {} on {} from {} (last sign of life {}). It was probably left by an interrupted operation. Check that the process no longer runs, then remove the lock explicitly (openbackup unlock, or Remove stale locks in the app)",
+            o.pid,
+            o.host,
+            crate::stamp(o.time),
+            crate::stamp(o.heartbeat)
+        )
+    } else {
+        format!(
+            "the repository is in use by process {} on {} since {} ({kind} lock); try again when it has finished",
+            o.pid,
+            o.host,
+            crate::stamp(o.time)
+        )
+    }
+}
+
+fn plain_metadata_check(root: &Path) -> Result<()> {
+    for dir in ["snapshots", "index"] {
+        let Ok(rd) = fs::read_dir(root.join(dir)) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let n = e.file_name().to_string_lossy().into_owned();
+            if !n.ends_with(".json") || n.starts_with('.') {
+                continue;
+            }
+            let mut head = [0u8; 1];
+            let ok = File::open(e.path())
+                .and_then(|mut f| f.read_exact(&mut head))
+                .map(|_| head[0] == b'{')
+                .unwrap_or(true);
+            if !ok {
+                return Err(Error::Refused(format!(
+                    "{} says it is not encrypted, but its metadata is not plain JSON. Its config.json may have been replaced; nothing was written",
+                    root.display()
+                )));
+            }
+            return Ok(());
+        }
+    }
+    Ok(())
+}
+
 pub struct BlobReader<'a> {
     repo: &'a Repo,
     open: Option<(u32, File)>,
@@ -603,6 +763,12 @@ impl<'a> BlobReader<'a> {
             })?;
             self.open = Some((loc.pack, f));
         }
+        if loc.length > MAX_BLOB || loc.raw as usize > CHUNK_MAX {
+            return Err(Error::Corrupt(format!(
+                "index entry in pack {} has an impossible length {}",
+                ix.packs[loc.pack as usize], loc.length
+            )));
+        }
         let (_, f) = self.open.as_mut().unwrap();
         let mut buf = vec![0u8; loc.length as usize];
         f.seek(SeekFrom::Start(loc.offset))
@@ -620,21 +786,22 @@ impl<'a> BlobReader<'a> {
     }
 
     pub fn read(&mut self, ix: &Index, id: &[u8; 32]) -> Result<Vec<u8>> {
-        let loc = *ix.map.get(id).ok_or_else(|| {
-            Error::Corrupt(format!("chunk {} is not in the index", hex(&id[..8])))
-        })?;
+        let loc = *ix
+            .map
+            .get(id)
+            .ok_or_else(|| Error::Corrupt(format!("chunk {} is not in the index", hex(id))))?;
         let stored = self.read_stored(ix, &loc)?;
         let plain = self.repo.keys.open(&stored, id).map_err(|_| {
             Error::Corrupt(format!(
                 "chunk {} in pack {} is damaged (authentication failed)",
-                hex(&id[..8]),
+                hex(id),
                 ix.packs[loc.pack as usize]
             ))
         })?;
         if plain.len() != loc.raw as usize || self.repo.keys.chunk_id(&plain) != *id {
             return Err(Error::Corrupt(format!(
                 "chunk {} in pack {} is damaged (hash mismatch)",
-                hex(&id[..8]),
+                hex(id),
                 ix.packs[loc.pack as usize]
             )));
         }

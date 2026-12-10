@@ -258,7 +258,7 @@ pub fn backup(repo: &Repo, data_opts: Options, env: &mut Env) -> Result<Report> 
         ));
     }
     let ex = Excludes::new(&o.excludes)?;
-    let mut lock = repo.lock(false)?;
+    let lock = repo.lock(false)?;
     let src = source.display().to_string();
     let mut rep = Report::new(
         Op::Backup,
@@ -459,7 +459,6 @@ pub fn backup(repo: &Repo, data_opts: Options, env: &mut Env) -> Result<Report> 
                 if last_tick.elapsed().as_millis() >= 100 {
                     last_tick = Instant::now();
                     prog.elapsed_ms = started.elapsed().as_millis() as i64;
-                    lock.refresh();
                     (env.progress)(&prog);
                 }
             }

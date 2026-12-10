@@ -17,6 +17,9 @@ serde_json.workspace = true
 ctrlc.workspace = true
 rpassword.workspace = true
 
+[features]
+fault-injection = ["openbackup-core/fault-injection"]
+
 [dev-dependencies]
 tempfile.workspace = true
 sha2.workspace = true

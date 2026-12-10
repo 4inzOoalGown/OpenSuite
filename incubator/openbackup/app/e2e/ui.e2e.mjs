@@ -48,6 +48,7 @@ await page.goto('http://localhost:5200/');
 
 const nav = (name) => page.locator('nav button', { hasText: name }).click();
 const toast = (text) => page.locator('.ou-toast', { hasText: text }).last().waitFor({ timeout: 60000 });
+const row0 = (name) => page.locator('.ob-schedule tbody tr', { hasText: name }).click();
 const closeToasts = async () => { for (const b of await page.locator('.ou-toast button').all()) await b.click().catch(() => {}); };
 const fill = async (label, value) => { const f = page.locator(`input[aria-label="${label}"]`).first(); await f.fill(value); await f.blur(); };
 const statOf = async (key) => (await page.locator(`.ob-details [data-stat="${key}"]`).first().innerText()).trim();
@@ -288,6 +289,94 @@ if (shots) {
   await page.locator('.ob-history tbody tr').first().waitFor();
   await page.screenshot({ path: join(shots, 'openbackup-verification-light-1280.png') });
 }
+
+await check('schedule: custom interval and sampled verification are saved and the next run is shown', async () => {
+  await nav('Profiles');
+  await page.locator('.ob-profiles tbody tr', { hasText: 'Documents' }).click();
+  await page.locator('label', { hasText: 'Back up automatically' }).locator('input').check();
+  await page.selectOption('#pf-every', 'custom');
+  await fill('Backup interval: Minutes', '0');
+  await page.locator('.ou-error-text', { hasText: 'between 1 and 40’320 minutes' }).waitFor();
+  assert(await page.locator('button[type=submit]').isDisabled(), 'invalid interval blocks saving');
+  await fill('Backup interval: Minutes', '90');
+  await page.selectOption('#pf-verify', 'sampled');
+  await page.fill('#pf-sample', '25');
+  await closeToasts();
+  await page.click('button[type=submit]');
+  await toast('Profile saved');
+  const saved = JSON.parse(readFileSync(join(data, 'profiles.json'), 'utf8')).find((p) => p.name === 'Documents');
+  assert(saved.schedule.enabled && saved.schedule.every === 'custom' && saved.schedule.minutes === 90, JSON.stringify(saved.schedule));
+  assert(saved.schedule.verify === 'sampled' && saved.schedule.sample_percent === 25 && saved.schedule.run_missed, JSON.stringify(saved.schedule));
+  await page.locator('.ob-profiles tbody tr', { hasText: 'Every 90 min' }).waitFor();
+  if (shots) await page.screenshot({ path: join(shots, 'openbackup-profile-schedule-light-1280.png') });
+  await nav('Schedule');
+  const row = page.locator('.ob-schedule tbody tr', { hasText: 'Documents' });
+  await row.waitFor();
+  const text = await row.innerText();
+  assert(text.includes('Every 90 min') && text.includes('25 % sample') && /\d{2}\/\d{2}\/\d{4}/.test(text), text);
+  assert(text.includes('Password needed'), `encrypted repository needs a session unlock: ${text}`);
+  await page.locator('.ou-statusbar', { hasText: 'Next scheduled run:' }).waitFor();
+  const st = JSON.parse(readFileSync(join(data, 'schedule-state.json'), 'utf8'))[saved.id];
+  assert(st.base > 0, JSON.stringify(st));
+});
+
+await check('schedule: destination check reports a reachable folder and a missing folder', async () => {
+  await row0('Documents');
+  await page.click('.ob-details button:has-text("Check destination")');
+  await page.locator('.ob-details', { hasText: 'Destination reachable and writable' }).waitFor();
+  await nav('Profiles');
+  await page.click('button:has-text("New profile")');
+  await page.fill('#pf-name', 'NAS');
+  await fill('Source folder', src);
+  await fill('Repository folder', join(dir, 'nas', 'backup'));
+  await page.click('.ob-details button:has-text("Check destination")');
+  await page.locator('.ob-details .ou-error-text', { hasText: 'destination unavailable: the folder' }).waitFor();
+  await page.locator('label', { hasText: 'network share (NAS, SMB, UNC path)' }).locator('input').check();
+  await closeToasts();
+  await page.click('button[type=submit]');
+  await page.locator('.ou-toast', { hasText: 'is not on a mounted network share right now' }).waitFor({ timeout: 30000 });
+  assert(!JSON.parse(readFileSync(join(data, 'profiles.json'), 'utf8')).some((p) => p.name === 'NAS'), 'a local folder marked as network share is refused');
+  await page.locator('label', { hasText: 'network share (NAS, SMB, UNC path)' }).locator('input').uncheck();
+  await page.click('button[type=submit]');
+  await toast('Profile saved');
+  await nav('Schedule');
+  await row0('NAS');
+  const t = await page.locator('.ob-schedule tbody tr', { hasText: 'NAS' }).innerText();
+  assert(t.includes('Off'), t);
+  if (shots) { await row0('Documents'); await page.click('.ob-details button:has-text("Check destination")'); await page.locator('.ob-details', { hasText: 'Destination reachable' }).waitFor(); await closeToasts(); await page.screenshot({ path: join(shots, 'openbackup-schedule-light-1280.png') }); }
+  const m = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: innerWidth }));
+  assert(m.sw <= m.iw, `schedule view overflows: ${JSON.stringify(m)}`);
+});
+
+await check('locks: stale locks are listed and only removed after confirmation; active ones need the extra box', async () => {
+  const now = Date.now();
+  writeFileSync(join(repo, 'locks', 'e2e-stale.json'), JSON.stringify({ exclusive: false, host: 'old-laptop', pid: 4100, time: now - 7_200_000, heartbeat: now - 7_200_000 }));
+  writeFileSync(join(repo, 'locks', 'e2e-active.json'), JSON.stringify({ exclusive: false, host: 'other-pc', pid: 4242, time: now, heartbeat: now + 3_600_000 }));
+  await page.selectOption('select[aria-label="Profile"]', { label: 'Documents' });
+  await nav('Repository');
+  await page.click('button[aria-label="Refresh"]');
+  await page.locator('.ob-repo', { hasText: 'stale · 4100' }).waitFor();
+  await page.click('button:has-text("Remove stale locks")');
+  const dlg = page.locator('dialog[open]');
+  await dlg.locator('tbody tr').nth(1).waitFor();
+  const dt = await dlg.innerText();
+  assert(dt.includes('old-laptop') && dt.includes('other-pc') && dt.includes('Last sign of life'), dt);
+  if (shots) await page.screenshot({ path: join(shots, 'openbackup-locks-light-1280.png') });
+  await dlg.locator('button:has-text("Cancel")').click();
+  assert(existsSync(join(repo, 'locks', 'e2e-stale.json')), 'cancel keeps the lock');
+  await page.click('button:has-text("Remove stale locks")');
+  await closeToasts();
+  await page.click('dialog[open] button:has-text("Remove locks")');
+  await toast('Locks removed: 1');
+  assert(!existsSync(join(repo, 'locks', 'e2e-stale.json')) && existsSync(join(repo, 'locks', 'e2e-active.json')), 'only the stale lock removed');
+  await page.click('button:has-text("Remove stale locks")');
+  assert(await page.locator('dialog[open] button:has-text("Remove locks")').isDisabled(), 'active lock needs the extra box');
+  await page.locator('dialog[open] label', { hasText: 'Also remove locks that look active' }).locator('input').check();
+  await closeToasts();
+  await page.click('dialog[open] button:has-text("Remove locks")');
+  await toast('Locks removed: 1');
+  assert(readdirSync(join(repo, 'locks')).length === 0, readdirSync(join(repo, 'locks')).join());
+});
 
 await check('settings: German, dark theme, Swiss number and date formats', async () => {
   await page.click('button[aria-label="Settings"]');

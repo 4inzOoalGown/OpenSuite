@@ -102,6 +102,7 @@ fn roundtrip(password: Option<&str>) {
             &verify::Options {
                 snapshots: vec![],
                 read_data: true,
+                sample_percent: None,
             },
             e,
         )

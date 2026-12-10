@@ -1,6 +1,6 @@
 use crate::{Error, Result};
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 pub const MARGIN: u64 = 64 << 20;
@@ -45,6 +45,21 @@ pub fn sync_dir(dir: &Path) -> io::Result<()> {
 }
 
 pub fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
+    write_atomic_with(path, data, true)
+}
+
+pub fn write_atomic_quiet(path: &Path, data: &[u8]) -> io::Result<()> {
+    write_atomic_with(path, data, false)
+}
+
+fn write_atomic_with(path: &Path, data: &[u8], faults: bool) -> io::Result<()> {
+    let step = |p: &str| {
+        if faults {
+            crate::fault::step(p)
+        } else {
+            Ok(())
+        }
+    };
     let dir = path.parent().unwrap_or(Path::new("."));
     let tmp = dir.join(format!(
         ".{}.{}.tmp",
@@ -53,9 +68,13 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
     ));
     let res = (|| {
         let mut f = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-        f.write_all(data)?;
+        let half = data.len() / 2;
+        f.write_all(&data[..half])?;
+        step("write")?;
+        f.write_all(&data[half..])?;
         f.sync_all()?;
         drop(f);
+        step("rename")?;
         fs::rename(&tmp, path)?;
         sync_dir(dir)
     })();
@@ -63,6 +82,35 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
         let _ = fs::remove_file(&tmp);
     }
     res
+}
+
+pub fn read_limited(path: &Path, max: u64) -> io::Result<Vec<u8>> {
+    let f = fs::File::open(path)?;
+    let len = f.metadata()?.len();
+    let too_big = || {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!(
+                "{} is larger than the limit of {} bytes",
+                path.display(),
+                max
+            ),
+        )
+    };
+    if len > max {
+        return Err(too_big());
+    }
+    let mut out = Vec::with_capacity(len as usize);
+    f.take(max + 1).read_to_end(&mut out)?;
+    if out.len() as u64 > max {
+        return Err(too_big());
+    }
+    Ok(out)
+}
+
+pub fn remove(path: &Path) -> io::Result<()> {
+    crate::fault::step("delete")?;
+    fs::remove_file(path)
 }
 
 pub fn link_no_overwrite(from: &Path, to: &Path) -> io::Result<()> {
@@ -127,6 +175,10 @@ mod tests {
         link_no_overwrite(&part, &d.path().join("b")).unwrap();
         assert!(!part.exists());
         assert!(ensure_space(&|_: &Path| Ok(10), d.path(), 1).is_err());
+        fs::write(d.path().join("big"), vec![1u8; 100]).unwrap();
+        assert_eq!(read_limited(&d.path().join("big"), 100).unwrap().len(), 100);
+        let e = read_limited(&d.path().join("big"), 99).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::InvalidData);
         assert!(ensure_space(&|_: &Path| Ok(MARGIN + 10), d.path(), 1).is_ok());
         #[cfg(unix)]
         assert!(is_no_space(&io::Error::from_raw_os_error(28)));

@@ -22,3 +22,6 @@ gethostname.workspace = true
 blake3.workspace = true
 tempfile.workspace = true
 sha2.workspace = true
+
+[features]
+fault-injection = []

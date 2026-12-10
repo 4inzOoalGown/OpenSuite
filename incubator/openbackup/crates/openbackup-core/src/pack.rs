@@ -65,8 +65,11 @@ impl<'a> PackWriter<'a> {
             }
         }
         let c = self.cur.as_mut().unwrap();
+        let half = data.len() / 2;
         c.file
-            .write_all(data)
+            .write_all(&data[..half])
+            .and_then(|_| crate::fault::step("pack-write"))
+            .and_then(|_| c.file.write_all(&data[half..]))
             .map_err(|e| werr(e, &format!("write {}", c.tmp.display())))?;
         c.size += data.len() as u64;
         self.bytes_written += data.len() as u64;
@@ -136,7 +139,9 @@ impl<'a> PackWriter<'a> {
         let dst = self.repo.pack_path(&c.id);
         let dir = dst.parent().unwrap().to_path_buf();
         fs::create_dir_all(&dir).map_err(|e| werr(e, &format!("create {}", dir.display())))?;
-        fs::rename(&c.tmp, &dst).map_err(|e| werr(e, &format!("rename {}", c.tmp.display())))?;
+        crate::fault::step("pack-rename")
+            .and_then(|_| fs::rename(&c.tmp, &dst))
+            .map_err(|e| werr(e, &format!("rename {}", c.tmp.display())))?;
         sync_dir(&dir).map_err(|e| werr(e, "sync packs"))?;
         let f = IndexFile {
             pack: c.id,
@@ -182,6 +187,9 @@ pub fn read_trailer(repo: &Repo, pack: &str) -> Result<Vec<BlobEntry>> {
         return Err(bad("trailer marker missing"));
     }
     let tl = u32::from_le_bytes(tail[..4].try_into().unwrap()) as u64;
+    if tl > crate::repo::MAX_TRAILER {
+        return Err(bad("trailer larger than the limit"));
+    }
     if tl + 12 > len {
         return Err(bad("trailer length invalid"));
     }

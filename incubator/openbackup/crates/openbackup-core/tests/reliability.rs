@@ -22,6 +22,7 @@ fn full_verify(repo: &Repo) -> openbackup_core::report::Report {
             &verify::Options {
                 snapshots: vec![],
                 read_data: true,
+                sample_percent: None,
             },
             e,
         )
@@ -701,18 +702,45 @@ fn restore_does_not_follow_symlinks_in_the_target() {
 }
 
 #[test]
-fn locks_block_prune_during_backup_and_stale_locks_are_cleared() {
+fn locks_block_prune_during_backup_and_stale_locks_need_explicit_removal() {
     let (_t, repo, _) = base();
     let l = repo.lock(false).unwrap();
     let e = run(|e| prune(&repo, e)).unwrap_err();
     assert!(matches!(e, Error::Locked(_)), "{e}");
+    assert!(e.to_string().contains("in use by process"), "{e}");
     drop(l);
+    assert!(repo.locks().is_empty());
     run(|e| prune(&repo, e)).unwrap();
     let stale = serde_json::json!({ "exclusive": true, "host": openbackup_core::repo::host(), "pid": 999_999_999u32, "time": 1, "heartbeat": 1 });
     fs::write(repo.root.join("locks/old.json"), stale.to_string()).unwrap();
     assert!(repo.locks()[0].stale);
-    repo.lock(false).unwrap();
-    assert!(repo.locks().is_empty());
+    for _ in 0..2 {
+        let e = repo
+            .lock(false)
+            .err()
+            .expect("a stale lock is never removed silently");
+        assert!(e.to_string().contains("stale exclusive lock"), "{e}");
+        assert_eq!(repo.locks().len(), 1);
+    }
+    let live = serde_json::json!({ "exclusive": false, "host": "other-host", "pid": 1u32, "time": openbackup_core::now_ms(), "heartbeat": openbackup_core::now_ms() });
+    fs::write(repo.root.join("locks/live.json"), live.to_string()).unwrap();
+    let e = repo
+        .break_locks(&["live.json".to_string()], false)
+        .unwrap_err();
+    assert!(e.to_string().contains("not stale"), "{e}");
+    assert_eq!(
+        repo.break_locks(&["old.json".to_string()], false).unwrap(),
+        1
+    );
+    assert_eq!(repo.locks().len(), 1);
+    let shared = repo.lock(false).unwrap();
+    drop(shared);
+    assert!(run(|e| prune(&repo, e)).is_err());
+    assert_eq!(
+        repo.break_locks(&["live.json".to_string()], true).unwrap(),
+        1
+    );
+    run(|e| prune(&repo, e)).unwrap();
 }
 
 #[test]

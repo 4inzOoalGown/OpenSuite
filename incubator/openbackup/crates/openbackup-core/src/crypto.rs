@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 pub const NONCE: usize = 24;
 pub const TAG: usize = 16;
 pub const OVERHEAD: usize = NONCE + TAG;
+pub const MAX_M_COST: u32 = 1 << 20;
+pub const MAX_T_COST: u32 = 10;
+pub const MAX_P_COST: u32 = 16;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct KdfParams {
@@ -21,6 +24,36 @@ impl Default for KdfParams {
             t_cost: 3,
             p_cost: 1,
         }
+    }
+}
+
+impl KdfParams {
+    pub fn validate(&self) -> Result<()> {
+        let bad = |m: String| {
+            Err(Error::Refused(format!(
+                "key derivation parameters refused: {m}"
+            )))
+        };
+        if self.p_cost == 0 || self.p_cost > MAX_P_COST {
+            return bad(format!(
+                "parallelism {} is outside 1..={MAX_P_COST}",
+                self.p_cost
+            ));
+        }
+        if self.t_cost == 0 || self.t_cost > MAX_T_COST {
+            return bad(format!(
+                "{} passes is outside 1..={MAX_T_COST}",
+                self.t_cost
+            ));
+        }
+        if self.m_cost < 8 * self.p_cost || self.m_cost > MAX_M_COST {
+            return bad(format!(
+                "memory {} KiB is outside {}..={MAX_M_COST} KiB",
+                self.m_cost,
+                8 * self.p_cost
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -116,6 +149,12 @@ fn open_with(c: &XChaCha20Poly1305, stored: &[u8], aad: &[u8]) -> Result<Vec<u8>
 }
 
 fn kek(password: &str, salt: &[u8], p: &KdfParams) -> Result<XChaCha20Poly1305> {
+    p.validate()?;
+    if !(16..=64).contains(&salt.len()) {
+        return Err(Error::Corrupt(
+            "the repository key record is damaged (salt)".into(),
+        ));
+    }
     let params = argon2::Params::new(p.m_cost, p.t_cost, p.p_cost, Some(32))
         .map_err(|e| Error::Refused(format!("invalid key derivation parameters: {e}")))?;
     let a = argon2::Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, params);
@@ -159,8 +198,7 @@ pub fn unlock(e: &Encryption, password: &str, repo_id: &str) -> Result<Keys> {
     }
     let bad = || Error::Corrupt("the repository key record is damaged".into());
     let salt = unhex(&e.salt).ok_or_else(bad)?;
-    let mut wrapped = unhex(&e.key_nonce).ok_or_else(bad)?;
-    wrapped.extend(unhex(&e.key_ciphertext).ok_or_else(bad)?);
+    let wrapped = wrapped_key(e).ok_or_else(bad)?;
     let k = kek(password, &salt, &e.params)?;
     let master = open_with(&k, &wrapped, &key_aad(repo_id))
         .map_err(|_| Error::Password("wrong password for this repository".into()))?;
@@ -168,13 +206,23 @@ pub fn unlock(e: &Encryption, password: &str, repo_id: &str) -> Result<Keys> {
     Ok(Keys::from_master(&master))
 }
 
+fn wrapped_key(e: &Encryption) -> Option<Vec<u8>> {
+    let mut w = unhex(&e.key_nonce)?;
+    let ct = unhex(&e.key_ciphertext)?;
+    if w.len() != NONCE || ct.len() != 32 + TAG {
+        return None;
+    }
+    w.extend(ct);
+    Some(w)
+}
+
 pub fn rewrap(e: &Encryption, old: &str, new: &str, repo_id: &str) -> Result<Encryption> {
     if new.is_empty() {
         return Err(Error::Refused("the password must not be empty".into()));
     }
     let salt = unhex(&e.salt).ok_or_else(|| Error::Corrupt("damaged salt".into()))?;
-    let mut wrapped = unhex(&e.key_nonce).unwrap_or_default();
-    wrapped.extend(unhex(&e.key_ciphertext).unwrap_or_default());
+    let wrapped = wrapped_key(e)
+        .ok_or_else(|| Error::Corrupt("the repository key record is damaged".into()))?;
     let master = open_with(&kek(old, &salt, &e.params)?, &wrapped, &key_aad(repo_id))
         .map_err(|_| Error::Password("wrong password for this repository".into()))?;
     let mut salt = [0u8; 16];
@@ -227,6 +275,61 @@ mod tests {
             k.chunk_id(b"y")
         );
         assert!(create("", fast(), "r").is_err());
+    }
+
+    #[test]
+    fn nonces_are_random_and_never_repeat() {
+        let (_, k) = create("pw", fast(), "r1").unwrap();
+        let chunk = vec![7u8; 1 << 20];
+        let a = k.seal(&chunk, b"id");
+        let b = k.seal(&chunk, b"id");
+        assert_ne!(a, b);
+        assert_ne!(a[..NONCE], b[..NONCE]);
+        assert_ne!(a[NONCE..], b[NONCE..]);
+        assert_eq!(k.open(&a, b"id").unwrap(), chunk);
+        assert_eq!(k.open(&b, b"id").unwrap(), chunk);
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..20_000 {
+            let s = k.seal(b"same chunk", b"id");
+            assert!(seen.insert(s[..NONCE].to_vec()), "nonce repeated");
+        }
+        let zero = seen.iter().filter(|n| n.iter().all(|b| *b == 0)).count();
+        assert_eq!(zero, 0);
+    }
+
+    #[test]
+    fn kdf_parameters_from_an_untrusted_config_are_bounded() {
+        for (m, t, p) in [
+            (4 << 20, 3, 1),
+            (u32::MAX, 3, 1),
+            (65536, 0, 1),
+            (65536, 11, 1),
+            (65536, u32::MAX, 1),
+            (65536, 3, 0),
+            (65536, 3, 17),
+            (7, 1, 1),
+        ] {
+            let k = KdfParams {
+                m_cost: m,
+                t_cost: t,
+                p_cost: p,
+            };
+            assert!(k.validate().is_err(), "{k:?}");
+            assert!(create("pw", k.clone(), "r").is_err(), "{k:?}");
+        }
+        assert!(KdfParams::default().validate().is_ok());
+        let (mut e, _) = create("pw", fast(), "r1").unwrap();
+        e.params.m_cost = 64 << 20;
+        let t = std::time::Instant::now();
+        let r = unlock(&e, "pw", "r1");
+        assert!(matches!(r, Err(Error::Refused(ref m)) if m.contains("memory")));
+        assert!(t.elapsed().as_millis() < 500);
+        let (mut e, _) = create("pw", fast(), "r1").unwrap();
+        e.salt = "00".into();
+        assert!(matches!(unlock(&e, "pw", "r1"), Err(Error::Corrupt(_))));
+        let (mut e, _) = create("pw", fast(), "r1").unwrap();
+        e.key_ciphertext.push_str("00");
+        assert!(matches!(unlock(&e, "pw", "r1"), Err(Error::Corrupt(_))));
     }
 
     #[test]

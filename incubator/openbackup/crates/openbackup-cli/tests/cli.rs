@@ -244,9 +244,25 @@ fn wait_for(child: &mut std::process::Child, needle: &str) -> String {
 }
 
 fn after_kill(t: &T) {
-    if !cfg!(target_os = "linux") {
-        t.ok(&["unlock", "--all"]);
+    let (_, list) = t.ok(&["unlock"]);
+    if list.contains("no locks") {
+        return;
     }
+    assert!(list.contains("needs a confirmation"), "{list}");
+    let (c, out) = t.ok(&["verify", "--metadata-only"]);
+    assert_ne!(
+        c, 0,
+        "a lock left by the killed process blocks verify: {out}"
+    );
+    assert!(out.contains("lock"), "{out}");
+    let args: &[&str] = if cfg!(target_os = "linux") {
+        &["unlock", "--yes"]
+    } else {
+        &["unlock", "--all", "--yes"]
+    };
+    let (c, out) = t.ok(args);
+    assert_eq!(c, 0, "{out}");
+    assert!(out.contains("removed 1 locks"), "{out}");
 }
 
 #[test]
@@ -427,4 +443,117 @@ fn ipc_dispatch_answers_json() {
     let o = t.cmd(&["ipc", "nope", "{}"]).output().unwrap();
     let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
     assert_eq!(v["err"], "unknown command nope");
+}
+
+#[test]
+fn concurrent_backup_processes_do_not_corrupt_the_repository() {
+    let t = T::new();
+    assert_eq!(t.ok(&["init"]).0, 0);
+    let mut kids = Vec::new();
+    for s in ["x", "y", "z"] {
+        for i in 0..6 {
+            write(&t.p(&format!("{s}/{i}.bin")), &rnd(i + 1, 400_000));
+        }
+        write(
+            &t.p(&format!("{s}/own.bin")),
+            &rnd(s.as_bytes()[0] as u64 * 31, 900_000),
+        );
+        let c = t
+            .cmd(&["--json", "backup", t.p(s).to_str().unwrap()])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        kids.push((s, c));
+    }
+    let mut snaps = Vec::new();
+    for (s, k) in kids {
+        let o = k.wait_with_output().unwrap();
+        let out = String::from_utf8_lossy(&o.stdout).to_string();
+        assert_eq!(
+            o.status.code(),
+            Some(0),
+            "{s}: {out}{}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        snaps.push((s, json(&out)["snapshot"].as_str().unwrap().to_string()));
+    }
+    let (c, out) = t.ok(&["verify"]);
+    assert_eq!(c, 0, "{out}");
+    let (c, out) = t.ok(&["unlock"]);
+    assert!(c == 0 && out.contains("no locks"), "{out}");
+    for (s, id) in &snaps {
+        let r = t.p(&format!("r-{s}"));
+        let (c, out) = t.ok(&["restore", id, "--target", r.to_str().unwrap()]);
+        assert_eq!(c, 0, "{out}");
+        assert_eq!(hashes(&r), hashes(&t.p(s)));
+    }
+}
+
+#[test]
+fn backup_and_prune_processes_exclude_each_other() {
+    let t = T::new();
+    tree(&t, 6);
+    let src = t.p("src");
+    assert_eq!(t.ok(&["init"]).0, 0);
+    let mut child = t
+        .cmd(&["backup", src.to_str().unwrap(), "--pause-after-packs", "1"])
+        .stderr(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    wait_for(&mut child, "paused");
+    let (c, out) = t.ok(&["prune"]);
+    assert_eq!(c, 1, "{out}");
+    assert!(out.contains("in use by process"), "{out}");
+    let (c, out) = t.ok(&["unlock", "--yes"]);
+    assert_eq!(c, 0, "{out}");
+    assert!(
+        out.contains("no stale locks"),
+        "an active lock is not removed: {out}"
+    );
+    child.kill().unwrap();
+    child.wait().unwrap();
+}
+
+#[test]
+fn password_given_for_an_unencrypted_config_is_refused() {
+    let t = T::new();
+    write(&t.p("pw"), b"pw\n");
+    write(&t.p("src/a.txt"), b"a");
+    let pw = t.p("pw");
+    assert_eq!(
+        t.ok(&["--password-file", pw.to_str().unwrap(), "init", "--encrypt"])
+            .0,
+        0
+    );
+    let (c, out) = t.ok(&[
+        "--password-file",
+        pw.to_str().unwrap(),
+        "backup",
+        t.p("src").to_str().unwrap(),
+    ]);
+    assert_eq!(c, 0, "{out}");
+    let cfgp = t.p("repo/config.json");
+    let mut cfg: serde_json::Value = serde_json::from_slice(&fs::read(&cfgp).unwrap()).unwrap();
+    cfg["encryption"] = serde_json::Value::Null;
+    cfg["hash"] = "blake3".into();
+    cfg["chunker"]["seeded"] = false.into();
+    fs::write(&cfgp, serde_json::to_vec(&cfg).unwrap()).unwrap();
+    let before = hashes(&t.p("repo"));
+    let (c, out) = t.ok(&[
+        "--password-file",
+        pw.to_str().unwrap(),
+        "backup",
+        t.p("src").to_str().unwrap(),
+    ]);
+    assert_eq!(c, 1);
+    assert!(
+        out.contains("not encrypted, but a password was given"),
+        "{out}"
+    );
+    let (c, out) = t.ok(&["backup", t.p("src").to_str().unwrap()]);
+    assert_eq!(c, 1);
+    assert!(out.contains("not plain JSON"), "{out}");
+    assert_eq!(hashes(&t.p("repo")), before);
 }

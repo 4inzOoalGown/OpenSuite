@@ -19,7 +19,7 @@ const data = process.env.OPENBACKUP_DATA ?? join(dir, 'data');
 const TAB = '';
 const PW = 'native test password';
 
-const driver = await startDriver({ port: 4500, env: { OPENBACKUP_DATA: data } });
+const driver = await startDriver({ port: 4500, env: { OPENBACKUP_DATA: data, OPENBACKUP_SCHEDULER_TICK_MS: '1000' } });
 const s = await openSession(driver, appBin);
 const diag = () => s.exec("return JSON.stringify({ msgs: [...document.querySelectorAll('.ou-toast, [role=alert], .ou-error, [class*=summary], [class*=error], .ob-plan')].map((e) => e.innerText.slice(0, 300)), inputs: [...document.querySelectorAll('input')].filter((i) => i.value).map((i) => `${i.getAttribute('aria-label') ?? i.id}=${i.value}`) })").catch((e) => String(e));
 const waitFor = async (script, timeout = 60000) => {
@@ -47,6 +47,8 @@ const typeChecked = async (css, value) => {
     }
   }
 };
+const closeToasts = () => s.exec("document.querySelectorAll('.ou-toast button').forEach((b) => b.click()); return null");
+const submit = async () => { await closeToasts(); await new Promise((r) => setTimeout(r, 300)); await (await s.find('button[type=submit]')).click(); };
 const nav = async (name) => (await s.findText('nav button', name)).click();
 const lastReport = () => {
   const last = JSON.parse(readFileSync(join(data, 'history.jsonl'), 'utf8').trim().split('\n').pop());
@@ -84,7 +86,7 @@ await check('profile and encrypted repository are created through the native com
   await (await s.find('dialog[open] input[aria-label="Repeat the password"]')).type(PW);
   await (await s.findText('dialog[open] button', 'Create')).click();
   await s.find('.ob-repo-ok', 60000);
-  await (await s.find('button[type=submit]')).click();
+  await submit();
   await waitFor("return document.querySelectorAll('.ob-profiles tbody tr').length === 1");
   const cfg = JSON.parse(readFileSync(join(repo, 'config.json'), 'utf8'));
   assert(cfg.encryption?.kdf === 'argon2id' && cfg.encryption.m_cost === 65536, JSON.stringify(cfg.encryption));
@@ -137,6 +139,30 @@ await check('a second restore keeps a locally changed file (default: skip)', asy
   const r = lastReport();
   assert(r.outcome === 'warnings' && r.s.skipped_conflicts === 306 && r.s.overwritten === 0, JSON.stringify(r.s));
   assert(readFileSync(join(out, 'docs/report.txt'), 'utf8') === 'changed locally', 'local file kept');
+});
+
+await check('the scheduler in the app process runs a due backup with the session key and reports it', async () => {
+  await nav('Profiles');
+  await s.exec("document.querySelector('.ob-profiles tbody tr')?.click(); return null");
+  await s.find('#pf-name', 20000);
+  await s.exec("[...document.querySelectorAll('label.ou-check')].find((l) => l.innerText.includes('Back up automatically')).querySelector('input').click(); return null");
+  await s.find('#pf-every', 20000);
+  await s.exec("const e = document.querySelector('#pf-every'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(e, 'custom'); e.dispatchEvent(new Event('change', { bubbles: true })); return null");
+  await typeChecked('input[aria-label="Backup interval: Minutes"]', '1');
+  const before = runs();
+  const saved = Date.now();
+  await submit();
+  await waitFor("return document.querySelector('.ob-profiles tbody tr')?.innerText.includes('Every 1 min')");
+  await waitFor("return [...document.querySelectorAll('.ou-toast')].some((t) => t.innerText.includes('Scheduled run started'))", 120000);
+  await untilRuns(before + 1);
+  const r = lastReport();
+  assert(r.op === 'backup' && r.outcome === 'completed' && r.profile === 'Native', JSON.stringify({ op: r.op, outcome: r.outcome, profile: r.profile, error: r.error }));
+  await waitFor("return [...document.querySelectorAll('.ou-toast')].some((t) => t.innerText.includes('Scheduled run finished'))", 30000);
+  const st = Object.values(JSON.parse(readFileSync(join(data, 'schedule-state.json'), 'utf8')))[0];
+  assert(st.last_backup?.outcome === 'completed' && st.last_backup.reason === 'scheduled' && st.destination?.code === 'ok', JSON.stringify(st));
+  console.log(`     scheduled backup started ${Math.round((st.last_backup.at - saved) / 1000)} s after saving a 1-minute schedule`);
+  await nav('Schedule');
+  await waitFor("return document.querySelector('.ob-schedule tbody tr')?.innerText.includes('OK')");
 });
 
 if (shots) {

@@ -1,5 +1,7 @@
 pub mod backup;
 pub mod crypto;
+pub mod destination;
+pub mod fault;
 pub mod fsutil;
 pub mod pack;
 pub mod profiles;
@@ -7,6 +9,7 @@ pub mod prune;
 pub mod repo;
 pub mod report;
 pub mod restore;
+pub mod schedule;
 pub mod service;
 pub mod snapshot;
 pub mod verify;

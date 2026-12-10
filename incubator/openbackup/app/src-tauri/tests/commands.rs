@@ -2,8 +2,9 @@
 mod fixtures;
 
 use fixtures::*;
-use openbackup_app_lib::{with_commands, Ctx};
+use openbackup_app_lib::{notice_text, scheduler_tick, with_commands, Ctx};
 use serde_json::{json, Value};
+use std::sync::atomic::Ordering;
 use tauri::ipc::{CallbackFn, InvokeBody};
 use tauri::test::{
     get_ipc_response, mock_builder, mock_context, noop_assets, MockRuntime, INVOKE_KEY,
@@ -247,4 +248,87 @@ fn folder_checks_unknown_commands_and_cancel_reset() {
     );
     let d = call(w, "defaults", json!({})).unwrap();
     assert_eq!(d["chunker"]["avg"], 1 << 20);
+}
+
+#[test]
+fn scheduler_runs_a_due_backup_and_sends_localized_notices() {
+    let t = T::new();
+    make_tree(&t.p("src"), 9);
+    let a = with_commands(mock_builder())
+        .build(mock_context(noop_assets()))
+        .unwrap();
+    let t0: i64 = 1_796_774_400_000;
+    a.manage(Ctx::new(t.p("data")).started_at(t0));
+    let win = WebviewWindowBuilder::new(&a, "main", Default::default())
+        .build()
+        .unwrap();
+    call(&win, "repo_init", json!({ "repo": t.p("repo") })).unwrap();
+    let p = call(
+        &win,
+        "profile_save",
+        json!({ "profile": {
+            "name": "Docs", "source": t.p("src"), "repo": t.p("repo"), "excludes": [],
+            "schedule": { "enabled": true, "every": "custom", "minutes": 5, "run_missed": true },
+        }}),
+    )
+    .unwrap();
+    invoke(&win, "set_language", json!({ "lang": "de" })).unwrap();
+    let h = a.handle().clone();
+    let ctx = a.state::<Ctx>();
+    assert!(scheduler_tick(&h, &ctx, &|| t0).is_empty());
+    let st = call(&win, "schedule_status", json!({})).unwrap();
+    assert_eq!(st[0]["next_backup"], t0 + 5 * 60_000);
+    ctx.busy().store(true, Ordering::SeqCst);
+    assert!(
+        scheduler_tick(&h, &ctx, &|| t0 + 5 * 60_000).is_empty(),
+        "no scheduled run while another operation runs"
+    );
+    ctx.busy().store(false, Ordering::SeqCst);
+    let ev = scheduler_tick(&h, &ctx, &|| t0 + 5 * 60_000);
+    assert_eq!(ev.len(), 1);
+    let snaps = call(&win, "snapshots", json!({ "repo": t.p("repo") })).unwrap();
+    assert_eq!(snaps.as_array().unwrap().len(), 1);
+    let notices = ctx.notices.lock().unwrap().clone();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].0, "Geplante Sicherung abgeschlossen");
+    assert!(notices[0].1.starts_with("Docs: "));
+    let st = call(&win, "schedule_status", json!({})).unwrap();
+    assert_eq!(st[0]["id"], p["id"]);
+    assert_eq!(st[0]["last_backup"]["outcome"], "completed");
+    assert_eq!(st[0]["status"]["code"], "ok");
+
+    std::fs::rename(t.p("repo"), t.p("repo-gone")).unwrap();
+    invoke(&win, "set_language", json!({ "lang": "en" })).unwrap();
+    let later = st[0]["next_backup"].as_i64().unwrap();
+    let ev = scheduler_tick(&h, &ctx, &|| later);
+    assert_eq!(ev.len(), 1);
+    let (title, body) = notice_text("en", &ev[0]);
+    assert_eq!(title, "Destination unavailable");
+    assert!(body.contains("retried at the next interval"), "{body}");
+    assert_eq!(ctx.notices.lock().unwrap().len(), 2);
+    let chk = call(&win, "destination_check", json!({ "repo": t.p("repo") })).unwrap();
+    assert_eq!(chk["available"], false);
+    assert_eq!(chk["code"], "missing");
+}
+
+#[test]
+fn locks_are_only_removed_with_confirmation() {
+    let a = app(None);
+    init(&a, None);
+    let stale = json!({ "exclusive": true, "host": openbackup_core::repo::host(), "pid": 999_999_999u32, "time": 1, "heartbeat": 1 });
+    std::fs::write(a.t.p("repo/locks/old.json"), stale.to_string()).unwrap();
+    let e = call(&a.win, "prune", json!({ "repo": a.t.p("repo") })).unwrap_err();
+    assert!(e.as_str().unwrap().contains("stale exclusive lock"), "{e}");
+    let e = call(&a.win, "unlock", json!({ "repo": a.t.p("repo") })).unwrap_err();
+    assert!(e.as_str().unwrap().contains("confirmation"), "{e}");
+    let locks = call(&a.win, "locks", json!({ "repo": a.t.p("repo") })).unwrap();
+    assert_eq!(locks[0]["stale"], true);
+    let r = call(
+        &a.win,
+        "unlock",
+        json!({ "repo": a.t.p("repo"), "confirm": true }),
+    )
+    .unwrap();
+    assert_eq!(r["removed"], 1);
+    call(&a.win, "prune", json!({ "repo": a.t.p("repo") })).unwrap();
 }

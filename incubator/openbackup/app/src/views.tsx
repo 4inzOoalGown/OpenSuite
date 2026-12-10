@@ -1,21 +1,27 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { call, type Defaults, type HistoryEntry, type Op, type Profile, type RepoInfo, type Report, type SnapshotRow } from './api';
+import { call, type Defaults, type HistoryEntry, type Lock, type Op, type Profile, type RepoInfo, type Report, type SnapshotRow } from './api';
 import { Inspector, type Layout, type Ops, type Settings } from './App';
 import { Dialog, errText, OutcomeBadge, PathField, ProblemsTable, Row, StatsGrid, statLabel, statValue, useMenu, useUi } from './common';
 import type { Key } from './i18n';
-import { dedupRatio, formatBytes, formatCount, formatDuration, formatTime, newestFirst, num, parseRules, shortId, stat } from './model';
+import { dedupRatio, defaultDestination, defaultSchedule, formatBytes, formatCount, formatDuration, formatTime, newestFirst, num, parseRules, savableSchedule, scheduleIssues, shortId, stat } from './model';
+import { DestinationFields, intervalText, ScheduleFields } from './schedule';
 import { Icon } from './ui';
 
 interface FolderState { msg?: string; err?: string; repo?: boolean; encrypted?: boolean; missing?: boolean }
 
-const blank = (rules: string[]): Profile => ({ id: '', name: '', source: '', repo: '', excludes: rules, keep_last: null });
+const blank = (rules: string[]): Profile => ({ id: '', name: '', source: '', repo: '', excludes: rules, keep_last: null, schedule: defaultSchedule(), destination: defaultDestination() });
+const filled = (p: Profile): Profile => ({
+  ...p,
+  schedule: { ...defaultSchedule(), ...p.schedule, notify: { ...defaultSchedule().notify, ...p.schedule?.notify } },
+  destination: { ...defaultDestination(), ...p.destination },
+});
 
 export function ProfilesView({ layout, profiles, cur, setCur, history, defaults, settings, reload, ops, info }: {
   layout: Layout; profiles: Profile[]; cur: Profile | null; setCur: (id: string) => void; history: HistoryEntry[]; defaults: Defaults | null; settings: Settings; reload: () => Promise<void>; ops: Ops; info: RepoInfo | null;
 }) {
   const { t, locale, toast, fail } = useUi();
   const rules = settings.defaultRules.filter((r) => r.trim()).length ? settings.defaultRules.filter((r) => r.trim()) : defaults?.default_excludes ?? [];
-  const [draft, setDraft] = useState<Profile>(() => cur ?? blank(rules));
+  const [draft, setDraft] = useState<Profile>(() => (cur ? filled(cur) : blank(rules)));
   const [rulesText, setRulesText] = useState((cur ?? blank(rules)).excludes.join('\n'));
   const [src, setSrc] = useState<FolderState>({});
   const [dst, setDst] = useState<FolderState>({});
@@ -33,7 +39,7 @@ export function ProfilesView({ layout, profiles, cur, setCur, history, defaults,
     } catch (e) { setDst({ err: errText(e) }); }
   };
   useEffect(() => {
-    const d = cur ?? blank(rules);
+    const d = cur ? filled(cur) : blank(rules);
     setDraft(d); setRulesText(d.excludes.join('\n'));
     void checkSrc(d.source); void checkDst(d.repo);
   }, [cur?.id]);
@@ -42,10 +48,10 @@ export function ProfilesView({ layout, profiles, cur, setCur, history, defaults,
 
   const save = async () => {
     try {
-      const saved = await call<Profile>('profile_save', { profile: { ...draft, source: draft.source.trim(), repo: draft.repo.trim(), excludes: parseRules(rulesText) } });
+      const saved = await call<Profile>('profile_save', { profile: { ...draft, source: draft.source.trim(), repo: draft.repo.trim(), excludes: parseRules(rulesText), schedule: savableSchedule(draft.schedule ?? defaultSchedule()) } });
       await reload();
       setCur(saved.id);
-      setDraft(saved);
+      setDraft(filled(saved));
       toast({ kind: 'ok', title: t('profileSaved'), text: saved.name });
     } catch (e) { fail(e); }
   };
@@ -53,6 +59,8 @@ export function ProfilesView({ layout, profiles, cur, setCur, history, defaults,
     title: t('deleteProfile'), body: t('confirmDeleteProfile', { name: draft.name }), action: t('deleteProfile'), danger: true,
     run: async () => { try { await call('profile_delete', { id: draft.id }); await reload(); toast({ kind: 'ok', title: t('profileDeleted') }); } catch (e) { fail(e); } },
   });
+  const sched = draft.schedule ?? defaultSchedule();
+  const issues = sched.enabled ? scheduleIssues(sched) : [];
   const lastOf = (p: Profile) => newestFirst(history.filter((h) => h.op === 'backup' && h.profile === p.name && h.snapshot))[0];
   const editing = draft.id ? profiles.find((p) => p.id === draft.id) : null;
 
@@ -68,15 +76,15 @@ export function ProfilesView({ layout, profiles, cur, setCur, history, defaults,
             <div className="ou-empty"><Icon name="apps" /><b>{t('profilesEmpty')}</b><span>{t('profilesEmptyText')}</span></div>
           ) : (
             <table className="ou-table ob-table ob-profiles">
-              <colgroup><col className="ob-c-name" /><col /><col /><col className="ob-c-num" /><col className="ob-c-time" /></colgroup>
-              <thead><tr><th>{t('colName')}</th><th>{t('colSource')}</th><th>{t('colRepository')}</th><th className="ou-num">{t('colRules')}</th><th>{t('colLastBackup')}</th></tr></thead>
+              <colgroup><col className="ob-c-name" /><col /><col /><col className="ob-c-num" /><col className="ob-c-every" /><col className="ob-c-time" /></colgroup>
+              <thead><tr><th>{t('colName')}</th><th>{t('colSource')}</th><th>{t('colRepository')}</th><th className="ou-num">{t('colRules')}</th><th>{t('colSchedule')}</th><th>{t('colLastBackup')}</th></tr></thead>
               <tbody>
                 {profiles.map((p) => {
                   const l = lastOf(p);
                   return (
                     <tr key={p.id} aria-selected={p.id === draft.id} onClick={() => setCur(p.id)}>
                       <td>{p.name}</td><td className="ou-mono" title={p.source}>{p.source}</td><td className="ou-mono" title={p.repo}>{p.repo}</td>
-                      <td className="ou-num">{p.excludes.length}</td><td>{l ? formatTime(l.at, locale) : t('never')}</td>
+                      <td className="ou-num">{p.excludes.length}</td><td>{p.schedule?.enabled ? intervalText(t, p.schedule.every, p.schedule.minutes) : t('schedOff')}</td><td>{l ? formatTime(l.at, locale) : t('never')}</td>
                     </tr>
                   );
                 })}
@@ -103,8 +111,10 @@ export function ProfilesView({ layout, profiles, cur, setCur, history, defaults,
             <input id="pf-keep" className="ou-input ob-short" type="number" min={1} value={draft.keep_last ?? ''} onChange={(e) => setDraft({ ...draft, keep_last: e.target.value ? Math.max(1, Number(e.target.value)) : null })} />
             <div className="ob-fieldmsg ob-muted">{t('keepLastHint')}</div>
           </div>
+          <ScheduleFields s={sched} onChange={(schedule) => setDraft({ ...draft, schedule })} />
+          <DestinationFields d={draft.destination ?? defaultDestination()} repo={draft.repo} onChange={(destination) => setDraft({ ...draft, destination })} />
           <div className="ob-formbar">
-            <button type="submit" className="ou-btn ou-primary"><Icon name="check" />{t('save')}</button>
+            <button type="submit" className="ou-btn ou-primary" disabled={issues.length > 0}><Icon name="check" />{t('save')}</button>
             {editing && <button type="button" className="ou-btn ou-danger" onClick={remove}><Icon name="trash" />{t('deleteProfile')}</button>}
           </div>
         </form>
@@ -159,6 +169,7 @@ export function RepositoryView({ layout, profile, info, infoErr, snaps, ops, bus
   const { t, locale, toast, fail } = useUi();
   const [keep, setKeep] = useState<number>(profile?.keep_last ?? 10);
   const [pwd, setPwd] = useState(false);
+  const [locks, setLocks] = useState(false);
   useEffect(() => setKeep(profile?.keep_last ?? 10), [profile?.id]);
   if (!profile?.repo || !info) {
     return (
@@ -186,7 +197,7 @@ export function RepositoryView({ layout, profile, info, infoErr, snaps, ops, bus
           <button className="ou-btn" disabled={busy || !info.snapshots} onClick={() => ops.confirm({ title: t('removeOld'), body: t('removeOldConfirm', { n: keep }), action: t('removeOld'), danger: true, run: () => void ops.quick('forget', { keep_last: keep }) })}><Icon name="trash" />{t('removeOld')}</button>
           <button className="ou-btn" disabled={busy} onClick={() => ops.confirm({ title: t('prune'), body: t('pruneConfirm'), action: t('prune'), danger: true, run: () => void ops.run('prune', {}) })}>{t('prune')}</button>
           <span className="ou-sep" />
-          <button className="ou-btn" disabled={busy || !info.locks.length} onClick={async () => { try { const r = await ops.repoCall<{ removed: number }>('unlock', {}); toast({ kind: 'ok', title: t('locksRemoved', { n: r.removed }) }); await ops.refresh(); } catch (e) { fail(e); } }}>{t('removeLocks')}</button>
+          <button className="ou-btn" disabled={busy || !info.locks.length} onClick={() => setLocks(true)}>{t('removeLocks')}</button>
           {info.encrypted && <button className="ou-btn" disabled={busy} onClick={() => setPwd(true)}>{t('changePassword')}</button>}
         </div>
         <div className="ou-panel-body">
@@ -210,7 +221,7 @@ export function RepositoryView({ layout, profile, info, infoErr, snaps, ops, bus
             <div className="ou-group">{t('groupState')}</div>
             <Row k={t('repo.lastVerified')}>{lastV ? `${shortId(lastV.snapshot)} · ${formatTime(lastV.time, locale)}` : t('never')}</Row>
             <Row k={t('repo.locks')}>{info.locks.length ? info.locks.map((l) => (
-              <span key={l.file} className={`ou-badge ${l.stale ? 'ou-warn' : 'ou-info'}`} title={t('lockText', { kind: l.exclusive ? 'exclusive' : 'shared', pid: l.pid, host: l.host, time: formatTime(l.time, locale) })}>{l.stale ? t('staleLock') : t('activeLock')} · {l.pid}</span>
+              <span key={l.file} className={`ou-badge ${l.stale ? 'ou-warn' : 'ou-info'}`} title={t('lockText', { kind: t(l.exclusive ? 'lock.exclusive' : 'lock.shared'), pid: l.pid, host: l.host, time: formatTime(l.time, locale) })}>{l.stale ? t('staleLock') : t('activeLock')} · {l.pid}</span>
             )) : t('none')}</Row>
             <Row k={t('repo.tmp')}>{formatCount(info.tmp_files, locale)}</Row>
           </div>
@@ -224,12 +235,47 @@ export function RepositoryView({ layout, profile, info, infoErr, snaps, ops, bus
           </table>
         )}
       </Inspector>
+      {locks && <LocksDialog locks={info.locks} onClose={() => setLocks(false)} run={async (all) => {
+        try {
+          const r = await ops.repoCall<{ removed: number }>('unlock', { confirm: true, all });
+          toast({ kind: 'ok', title: t('locksRemoved', { n: r.removed }) });
+          setLocks(false);
+          await ops.refresh();
+        } catch (e) { fail(e); }
+      }} />}
       {pwd && <PasswordChange onClose={() => setPwd(false)} run={async (oldPw, newPw) => {
         await ops.repoCall('change_password', { password: oldPw, new_password: newPw });
         passwords.set(profile.repo, newPw);
         toast({ kind: 'ok', title: t('passwordChanged') });
       }} />}
     </>
+  );
+}
+
+function LocksDialog({ locks, onClose, run }: { locks: Lock[]; onClose: () => void; run: (all: boolean) => Promise<void> }) {
+  const { t, locale } = useUi();
+  const [all, setAll] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const stale = locks.filter((l) => l.stale).length;
+  return (
+    <Dialog title={t('locksTitle')} className="ob-locks" onClose={onClose} footer={<>
+      <button className="ou-btn" autoFocus onClick={onClose}>{t('cancel')}</button>
+      <button className="ou-btn ou-danger" disabled={busy || (!stale && !all)} onClick={async () => { setBusy(true); await run(all); setBusy(false); }}>{t('removeLocksAction')}</button>
+    </>}>
+      <p className="ob-dialog-text">{t('locksText')}</p>
+      <table className="ou-table ou-dense ob-table">
+        <thead><tr><th>{t('colState')}</th><th>{t('colKind')}</th><th className="ou-num">{t('colProcess')}</th><th>{t('colHost')}</th><th>{t('colSince')}</th><th>{t('colHeartbeat')}</th></tr></thead>
+        <tbody>{locks.map((l) => (
+          <tr key={l.file}>
+            <td><span className={`ou-badge ${l.stale ? 'ou-warn' : 'ou-info'}`}>{l.stale ? t('staleLock') : t('activeLock')}</span></td>
+            <td>{t(l.exclusive ? 'lock.exclusive' : 'lock.shared')}</td><td className="ou-num">{l.pid}</td><td>{l.host}</td>
+            <td>{formatTime(l.time, locale)}</td><td>{formatTime(l.heartbeat, locale)}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+      {!stale && <p className="ob-muted">{t('locksNone')}</p>}
+      <label className="ou-check"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />{t('locksAll')}</label>
+    </Dialog>
   );
 }
 

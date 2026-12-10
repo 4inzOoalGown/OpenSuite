@@ -15,11 +15,15 @@ pub struct Profile {
     pub excludes: Vec<String>,
     #[serde(default)]
     pub keep_last: Option<u32>,
+    #[serde(default)]
+    pub schedule: crate::schedule::Schedule,
+    #[serde(default)]
+    pub destination: crate::destination::Destination,
 }
 
 pub fn list(data: &Path) -> Result<Vec<Profile>> {
     let p = data.join("profiles.json");
-    match fs::read(&p) {
+    match crate::fsutil::read_limited(&p, 16 << 20) {
         Ok(b) => serde_json::from_slice(&b)
             .map_err(|e| Error::Corrupt(format!("{} is damaged: {e}", p.display()))),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
@@ -48,6 +52,17 @@ pub fn save(data: &Path, mut p: Profile) -> Result<Profile> {
         .filter(|e| !e.is_empty())
         .collect();
     crate::backup::Excludes::new(&p.excludes)?;
+    p.schedule.validate()?;
+    if p.schedule.enabled && (p.source.trim().is_empty() || p.repo.trim().is_empty()) {
+        return Err(Error::Refused(
+            "a scheduled profile needs a source folder and a repository folder".into(),
+        ));
+    }
+    crate::destination::prepare(
+        &mut p.destination,
+        p.repo.trim(),
+        &crate::destination::mounts(),
+    )?;
     let mut all = list(data)?;
     if all
         .iter()

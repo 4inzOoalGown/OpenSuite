@@ -95,6 +95,9 @@ enum Cmd {
         /// Check metadata and the index only, without reading the data
         #[arg(long)]
         metadata_only: bool,
+        /// Re-read only this percentage of the pack files, chosen at random (does not mark snapshots as verified)
+        #[arg(long, value_parser = clap::value_parser!(u8).range(1..=100))]
+        sample: Option<u8>,
     },
     /// Remove snapshots (the last verified snapshot is always kept)
     Forget {
@@ -104,10 +107,14 @@ enum Cmd {
     },
     /// Delete data no longer used by any snapshot
     Prune,
-    /// Remove stale locks left by processes that no longer run
+    /// List locks and remove stale ones after confirmation
     Unlock {
+        /// Also remove locks that do not look stale
         #[arg(long)]
         all: bool,
+        /// Remove without asking (check first that the listed processes no longer run)
+        #[arg(long)]
+        yes: bool,
     },
     /// Show repository information
     Info,
@@ -167,7 +174,8 @@ fn repo_path(cli: &Cli) -> anyhow::Result<PathBuf> {
 fn open(cli: &Cli) -> anyhow::Result<Repo> {
     let p = repo_path(cli)?;
     let c = openbackup_core::repo::read_config(&p).map_err(anyhow::Error::msg)?;
-    let pw = if c.encryption.is_some() {
+    let given = cli.password_file.is_some() || std::env::var_os("OPENBACKUP_PASSWORD").is_some();
+    let pw = if c.encryption.is_some() || given {
         Some(password(cli, "Repository password: ")?)
     } else {
         None
@@ -219,6 +227,7 @@ fn finish(cli: &Cli, data: &Path, r: Report) -> anyhow::Result<()> {
 }
 
 fn main() -> anyhow::Result<()> {
+    openbackup_core::fault::from_env();
     let cli = Cli::parse();
     let data = cli.data.clone().unwrap_or_else(default_data);
     let fake = cli.fake_free_space;
@@ -467,6 +476,7 @@ fn main() -> anyhow::Result<()> {
         Cmd::Verify {
             snapshots,
             metadata_only,
+            sample,
         } => {
             let repo = open(&cli)?;
             let r = verify::verify(
@@ -474,6 +484,7 @@ fn main() -> anyhow::Result<()> {
                 &verify::Options {
                     snapshots: snapshots.clone(),
                     read_data: !metadata_only,
+                    sample_percent: *sample,
                 },
                 &mut env,
             )
@@ -496,9 +507,50 @@ fn main() -> anyhow::Result<()> {
             let r = prune::prune(&repo, &mut env).map_err(anyhow::Error::msg)?;
             finish(&cli, &data, r)?;
         }
-        Cmd::Unlock { all } => {
+        Cmd::Unlock { all, yes } => {
             let repo = open(&cli)?;
-            println!("removed {} locks", repo.remove_stale_locks(*all));
+            let locks = repo.locks();
+            if locks.is_empty() {
+                println!("no locks");
+                return Ok(());
+            }
+            for l in &locks {
+                println!(
+                    "{} {} lock of process {} on {} since {}, last sign of life {}",
+                    if l.stale { "STALE " } else { "active" },
+                    if l.exclusive { "exclusive" } else { "shared" },
+                    l.pid,
+                    l.host,
+                    stamp(l.time),
+                    stamp(l.heartbeat)
+                );
+            }
+            let pick: Vec<String> = locks
+                .iter()
+                .filter(|l| l.stale || *all)
+                .map(|l| l.file.clone())
+                .collect();
+            if pick.is_empty() {
+                println!("no stale locks; locks that look active are only removed with --all");
+                return Ok(());
+            }
+            if !yes {
+                if !std::io::stdin().is_terminal() {
+                    bail!("removing locks needs a confirmation: check that the processes above no longer run, then run again with --yes");
+                }
+                eprint!(
+                    "Remove {} lock(s)? Only do this if the processes above no longer run. [y/N] ",
+                    pick.len()
+                );
+                std::io::stderr().flush()?;
+                let mut l = String::new();
+                std::io::stdin().read_line(&mut l)?;
+                if !matches!(l.trim(), "y" | "Y" | "yes") {
+                    bail!("nothing removed");
+                }
+            }
+            let n = repo.break_locks(&pick, *all).map_err(anyhow::Error::msg)?;
+            println!("removed {n} locks");
         }
         Cmd::Info => {
             let v = service::repo_info(&repo_path(&cli)?, free).map_err(anyhow::Error::msg)?;
