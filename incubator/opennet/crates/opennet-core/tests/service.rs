@@ -211,6 +211,9 @@ fn limits_are_capped_and_enforced_through_the_service() {
 fn connectivity_check_history_and_availability() {
     let t = host();
     let h = &t.h;
+    if cfg!(windows) {
+        h.run("limits_save", &json!({ "limits": { "rate": 4, "concurrency": 2, "host_interval_ms": 1000, "timeout_ms": 5000 } })).unwrap();
+    }
     let (l, open) = listener();
     std::thread::spawn(move || {
         for s in l.incoming() {
