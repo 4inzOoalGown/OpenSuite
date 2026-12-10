@@ -34,13 +34,18 @@ Record for each run: Windows edition and build (`winver`), display resolution an
 - [ ] OpenGarage: add a vehicle, two fuel entries and a service with a document; export CSV and open it in Excel; backup and restore.
 - [ ] OpenParts: add articles and locations, book a receipt, an issue and a transfer, try to issue more than in stock (must be refused); CSV import with one wrong row; export a QR label as PNG and print it; if you have a USB barcode scanner, scan a label into the search field.
 - [ ] OpenCalc: run a voltage-drop example and compare it with your own calculation; export a PDF and check that the disclaimer is on every page. Results are not checked against NIN/IEC.
-- [ ] OpenLearn: practise a few example questions, start and finish an exam, check the grade.
+- [ ] OpenLearn: practise a few example questions, start and finish an exam, check the grade. Start a second exam, answer three questions, end the process in Task Manager, start the app again: the resume dialog must offer the exam with all three answers; resume it and submit.
 - [ ] OpenPrivacy: compare at least five listed values with Windows Settings (telemetry level, advertising ID, location, camera, microphone); the app must not change anything.
 - [ ] OpenDriver: compare the device count and one problem device (if any) with Device Manager; the app must not install or change drivers.
 - [ ] OpenLauncher: with Steam, Epic or GOG installed, check that the games are found; start one game and check that the exact command was shown before it started.
 - [ ] OpenAsset: add a test folder with images, a PDF and a 3D file as library; check thumbnails, tags and search; the original files must stay unchanged (compare SHA-256 before and after).
 - [ ] OpenOCR: recognise a scanned test page (German and English) with Tesseract installed as the README says; export searchable PDF and text; compare a few lines by hand.
 - [ ] OpenFPS: with PresentMon installed by you, record a short run of a game you own; compare average FPS with the game's own counter or another tool; check the overlay over a windowed or borderless game (exclusive full screen is not supported).
+- [ ] OpenVault (working name): create a test vault with an invented password, add entries, lock, unlock with a wrong and then the right password; copy a password and check that the clipboard is cleared after the set time. Never use real passwords for this test.
+- [ ] OpenAudit (working name): run an audit as a standard user and once as administrator; compare five values with Windows Security, Windows Update and `net accounts`; note values shown as "not checked" and why. On a German Windows, note that password-policy values are reported as unknown (known limitation). The app must not change any setting.
+- [ ] OpenIndex: index a test folder with PDF, DOCX, XLSX and text files; search a known phrase and open the cited page; leave generated answers off. Check in Resource Monitor that no network connection is opened.
+- [ ] OpenSchema, OpenCable, OpenBIM: open the sample project, export PDF/XLSX/IFC/BCF as offered and open the exports in the program you normally use; results are planning aids only, not checked against NIN/IEC/EN.
+- [ ] OpenPrint: add a printer only if you own one on your network (OctoPrint, Moonraker or PrusaLink); check status and temperatures against the printer's own display; do not start a print unless the bed is clear and you stay next to the printer.
 - [ ] Type a long path (more than 60 characters) into a path field of OpenBackup and OpenParts and check that every character arrives (on the CI runner, WebDriver typing dropped one character; see the app READMEs).
 
 ## Network apps (only in your own network or one you are authorised to test)
