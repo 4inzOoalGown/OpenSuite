@@ -972,30 +972,49 @@
       "phase": 4,
       "repository": "https://github.com/4inzOoalGown/OpenDNS.git",
       "repositoryStatus": "exists",
-      "location": "planned-repository",
-      "stack": "Go (miekg/dns), DoH/DoT, web admin (React/TS)",
+      "location": "OpenSuite/incubator/opendns",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); hickory-proto; rustls (ring) for DoT/DoH upstreams; reqwest for list updates; SQLite log and statistics",
       "license": "AGPL-3.0-or-later",
       "licenseStatus": "proposed",
       "dependencies": [
         "OpenUI"
       ],
-      "version": null,
-      "stage": "Not started",
-      "implemented": [],
-      "missing": [
-        "Everything in the assignment feature list"
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Local DNS resolver over UDP and TCP with LRU cache (TTL clamp, negative caching, no caching of SERVFAIL or truncated answers)",
+        "DNS-over-TLS and DNS-over-HTTPS upstreams with certificate checks that cannot be turned off; failover order",
+        "Filter lists (hosts, plain domains, wildcards, AdBlock-style rules with exceptions), categories, own allow/block rules, CNAME inspection; block answer 0.0.0.0, NXDOMAIN or REFUSED",
+        "Local A/AAAA/CNAME records with PTR answers; client groups with their own filter settings",
+        "Query log off/anonymised/full with retention; hourly statistics",
+        "List updates only from https URLs the user enters, with size limit, ETag and last good copy; no third-party lists shipped",
+        "Exposure protection: default 127.0.0.1:5335, client ranges wider than /8 (/16 IPv6) refused, public or wildcard bind needs explicit confirmation, per-client rate limit, AXFR/IXFR refused",
+        "Headless serve mode and desktop app, EN/DE (de-CH), light/dark"
       ],
-      "build": "none",
-      "tests": "none",
-      "knownBugs": [],
-      "securityIssues": [],
-      "nextMilestone": "",
+      "missing": [
+        "DNSSEC validation",
+        "DNS-over-QUIC; DoT/DoH server for clients",
+        "DHCP and MAC-based blocking",
+        "Real network, port 53 and Windows/macOS verification"
+      ],
+      "build": "Linux local build and tests (session 5); CI pending",
+      "tests": "Linux local: rust 59 (unit 27, integration 26, CLI 4, mock-runtime 2 - not GUI tests), vitest 11, browser e2e 13, native GUI 4",
+      "knownBugs": [
+        "Config changes from another process take up to 2 s; cached answers can be served meanwhile",
+        "Query log shows the group id, not its name"
+      ],
+      "securityIssues": [
+        "No post-quantum key exchange (rustls ring provider)",
+        "Default upstream is Quad9 until the user changes it"
+      ],
+      "nextMilestone": "Pick a new name; Windows CI run; test on a real LAN",
       "existingSeed": null,
       "nameCheck": {
         "status": "potential-conflict",
         "note": "OpenDNS (Cisco trademark): rename required"
       },
-      "notes": null
+      "notes": null,
+      "licenseNote": "Code is currently licensed Apache-2.0; registry proposal is AGPL-3.0-or-later. Owner decision needed."
     },
     {
       "id": "D02",
@@ -1107,7 +1126,8 @@
         "status": "potential-conflict",
         "note": "OpenSync (Plume Wi-Fi middleware)"
       },
-      "notes": null
+      "notes": null,
+      "licenseNote": "Code is currently licensed Apache-2.0; registry proposal is MPL-2.0. Owner decision needed."
     },
     {
       "id": "D05",

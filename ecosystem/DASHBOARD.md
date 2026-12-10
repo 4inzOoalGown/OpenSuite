@@ -4,8 +4,8 @@ Generated from [registry.json](registry.json) by `node ecosystem/tools/registry.
 
 | Stage | Projects |
 |---|---|
-| Not started | 37 |
-| Functional prototype | 26 |
+| Not started | 36 |
+| Functional prototype | 27 |
 | Alpha | 1 |
 | Beta | 1 |
 | **Total** | **65** |
@@ -57,7 +57,7 @@ Repositories that exist: 41. Names with a potential conflict to resolve before p
 
 | ID | Project | Phase | Stage | Version | Stack | Licence | Build | Tests | Repository | Next milestone |
 |---|---|---|---|---|---|---|---|---|---|---|
-| D01 | OpenDNS ⚠ | 4 | Not started | – | Go (miekg/dns), DoH/DoT, web admin (React/TS) | AGPL-3.0-or-later (proposed) | none | none | [repo](https://github.com/4inzOoalGown/OpenDNS) | – |
+| D01 | OpenDNS ⚠ | 4 | Functional prototype | 0.1.0 | Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); hickory-proto; rustls (ring) for DoT/DoH upstreams; reqwest for list updates; SQLite log and statistics | AGPL-3.0-or-later (proposed) | Linux local build and tests (session 5); CI pending | Linux local: rust 59 (unit 27, integration 26, CLI 4, mock-runtime 2 - not GUI tests), vitest 11, browser e2e 13, native GUI 4 | [repo](https://github.com/4inzOoalGown/OpenDNS) | Pick a new name; Windows CI run; test on a real LAN |
 | D04 | OpenSync ⚠ | 4 | Functional prototype | 0.1.0 | Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); QUIC (quinn) + rustls TLS 1.3 with pinned Ed25519 device certificates; BLAKE3 blocks | MPL-2.0 (proposed) | Linux local build and tests (session 5); CI pending | Linux local: rust 29 (incl. 2 mock-runtime, not GUI tests; 11 multi-peer loopback tests), fault injection 3, vitest 10, browser e2e 14, native GUI 4 | [repo](https://github.com/4inzOoalGown/OpenSync) | Windows CI run; sync between two real machines; file watching |
 | D05 | OpenTransfer | 4 | Functional prototype | 0.1.0 | Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); QUIC (quinn) + rustls TLS 1.3 with pinned Ed25519 keys; BLAKE3 | Apache-2.0 (proposed) | Linux local build and tests (session 5); CI pending | Linux local: rust 25 (incl. 2 mock-runtime, not GUI tests), fault injection 6, vitest 13, browser e2e 11, native GUI 3 | [repo](https://github.com/4inzOoalGown/OpenTransfer) | Windows CI run; test on two real machines; relay option |
 | D06 | OpenNet | 4 | Functional prototype | 0.1.0 | Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); SQLite history; hickory-proto (DNS messages); snmp2 (read-only SNMP) | Apache-2.0 (proposed) | Linux local build and tests (session 5); CI pending | Linux local: rust 39 (unit 21, integration 13, CLI 3, mock-runtime 2 - not GUI tests), vitest 10, browser e2e 17, native GUI 8; all on 127.0.0.1, ICMP path not run (unprivileged ICMP blocked in the container) | [repo](https://github.com/4inzOoalGown/OpenNet) | Windows CI run; tests on a real authorised LAN; ICMP path verification |

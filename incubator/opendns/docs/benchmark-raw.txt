@@ -1,0 +1,29 @@
+Command: cargo build --locked --release -p opendns-core --example bench
+         target/release/examples/bench               (query log anonymised, the default)
+         target/release/examples/bench --log off
+Date: 2026-12-10, cloud VM, Linux 6.18.44, 4 vCPU Intel Xeon @ 2.10GHz, rustc 1.97.0.
+The VM was shared with other build jobs: load average 4.35 (1 min) when the run started.
+
+opendns 0.1.0 bench: server 127.0.0.1:51669, log mode Anonymised, rate limit off, 2 tokio workers
+cpus available: 4
+cache hit latency  n=20000 mean=57.8us p50=55.8us p90=71.9us p99=139.1us max=2414.3us
+cache hit throughput clients= 1 seconds=5 qps=18278
+cache hit throughput clients= 4 seconds=5 qps=47299
+cache hit throughput clients=16 seconds=5 qps=51500
+blocked   latency  n=20000 mean=34.5us p50=20.9us p90=53.3us p99=104.5us max=8422.8us
+blocked   throughput clients= 1 seconds=5 qps=27830
+blocked   throughput clients= 4 seconds=5 qps=48428
+blocked   throughput clients=16 seconds=5 qps=57244
+counters: total=1294081 cached=605781 blocked=688299 forwarded=1 rate_limited=0
+---- log off
+opendns 0.1.0 bench: server 127.0.0.1:49871, log mode Off, rate limit off, 2 tokio workers
+cpus available: 4
+cache hit latency  n=20000 mean=21.7us p50=14.3us p90=30.7us p99=56.6us max=6560.8us
+cache hit throughput clients= 1 seconds=5 qps=22119
+cache hit throughput clients= 4 seconds=5 qps=44528
+cache hit throughput clients=16 seconds=5 qps=64714
+blocked   latency  n=20000 mean=58.1us p50=55.2us p90=68.6us p99=129.8us max=2165.2us
+blocked   throughput clients= 1 seconds=5 qps=15993
+blocked   throughput clients= 4 seconds=5 qps=47735
+blocked   throughput clients=16 seconds=5 qps=54683
+counters: total=1289458 cached=677131 blocked=612326 forwarded=1 rate_limited=0
