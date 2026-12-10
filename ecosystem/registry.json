@@ -1162,24 +1162,39 @@
       "phase": 4,
       "repository": "https://github.com/4inzOoalGown/OpenNet.git",
       "repositoryStatus": "exists",
-      "location": "planned-repository",
-      "stack": "Go or Rust + Tauri; explicit scan scopes, rate limits",
+      "location": "OpenSuite/incubator/opennet",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); SQLite history; hickory-proto (DNS messages); snmp2 (read-only SNMP)",
       "license": "Apache-2.0",
       "licenseStatus": "proposed",
       "dependencies": [
         "OpenUI"
       ],
-      "version": null,
-      "stage": "Not started",
-      "implemented": [],
-      "missing": [
-        "Everything in the assignment feature list"
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Explicit scope list that must be confirmed before any probe; public addresses only one at a time with their own confirmation; broadcast, multicast, unspecified and reserved ranges always refused",
+        "Rate limits enforced in the core (at most 10 probes/s, 4 in parallel, 250 ms per host); users can only lower them",
+        "Reachability by ICMP echo or TCP connect to listed ports, latency with jitter and loss, route trace (Linux UDP, Windows ICMP)",
+        "DNS diagnostics against in-scope servers; read-only SNMP v2c/v3 GET/WALK (never SET), credentials not stored",
+        "Bandwidth only between two OpenNet endpoints with an access code; server closes after 5 wrong codes",
+        "Local interfaces, routes, resolvers and neighbour table; inferred topology view; availability history and monitoring; Markdown/HTML/JSON reports",
+        "CLI and desktop app, EN/DE (de-CH), light/dark"
       ],
-      "build": "none",
-      "tests": "none",
-      "knownBugs": [],
-      "securityIssues": [],
-      "nextMilestone": "",
+      "missing": [
+        "Route trace on macOS and IPv6 trace on Windows",
+        "IPv6 neighbours on Linux",
+        "Real-network, ICMP, SNMP v3 and Windows/macOS runtime verification"
+      ],
+      "build": "Linux local build and tests (session 5); CI pending",
+      "tests": "Linux local: rust 39 (unit 21, integration 13, CLI 3, mock-runtime 2 - not GUI tests), vitest 10, browser e2e 17, native GUI 8; all on 127.0.0.1, ICMP path not run (unprivileged ICMP blocked in the container)",
+      "knownBugs": [
+        "Probe counter is per process",
+        "Loopback bandwidth mostly measures memory copies"
+      ],
+      "securityIssues": [
+        "Bandwidth access code is a six-digit code from a hasher seed: prevents accidental use, not strong authentication"
+      ],
+      "nextMilestone": "Windows CI run; tests on a real authorised LAN; ICMP path verification",
       "existingSeed": "OpenSuite module 'Netzwerk' (src/modules/net, electron/net.cjs)",
       "nameCheck": {
         "status": "unchecked",
