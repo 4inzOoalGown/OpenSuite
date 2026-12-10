@@ -22,7 +22,10 @@ const s = await openSession(driver, appBin);
 const waitFor = async (script, timeout = 30000) => {
   const end = Date.now() + timeout;
   while (!(await s.exec(script))) {
-    if (Date.now() > end) throw new Error(`timed out: ${script}`);
+    if (Date.now() > end) {
+      const ui = await s.exec("const t = document.querySelector('.oc-main table'); return JSON.stringify({ view: document.querySelector('.oc-main')?.dataset.view, table: t?.className, rows: [...(t?.querySelectorAll('tbody tr[data-key]') ?? [])].slice(0, 5).map((r) => r.dataset.key), wrap: t?.parentElement?.clientHeight, size: [innerWidth, innerHeight], alert: document.querySelector('[role=alert], .ou-toast')?.innerText })").catch((e) => String(e));
+      throw new Error(`timed out: ${script}\n     ui: ${ui}`);
+    }
     await new Promise((r) => setTimeout(r, 200));
   }
 };
