@@ -1,0 +1,21 @@
+[package]
+name = "openindex-cli"
+description = "Command line interface for OpenIndex"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "openindex"
+path = "src/main.rs"
+
+[dependencies]
+openindex-core.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+serde_json.workspace = true
+rusqlite.workspace = true
