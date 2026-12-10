@@ -66,7 +66,7 @@ export function App() {
   const toast = useCallback((x: Omit<Toast, 'id'>) => {
     const id = Date.now() + Math.random();
     setToasts((l) => [...l.slice(-2), { ...x, id }]);
-    setTimeout(() => setToasts((l) => l.filter((y) => y.id !== id)), x.kind === 'error' ? 9000 : 5000);
+    if (x.kind !== 'error' && x.kind !== 'warn') setTimeout(() => setToasts((l) => l.filter((y) => y.id !== id)), 5000);
   }, []);
   const fail = useCallback((e: unknown) => toast({ kind: 'error', title: t('failed2'), text: String((e as Error).message ?? e) }), [t, toast]);
 

@@ -236,6 +236,14 @@ pub(crate) fn unique_id() -> String {
     format!("{n:x}")
 }
 
+fn protected_in(p: &Path, root: &Path, canon: Option<&Path>) -> bool {
+    protected(p).is_some()
+        || canon.is_some_and(|c| {
+            p.strip_prefix(root)
+                .is_ok_and(|r| protected(&c.join(r)).is_some())
+        })
+}
+
 fn root_protected(root: &Path) -> bool {
     protected(root).is_some()
         || fs::canonicalize(root)
@@ -323,6 +331,7 @@ impl Ctx<'_> {
         phase: &str,
         f: &mut dyn FnMut(&Path, &fs::Metadata),
     ) -> Result<()> {
+        let canon = fs::canonicalize(root).ok().filter(|c| c != root);
         let mut stack = vec![root.to_path_buf()];
         while let Some(d) = stack.pop() {
             let rd = match fs::read_dir(&d) {
@@ -339,7 +348,7 @@ impl Ctx<'_> {
                     self.held_back += 1;
                     continue;
                 }
-                if protected(&p).is_some() {
+                if protected_in(&p, root, canon.as_deref()) {
                     self.protected += 1;
                     self.held_back += 1;
                     continue;
@@ -536,13 +545,14 @@ pub fn analyze_skipping(
                 continue;
             };
             note_root(&mut roots, &root);
+            let canon = fs::canonicalize(&root).ok().filter(|c| *c != root);
             for e in rd.flatten() {
                 cx.tick("locations")?;
                 let p = e.path();
                 if excluded(&p, &cx.excludes) || cx.skipped(&p) {
                     continue;
                 }
-                if protected(&p).is_some() {
+                if protected_in(&p, &root, canon.as_deref()) {
                     cx.protected += 1;
                     continue;
                 }

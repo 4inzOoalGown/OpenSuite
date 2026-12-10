@@ -445,3 +445,32 @@ fn the_quarantine_is_verified_on_demand_and_before_a_permanent_delete() {
     let p = store.purge(&b1).unwrap();
     assert_eq!((p.verified, p.changed), (1, 0));
 }
+
+#[cfg(unix)]
+#[test]
+fn a_protected_folder_is_not_listed_when_the_root_is_given_by_another_spelling() {
+    let t = tempfile::tempdir().unwrap();
+    let real = t.path().join("home/.config");
+    for f in [
+        "chromium/Default/Cookies",
+        "chromium/Default/big.bin",
+        "other/c.bin",
+    ] {
+        write(&real.join(f), &noise(7, 1 << 17));
+        age(&real.join(f), 9);
+    }
+    let alias = t.path().join("cfg");
+    std::os::unix::fs::symlink(&real, &alias).unwrap();
+    let o = Options {
+        temp: true,
+        temp_dirs: vec![s(&alias)],
+        large_roots: vec![s(&alias)],
+        dupe_roots: vec![s(&alias)],
+        ..opts()
+    };
+    let a = analyze(&o, &never(), &mut |_, _| {}).unwrap();
+    let listed: Vec<_> = a.items.iter().map(|i| i.path.clone()).collect();
+    assert!(listed.iter().all(|p| !p.contains("chromium")), "{listed:?}");
+    assert!(listed.iter().any(|p| p.ends_with("other")), "{listed:?}");
+    assert!(a.protected_skipped > 0, "{:?}", a.protected_skipped);
+}

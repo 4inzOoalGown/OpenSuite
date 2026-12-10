@@ -98,7 +98,7 @@ if (shots && process.env.DISPLAY) screenGrab(join(shots, 'openclean-native-linux
 
 await check('the quarantine is verified and deleted through Tauri IPC', async () => {
   await (await s.findText('button', 'Select none')).click();
-  await (await s.find(`.oc-items input[aria-label="${join(temp, 'old.log')}"]`)).click();
+  await (await s.find(`.oc-items input[aria-label="${join(temp, 'old.log').replace(/["\\]/g, '\\$&')}"]`)).click();
   await (await s.findText('.ou-toolbar button', 'Move to quarantine')).click();
   await (await s.find('dialog[open].oc-confirm button.ou-primary')).click();
   await s.findText('.ou-toast', 'quarantine: 1', 20000);

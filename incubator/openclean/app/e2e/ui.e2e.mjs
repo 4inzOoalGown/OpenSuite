@@ -61,6 +61,17 @@ async function check(name, fn) {
   step = ''; try { await fn(); passed++; console.log(`ok   ${name}`); } catch (e) { failures.push(name); console.log(`FAIL ${name}${step ? ` (at: ${step})` : ''}\n     ${e.message.split('\n')[0]}`); const shown = await page.locator('.ou-toast, dialog[open], .ou-statusbar').allInnerTexts().catch(() => []); if (shown.length) console.log(`     shown: ${shown.join(' | ').replace(/\s+/g, ' ').slice(0, 600)}`); }
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
+const exact = (k, v, c) => (typeof v === 'number' && /^-?\d+$/.test(c?.source ?? '') ? JSON.rawJSON(c.source) : v);
+const editJson = (path, edit) => {
+  const before = readFileSync(path, 'utf8');
+  const v = JSON.parse(before, exact);
+  edit(v);
+  const after = JSON.stringify(v);
+  const ints = (t) => (t.match(/(?<=[:,\[]\s*)-?\d{16,}/g) ?? []).join();
+  assert(ints(after) === ints(before), `large numbers changed while editing ${path}`);
+  writeFileSync(path, after);
+};
+const attr = (s) => s.replace(/["\\]/g, '\\$&');
 
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-GB' });
@@ -204,7 +215,7 @@ await check('purging needs a second confirmation and is recorded', async () => {
   await view('All findings');
   await analyse();
   await page.click('button:has-text("Select none")');
-  await page.locator(`.oc-items input[aria-label="${join(cache, 'thumbnails')}"]`).check();
+  await page.locator(`.oc-items input[aria-label="${attr(join(cache, 'thumbnails'))}"]`).check();
   await page.click('.ou-toolbar button:has-text("Move to quarantine")');
   await page.locator('dialog[open].oc-confirm button.ou-primary').click();
   await page.locator('.ou-toast:has-text("quarantine: 1 (")').waitFor();
@@ -227,7 +238,7 @@ const moveOnly = async (path) => {
   await clearToasts();
   await view('All findings');
   await page.click('button:has-text("Select none")');
-  await page.locator(`.oc-items input[aria-label="${path}"]`).check();
+  await page.locator(`.oc-items input[aria-label="${attr(path)}"]`).check();
   await page.click('.ou-toolbar button:has-text("Move to quarantine")');
   await page.locator('dialog[open].oc-confirm button.ou-primary').click();
   await page.locator('.ou-toast:has-text("quarantine: 1 (")').waitFor();
@@ -264,9 +275,7 @@ await check('an interrupted restore is offered on start, resumed or undone', asy
   for (const action of ['Resume restore', 'Undo restore']) {
     await moveOnly(shader);
     const [id] = batchDirs();
-    const m = manifestOf(id);
-    m.restore = { started: Math.floor(Date.now() / 1000), targets: [0] };
-    writeFileSync(join(data, 'quarantine', id, 'manifest.json'), JSON.stringify(m));
+    editJson(join(data, 'quarantine', id, 'manifest.json'), (m) => { m.restore = { started: Math.floor(Date.now() / 1000), targets: [0] }; });
     await page.reload();
     const banner = page.locator('.oc-interrupted');
     await banner.waitFor();
@@ -293,16 +302,14 @@ await check('an interrupted restore is offered on start, resumed or undone', asy
 });
 
 await check('items on a network file system need an explicit confirmation', async () => {
-  const a = JSON.parse(readFileSync(join(data, 'analysis.json'), 'utf8'));
-  for (const r of a.roots) if (r.path === home) r.volume = { fs_type: 'nfs', class: 'network', read_only: false };
-  writeFileSync(join(data, 'analysis.json'), JSON.stringify(a));
+  editJson(join(data, 'analysis.json'), (a) => { for (const r of a.roots) if (r.path === home) r.volume = { fs_type: 'nfs', class: 'network', read_only: false }; });
   step = 'page.reload()';
   await page.reload();
   step = "page.locator('.oc-items').waitFor()";
   await page.locator('.oc-items').waitFor();
   await page.click('button:has-text("Select none")');
   const invoice = join(home, 'Downloads', 'Invoice.pdf');
-  await page.locator(`.oc-items input[aria-label="${invoice}"]`).check();
+  await page.locator(`.oc-items input[aria-label="${attr(invoice)}"]`).check();
   await page.click('.ou-toolbar button:has-text("Move to quarantine")');
   const conf = page.locator('dialog[open].oc-confirm');
   step = 'conf.locator(\'.oc-net:has-text("network (nfs)")\').waitFor()';
@@ -311,9 +318,10 @@ await check('items on a network file system need an explicit confirmation', asyn
   if (shots) await page.screenshot({ path: join(shots, 'openclean-network-light-1280.png') });
   await conf.locator('.oc-net input[type="checkbox"]').check();
   await conf.locator('button.ou-primary').click();
-  step = 'page.locator(\'.ou-toast:has-text("quarantine: 1 (")\').waitFor()';
-  await page.locator('.ou-toast:has-text("quarantine: 1 (")').waitFor();
-  assert(!existsSync(invoice), 'moved after the confirmation');
+  step = "page.locator('.ou-toast').waitFor()";
+  await page.locator('.ou-toast').first().waitFor();
+  const result = await page.locator('.ou-toast').first().innerText();
+  assert(result.includes('quarantine: 1 (') && !existsSync(invoice), `not moved after the confirmation: ${result}`);
   await clearToasts();
   await view('Quarantine');
   await page.click('.oc-batches button:has-text("Restore")');
@@ -339,7 +347,7 @@ await check('a quarantine limit is saved, shown before a move and blocks a move 
   assert(saved.quarantine_limit === Math.round(0.001 * 1024 ** 3), JSON.stringify(saved));
   await view('Large files');
   await page.click('button:has-text("Select none")');
-  await page.locator(`.oc-items input[aria-label="${join(home, 'Videos', 'movie.mkv')}"]`).check();
+  await page.locator(`.oc-items input[aria-label="${attr(join(home, 'Videos', 'movie.mkv'))}"]`).check();
   if (shots) await clearToasts();
   await page.click('.ou-toolbar button:has-text("Move to quarantine")');
   const conf = page.locator('dialog[open].oc-confirm');
