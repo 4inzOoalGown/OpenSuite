@@ -520,6 +520,7 @@ fn read_only_destination_is_reported() {
     assert!(s.message.contains("not writable"), "{}", s.message);
 }
 
+#[cfg(unix)]
 #[test]
 fn an_unmounted_network_share_is_detected_and_never_written_to() {
     let d = dest();
