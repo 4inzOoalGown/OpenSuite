@@ -51,7 +51,7 @@ Session 5 continued on the same branch from `0a9ea4e`. Nothing was restarted.
 **Infrastructure:**
 - Version check for all 33 apps (`ecosystem/tools/versions.mjs`, run in CI): Cargo, package.json, tauri.conf.json, registry, CHANGELOG, executable and installer names. Result: 33 of 33 consistent.
 - Release pipeline: per-app preview packages and one combined package with SHA-256 (F); `release.yml` is the only workflow that asks for `contents: write` and stays blocked until the owner allows it.
-- 30 standalone repositories synchronised by fast-forward merges with the OpenSuite source commit recorded (C).
+- All 34 standalone repositories in C synchronised in this session by fast-forward merges, with the OpenSuite source commit recorded (C).
 
 **Failed or not done:**
 - OpenBench GPU benchmark (adapter detection, bounded compute test): **not started**.
