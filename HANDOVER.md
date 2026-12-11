@@ -1,12 +1,13 @@
-OPEN ECOSYSTEM — SESSION 4 HANDOVER FOR CHATGPT
+OPEN ECOSYSTEM — SESSION 5 HANDOVER FOR CHATGPT
 
-Date: 2026-12-09. Repository: https://github.com/4inzOoalGown/OpenSuite (public), branch `claude/ecosystem-foundation`, state `0a9ea4e` (this report is committed on top of it). Not merged; no pull request. Earlier reports: `ecosystem/handover/SESSION-1.md` to `SESSION-3.md`.
+Date: 2026-12-10/11. Repository: https://github.com/4inzOoalGown/OpenSuite (public), branch `claude/ecosystem-foundation`, state `5e0f109` (this report is committed on top of it). Not merged; no pull request. Earlier reports: `ecosystem/handover/SESSION-1.md` to `SESSION-4.md`.
 
 How to read this report:
-- "Verified" means one of two things. Either a command ran in this session and its output was read, or a GitHub Actions result was fetched from the GitHub API and its log was read.
-- Everything else is marked unverified, incomplete or blocked.
+- **Verified** means one of two things. Either a command ran in this session and its output was read, or a GitHub Actions result was fetched from the GitHub API and its log was read.
+- **Implemented** means code exists and is covered by the tests named. **Partial** means part of the requested scope exists. **Blocked** means it cannot proceed without an owner action, hardware or access. **Not started** means no code.
 - Numbers are copied from real runs. No test result, screenshot, benchmark or download is invented.
-- "Windows" in a test result always means the GitHub `windows-latest` runner: Windows Server on a virtual machine, administrator account (one test also uses a fresh non-administrator account). No app has been used on a physical Windows 10/11 PC by a person.
+- "Windows" in a test result always means the GitHub `windows-latest` runner: Windows Server on a virtual machine, administrator account (the standard-user test uses a fresh non-administrator account). **No app has been used on a physical Windows 10/11 PC by a person.**
+- All code was written by AI agents and the lead AI session. All reviews were AI reviews. **There was no human or independent security audit.**
 
 Test kinds are kept apart:
 - **Rust**: unit and integration tests (`cargo test`), including Tauri mock-runtime tests. Mock-runtime tests run the real command handlers and IPC permission checks without a webview; they are **not GUI tests**.
@@ -18,589 +19,757 @@ Test kinds are kept apart:
 
 ## A. Executive summary
 
-Session 4 continued on the same branch from `21400d2`. Nothing was restarted.
+Session 5 continued on the same branch from `0a9ea4e`. Nothing was restarted.
 
-**Fifteen desktop apps now build, test and package on Linux and Windows in OpenSuite CI** (6 from earlier sessions plus 9 new ones). Every app has its own workflow with Rust, vitest, browser e2e and native GUI tests on Linux, and Rust, vitest, native GUI tests and an NSIS + MSI install/start/uninstall smoke test on the Windows runner. Results per app are in F.
+**33 desktop apps now build, test and package on Linux and Windows in OpenSuite CI** (15 from earlier sessions, 18 new). On the last integration commit every app workflow passed on Linux and on the Windows runner (runs on `4425d15`, plus OpenHub on `bcb1d63`, OpenMonitor on `096731c`, OpenParts on `560a984` and OpenMesh3D on `629cb14`; table in F). The full regression on `a438ab6` found two more defects (an OpenParts test timing problem and a cut-off OpenMesh3D toolbar); both are fixed and passed the same extended checks per app, but the full regression was not repeated on the final commit. Totals over the latest run per app, each test counted once per platform: Linux Rust 1713, vitest 493, browser e2e 662, native GUI 195; Windows runner Rust 1684, vitest 493, native GUI 191; **0 failed**.
 
-New apps (all "Functional prototype", 0.1.0, Rust core + CLI + Tauri 2 desktop app with OpenUI, EN/DE):
-1. **OpenBackup** (A08): deduplicated, encrypted (XChaCha20-Poly1305, Argon2id; no custom crypto) backups with verify, restore without silent overwrite, and forget/prune that refuse to remove the last verified snapshot.
-2. **OpenBench** (A05): CPU, memory and storage benchmarks with repetitions, spread, history and comparison.
-3. **OpenGarage** (G02): vehicles, odometer rules, fuel/charging, services, reminders, costs, documents, backup.
-4. **OpenParts** (G07): parts inventory with transactional stock (negative stock refused), CSV import/export, QR labels, backup.
-5. **OpenCalc** (C05): 14 general electrical calculations with formula, steps and assumptions; PDF with disclaimer; no NIN/IEC tables and no claim of standards compliance.
-6. **OpenLearn** (F05): question bank, Leitner practice, weighted exams with Swiss grades, origin of every question shown.
-7. **OpenPrivacy** (D07): read-only Windows privacy settings inventory (registry read with `KEY_READ` only); no fix buttons.
-8. **OpenDriver** (A06): read-only device and driver inventory (WMI on Windows, sysfs on Linux); never installs or replaces drivers.
-9. **OpenLauncher** (E01): local game library across Steam, Epic, GOG, Heroic and Lutris; launches only after the exact command is shown and confirmed.
+**New functional prototypes (18; target was up to 12)**, all 0.1.0, Rust core + CLI + Tauri 2 desktop app with OpenUI, EN/DE (de-CH formats), light/dark, each with Rust, vitest, browser e2e, mock-runtime and native GUI tests and a Windows installer smoke test:
 
-Existing apps:
-- **OpenClean** (A03): handle-based moves and removals, root and identity checks before every step, file-by-file comparison after cross-volume copies, safe recovery of partial removals, retries for locks, quarantine limits. 7 regression tests that fail on the session 3 code. **Still not recommended for real personal files.**
-- **OpenHub** (H01): TUF update metadata through `tough` 0.24.1 with 75 attack tests; code-signing plan; CI now signs a copy with a throw-away certificate and checks that it is refused untrusted and accepted only when that test root is trusted.
-- **OpenRecover** (A01): MBR/GPT, FAT12/16/32 and NTFS deleted-file listing and recovery, from disk images only.
-- **OpenDisk** (A02): drive health from sysfs, smartctl JSON, NVMe health log and WMI, each value with its source; nothing invented when a value is unavailable.
-- **OpenMonitor** (A04): throttled sampling, capped history, tray; measured on the same VM: overview after 10 min 651.6 → 401.6 MB RSS, 8.02 % → 3.32 % CPU; hidden window 1.53 % → 0.18 % CPU.
-- **OpenUI** (H02): used by all 15 apps; small component additions.
+| ID | App | One line |
+|---|---|---|
+| E07 | OpenAsset | Local asset library: images, audio, 3D models; metadata, tags, FTS search, duplicates, thumbnails |
+| D05 | OpenTransfer | Paired device-to-device file transfer over QUIC with mutual TLS 1.3; every transfer approved by the receiver |
+| F04 | OpenOCR | OCR through a user-installed Tesseract; preprocessing, word boxes, corrections, searchable PDF |
+| D04 | OpenSync | Two-way folder sync between paired devices; block reuse, version history, conflict copies, mass-deletion guard |
+| D06 | OpenNet | Defensive network diagnostics inside a confirmed scope; rate limits enforced in the core |
+| D01 | OpenDNS (working name) | Local filtering DNS resolver with DoT/DoH upstreams; loopback by default |
+| E02 | OpenFPS | Live FPS/frame-time monitor with a user-installed PresentMon; PresentMon/MangoHud log analysis (tested with synthetic data only) |
+| G01 | OpenOBD | Read-only OBD-II diagnostics through a command allowlist; clearing codes off by default; tested against simulators only |
+| G03 | OpenPrint | 3D printer status and control for Moonraker, OctoPrint and PrusaLink with temperature limits and G-code checks; tested against loopback fakes |
+| C04 | OpenSchema | Electrical schematic editor with devices, wires, cross-references, PDF/DXF export |
+| D02 | OpenVault (working name) | Local password vault: Argon2id + XChaCha20-Poly1305 (RustCrypto crates, no custom crypto), TOTP, generator |
+| C06 | OpenCable | Cable and tray routing with fill checks and schedules |
+| C03 | OpenBIM | IFC reader, 3D viewer, model federation and checks with BCF issues (synthetic IFC only) |
+| D09 | OpenAudit (working name) | Read-only security configuration review of the local computer; offline dependency advisories |
+| F08 | OpenIndex | Local full-text index of text, PDF and office documents with citations and resumable incremental indexing |
+| G05 | OpenMesh3D | Mesh inspection and repair (STL/OBJ/PLY/3MF), simplification, booleans for tested cases |
+| B03 | OpenPhoto | Non-destructive photo editor with catalogue, colour-managed export (sRGB/Display P3) |
+| F06 | OpenTranslate | Translation memory and glossary editor; local engines only on loopback; online engines off by default |
 
-Releases: **unsigned development builds for 15 apps** (NSIS setup, MSI, portable exe; 45 files) with SHA-256 are in one CI artifact (see F). They are not GitHub Releases: the workflow token is not allowed to create releases in this repository (HTTP 403), and repository settings were not changed.
+**Existing apps improved (details in D):** OpenClean (4 confirmed defects fixed, Windows rename by handle), OpenBackup (schedules, destination checks, 7 review findings fixed), OpenHub (sources, installed-file checks, download queue, offline states, error codes, controlled test catalogue; version settled at 0.3.0), OpenLearn (crash-safe exam answers, FSRS), OpenMonitor (**cause of the memory growth found and fixed**), OpenRecover (exFAT, ext2/3/4, NTFS attribute lists, imaging of image files), OpenPrivacy (first reversible changes), OpenParts, OpenGarage, OpenBench (statistical comparison rule), OpenLauncher, OpenCalc, OpenDriver (case duplicates), OpenUI (grid fix for all apps).
 
-Windows checks beyond the smoke test, and what is still open (details in H and I):
-- Standard-user install test: **passed for all 15 apps** on the Windows runner (per-user install, 20 s run with WebView2, uninstall, as a fresh non-administrator account; run 48407692138). Not an interactive desktop session.
-- Windows display scaling (125–200 %): **not tested**; the runner's display is 1024×768. Linux 2× scaling and five resolutions up to 3840×2160 pass for all 15 apps.
-- No physical Windows hardware, no real drives for SMART, no human test.
-- Standalone repositories: code synchronised (see C), but their CI cannot start (billing of private repositories); repositories for the 10 newer apps are not accessible from this session.
+**Infrastructure:**
+- Version check for all 33 apps (`ecosystem/tools/versions.mjs`, run in CI): Cargo, package.json, tauri.conf.json, registry, CHANGELOG, executable and installer names. Result: 33 of 33 consistent.
+- Release pipeline: per-app preview packages and one combined package with SHA-256 (F); `release.yml` is the only workflow that asks for `contents: write` and stays blocked until the owner allows it.
+- 30 standalone repositories synchronised by fast-forward merges with the OpenSuite source commit recorded (C).
 
-## B. Status of all 59 projects
+**Failed or not done:**
+- OpenBench GPU benchmark (adapter detection, bounded compute test): **not started**.
+- OpenDriver driver-package backup (inventory, export, manifest): **not started**; only the case-duplicate fix was done.
+- Physical Windows desktop test: **not done** (needs the owner).
+- Windows display scaling 125–200 %: **not tested** (runner display 1024×768).
+- Independent or human security review of OpenBackup, OpenClean, OpenVault, OpenHub: **not done**.
+- GitHub Releases: **blocked** (workflow token read-only; owner setting).
+- CI in the private standalone repositories: **not run** (sync commits carry `[skip ci]`; session 4 found private Actions blocked by billing; not re-tested).
 
-Stages: Not started / Implementation in progress / Functional prototype / Alpha / Beta. "Not started" means that no code exists. Generated from `ecosystem/registry.json` at `0a9ea4e` (`node ecosystem/tools/registry.mjs` reports "ok: 65 projects valid, dashboard current").
+**Current blockers (owner):** physical Windows PC test; workflow write permission or manual release; standalone CI billing; licence decisions (C05, F05, G02, G07, A01); access to OpenLux (C02) and OpenNull (X06) repositories from this session (HTTP 403 "not enabled for this session").
+
+## B. Complete project status
+
+Generated by `python3 ecosystem/tools/handover-status.py --ci` from `ecosystem/registry.json` at the state of this report. "Latest CI" is the latest OpenSuite run of the app's own workflow on this branch.
 
 | ID | Project | Stage | Version | Code location | Separate repository | Latest CI (OpenSuite) |
 |---|---|---|---|---|---|---|
-| A01 | OpenRecover | Functional prototype | 0.1.0 | OpenSuite/incubator/openrecover | not accessible / not created | [48403408674](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408674) success |
-| A02 | OpenDisk | Functional prototype | 0.1.0 | OpenSuite/incubator/opendisk | [private](https://github.com/4inzOoalGown/OpenDisk) | [48403408532](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408532) success |
-| A03 | OpenClean | Functional prototype | 0.1.0 | OpenSuite/incubator/openclean | [private](https://github.com/4inzOoalGown/OpenClean) | [48403408698](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408698) success |
-| A04 | OpenMonitor | Functional prototype | 0.1.0 | OpenSuite/incubator/openmonitor | [private](https://github.com/4inzOoalGown/OpenMonitor) | [48403408593](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408593) success |
-| A05 | OpenBench | Functional prototype | 0.1.0 | OpenSuite/incubator/openbench | not accessible / not created | [48403408570](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408570) success |
-| A06 | OpenDriver | Functional prototype | 0.1.0 | OpenSuite/incubator/opendriver | not accessible / not created | [48407678717](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48407678717) success |
-| A07 | OpenSearch | Functional prototype | 0.1.0 | OpenSuite/incubator/opensearch | [private](https://github.com/4inzOoalGown/OpenSearch) | [48403408645](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408645) success |
-| A08 | OpenBackup | Functional prototype | 0.1.0 | OpenSuite/incubator/openbackup | not accessible / not created | [48403408608](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408608) success |
-| A09 | OpenBoot | Not started | – | – | not accessible / not created | – |
-| A10 | OpenDeploy | Not started | – | – | not accessible / not created | – |
-| B01 | OpenCAD | Not started | – | – | not accessible / not created | – |
-| B02 | OpenServer | Not started | – | – | not accessible / not created | – |
-| B03 | OpenPhoto | Not started | – | – | not accessible / not created | – |
-| B04 | OpenStudio | Not started | – | – | not accessible / not created | – |
-| B05 | OpenScan | Not started | – | – | not accessible / not created | – |
-| C01 | OpenElec | Not started | – | – | not accessible / not created | – |
-| C02 | OpenLux | Alpha | 0.6.0 | OPENLUX repository | exists | own repository, not rebuilt |
-| C03 | OpenBIM | Not started | – | – | not accessible / not created | – |
-| C04 | OpenSchema | Not started | – | – | not accessible / not created | – |
-| C05 | OpenCalc | Functional prototype | 0.1.0 | OpenSuite/incubator/opencalc | not accessible / not created | [48403408491](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408491) success |
-| C06 | OpenCable | Not started | – | – | not accessible / not created | – |
-| C07 | OpenPanel | Not started | – | – | not accessible / not created | – |
-| C08 | OpenKNX | Not started | – | – | not accessible / not created | – |
-| C09 | OpenTender | Not started | – | – | not accessible / not created | – |
-| C10 | OpenPCB | Not started | – | – | not accessible / not created | – |
-| D01 | OpenDNS | Not started | – | – | not accessible / not created | – |
-| D02 | OpenVault | Not started | – | – | not accessible / not created | – |
-| D03 | OpenWall | Not started | – | – | not accessible / not created | – |
-| D04 | OpenSync | Not started | – | – | not accessible / not created | – |
-| D05 | OpenTransfer | Not started | – | – | not accessible / not created | – |
-| D06 | OpenNet | Not started | – | – | not accessible / not created | – |
-| D07 | OpenPrivacy | Functional prototype | 0.1.0 | OpenSuite/incubator/openprivacy | not accessible / not created | [48403408636](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408636) success |
-| D08 | OpenSandbox | Not started | – | – | not accessible / not created | – |
-| D09 | OpenAudit | Not started | – | – | not accessible / not created | – |
-| E01 | OpenLauncher | Functional prototype | 0.1.0 | OpenSuite/incubator/openlauncher | not accessible / not created | [48403408550](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408550) success |
-| E02 | OpenFPS | Not started | – | – | not accessible / not created | – |
-| E03 | OpenReplay | Not started | – | – | not accessible / not created | – |
-| E04 | OpenHost | Not started | – | – | not accessible / not created | – |
-| E05 | OpenMod | Not started | – | – | not accessible / not created | – |
-| E06 | OpenEngine | Not started | – | – | not accessible / not created | – |
-| E07 | OpenAsset | Not started | – | – | not accessible / not created | – |
-| E08 | OpenVoice | Not started | – | – | not accessible / not created | – |
-| F01 | OpenAIHub | Not started | – | – | not accessible / not created | – |
-| F02 | OpenAgent | Not started | – | – | not accessible / not created | – |
-| F03 | OpenCode | Not started | – | – | not accessible / not created | – |
-| F04 | OpenOCR | Not started | – | – | not accessible / not created | – |
-| F05 | OpenLearn | Functional prototype | 0.1.0 | OpenSuite/incubator/openlearn | not accessible / not created | [48403408477](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408477) success |
-| F06 | OpenTranslate | Not started | – | – | not accessible / not created | – |
-| F07 | OpenVoiceAI | Not started | – | – | not accessible / not created | – |
-| F08 | OpenIndex | Not started | – | – | not accessible / not created | – |
-| G01 | OpenOBD | Not started | – | – | not accessible / not created | – |
-| G02 | OpenGarage | Functional prototype | 0.1.0 | OpenSuite/incubator/opengarage | not accessible / not created | [48403408469](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408469) success |
-| G03 | OpenPrint | Not started | – | – | not accessible / not created | – |
-| G04 | OpenSlicer | Not started | – | – | not accessible / not created | – |
-| G05 | OpenMesh3D | Not started | – | – | not accessible / not created | – |
-| G06 | OpenECU | Not started | – | – | not accessible / not created | – |
-| G07 | OpenParts | Functional prototype | 0.1.0 | OpenSuite/incubator/openparts | not accessible / not created | [48403408531](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408531) success |
-| H01 | OpenHub | Functional prototype | 0.2.0 | OpenSuite/incubator/openhub | [private](https://github.com/4inzOoalGown/OpenHub) | [48403408433](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408433) success |
-| H02 | OpenUI | Functional prototype | 0.1.0 | OpenSuite/incubator/openui | [private](https://github.com/4inzOoalGown/OpenUI) | [48403408387](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408387) success |
+| A01 | OpenRecover | Functional prototype | 0.1.0 | OpenSuite/incubator/openrecover | [exists](https://github.com/4inzOoalGown/OpenRecover) | [48652766633](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766633) success (4425d15) |
+| A02 | OpenDisk | Functional prototype | 0.1.0 | OpenSuite/incubator/opendisk | [exists](https://github.com/4inzOoalGown/OpenDisk) | [48652766744](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766744) success (4425d15) |
+| A03 | OpenClean | Functional prototype | 0.1.0 | OpenSuite/incubator/openclean | [exists](https://github.com/4inzOoalGown/OpenClean) | [48652766755](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766755) success (4425d15) |
+| A04 | OpenMonitor | Functional prototype | 0.1.0 | OpenSuite/incubator/openmonitor | [exists](https://github.com/4inzOoalGown/OpenMonitor) | [48664356642](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48664356642) success (096731c) |
+| A05 | OpenBench | Functional prototype | 0.1.0 | OpenSuite/incubator/openbench | [exists](https://github.com/4inzOoalGown/OpenBench) | [48652766634](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766634) success (4425d15) |
+| A06 | OpenDriver | Functional prototype | 0.1.0 | OpenSuite/incubator/opendriver | [exists](https://github.com/4inzOoalGown/OpenDriver) | [48652767023](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767023) success (4425d15) |
+| A07 | OpenSearch | Functional prototype | 0.1.0 | OpenSuite/incubator/opensearch | [exists](https://github.com/4inzOoalGown/OpenSearch) | [48652766701](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766701) success (4425d15) |
+| A08 | OpenBackup | Functional prototype | 0.1.0 | OpenSuite/incubator/openbackup | [exists](https://github.com/4inzOoalGown/OpenBackup) | [48652766678](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766678) success (4425d15) |
+| A09 | OpenBoot | Not started | – | planned-repository | not found | – |
+| A10 | OpenDeploy | Not started | – | planned-repository | not found | – |
+| B01 | OpenCAD | Not started | – | planned-repository | not found | – |
+| B02 | OpenServer | Not started | – | planned-repository | not found | – |
+| B03 | OpenPhoto | Functional prototype | 0.1.0 | OpenSuite/incubator/openphoto | [exists](https://github.com/4inzOoalGown/OpenPhoto) | [48652767165](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767165) success (4425d15) |
+| B04 | OpenStudio | Not started | – | planned-repository | not found | – |
+| B05 | OpenScan | Not started | – | planned-repository | not found | – |
+| C01 | OpenElec | Not started | – | planned-repository | not found | – |
+| C02 | OpenLux | Alpha | 0.6.0 | own-repository | [exists](https://github.com/4inzOoalGown/OPENLUX) | – |
+| C03 | OpenBIM | Functional prototype | 0.1.0 | OpenSuite/incubator/openbim | [exists](https://github.com/4inzOoalGown/OpenBIM) | [48652767073](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767073) success (4425d15) |
+| C04 | OpenSchema | Functional prototype | 0.1.0 | OpenSuite/incubator/openschema | [exists](https://github.com/4inzOoalGown/OpenSchema) | [48652766763](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766763) success (4425d15) |
+| C05 | OpenCalc | Functional prototype | 0.1.0 | OpenSuite/incubator/opencalc | [exists](https://github.com/4inzOoalGown/OpenCalc) | [48652767075](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767075) success (4425d15) |
+| C06 | OpenCable | Functional prototype | 0.1.0 | OpenSuite/incubator/opencable | [exists](https://github.com/4inzOoalGown/OpenCable) | [48652767060](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767060) success (4425d15) |
+| C07 | OpenPanel | Not started | – | planned-repository | not found | – |
+| C08 | OpenKNX | Not started | – | planned-repository | not found | – |
+| C09 | OpenTender | Not started | – | planned-repository | not found | – |
+| C10 | OpenPCB | Not started | – | planned-repository | not found | – |
+| D01 | OpenDNS | Functional prototype | 0.1.0 | OpenSuite/incubator/opendns | [exists](https://github.com/4inzOoalGown/OpenDNS) | [48652766771](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766771) success (4425d15) |
+| D02 | OpenVault | Functional prototype | 0.1.0 | OpenSuite/incubator/openvault | [exists](https://github.com/4inzOoalGown/OpenVault) | [48652766669](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766669) success (4425d15) |
+| D03 | OpenWall | Not started | – | planned-repository | not found | – |
+| D04 | OpenSync | Functional prototype | 0.1.0 | OpenSuite/incubator/opensync | [exists](https://github.com/4inzOoalGown/OpenSync) | [48652766797](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766797) success (4425d15) |
+| D05 | OpenTransfer | Functional prototype | 0.1.0 | OpenSuite/incubator/opentransfer | [exists](https://github.com/4inzOoalGown/OpenTransfer) | [48652766648](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766648) success (4425d15) |
+| D06 | OpenNet | Functional prototype | 0.1.0 | OpenSuite/incubator/opennet | [exists](https://github.com/4inzOoalGown/OpenNet) | [48652767122](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767122) success (4425d15) |
+| D07 | OpenPrivacy | Functional prototype | 0.1.0 | OpenSuite/incubator/openprivacy | [exists](https://github.com/4inzOoalGown/OpenPrivacy) | [48652766942](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766942) success (4425d15) |
+| D08 | OpenSandbox | Not started | – | planned-repository | not found | – |
+| D09 | OpenAudit | Functional prototype | 0.1.0 | OpenSuite/incubator/openaudit | [exists](https://github.com/4inzOoalGown/OpenAudit) | [48652766691](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766691) success (4425d15) |
+| E01 | OpenLauncher | Functional prototype | 0.1.0 | OpenSuite/incubator/openlauncher | [exists](https://github.com/4inzOoalGown/OpenLauncher) | [48652767273](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767273) success (4425d15) |
+| E02 | OpenFPS | Functional prototype | 0.1.0 | OpenSuite/incubator/openfps | [exists](https://github.com/4inzOoalGown/OpenFPS) | [48652766670](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766670) success (4425d15) |
+| E03 | OpenReplay | Not started | – | planned-repository | not found | – |
+| E04 | OpenHost | Not started | – | planned-repository | not found | – |
+| E05 | OpenMod | Not started | – | planned-repository | not found | – |
+| E06 | OpenEngine | Not started | – | planned-repository | not found | – |
+| E07 | OpenAsset | Functional prototype | 0.1.0 | OpenSuite/incubator/openasset | [exists](https://github.com/4inzOoalGown/OpenAsset) | [48652766690](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766690) success (4425d15) |
+| E08 | OpenVoice | Not started | – | planned-repository | not found | – |
+| F01 | OpenAIHub | Not started | – | planned-repository | not found | – |
+| F02 | OpenAgent | Not started | – | planned-repository | not found | – |
+| F03 | OpenCode | Not started | – | planned-repository | not found | – |
+| F04 | OpenOCR | Functional prototype | 0.1.0 | OpenSuite/incubator/openocr | [exists](https://github.com/4inzOoalGown/OpenOCR) | [48652766719](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766719) success (4425d15) |
+| F05 | OpenLearn | Functional prototype | 0.1.0 | OpenSuite/incubator/openlearn | [exists](https://github.com/4inzOoalGown/OpenLearn) | [48652766699](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766699) success (4425d15) |
+| F06 | OpenTranslate | Functional prototype | 0.1.0 | OpenSuite/incubator/opentranslate | [exists](https://github.com/4inzOoalGown/OpenTranslate) | [48652766627](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766627) success (4425d15) |
+| F07 | OpenVoiceAI | Not started | – | planned-repository | not found | – |
+| F08 | OpenIndex | Functional prototype | 0.1.0 | OpenSuite/incubator/openindex | [exists](https://github.com/4inzOoalGown/OpenIndex) | [48652767045](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767045) success (4425d15) |
+| G01 | OpenOBD | Functional prototype | 0.1.0 | OpenSuite/incubator/openobd | [exists](https://github.com/4inzOoalGown/OpenOBD) | [48652766601](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766601) success (4425d15) |
+| G02 | OpenGarage | Functional prototype | 0.1.0 | OpenSuite/incubator/opengarage | [exists](https://github.com/4inzOoalGown/OpenGarage) | [48652767087](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767087) success (4425d15) |
+| G03 | OpenPrint | Functional prototype | 0.1.0 | OpenSuite/incubator/openprint | [exists](https://github.com/4inzOoalGown/OpenPrint) | [48652767069](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767069) success (4425d15) |
+| G04 | OpenSlicer | Not started | – | planned-repository | not found | – |
+| G05 | OpenMesh3D | Functional prototype | 0.1.0 | OpenSuite/incubator/openmesh3d | [exists](https://github.com/4inzOoalGown/OpenMesh3D) | [48676473558](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48676473558) success (629cb14) |
+| G06 | OpenECU | Not started | – | planned-repository | not found | – |
+| G07 | OpenParts | Functional prototype | 0.1.0 | OpenSuite/incubator/openparts | [exists](https://github.com/4inzOoalGown/OpenParts) | [48674649979](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48674649979) success (560a984) |
+| H01 | OpenHub | Functional prototype | 0.3.0 | OpenSuite/incubator/openhub | [exists](https://github.com/4inzOoalGown/OpenHub) | [48658133959](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48658133959) success (bcb1d63) |
+| H02 | OpenUI | Functional prototype | 0.1.0 | OpenSuite/incubator/openui | [exists](https://github.com/4inzOoalGown/OpenUI) | no run |
 
-Counts (computed from the registry): 59 projects: Not started 42, Functional prototype 16, Alpha 1.
+Projects: 59; with code: 35
+Per stage: Not started: 24; Architecture defined: 0; Implementation in progress: 0; Functional prototype: 34; Alpha: 1; Beta: 0; Release candidate: 0; Stable: 0; Blocked: 0; Unverified: 0
+Separate repositories: exists 35, not found 24
+
+Counts are computed by the script. "With code" counts every stage except "Not started". The registry has no project in "Implementation in progress", "Beta", "Stable" or "Blocked". The Alpha project is OpenLux (C02), an existing repository not developed in these sessions.
+
+Not started (24): A09, A10, B01, B02, B04, B05, C01, C07, C08, C09, C10, D03, D08, E03, E04, E05, E06, E08, F01, F02, F03, F07, G04, G06 (names in the table).
 
 ### Related existing repositories (not part of the 59)
-
-X01 OpenSuite (Beta 0.9.0, hosts the incubator), X02 OpenMesh, X03 OpenShield, X04 OpenVM, X05 OpenDesk, X06 OpenNull and OPENLUX (counts as C02). None of them was changed in session 4.
+X01 OpenSuite (public), X02 OpenMesh, X03 OpenShield, X04 OpenVM, X05 OpenDesk (private, not changed in this session); X06 OpenNull: HTTP 403 from this session.
 
 ## C. Repository status
 
-**OpenSuite** (https://github.com/4inzOoalGown/OpenSuite, public, visibility unchanged)
-- `main` unchanged. All work is on `claude/ecosystem-foundation`; no pull request; no force-push.
-- Session 4 commits (newest first):
+Visibility and default branch read from the GitHub API in this session (`gh api repos/4inzOoalGown/<repo>`). Branch heads read with `git ls-remote` after the last push. No visibility was changed, nothing was force-pushed, no `main` branch was created or changed, no repository was deleted.
 
-  - `0a9ea4e` Handover: OpenHub version mismatch
-  - `0e97e36` Session 4 handover
-  - `ae9a6ac` Standard-user install, start and uninstall pass on the Windows runner for all apps
-  - `1981ba2` Preview builds for all 15 apps from their latest green CI runs
-  - `6514a60` Registry, dashboard and journal for session 4
-  - `174baba` Windows manual checklist: steps for the session 4 apps
-  - `ed5adf4` OpenDriver native e2e: wait until the live inventory has arrived
-  - `bf8edd7` Keep the session 3 handover
-  - `637631b` App READMEs: CI verification and what is not verified on Windows
-  - `0d8a9bd` Standard-user test: give the child processes the user's own profile environment
-  - `f8ae988` extract-app: per-app CI steps and the OpenHub signing script
-  - `4effa78` OpenHub CI: Authenticode check with a throw-away test certificate
-  - `1e56ef9` Preview builds as one artifact with SHA-256 sums (the workflow token cannot create releases)
-  - `81282dd` Preview releases for the apps with green Linux and Windows CI
-  - `9f9a266` Full regression covers the session 4 apps
-  - `9f823ce` Native sizes cover all desktop apps; workflow for unsigned preview releases
-  - `b251327` OpenMonitor: bounded configurable history, background throttling, optional tray, WebKit compositing off on Linux; memory measurements
-  - `10da19c` Native e2e: enter a path as a paste when WebView2 typing keeps dropping a key
-  - `4ddb047` Standard-user check: wait for the per-user install and report where it went
-  - `34a5dd4` OpenUI: pencil icon, visible disabled primary button, toast close label
-  - `d69830c` Check typed paths in native e2e and retype when WebDriver drops a key
-  - `956a081` Add OpenLauncher: local game library across stores
-  - `c497c04` Log UI state and typed values in native e2e failures
-  - `ae09a9f` Add OpenDriver: read-only driver and device inventory
-  - `93c0e9f` Add OpenPrivacy: read-only privacy settings inventory
-  - `6df15a4` Print UI messages when a native e2e step times out
-  - `7886c80` OpenDisk: accept Windows paths in the hwmon test
-  - `1247a77` OpenLearn: question bank, Leitner practice, exams with Swiss grading, import/export
-  - `812dd18` OpenParts: parts inventory with transactional stock, CSV import/export, QR labels, backup
-  - `cb6b3ac` OpenRecover: MBR/GPT, FAT and NTFS deleted-file listing and recovery from images
-  - `ea7d9e5` OpenDisk: drive health from sysfs, smartctl, NVMe log and WMI with sources, temperatures, reports
-  - `5efb2ab` OpenBackup: avoid deprecated filetime call
-  - `1380212` OpenBackup: deduplicated, optionally encrypted backups with verify, restore and prune
-  - `fb2b627` OpenGarage: vehicles, odometer, fuel, costs, reminders, documents, backup and restore
-  - `096a199` OpenBench: use as_chunks for the newer clippy lint
-  - `32e3779` OpenBench: CPU, memory and storage benchmarks with repetitions and export
-  - `4ed8be3` OpenCalc: electrical calculations with steps, projects and PDF export
-  - `9a10ae2` OpenHub: accept Windows paths in the plain snapshot test
-  - `d790618` OpenHub: TUF update metadata with migration from the signed catalogue
-  - `991dffd` OpenClean: handle-based moves, identity and scope checks, verified copies, safe recovery, quarantine limits
-  - `e0d808b` CI: Linux HiDPI size check, more detail from the standard-user test
-  - `3531456` CI: find MSI install folder from the log, skip Windows checks when the build failed, portable exe artifact
-  - `e44d2b2` Pre-release script for unsigned preview builds
-  - `835e490` Full regression also runs when full.yml changes on a claude branch
-  - `4c8460b` CI: MSI and NSIS smoke, standard-user and scale checks, native sizes at 1280x720 to 3840x2160, audit all apps
-  - (and the commit that adds this report)
+OpenSuite: public, default branch `main`; work branch `claude/ecosystem-foundation` at `5e0f109`.
 
-**Standalone repositories** (private before and after; visibility not changed; branch `claude/import-from-opensuite`, fast-forward only, no force-push)
+| ID | Repository | Visibility (API) | Default branch | `claude/import-from-opensuite` head | OpenSuite source commit | App tree verified by OpenSuite CI on | Standalone CI |
+|---|---|---|---|---|---|---|---|
+| A01 | [OpenRecover](https://github.com/4inzOoalGown/OpenRecover) | private | `claude/import-from-opensuite` | `1b2dce7` | `bcb1d63` | see F | not run ([skip ci]) |
+| A02 | [OpenDisk](https://github.com/4inzOoalGown/OpenDisk) | private | `claude/import-from-opensuite` | `d6b3ccb` | `bcb1d63` | see F | not run ([skip ci]) |
+| A03 | [OpenClean](https://github.com/4inzOoalGown/OpenClean) | private | `claude/import-from-opensuite` | `0f20e6a` | `bcb1d63` | see F | not run ([skip ci]) |
+| A04 | [OpenMonitor](https://github.com/4inzOoalGown/OpenMonitor) | private | `claude/import-from-opensuite` | `fdaa666` | `096731c` | see F | not run ([skip ci]) |
+| A05 | [OpenBench](https://github.com/4inzOoalGown/OpenBench) | private | `claude/import-from-opensuite` | `f725661` | `bcb1d63` | see F | not run ([skip ci]) |
+| A06 | [OpenDriver](https://github.com/4inzOoalGown/OpenDriver) | private | `claude/import-from-opensuite` | `5706a94` | `bcb1d63` | see F | not run ([skip ci]) |
+| A07 | [OpenSearch](https://github.com/4inzOoalGown/OpenSearch) | private | `claude/import-from-opensuite` | `a9b3bcc` | `bcb1d63` | see F | not run ([skip ci]) |
+| A08 | [OpenBackup](https://github.com/4inzOoalGown/OpenBackup) | private | `claude/import-from-opensuite` | `afa0a3c` | `bcb1d63` | see F | not run ([skip ci]) |
+| B03 | [OpenPhoto](https://github.com/4inzOoalGown/OpenPhoto) | private | `main` | `25b07aa` | `bcb1d63` | see F | not run ([skip ci]) |
+| C03 | [OpenBIM](https://github.com/4inzOoalGown/OpenBIM) | private | `claude/import-from-opensuite` | `d0773ac` | `bcb1d63` | see F | not run ([skip ci]) |
+| C04 | [OpenSchema](https://github.com/4inzOoalGown/OpenSchema) | private | `claude/import-from-opensuite` | `06e20d4` | `bcb1d63` | see F | not run ([skip ci]) |
+| C05 | [OpenCalc](https://github.com/4inzOoalGown/OpenCalc) | private | `claude/import-from-opensuite` | `aa83731` | `bcb1d63` | see F | not run ([skip ci]) |
+| C06 | [OpenCable](https://github.com/4inzOoalGown/OpenCable) | private | `claude/import-from-opensuite` | `c06bf42` | `bcb1d63` | see F | not run ([skip ci]) |
+| D01 | [OpenDNS](https://github.com/4inzOoalGown/OpenDNS) | private | `claude/import-from-opensuite` | `e5f907b` | `bcb1d63` | see F | not run ([skip ci]) |
+| D02 | [OpenVault](https://github.com/4inzOoalGown/OpenVault) | private | `claude/import-from-opensuite` | `cd624e0` | `bcb1d63` | see F | not run ([skip ci]) |
+| D04 | [OpenSync](https://github.com/4inzOoalGown/OpenSync) | private | `claude/import-from-opensuite` | `7124558` | `bcb1d63` | see F | not run ([skip ci]) |
+| D05 | [OpenTransfer](https://github.com/4inzOoalGown/OpenTransfer) | private | `claude/import-from-opensuite` | `2655f0c` | `bcb1d63` | see F | not run ([skip ci]) |
+| D06 | [OpenNet](https://github.com/4inzOoalGown/OpenNet) | private | `claude/import-from-opensuite` | `1fbd6f7` | `bcb1d63` | see F | not run ([skip ci]) |
+| D07 | [OpenPrivacy](https://github.com/4inzOoalGown/OpenPrivacy) | private | `claude/import-from-opensuite` | `1cd5009` | `bcb1d63` | see F | not run ([skip ci]) |
+| D09 | [OpenAudit](https://github.com/4inzOoalGown/OpenAudit) | private | `main` | `eb6fc3d` | `bcb1d63` | see F | not run ([skip ci]) |
+| E01 | [OpenLauncher](https://github.com/4inzOoalGown/OpenLauncher) | private | `claude/import-from-opensuite` | `73cda11` | `bcb1d63` | see F | not run ([skip ci]) |
+| E02 | [OpenFPS](https://github.com/4inzOoalGown/OpenFPS) | private | `claude/import-from-opensuite` | `86e282b` | `bcb1d63` | see F | not run ([skip ci]) |
+| E07 | [OpenAsset](https://github.com/4inzOoalGown/OpenAsset) | private | `claude/import-from-opensuite` | `dd5d4b7` | `bcb1d63` | see F | not run ([skip ci]) |
+| F04 | [OpenOCR](https://github.com/4inzOoalGown/OpenOCR) | private | `claude/import-from-opensuite` | `6ddb839` | `bcb1d63` | see F | not run ([skip ci]) |
+| F05 | [OpenLearn](https://github.com/4inzOoalGown/OpenLearn) | private | `claude/import-from-opensuite` | `708c3a0` | `bcb1d63` | see F | not run ([skip ci]) |
+| F06 | [OpenTranslate](https://github.com/4inzOoalGown/OpenTranslate) | private | `claude/import-from-opensuite` | `80973a1` | `bcb1d63` | see F | not run ([skip ci]) |
+| F08 | [OpenIndex](https://github.com/4inzOoalGown/OpenIndex) | private | `claude/import-from-opensuite` | `5184b1f` | `bcb1d63` | see F | not run ([skip ci]) |
+| G01 | [OpenOBD](https://github.com/4inzOoalGown/OpenOBD) | private | `claude/import-from-opensuite` | `607dc0b` | `bcb1d63` | see F | not run ([skip ci]) |
+| G02 | [OpenGarage](https://github.com/4inzOoalGown/OpenGarage) | private | `claude/import-from-opensuite` | `1a7afba` | `bcb1d63` | see F | not run ([skip ci]) |
+| G03 | [OpenPrint](https://github.com/4inzOoalGown/OpenPrint) | private | `claude/import-from-opensuite` | `38e2207` | `bcb1d63` | see F | not run ([skip ci]) |
+| G05 | [OpenMesh3D](https://github.com/4inzOoalGown/OpenMesh3D) | private | `claude/import-from-opensuite` | `aaf1c0e` | `629cb14` | see F | not run ([skip ci]) |
+| G07 | [OpenParts](https://github.com/4inzOoalGown/OpenParts) | private | `claude/import-from-opensuite` | `a87a73b` | `629cb14` | see F | not run ([skip ci]) |
+| H01 | [OpenHub](https://github.com/4inzOoalGown/OpenHub) | private | `claude/import-from-opensuite` | `f70534b` | `a8318a6` | see F | not run ([skip ci]) |
+| H02 | [OpenUI](https://github.com/4inzOoalGown/OpenUI) | private | `claude/import-from-opensuite` | `3f59a26` | `8cd8a5c` | see F | not run ([skip ci]) |
 
-| Repository | Before | After (= OpenSuite `ae9a6ac`) | Change | CI after push |
-|---|---|---|---|---|
-| [OpenHub](https://github.com/4inzOoalGown/OpenHub) | `28f4f94` | `c0ac851` | 69 files, +5426 −684 | [48412300786](https://github.com/4inzOoalGown/OpenHub/actions/runs/48412300786) failure, not started (0 steps, no runner) |
-| [OpenClean](https://github.com/4inzOoalGown/OpenClean) | `005057f` | `4d827c0` | 41 files, +3148 −358 | [48412311419](https://github.com/4inzOoalGown/OpenClean/actions/runs/48412311419) failure, not started (0 steps, no runner) |
-| [OpenDisk](https://github.com/4inzOoalGown/OpenDisk) | `f14e304` | `10a7f54` | 55 files, +3786 −249 | [48412321745](https://github.com/4inzOoalGown/OpenDisk/actions/runs/48412321745) failure, not started (0 steps, no runner) |
-| [OpenMonitor](https://github.com/4inzOoalGown/OpenMonitor) | `ae04d52` | `89a79c4` | 32 files, +1533 −136 | [48412327756](https://github.com/4inzOoalGown/OpenMonitor/actions/runs/48412327756) failure, not started (0 steps, no runner) |
-| [OpenSearch](https://github.com/4inzOoalGown/OpenSearch) | `1042dc1` | `7eaf04e` | 7 files, +83 −42 | [48412335170](https://github.com/4inzOoalGown/OpenSearch/actions/runs/48412335170) failure, not started (0 steps, no runner) |
-| [OpenUI](https://github.com/4inzOoalGown/OpenUI) | `6db57cc` | `fd6fb4c` | 3 files, +5 −2 | [48412345640](https://github.com/4inzOoalGown/OpenUI/actions/runs/48412345640) failure, not started (0 steps, no runner) |
+- **Synchronisation:** each standalone repository is updated on `claude/import-from-opensuite` by a merge of the app folder as extracted from OpenSuite (`ecosystem/tools/extract-app.sh`: app plus vendored OpenUI, its own workflow and generated files). Before every push the old remote head was checked to be an ancestor of the new head (no force-push needed or used). After the merge the app tree was compared with OpenSuite: identical except the generated `.gitignore`.
+- **Verification basis:** an app was synchronised only after its OpenSuite CI run on a commit with the same app tree had passed on Linux and the Windows runner (F). OpenPhoto's repository was empty before; it was filled from OpenSuite `bcb1d63`.
+- **Session-5 OpenUI change:** after the OpenUI grid fix (`4425d15`) passed in all 36 runs, it was propagated to 29 repositories whose only change was `vendor/openui/SOURCE` and `vendor/openui/dist/openui.css`.
+- **Standalone CI:** not run. Sync commits carry `[skip ci]`; private-repository Actions were blocked by billing in session 4 and were not triggered again. **No standalone CI result is claimed.**
+- **Access problems:** C02 OpenLux and X06 OpenNull: "GitHub access to this repository is not enabled for this session" (HTTP 403). Not changed.
+- **Billing:** no spending limit or billing setting was changed.
+- **Default branches:** for OpenPhoto and OpenAudit the API reports `main` as default branch, but `git ls-remote` shows no `main` branch; their only branch is `claude/import-from-opensuite`. The owner may want to set the default branch. Nothing was created or merged on `main`.
 
-Before pushing, the files of each repository were compared with `OpenSuite/incubator/<app>` at `ae9a6ac`: same file list and identical content (apart from `vendor/`, `.github/` and `.gitignore`, which the extraction adds). Each push was a fast-forward of the remote head that was checked just before.
+## D. Existing application improvements
 
-- The synchronisation checks that each remote branch head equals the local clone before it starts, regenerates the tree with `ecosystem/tools/extract-app.sh` from the OpenSuite commit named in each commit message, and merges it as a normal commit on top of the existing history.
-- Standalone CI: GitHub does not start jobs in these private repositories (Actions spending limit or failed payment, as in session 3). No run was triggered again and no billing setting was touched. **No standalone CI result exists; only OpenSuite CI verifies this code.**
-- Repositories for OpenRecover, OpenBackup, OpenBench, OpenGarage, OpenParts, OpenCalc, OpenLearn, OpenPrivacy, OpenDriver and OpenLauncher: "GitHub access to this repository is not enabled for this session". They may not exist. These apps live only in `OpenSuite/incubator/<app>`.
+Line counts are `git diff --shortstat 0a9ea4e HEAD -- incubator/<app>` without screenshots. CI result per app in F. "AI review" means a review by an AI agent or the lead AI session.
 
-## D. Improvements to existing apps
+### D1. OpenClean (A03): residual safety defects
+- **Changes (35 files, +2808/−365):** Windows rename through the checked handle with the destination folder handle (`SetFileInformationByHandle`, no path-based call; refused where unsupported); quarantine verification on demand and before every permanent delete; restore journal; destination checks (network, read-only, case-insensitive). Main files: `openclean-core/src/clean.rs`, `fsx.rs`, `tree.rs`, `tests/residual.rs`, `openclean-cli/tests/crash.rs`.
+- **Fixed defects, each with a regression test (3 of the 4 tests fail on the session-4 code):** a file locked with `flock` was moved (Linux `/proc/locks` now checked); a file swapped in by name before `unlinkat` was deleted (removal now inside a private folder, entry checked right before `unlinkat`); a permanent delete removed a batch whose quarantine copy had changed; a protected folder under a root given by another spelling was listed.
+- **Remaining:** residual TOCTOU windows listed in the README risk table; the Windows handle rename is type-checked and runs in Windows CI only. **The warning against use on real personal files stays. No claim of absolute protection against data loss.**
 
-### D1. OpenClean (A03), safety
-- Linux/macOS: the item's folder is opened component by component with `O_NOFOLLOW|O_DIRECTORY`, the item is checked with `fstatat(AT_SYMLINK_NOFOLLOW)` and moved with `renameat2(RENAME_NOREPLACE)` (`renameatx_np(RENAME_EXCL)` on macOS) relative to that handle; removal with `unlinkat` relative to a verified handle.
-- Windows: entries opened without following reparse points; identity from the handle; removal through the same handle (`FileDispositionInfo`); `MoveFileExW` without replace, with identity checks before and after.
-- Root path and identity recorded at analysis and compared before each item; a root or parent replaced by a link is refused.
-- Cross-volume: SHA-256 manifest of every entry; source compared file by file before removal; on partial failure, entries are put back from the verified copy.
-- Retries (5, 25–400 ms) for sharing violations and `EBUSY`; quarantine size limit and free-space margin.
-- Risk table with 11 rows in `incubator/openclean/README.md`. 4 confirmed defects of the session 3 code are fixed; the 7 tests for them failed on the old code (`0 passed; 7 failed`) and pass now.
-- Remaining windows (documented): path-based rename on Windows; POSIX removal after a copy has no unlink-by-handle. Real antivirus, real locked files, network drives and a real Windows profile are **not tested**. No human or external review.
+### D2. OpenBackup (A08): reliability and format review
+- **Changes (54 files, +5138/−153):** scheduled backups and scheduled verification (full or random sample) while the app is open, missed-run handling, desktop notifications; destination checks before every scheduled run (repository id, writable probe, mounted network share with recorded mount point and file-system type; never writes into an empty mount-point folder). Files: `openbackup-core/src/schedule.rs`, `destination.rs`, `tests/schedule.rs`, `tests/security.rs`, `openbackup-cli/tests/faults.rs`.
+- **Fixed after an AI-agent format and code review (`docs/REVIEW-S5.md`):** encryption downgrade through an unauthenticated config refused; Argon2 and FastCDC parameters from the config bounded; untrusted sizes capped before allocation; locks of running operations no longer deleted (heartbeats); damage messages name the full chunk id; leftover temp files listed and removed by prune; fault-injection tests.
+- **Remaining:** scheduler runs only while the app is open (no system service); open format limits #9–#12 in the README; the review weighs moving to an established engine. **OpenBackup must not be the only backup.**
 
-### D2. OpenHub (H01)
-- TUF format 2 through `tough` 0.24.1: root rotation chain, thresholds, expiry, rollback and freeze protection, consistent and plain snapshots, size limits, migration from the signed catalogue (installed apps kept). 75 TUF tests (35 scenarios against a local folder and against a local HTTPS server, plus 5 HTTPS-only), one per attack row in TRUST.md.
-- `WINDOWS-CODE-SIGNING.md`: plan with no keys in the repository.
-- CI (Windows runner, run in F): a copy of the app is signed with a 1-day self-signed certificate `CN=OpenHub CI Test`. Untrusted, OpenHub reports "not trusted (0x800B0109)" and refuses the publisher; with that root in LocalMachine\Root it reports "valid, signed by OpenHub CI Test" and accepts only that publisher. The certificate is removed from all stores afterwards. No production key exists or was requested.
+### D3. OpenHub (H01): production readiness
+- **Version:** settled at **0.3.0** (Cargo, package.json, tauri.conf.json, CHANGELOG, registry, installer names), checked by `versions.mjs` in CI.
+- **Changes (73 files, +6098/−268):** named catalogue sources (add/remove/enable/disable/test; one trust anchor per data folder); installed apps stay listed after removal from the catalogue; per-file record (size, SHA-256) with a file check (intact/changed/missing/added/unrecorded); read-only detection of same-name programs in the Windows uninstall registry; update badge and release details; offline freshness states; expired metadata blocks install and update (OH-EXPIRED); persistent sequential download queue (pause, cancel, retry; restored as interrupted only while the verified metadata is unchanged); install stages; 17 stable `OH-*` error codes with EN/DE explanations and a copyable report with credentials removed; per-application publisher key allowlist (OH-PUBLISHER); downloaded installers are stored and shown in their folder, never started; controlled test catalogue and a 127.0.0.1-only HTTPS test server behind `OPENHUB_DEV_TOOLS=1` with throw-away keys. Files: `openhub-core/src/{queue.rs,detect.rs,tuf/sample.rs,hub.rs,service.rs,error.rs}`, `openhub-cli/src/devserve.rs`, `tests/features.rs`, `app/src/views/Downloads.tsx`.
+- **Review by the lead session:** checked the dev-tool gate, the loopback bind of the test server, that `open_folder` only opens the verified-installer folder, and that no download is executed.
+- **Tests:** CI Linux Rust 174 (89 TUF attack/consistency tests, 14 feature tests, fault injection at 5 abort points), browser e2e 39, native GUI 8 (including the controlled catalogue over HTTPS); Windows runner Rust 180, native GUI 8.
+- **Remaining:** no production catalogue, no production keys, no code signing; Windows uninstall-registry detection not verified at runtime; sources, publisher rules and the error dialog only in browser e2e; no TUF delegations; queue sequential; proxy credentials stored in plain text in the config file (never shown in errors, history or reports).
 
-### D3. OpenDisk (A02), hardware diagnostics
-- Health from sysfs, `/sys/class/nvme`, hwmon, `smartctl --json` (if installed), NVMe health log page 0x02 and WMI `MSFT_PhysicalDisk` / `MSFT_StorageReliabilityCounter`. Every value carries its source; unavailable values carry a reason.
-- Health history (last 500 readings); reports as JSON, CSV, text and HTML.
-- On the Windows runner the NVMe log and both WMI classes were read from virtual disks. **Not run on a physical drive; smartctl path not run against a real drive.**
+### D4. OpenMonitor (A04): memory growth — cause found and fixed
+- **Cause (measured):** every number was formatted with `Number.prototype.toLocaleString`. In JavaScriptCore each call creates a new `Intl.NumberFormat` whose ICU memory lies on the glibc heap, outside the JS heap, so garbage collection did not see it. The Processes view formats about 120 numbers per render every 500 ms. Evidence: glibc `[heap]` of the web process 3.8 → 62–66 MB in 4 min; `malloc_stats` 40.4 MB in use; with one reused formatter injected into the unchanged build 3.8 MB in use; JS heap after collection 3.5–5.3 MB throughout. Ruled out: IPC payload, row order, DOM size (363 elements constant), retained React objects.
+- **Fix (17 files, +923/−32):** cached formatters (bounded, 64 per kind), memoised process rows, and an unchanged process list answered with a 120-byte reply instead of about 5 KB. A vitest test bans `toLocale*String(` and `new Intl.` outside `model.ts`; e2e checks bound rows, DOM size and reply size.
+- **Measured (same VM, debug builds, Processes view):** see H. Web-process anonymous memory 64.7–90.4 MB over minutes 32–64 of a 60-minute run, against 120–150 MB before.
+- **Remaining:** one unexplained web-process peak (333 MB RSS once while the VM was compiling), not reproduced; debug builds only; WebView2 on Windows not measured.
 
-### D4. OpenMonitor (A04), memory and CPU
-- Sampling throttled to what is visible; process table only when shown; history capped by memory (3,600 samples ≈ 6.94 MB RSS); tray with show/hide; WebKit compositing off on Linux.
-- Measurements (same VM, raw files in `incubator/openmonitor/docs/measurements/`):
+### D5. OpenLearn (F05): exam persistence
+- **Changes (62 files, +6085/−375):** every exam answer saved in SQLite on change (immediate transaction, revision counter); active-time timer from heartbeats; resume or abandon after a crash or close; idempotent submit; answers sent after the time limit ignored; FSRS-6 practice besides Leitner; schema migration v1→v3 in one transaction with a `VACUUM INTO` backup first; images and KaTeX with limits; PDF text import with source references. Files: `openlearn-core/src/{exam.rs,study.rs,srs.rs}`, `tests/features.rs`, `tests/upgrade.rs`; 9 fault-injection kill/resume tests.
+- **Remaining:** the answer-field input fix was verified with programmatic WebDriver input only, not with real keystrokes; no FSRS parameter optimisation; no teacher-reviewed material.
 
-| Scenario | Before | After |
-|---|---|---|
-| Overview, after 10 min | 651.6 MB RSS / 484.3 MB PSS, 8.02 % CPU | 401.6 MB RSS / 252.0 MB PSS, 3.32 % CPU |
-| Window hidden | 1.53 % CPU | 0.18 % CPU |
-| Processes view, after 10 min | 706.5 MB RSS | 505.8 MB RSS |
+### D6. OpenRecover (A01): file-system expansion
+- **Changes (62 files, +4302/−107):** exFAT listing and recovery; ext2/3/4 listing (extents, block maps, htree, deleted names in directory slack, orphan inodes); NTFS `$ATTRIBUTE_LIST` and extension records; partition detection by signature; integrity levels verified / structure_valid / unverified / partial / fragmented_unknown (no file is called intact; only PNG with all CRCs and exact length can be "verified"); imaging of **image files** with source identity check, no overwrite, destination not the source, per-sector retry with bad-range map, read-back verification, SHA-256 sidecar, cancel and resume. Files: `openrecover-core/src/fs/{ext4.rs,exfat.rs}`, `imaging.rs`, `tests/filesystems.rs`, `tests/imaging.rs`.
+- **Source protection:** sources opened read-only; no raw writes; **physical-device imaging stays disabled** with the reason shown. SSD TRIM and encryption limits are stated in the app and README.
+- **Remaining:** no real damaged media; fragmented files only classified, not reassembled; ext4 `meta_bg` refused.
 
-- Open problem: in the processes view, the web process still grows from 43.5 to 146.9 MB anonymous RSS over 10 min; cause not found. Not measured on Windows.
+### D7. OpenPrivacy (D07): first controlled changes
+- **Changes (47 files, +3275/−111):** three documented per-user HKCU preferences (website access to the language list, app-launch tracking, online speech recognition): plan with exact write and policy state, approval by plan id (stale plans refused), original value journalled atomically before the write, read-back verification, exact restore (type and bytes, or deletion of a value that did not exist), conflict check before restore; policy-managed settings refused. Nothing touches antivirus, firewall, updates or other protections.
+- **Tests:** simulated registry and journal tests on Linux; on the Windows runner a real backend test on a **disposable HKCU fixture key** (`real_registry_backend_on_a_disposable_hkcu_fixture_key ... ok`). The three real settings were not changed on any machine.
 
-### D5. OpenRecover (A01), file systems
-- MBR and GPT; FAT12/16/32 and NTFS: list deleted and existing files with names, sizes and times; recover from authorised disk images only (never from a live device, never writing to the source).
-- Cross-checked with images made by `mkfs.fat`/`mkntfs` and with `ntfsundelete`.
-- exFAT and ext4 detected and reported as not supported; fragmented FAT files recovered from the first cluster only (assumed contiguous); NTFS attribute lists not tested.
+### D8. OpenParts (G07)
+- **Changes (62 files, +9425/−207):** purchase orders, suppliers, EAN-8/13 with checksum, Code128-B/C, label sheet templates, inventory reports, attachments, schema 2.
+- **Defects found and fixed in review/CI:** (1) **security**: "Open" could hand any attached file, including executables, to the system opener — now an allowlist of document and image types, with unit and mock-runtime tests (an attached `setup.bat` is refused and the opener is never called); (2) backup restore with attachments failed on Windows with "Access is denied" (flush on a read-only handle; found by the Windows runner); (3) below about 1120 px (German) the status bar widened the whole window — the browser check now covers 960×640, 1280×720 and 3840×2160 and fails without the fix; (4) the keyboard-wedge and GTIN scan checks timed out intermittently (once in 5 local runs and once in the full regression). Cause: Playwright typed the code key by key, and one renderer stall of more than 100 ms split the scan into two bursts, so the app correctly treated it as typing. A probe measured a 4.4 ms gap between keys normally and 125.1 ms when the renderer was blocked once for 120 ms. Fix (`8550b0f`): the checks now dispatch the whole code as one key burst, like a scanner; slow typing is still tested with real keystrokes. 31/0 in 5 local runs. With the threshold set to an impossible value the check fails (2 failed), so it still tests the threshold.
+- **Remaining:** set C, EAN and label sheets checked only by the tests' own decoders; scan timing is tested with synthetic key events, not with a real scanner; Enter in the label queue under WebKitGTK WebDriver.
 
-### D6. OpenSearch (A07), OpenUI (H02)
-- OpenSearch: no functional change in session 4; CI green on Linux and Windows.
-- OpenUI: pencil icon, `Toasts closeLabel` (translatable), visible disabled state of primary buttons; 6 node tests and 28 visual tests green.
+### D9. OpenGarage (G02)
+- **Changes (51 files, +5850/−310):** PDF report per vehicle and period; maintenance templates due by km or months; reminder states with lead time; document expiry; backup verification (archive and per-file SHA-256, SQLite `integrity_check` on a copy; a failed check does not replace the last verified backup); SVG cost charts; schema v3 with a copy before upgrading. Fixed: a file created between check and rename could be overwritten.
 
-## E. New apps
+### D10. OpenBench (A05)
+- **Changes (20 files, +707/−183):** comparison rule 2 (METHODOLOGY.md): a difference counts only if the 95 % Welch interval of Δ lies beyond ±3 % **and** the interquartile ranges do not overlap; otherwise "within noise"; warnings when conditions differ. Warm-up, repetitions, median, percentiles and CV existed and are kept. Fixed: the Tauri compare command took String arguments.
+- **Not done:** GPU adapter detection and GPU compute benchmark. Validated on synthetic samples only.
 
-### E1. OpenBackup (A08), `incubator/openbackup`, 0.1.0, Functional prototype
+### D11. Smaller fixes
+- **OpenLauncher (E01):** sessions get an end record when the launcher closes ("launcher closed"); open sessions are closed at the next start with the last heartbeat ("estimated end"). Tested with the mock runtime and a fake spawner, not with a real game. The README line "These CI runs predate the session end records" is outdated (CI on `4425d15` includes them).
+- **OpenCalc (C05):** a calculation continued on a new PDF page now repeats its heading.
+- **OpenDriver (A06):** WMI classes differing only in case are one class; the reported spelling is kept per device. Driver-package backup not started.
+- **OpenUI (H02):** `.ou-app` grid column limited to the window (`minmax(0, 1fr)`), found through an OpenPhoto Windows native failure (Export button outside the 1028 px window). Visual tests 28/28, node tests 6/6; every app CI ran with it.
+- **OpenMesh3D (G05, new this session):** the native size check of the full regression found the German toolbar cut off at 1280×720 and 1920×1080 ("Analysieren", "Einstellungen" outside the window). The toolbar now hides its button labels (icons and tooltips stay) step by step only while they do not fit, and wraps to a second row as the last step (`ResizeObserver`, five levels). A new browser check covers 1024×768 to 3840×2160 and fails without the fix (17 passed / 1 failed at 1440×900). The first version (`560a984`, three levels) passed locally but failed on the CI runner at 1280×720 because the runner's fonts are wider ("Einstellungen" still outside); the second version passed locally with letter spacing forced wider (levels 3 and 4 reached at 1152 and 1024 px, no control outside the window), plus native sizes and GDK scale 2.
+- **OpenDisk (A02), OpenSearch (A07):** no functional change; OpenUI update only.
 
-Implemented:
-- Encrypted deduplicating repository: FastCDC chunking, BLAKE3 ids, XChaCha20-Poly1305, Argon2id key file (no custom crypto)
-- Profiles with sources and exclusions, backup, verify (re-reads every chunk), restore with plan, conflict handling (skip/rename/ask) and free-space check, prune and forget
-- forget refuses the last verified snapshot; restore never overwrites silently; .part files and no-overwrite rename
-- History and JSON reports, CLI with --password-file, desktop app (snapshots, restore browser, search, history), EN/DE, light/dark
+## E. New applications
 
-Missing / not verified:
-- Repository format has had no independent review (FORMAT.md)
-- Scheduling and notifications
-- Network and cloud destinations
-- Power-loss testing
-- Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)
+Generated from `ecosystem/registry.json` (kept in step with the READMEs) and the CI table in F. Every app has README, LICENSE (Apache-2.0, proposed), TESTING notes, known limitations and a security section in its README. Benchmarks are in each README; selected numbers are in H.
 
-Security notes:
-- MVP: not recommended as the only backup; crypto composition reviewed by one AI agent only
+### E1. OpenAsset (E07), `incubator/openasset`, 0.1.0, Functional prototype
 
-CI: [48403408608](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408608) on `bf8edd7`, success — Linux: rust 40, vitest 11, browser e2e 20, native GUI 6; Windows runner: rust 38, vitest 11, native GUI 6 (Rust counts include mock-runtime tests, which are not GUI tests). Licence file: Apache-2.0.
+- **Implemented:** Background indexing of user library folders (resumable rescans by size/mtime and BLAKE3; originals never modified); Metadata: PNG/JPEG/WebP/TIFF with EXIF, WAV/MP3/FLAC, OBJ/MTL, STL, glTF/GLB (vertices, triangles, bounds, materials, textures); Tags, ratings, licence/source/attribution, collections, projects; FTS5 search with filters; duplicate groups by full hash; Thumbnail cache with LRU limit (images, audio waveform, CPU-rendered meshes); image, audio and three.js model preview; CLI and desktop app, EN/DE (de-CH), light/dark.
+- **Architecture and dependencies:** Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); SQLite/FTS5 catalogue, BLAKE3. Depends on: OpenUI. Licence Apache-2.0 (proposed).
+- **User interface:** Tauri 2 desktop app with OpenUI, EN/DE, light/dark; 10 screenshots in `incubator/openasset/docs/screenshots/`.
+- **Build and tests:** CI run [48652766690](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766690) on `4425d15`, success: Linux Rust 30, vitest 19, browser e2e 15, native GUI 7; Windows runner Rust 29, vitest 19, native GUI 7, NSIS and MSI install/start/uninstall smoke passed.
+- **Known bugs:** Files up to 256 MiB are read into memory; 4 workers can reach about 1 GiB on very large files.
+- **Missing / not verified:** XMP sidecars; Rename/move tracking; Physical Windows PC (only the CI runner); macOS; Real-world large libraries, cold-cache measurement.
+- **Installer:** artifact `openasset-unsigned-preview` (see F).
 
-### E2. OpenBench (A05), `incubator/openbench`, 0.1.0, Functional prototype
+### E2. OpenTransfer (D05), `incubator/opentransfer`, 0.1.0, Functional prototype
 
-Implemented:
-- CPU single- and multi-core (integer sort, f64 matrix multiply, DEFLATE, SHA-256, BLAKE3) with checksum validation, memory (sequential read/write/copy, latency by pointer chasing) and storage (sequential and random 4 KiB with p50/p95/p99, direct I/O with fallback)
-- Quick/Standard/Custom profiles, repetitions with mean, median and CV, history, comparison of two runs with methodology warnings, export
-- Thermal safeguard and bounded durations; storage tests only in a chosen folder with a size limit and cleanup
-- CLI and desktop app, EN/DE, light/dark
+- **Implemented:** Pairing by one-time code or QR (address, key fingerprint prefix, token) with a six-digit verification code confirmed on both devices; Mutual TLS 1.3 over QUIC accepting only paired keys; TLS resumption disabled; unpair removes trust; Receiving off by default; every incoming transfer needs approval (sender, key, files, size, destination, free space); Files and folders with per-chunk and per-file BLAKE3 checks, resume via .part files, cancel on both sides, history; Destination path safety (no absolute paths, .., reserved names, symlinks, overwrite); optional mDNS discovery (off by default); CLI and desktop app, EN/DE (de-CH), light/dark.
+- **Architecture and dependencies:** Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); QUIC (quinn) + rustls TLS 1.3 with pinned Ed25519 keys; BLAKE3. Depends on: OpenMesh, OpenUI. Licence Apache-2.0 (proposed).
+- **User interface:** Tauri 2 desktop app with OpenUI, EN/DE, light/dark; 13 screenshots in `incubator/opentransfer/docs/screenshots/`.
+- **Build and tests:** CI run [48652766648](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766648) on `4425d15`, success: Linux Rust 53, vitest 13, browser e2e 11, native GUI 3; Windows runner Rust 51, vitest 13, native GUI 3, NSIS and MSI install/start/uninstall smoke passed.
+- **Missing / not verified:** Relay for transfers across networks; Automated discovery test, IPv6 tests; File times and permissions; Physical Windows PC (only the CI runner) and macOS, transfers between two real machines.
+- **Installer:** artifact `opentransfer-unsigned-preview` (see F).
 
-Missing / not verified:
-- GPU workloads (wgpu)
-- Multi-thread memory and queue-depth storage tests
-- Real temperature sensor test
-- Physical hardware results
-- Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)
+### E3. OpenOCR (F04), `incubator/openocr`, 0.1.0, Functional prototype
 
-Known bugs:
-- Cross-run spread up to 31 % on the shared CI VM; the comparison noise rule is too permissive
+- **Implemented:** Tesseract discovery (setting, PATH, standard folders) with version and language list; clear banner when missing, never invented text; Import of PNG, JPEG, multi-page TIFF, folders and scanned PDFs (DCT, Flate, LZW, RunLength, CCITT G4, indexed, CMYK images); Preprocessing: rotation, OSD auto-rotation, deskew, Otsu binarisation, despeckle; originals never modified; Background recognition with per-page progress and cancel; word and page confidence; low-confidence highlighting; Word box viewer, corrections with revert; export to searchable PDF (invisible text layer), TXT and JSON without overwriting; SQLite history with full-text search; CLI and desktop app, EN/DE (de-CH), light/dark.
+- **Architecture and dependencies:** Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); Tesseract (external, user-installed) via hOCR; lopdf. Depends on: OpenUI. Licence Apache-2.0 (proposed).
+- **User interface:** Tauri 2 desktop app with OpenUI, EN/DE, light/dark; 10 screenshots in `incubator/openocr/docs/screenshots/`.
+- **Build and tests:** CI run [48652766719](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766719) on `4425d15`, success: Linux Rust 48, vitest 12, browser e2e 17, native GUI 6; Windows runner Rust 48, vitest 12, native GUI 6, NSIS and MSI install/start/uninstall smoke passed.
+- **Known bugs:** Recognising again discards corrections (the app warns first); Searchable PDF stores a re-encoded JPEG of the aligned image.
+- **Missing / not verified:** Rendering of born-digital/vector PDF pages; JBIG2, JPX, CCITT G3; Real scans and photos; Physical Windows PC (only the CI runner); macOS.
+- **Installer:** artifact `openocr-unsigned-preview` (see F).
 
-CI: [48403408570](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408570) on `bf8edd7`, success — Linux: rust 42, vitest 13, browser e2e 19, native GUI 5; Windows runner: rust 41, vitest 13, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). Licence file: Apache-2.0.
+### E4. OpenSync (D04), `incubator/opensync`, 0.1.0, Functional prototype
 
-### E3. OpenGarage (G02), `incubator/opengarage`, 0.1.0, Functional prototype
+- **Implemented:** Device pairing by device ID (BLAKE3 of the public key) compared on both screens; unpaired devices refused in the TLS handshake and listed as requests; Two-way folder sync with 128 KiB block reuse, resume, atomic writes and per-block and per-file hash checks; Version history with retention and restore; conflicts kept as sync-conflict copies and resolved by the user; Selective sync (ignore patterns, subfolders per device), bandwidth limits per direction, transfer log and statistics; Mass-deletion guard that pauses the folder, missing-folder-marker guard, crash journal replay; CLI and desktop app, EN/DE (de-CH), light/dark.
+- **Architecture and dependencies:** Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); QUIC (quinn) + rustls TLS 1.3 with pinned Ed25519 device certificates; BLAKE3 blocks. Depends on: OpenUI. Licence MPL-2.0 (proposed).
+- **User interface:** Tauri 2 desktop app with OpenUI, EN/DE, light/dark; 26 screenshots in `incubator/opensync/docs/screenshots/`.
+- **Build and tests:** CI run [48652766797](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766797) on `4425d15`, success: Linux Rust 59, vitest 10, browser e2e 14, native GUI 4; Windows runner Rust 59, vitest 10, native GUI 4, NSIS and MSI install/start/uninstall smoke passed.
+- **Known bugs:** Conflict winner depends on modification times (wrong clocks can pick the wrong one).
+- **Missing / not verified:** Discovery and NAT traversal/relay; File watching (scan per session); Symlinks, empty folders, case-insensitive name clashes; Sync between real separate machines; physical Windows PC (only the CI runner); macOS.
+- **Installer:** artifact `opensync-unsigned-preview` (see F).
 
-Implemented:
-- Vehicles with VIN check, odometer rules (never decreasing, replaced odometer), fuel and charging with full-to-full consumption, services, parts, maintenance intervals and reminders by date and km, costs per currency, documents stored by SHA-256
-- Cost per km, formula-safe CSV exports, printable HTML report, zip backup with manifest and SHA-256, SQLite storage
-- CLI and desktop app, EN/DE, CHF/EUR, light/dark
+### E5. OpenNet (D06), `incubator/opennet`, 0.1.0, Functional prototype
 
-Missing / not verified:
-- Notifications outside the app
-- Import from other apps
-- PDF export of its own
-- Encryption of the data folder
-- Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)
+- **Implemented:** Explicit scope list that must be confirmed before any probe; public addresses only one at a time with their own confirmation; broadcast, multicast, unspecified and reserved ranges always refused; Rate limits enforced in the core (at most 10 probes/s, 4 in parallel, 250 ms per host); users can only lower them; Reachability by ICMP echo or TCP connect to listed ports, latency with jitter and loss, route trace (Linux UDP, Windows ICMP); DNS diagnostics against in-scope servers; read-only SNMP v2c/v3 GET/WALK (never SET), credentials not stored; Bandwidth only between two OpenNet endpoints with an access code; server closes after 5 wrong codes; Local interfaces, routes, resolvers and neighbour table; inferred topology view; availability history and monitoring; Markdown/HTML/JSON reports; CLI and desktop app, EN/DE (de-CH), light/dark.
+- **Architecture and dependencies:** Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); SQLite history; hickory-proto (DNS messages); snmp2 (read-only SNMP). Depends on: OpenUI. Licence Apache-2.0 (proposed).
+- **User interface:** Tauri 2 desktop app with OpenUI, EN/DE, light/dark; 22 screenshots in `incubator/opennet/docs/screenshots/`.
+- **Build and tests:** CI run [48652767122](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767122) on `4425d15`, success: Linux Rust 39, vitest 10, browser e2e 17, native GUI 8; Windows runner Rust 39, vitest 10, native GUI 8, NSIS and MSI install/start/uninstall smoke passed.
+- **Known bugs:** Probe counter is per process; Loopback bandwidth mostly measures memory copies.
+- **Missing / not verified:** Route trace on macOS and IPv6 trace on Windows; IPv6 neighbours on Linux; Real-network, ICMP, SNMP v3 and Windows/macOS runtime verification.
+- **Installer:** artifact `opennet-unsigned-preview` (see F).
 
-CI: [48403408469](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408469) on `bf8edd7`, success — Linux: rust 34, vitest 18, browser e2e 18, native GUI 7; Windows runner: rust 34, vitest 18, native GUI 7 (Rust counts include mock-runtime tests, which are not GUI tests). Licence file: Apache-2.0 (registry had proposed another licence; owner to decide).
+### E6. OpenDNS (D01), `incubator/opendns`, 0.1.0, Functional prototype
 
-### E4. OpenParts (G07), `incubator/openparts`, 0.1.0, Functional prototype
+- **Implemented:** Local DNS resolver over UDP and TCP with LRU cache (TTL clamp, negative caching, no caching of SERVFAIL or truncated answers); DNS-over-TLS and DNS-over-HTTPS upstreams with certificate checks that cannot be turned off; failover order; Filter lists (hosts, plain domains, wildcards, AdBlock-style rules with exceptions), categories, own allow/block rules, CNAME inspection; block answer 0.0.0.0, NXDOMAIN or REFUSED; Local A/AAAA/CNAME records with PTR answers; client groups with their own filter settings; Query log off/anonymised/full with retention; hourly statistics; List updates only from https URLs the user enters, with size limit, ETag and last good copy; no third-party lists shipped; Exposure protection: default 127.0.0.1:5335, client ranges wider than /8 (/16 IPv6) refused, public or wildcard bind needs explicit confirmation, per-client rate limit, AXFR/IXFR refused; Headless serve mode and desktop app, EN/DE (de-CH), light/dark.
+- **Architecture and dependencies:** Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); hickory-proto; rustls (ring) for DoT/DoH upstreams; reqwest for list updates; SQLite log and statistics. Depends on: OpenUI. Licence AGPL-3.0-or-later (proposed).
+- **User interface:** Tauri 2 desktop app with OpenUI, EN/DE, light/dark; 14 screenshots in `incubator/opendns/docs/screenshots/`.
+- **Build and tests:** CI run [48652766771](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766771) on `4425d15`, success: Linux Rust 59, vitest 11, browser e2e 13, native GUI 4; Windows runner Rust 59, vitest 11, native GUI 4, NSIS and MSI install/start/uninstall smoke passed.
+- **Known bugs:** Config changes from another process take up to 2 s; cached answers can be served meanwhile; Query log shows the group id, not its name.
+- **Missing / not verified:** DNSSEC validation; DNS-over-QUIC; DoT/DoH server for clients; DHCP and MAC-based blocking; Real network, port 53 and Windows/macOS verification.
+- **Installer:** artifact `opendns-unsigned-preview` (see F).
 
-Implemented:
-- Articles, locations, stock bookings in transactions; negative stock refused in code and by a CHECK constraint
-- Receipts, issues, adjustments and transfers; journal of all movements with a check, low-stock list, per-article history, stock value in CHF/EUR
-- CSV import with preview and per-row errors (all rows or none) and export, QR labels as SVG/PNG, keyboard-wedge scanning
-- Backup and verified restore, CLI and desktop app, EN/DE
+### E7. OpenFPS (E02), `incubator/openfps`, 0.1.0, Functional prototype
 
-Missing / not verified:
-- Code128/EAN barcodes
-- Purchase orders
-- Users and permissions
-- Tests with real scanners and label printers
-- Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)
+- **Implemented:** Live monitor: FPS, frame time, 1 % low, CPU per core, RAM, GPU load, VRAM and temperatures where a source exists; unavailable values shown with the reason; Frame sources: PresentMon installed by the user (exact command shown, never downloaded, never self-elevating; ETW access check with guidance), MangoHud log folder; Import of PresentMon 1.x/2.x CSV and MangoHud logs; statistics (average, 1 %/0.1 % low, percentiles, stutter count); Recording with delay and duration, history with notes, comparison, CSV/JSON/Markdown/HTML export; Overlay window (transparent, always on top, click-through) with position and content settings; EN/DE (de-CH), light/dark, keyboard shortcuts.
+- **Architecture and dependencies:** Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); sysinfo; NVML loaded at run time, amdgpu/i915 sysfs, DXGI/PDH; SQLite runs. Depends on: OpenUI. Licence Apache-2.0 (proposed).
+- **User interface:** Tauri 2 desktop app with OpenUI, EN/DE, light/dark; 14 screenshots in `incubator/openfps/docs/screenshots/`.
+- **Build and tests:** CI run [48652766670](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766670) on `4425d15`, success: Linux Rust 64, vitest 15, browser e2e 19, native GUI 6; Windows runner Rust 62, vitest 15, native GUI 6, NSIS and MSI install/start/uninstall smoke passed.
+- **Known bugs:** Always-on-top of the overlay not verifiable under Xvfb.
+- **Missing / not verified:** Global hotkey; Overlay over exclusive full-screen games; PresentMon display-based metrics; Any run with a real game, real PresentMon/MangoHud output or real GPU sensors; physical Windows PC (only the CI runner).
+- **Installer:** artifact `openfps-unsigned-preview` (see F).
 
-CI: [48403408531](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408531) on `bf8edd7`, success — Linux: rust 30, vitest 11, browser e2e 22, native GUI 5; Windows runner: rust 30, vitest 11, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). Licence file: Apache-2.0 (registry had proposed another licence; owner to decide).
+### E8. OpenOBD (G01), `incubator/openobd`, 0.1.0, Functional prototype
 
-### E5. OpenCalc (C05), `incubator/opencalc`, 0.1.0, Functional prototype
+- **Implemented:** Read-only diagnostics through an allowlist of adapter and OBD commands (modes 01, 02, 03, 07, 09, 0A); no ECU programming, coding, immobiliser or security-access commands; Clearing trouble codes (mode 04): off by default; refused while the engine runs (checked before the dialog and again right before sending); consequences dialog with acknowledgement; single-use 2-minute token; sent once; logged; CAN 11/29-bit with ISO-TP, K-line/J1850 frames; supported-PID bitmaps, 46 mode 01 PIDs, readiness monitors, VIN/CALID/CVN/ECU name, freeze frame; Trouble code decoding P/C/B/U (no descriptions: no freely licensed source); VIN check digit, region and model year; Fuel consumption estimate (PID 5E, MAF or speed-density) with formula and assumptions, always labelled as estimate; Live data, graphs, logging with CSV export, reports (HTML/Markdown/JSON), vehicle profiles; ELM327 simulator (4 scenarios incl. errors) over TCP loopback or a Linux PTY; EN/DE (de-CH), light/dark.
+- **Architecture and dependencies:** Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); ELM327/STN11xx over serial (serialport) or TCP; SQLite logs; built-in ELM327 simulator. Depends on: OpenUI. Licence GPL-3.0-or-later (proposed).
+- **User interface:** Tauri 2 desktop app with OpenUI, EN/DE, light/dark; 14 screenshots in `incubator/openobd/docs/screenshots/`.
+- **Build and tests:** CI run [48652766601](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766601) on `4425d15`, success: Linux Rust 43, vitest 11, browser e2e 15, native GUI 6; Windows runner Rust 42, vitest 11, native GUI 5, NSIS and MSI install/start/uninstall smoke passed.
+- **Known bugs:** Details-pane width remembered from the first window size.
+- **Missing / not verified:** Trouble code descriptions and manufacturer (WMI) names; J1939, BLE, modes 05/06/08; Any test with a real adapter or vehicle; physical Windows PC (only the CI runner).
+- **Installer:** artifact `openobd-unsigned-preview` (see F).
 
-Implemented:
-- 14 general electrical calculations in four groups (basics, AC circuits, installation: conductor resistance, voltage drop, simplified short-circuit current; energy and cost), each with formula, steps, assumptions and reference examples
-- Projects, PDF export with fixed disclaimer on every page, CLI and desktop app, EN/DE
-- Cable sizing and protective device coordination shown as not available; no NIN/IEC tables or limits
+### E9. OpenPrint (G03), `incubator/openprint`, 0.1.0, Functional prototype
 
-Missing / not verified:
-- Cable sizing and protective device coordination (needs licensed standards data)
-- Review of formulas by a qualified electrician
-- Physical Windows test
-- Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)
+- **Implemented:** Printer list and detail for Moonraker, OctoPrint (API key) and PrusaLink (digest or API key): state, progress, temperatures, remaining time, offline reason; Pause/resume; cancel and emergency stop only with confirmation (emergency stop only where the API documents it); Temperature limit = lower of profile maximum and firmware maximum (Klipper configfile max_temp); values above the limit refused, values above a threshold need confirmation; G-code check before upload: firmware save/reset, PID/autotune, steps/motion limits, motor current, firmware update/restart, offsets/geometry, endstop disabling, cold extrusion and temperatures above the limit are reported with line numbers; a blocked file needs a per-file override bound to its SHA-256, re-checked at start; Queue per printer or any printer; every start needs the bed-clear confirmation; auto-start only opens that dialog; Printer files, filament spools with automatic deduction, profiles, SQLite history, notifications, maintenance intervals, mDNS discovery (off by default); Credentials in the OS keychain; plain-file fallback only after explicit consent with a permanent warning; TLS validation cannot be disabled; plain-HTTP printers marked; EN/DE (de-CH), light/dark.
+- **Architecture and dependencies:** Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); Moonraker, OctoPrint and PrusaLink HTTP APIs (documented endpoints only); rustls with platform verifier; SQLite; OS keychain via keyring; loopback fake printers for tests. Depends on: OpenSlicer, OpenUI. Licence GPL-3.0-or-later (proposed).
+- **User interface:** Tauri 2 desktop app with OpenUI, EN/DE, light/dark; 12 screenshots in `incubator/openprint/docs/screenshots/`.
+- **Build and tests:** CI run [48652767069](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767069) on `4425d15`, success: Linux Rust 26, vitest 12, browser e2e 23, native GUI 6; Windows runner Rust 26, vitest 12, native GUI 6, NSIS and MSI install/start/uninstall smoke passed.
+- **Known bugs:** OctoPrint reports Ready after a cancel; the history entry records the cancel from OpenPrint's own action; Maintenance 'Last done' shows the counter start date for tasks never done; Files already on the printer are not read and therefore not checked (a warning is shown).
+- **Missing / not verified:** Jog/home controls (deliberately excluded), Moonraker WebSocket (polling instead), multi-tool/chamber display; Bambu Lab (no published local API); Any test with a real printer; keychain round trip; physical Windows PC (only the CI runner).
+- **Installer:** artifact `openprint-unsigned-preview` (see F).
 
-Known bugs:
-- A calculation continued on a new PDF page has no heading
+### E10. OpenSchema (C04), `incubator/openschema`, 0.1.0, Functional prototype
 
-CI: [48403408491](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408491) on `bf8edd7`, success — Linux: rust 64, vitest 16, browser e2e 27, native GUI 6; Windows runner: rust 64, vitest 16, native GUI 6 (Rust counts include mock-runtime tests, which are not GUI tests). Licence file: Apache-2.0 (registry had proposed another licence; owner to decide).
+- **Implemented:** Project with circuit, single-line, distribution, principle and terminal pages; symbols with connection points, wires, devices with identifiers in the style of IEC 81346, cables with cores; Netlist by union-find over wires, bridging symbols, page connectors and named potentials; cross-references /page.column with contact mirrors; Deterministic wire numbering (3 schemes, locked numbers kept, new-wires-only mode); 25 check kinds with location and jump (unconnected pins, duplicate identifiers, shorts between named potentials, contacts without main device, reused cable cores, unpaired page connectors and more); Reports (material, wire, terminal, cable, potential lists) as CSV with formula-injection guard; multi-page A3 PDF; DXF R12 per page; SVG editor with grid snap, place/wire/move/rotate/delete, undo/redo, inspector, library search; 24 symbols drawn in the style of IEC 60617 (not verified); EN/DE (de-CH), light/dark; atomic save with .bak.
+- **Architecture and dependencies:** Rust core + CLI + Tauri 2 (React/TS SVG editor, OpenUI); versioned JSON project file; own PDF and DXF R12 writers. Depends on: OpenElec, OpenPanel, OpenUI. Licence GPL-3.0-or-later (proposed).
+- **User interface:** Tauri 2 desktop app with OpenUI, EN/DE, light/dark; 8 screenshots in `incubator/openschema/docs/screenshots/`.
+- **Build and tests:** CI run [48652766763](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766763) on `4425d15`, success: Linux Rust 31, vitest 19, browser e2e 15, native GUI 6; Windows runner Rust 31, vitest 19, native GUI 6, NSIS and MSI install/start/uninstall smoke passed.
+- **Known bugs:** Wires have at most one bend; T-joints need a junction symbol; Large projects are slow in the editor because the whole project crosses IPC on every analysis.
+- **Missing / not verified:** PLC I/O, macros/black boxes, revisions, free graphics/text, symbol editor, CAD import, electrical calculations; Review of symbols and identifiers by an electrical engineer; Physical Windows PC (only the CI runner); PDF/DXF opened in CAD or Acrobat.
+- **Notes:** No conformance with IEC 60617, IEC 81346, EN 61082 or NIN is claimed or checked.
+- **Installer:** artifact `openschema-unsigned-preview` (see F).
 
-### E6. OpenLearn (F05), `incubator/openlearn`, 0.1.0, Functional prototype
+### E11. OpenVault (D02), `incubator/openvault`, 0.1.0, Functional prototype
 
-Implemented:
-- Question bank (subjects, topics with exam weights) with single choice, multiple choice, true/false, numeric with tolerance and short text; origin of every question (authored, imported, AI-generated with model and date) always shown
-- Leitner practice with 5 boxes, weighted exams of 25 questions, Swiss grade 1 + 5*P/M, weak topics, history and statistics, JSON import/export
-- SQLite storage, CLI and desktop app, EN/DE with de-CH formats; example set marked as AI-generated
+- **Implemented:** Vault file: Argon2id (default 64 MiB, 3 passes; weaker values need confirmation), random vault key wrapped with XChaCha20-Poly1305, payload sealed with the full header as associated data, new random nonce on every save; distinct errors for wrong password and damaged file; password change re-wraps the key; Atomic save: temp file, fsync, read back and verify, .bak of the previous version, rename, directory fsync; refuses to overwrite a file changed by another program; Logins and secure notes, folders, tags, favourites, search, password history (5); Generator from the OS random source without modulo bias (characters or passphrase from an own 1,500-word list) with entropy; zxcvbn strength; local security report (weak, reused, old, http); no online breach lookup; TOTP (RFC 6238, tested with the RFC vectors); Auto-lock on inactivity, after sleep (clock jump) and on exit, keys zeroized; clipboard cleared after a set time only if it still holds the copied value; secrets reach the UI only on Show/Copy; Encrypted backup; plaintext CSV export only after explicit confirmation; CSV import (generic, Bitwarden, KeePassXC, KeePass 2) with preview; CLI (init, list, show, get, add, totp, generate, report, import, backup, export-csv, passwd, bench); EN/DE (de-CH), light/dark.
+- **Architecture and dependencies:** Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); Argon2id + XChaCha20-Poly1305 (RustCrypto), zeroize; single encrypted vault file with documented versioned format. Depends on: OpenUI, OpenHub. Licence GPL-3.0-or-later (proposed).
+- **User interface:** Tauri 2 desktop app with OpenUI, EN/DE, light/dark; 19 screenshots in `incubator/openvault/docs/screenshots/`.
+- **Build and tests:** CI run [48652766669](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766669) on `4425d15`, success: Linux Rust 64, vitest 14, browser e2e 16, native GUI 6; Windows runner Rust 63, vitest 14, native GUI 6, NSIS and MSI install/start/uninstall smoke passed.
+- **Known bugs:** Whole vault is rewritten on every change: with 10,000 items a save takes about 2-3 s in a debug build; CSV export does not neutralise spreadsheet formulas (changing values would corrupt passwords); documented.
+- **Missing / not verified:** KDBX import, browser integration, sync, screen-lock detection, QR codes, HOTP; Independent security audit (an AI-agent review is not an audit); Physical Windows PC (only the CI runner); release-build performance.
+- **Installer:** artifact `openvault-unsigned-preview` (see F).
 
-Missing / not verified:
-- FSRS scheduling
-- Images and formulas in questions
-- Sync
-- Real study material
-- Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)
+### E12. OpenCable (C06), `incubator/opencable`, 0.1.0, Functional prototype
 
-Known bugs:
-- Answers of an exam still open are lost when the app is closed (the exam can be resumed)
+- **Implemented:** Cable tray network (nodes, segments, compartments with allowed categories), equipment, cables with generic sample cable types (no manufacturer data); A* routing with category/compartment rules, separation by compartment or segment, capacity-aware first pass with over-capacity fallback, waypoints, reasons when no route exists; locked cables keep their route; Length = path + drops + reserves, shown broken down; fill by circle or square area with reserve, warning and overfill (limits are user settings); Renumbering from a pattern with preview, pulling list, materials (fittings marked as estimate), drum totals; Exports: CSV with formula neutralisation, XLSX, HTML/Markdown reports, IFC4 (not verified with authoring tools); IFC import with preview, node merging and GUID re-import; Plan with pan/zoom and route highlighting, virtualized cable schedule with inline edit, inspector, undo/redo; EN/DE (de-CH), light/dark; atomic save with .bak.
+- **Architecture and dependencies:** Rust core + CLI + Tauri 2 (React/TS SVG plan, OpenUI); versioned JSON project file; own XLSX writer/reader; IFC4 STEP export and import. Depends on: OpenCalc, OpenElec, OpenBIM, OpenUI. Licence GPL-3.0-or-later (proposed).
+- **User interface:** Tauri 2 desktop app with OpenUI, EN/DE, light/dark; 13 screenshots in `incubator/opencable/docs/screenshots/`.
+- **Build and tests:** CI run [48652767060](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767060) on `4425d15`, success: Linux Rust 38, vitest 14, browser e2e 16, native GUI 6; Windows runner Rust 38, vitest 14, native GUI 6, NSIS and MSI install/start/uninstall smoke passed.
+- **Known bugs:** At 20,000 cables every edit takes seconds in a debug build because all cables are rerouted; Equipment labels appear only above 18 px/m.
+- **Missing / not verified:** Incremental rerouting (every edit reroutes all cables); Level of detail for large plans; Physical Windows PC (only the CI runner); IFC/XLSX opened in real BIM or spreadsheet tools; real BIM exports as input.
+- **Notes:** Fill limits and separation rules are user settings; nothing is checked against EN 50174, IEC 60364 or NIN.
+- **Installer:** artifact `opencable-unsigned-preview` (see F).
 
-CI: [48403408477](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408477) on `bf8edd7`, success — Linux: rust 24, vitest 15, browser e2e 17, native GUI 4; Windows runner: rust 24, vitest 15, native GUI 4 (Rust counts include mock-runtime tests, which are not GUI tests). Licence file: Apache-2.0 (registry had proposed another licence; owner to decide).
+### E13. OpenBIM (C03), `incubator/openbim`, 0.1.0, Functional prototype
 
-### E7. OpenPrivacy (D07), `incubator/openprivacy`, 0.1.0, Functional prototype
+- **Implemented:** IFC reading: units, placements, spatial structure, property and quantity sets, materials, openings and fills, georeferencing (IfcMapConversion); parser limits nesting depth; Meshing of extrusions, faceted B-rep, surface models, polygonal/triangulated face sets, mapped items, swept disk solids; elements that fall back to a box or have no geometry are reported with the unsupported IFC types; Federation of several models with per-model view transforms; transformed copy exported only to a new file; 3D viewer with section planes, isolate/hide/ghost, colour modes, picking, measurement, storey tree; Clash detection (sweep-and-prune + triangle tests) with tolerance and clearance, opening/fill suppression, persistent statuses and grouping; revision comparison by GlobalId; BCF 2.1/3.0 import and export with snapshots (documented deviations); coordination report HTML/Markdown/JSON in EN or DE; EN/DE (de-CH), light/dark.
+- **Architecture and dependencies:** Rust core + CLI + Tauri 2 (React/TS UI, three.js viewer, OpenUI); own STEP/IFC parser (IFC2x3, IFC4); BCF 2.1/3.0 zip+XML. Depends on: OpenUI, OpenHub. Licence MPL-2.0 (proposed).
+- **User interface:** Tauri 2 desktop app with OpenUI, EN/DE, light/dark; 14 screenshots in `incubator/openbim/docs/screenshots/`.
+- **Build and tests:** CI run [48652767073](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767073) on `4425d15`, success: Linux Rust 36, vitest 15, browser e2e 20, native GUI 6; Windows runner Rust 36, vitest 15, native GUI 6, NSIS and MSI install/start/uninstall smoke passed.
+- **Known bugs:** At 3840x2160 the UI is correct but small at scale 1; the bottom panel has a fixed height; BCF status/priority values and IFC class names in clash issues are not translated.
+- **Missing / not verified:** Opening cuts and boolean differences; revolved solids, advanced B-rep/NURBS, swept solids along curves, CSG primitives; Section capping; spaces and openings in the 3D view; BCF orthogonal cameras, lines, bitmaps; BCF API/server; Files from real authoring tools (Revit, ArchiCAD, Tekla); BCF exchange with other tools; physical Windows PC (only the CI runner).
+- **Installer:** artifact `openbim-unsigned-preview` (see F).
 
-Implemented:
-- Read-only Windows inventory: telemetry policy, DiagTrack start type, advertising ID, tailored experiences, location/camera/microphone consent store with last use, activity history policies, startup apps, scheduled tasks summary, default browser
-- Each item with source path, raw value, meaning and how to change it in Windows Settings (EN/DE)
-- JSON and HTML export; no fix buttons and no writes; Linux shows XDG autostart and default browser only
-- Live registry read verified on the GitHub Windows runner (CI test live_windows_inventory_reads_the_registry)
+### E14. OpenAudit (D09), `incubator/openaudit`, 0.1.0, Functional prototype
 
-Missing / not verified:
-- Per-user activity history switch
-- Whether DiagTrack is running now
-- Task triggers/actions and .lnk targets
-- Any change function (by design for now)
-- Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)
+- **Implemented:** Read-only configuration review of this computer (Linux and Windows): updates, firewall, disk encryption, SSH server, RDP/NLA, SMB1, UAC, Defender, accounts and password policy, sudo rules, file permissions, world-writable and SUID files, kernel hardening sysctls, AppArmor/SELinux, Secure Boot, AutoRun, listening TCP ports; every value with its source and raw text, Unknown/Not checked with a reason instead of guesses; No elevation, no writes to system settings, no network scanning; /etc/shadow only stat'ed; commands without a shell, with timeouts and output limits; apt-get in simulation mode; Built-in baseline (75 rules, own text, no compliance claim) and user baselines: duplicate, edit, import/export JSON with validation, compare a stored run with another baseline; Documented risk formula (severity weight x exposure factor, listening-port aware) with the reason shown; score plus coverage; Software inventory (dpkg, rpm, Windows uninstall keys) with CSV export; Dependency advisories: lock files (Cargo, npm, PyPI pinned, poetry, Pipfile) matched offline against imported OSV/RustSec data (semver, PEP 440, CVSS v3 base score); never downloads; Reports HTML (no scripts, strict CSP), Markdown, JSON, CSV in EN/DE; run history with comparison (new, fixed, changed); fixture mode clearly labelled; CLI (run with --fail-on, findings, show, runs, compare, report, baseline, advisories, projects, deps, inventory, checks); EN/DE (de-CH), light/dark.
+- **Architecture and dependencies:** Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); checks and baselines as JSON data; offline OSV/RustSec advisory import. Depends on: OpenShield, OpenUI. Licence Apache-2.0 (proposed).
+- **User interface:** Tauri 2 desktop app with OpenUI, EN/DE, light/dark; 14 screenshots in `incubator/openaudit/docs/screenshots/`.
+- **Build and tests:** CI run [48652766691](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766691) on `4425d15`, success: Linux Rust 46, vitest 14, browser e2e 12, native GUI 4; Windows runner Rust 46, vitest 14, native GUI 4, NSIS and MSI install/start/uninstall smoke passed.
+- **Known bugs:** net accounts and netsh output is parsed by English labels: on a German or other localised Windows these values are reported as unknown; sshd Match blocks are not evaluated (noted in the result).
+- **Missing / not verified:** macOS checks; Evaluation of sshd Match blocks; Windows run on a real PC (only a synthetic fixture host and the CI runner); Localised Windows output parsing (net accounts and netsh rely on English labels); yarn/pnpm/go/composer lock files.
+- **Installer:** artifact `openaudit-unsigned-preview` (see F).
 
-CI: [48403408636](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408636) on `bf8edd7`, success — Linux: rust 24, vitest 8, browser e2e 11, native GUI 5; Windows runner: rust 25, vitest 8, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). Licence file: Apache-2.0.
+### E15. OpenIndex (F08), `incubator/openindex`, 0.1.0, Functional prototype
 
-### E8. OpenDriver (A06), `incubator/opendriver`, 0.1.0, Functional prototype
+- **Implemented:** Local document index of chosen folders: txt/md/csv/html, PDF text layer (own positional text pass), DOCX/XLSX/PPTX, ODT/ODS/ODP; citations to page/paragraph, sheet/row, slide or line; scanned, encrypted, legacy, unreadable and oversized files listed with the reason; Incremental indexing (size/mtime, then BLAKE3; rename detection), recovery after kill, pause/resume/cancel in the app; per-folder include/exclude patterns, size limit, hidden files; overlapping folders refused; Search: keyword (FTS5 BM25, phrases, exclusion), 'similar words' (lexical n-gram vectors, labelled not neural) and hybrid by rank fusion; filters by type, folder, date; snippets and preview of the cited page; Questions answered with a labelled extract (not generated) and numbered sources; optional generated answers off by default through a user-configured OpenAI-compatible endpoint: plain http only to loopback, https with platform certificate verification, no redirects, request-bound confirmation listing every passage for non-loopback endpoints, at most 8 passages / 8’000 characters sent; CLI and desktop app, EN/DE (de-CH), light/dark; no network use without an endpoint (strace test).
+- **Architecture and dependencies:** Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); SQLite FTS5 (BM25, EN/DE stemming), lexical character n-gram vectors (not neural); lopdf, zip + quick-xml extractors; optional OpenAI-compatible endpoint via ureq/rustls. Depends on: OpenSearch, OpenOCR, OpenUI. Licence Apache-2.0 (proposed).
+- **User interface:** Tauri 2 desktop app with OpenUI, EN/DE, light/dark; 14 screenshots in `incubator/openindex/docs/screenshots/`.
+- **Build and tests:** CI run [48652767045](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767045) on `4425d15`, success: Linux Rust 48, vitest 7, browser e2e 18, native GUI 7; Windows runner Rust 46, vitest 7, native GUI 7, NSIS and MSI install/start/uninstall smoke passed.
+- **Known bugs:** XLSX dates appear as serial numbers; Folder overlap check is case-sensitive (matters on Windows); Unchanged files are not re-read after an extractor upgrade; Date filter inputs follow the web view's date format, not the app language.
+- **Missing / not verified:** Neural embedding model (none testable offline); File watching; OCR (scanned PDFs are only listed); Index encryption (index holds document text; documented); Speaker notes; XLSX dates as dates.
+- **Installer:** artifact `openindex-unsigned-preview` (see F).
 
-Implemented:
-- Read-only Windows inventory from WMI Win32_PnPEntity and Win32_PnPSignedDriver: status, problem code with Device Manager meaning, provider, version, date, INF, signer
-- Flags problem devices, missing drivers, not-present devices and unsigned drivers
-- Linux: devices from /sys/bus with bound driver and module, names from pci.ids/usb.ids, loaded modules with taint flags
-- CSV (formula-safe) and JSON export without overwrite; never installs, updates, replaces or downloads drivers
-- Live WMI read verified on the GitHub Windows runner (67 devices)
+### E16. OpenMesh3D (G05), `incubator/openmesh3d`, 0.1.0, Functional prototype
 
-Missing / not verified:
-- Driver update suggestions from trusted sources
-- Driver backup
-- Tests on hardware with real problem devices
-- Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)
+- **Implemented:** STL (ASCII/binary), OBJ (groups, material references kept), PLY (ASCII, binary LE/BE), 3MF core (relationships, unit, components, build transforms): import and export with size limits; more than 1000 truncated/corrupted variants tested; Indexed mesh with welding by tolerance; inspection: holes and boundary edges, non-manifold edges/vertices, flipped normals, degenerate faces, self-intersections (BVH, threaded triangle-triangle test), volume, area, thin-wall and small-feature heuristics; Repair with change report and undo/redo: fill holes, fix orientation, remove degenerate and duplicate faces, auto repair; QEM simplification, isotropic remeshing, Taubin smoothing; place on bed, centre, face to bed, numeric transforms, ICP alignment with RMS before/after; Booleans via boolmesh (claimed only for the tested cases: overlapping cubes, union of two spheres); Measurement (distance, angle, edge, wall thickness, cross-section with area and perimeter, overhang) and a heuristic printability check with settable thresholds; CLI (info, analyze, repair, convert, simplify, check, bench); EN/DE (de-CH), light/dark.
+- **Architecture and dependencies:** Rust core + CLI + Tauri 2 (React/TS UI, OpenUI, three.js viewer with binary buffers from Rust); boolmesh 0.2.3 (MPL-2.0) for Booleans. Depends on: OpenUI. Licence GPL-3.0-or-later (proposed).
+- **User interface:** Tauri 2 desktop app with OpenUI, EN/DE, light/dark; 13 screenshots in `incubator/openmesh3d/docs/screenshots/`.
+- **Build and tests:** CI run [48676473558](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48676473558) on `629cb14`, success: Linux Rust 29, vitest 17, browser e2e 18, native GUI 5; Windows runner Rust 29, vitest 17, native GUI 5, NSIS and MSI install/start/uninstall smoke passed.
+- **Known bugs:** The edge tool measures mesh edges, so on a cube it can pick a face diagonal; Thin-wall and small-feature checks are sampled heuristics; Overhang treats faces at the lowest Z as resting on the bed; No CLI integration test of its own (CLI paths covered through the browser e2e bridge); Fixed 2026-12-10: German toolbar was cut off at 1280x720 and 1920x1080 (found by the native size check); labels are now hidden step by step only when the toolbar overflows (wrapping as the last step), and a browser check at 1024x768 to 3840x2160 fails without the fix.
+- **Missing / not verified:** Textures/UVs/normals (dropped on import), .mtl files, 3MF extensions (only reported); macOS; Rendering quality of overlays, x-ray and section clipping not checked visually in the native app; WebView rendering of 1M triangles not measured.
+- **Installer:** artifact `openmesh3d-unsigned-preview` (see F).
 
-Known bugs:
-- WMI class names that differ only in case (Net/NET) are listed as two classes
+### E17. OpenPhoto (B03), `incubator/openphoto`, 0.1.0, Functional prototype
 
-CI: [48407678717](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48407678717) on `ed5adf4`, success — Linux: rust 13, vitest 8, browser e2e 11, native GUI 5; Windows runner: rust 12, vitest 8, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). Licence file: Apache-2.0.
+- **Implemented:** Catalogue by reference (originals never written): folders, ratings, colour labels, flags, title, caption, keywords, collections, EXIF; search, filters, sorting; XMP sidecar only on request, replacing one needs confirmation; Non-destructive edit stack (JSON) with history, undo/redo, virtual copies, presets (save/apply/import/export), copy/paste of settings groups; lens correction from user-entered values (no lens profiles); CPU rendering in linear light, sRGB or Display P3 output with embedded ICC profile; histogram and clipping from the rendered preview; 'Auto' labelled as a heuristic, not AI; Export JPEG/PNG/TIFF (16-bit PNG/TIFF), resize, output sharpening, metadata options with 'remove location' on by default, name templates, batch with progress and cancel; conflicts checked first (skip, rename, overwrite); no catalogued original can be a target, compared as the same file; RAW decoding through rawler (only a synthetic DNG tested; no camera support claims); Library (grid/list, filmstrip, inspector), Develop (before/after/split, crop, white-balance picker, clipping overlay), EN/DE (de-CH), light/dark; Develop waits for the opened photo; an edit can no longer be stored on the previously selected photo when a photo is opened and edited quickly (found by the native CI test, regression check added).
+- **Architecture and dependencies:** Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); SQLite catalogue, CPU pipeline with rayon in linear light, kamadak-exif, image/png/tiff/jpeg encoders, rawler 0.8 (LGPL-2.1, optional cargo feature 'raw', on by default). Depends on: OpenUI, OpenHub. Licence GPL-3.0-or-later (proposed).
+- **User interface:** Tauri 2 desktop app with OpenUI, EN/DE, light/dark; 15 screenshots in `incubator/openphoto/docs/screenshots/`.
+- **Build and tests:** CI run [48652767165](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767165) on `4425d15`, success: Linux Rust 50, vitest 21, browser e2e 19, native GUI 5; Windows runner Rust 50, vitest 21, native GUI 5, NSIS and MSI install/start/uninstall smoke passed.
+- **Known bugs:** Synthetic fixtures are small (about 90x60), so native screenshots show an upscaled preview; Intermittent test failures on 2026-12-10: the browser check for the opened photo routed a URL the bridge never uses, so it depended on timing (fixed: it now holds the real request); the browser keyboard rating/label/flag check timed out once in 4 runs and the native GUI test failed once in 9 runs on 'rating stored' (cause not found); Fixed 2026-12-10: a long catalogue path in the status bar widened the whole window grid, so Import, Export and Settings were pushed out of the window (seen on the Windows runner); the grid column is now limited and a browser check fakes a long path at 1024 px.
+- **Missing / not verified:** GPU processing; Source ICC profiles other than sRGB; Local (masked) adjustments; highlights/shadows are global; EXIF in TIFF exports; keywords/ratings in exported files; reading XMP back; Real camera RAW files; macOS.
+- **Installer:** artifact `openphoto-unsigned-preview` (see F).
 
-### E9. OpenLauncher (E01), `incubator/openlauncher`, 0.1.0, Functional prototype
+### E18. OpenTranslate (F06), `incubator/opentranslate`, 0.1.0, Functional prototype
 
-Implemented:
-- Read-only detection of Steam, Epic, GOG, Heroic and Lutris libraries with every searched path shown
-- Own entries (program or shortcut), tags, favourites, recently played, play time for programs it starts
-- Launch only on explicit action; store games through validated store URLs; programs run without a shell after the exact command was confirmed
-- JSON export/import (check then commit, no overwrite), CLI and desktop app, EN/DE
+- **Implemented:** Text and document translation with a segment editor (approve, draft, tag and term checks), history, translation memory (exact and fuzzy matches, TMX import/export); Glossary per language pair (CSV/TBX import/export) and dictionaries (CSV import); batch translation into a folder (never overwrites); copy result, paste source; Formats: text, Markdown, HTML, SRT, VTT, PO, XLIFF 1.2/2.0, DOCX, each with a table of what is preserved; other formats refused; Built-in engine uses only memory, dictionaries and terms (not machine translation); untranslated segments are marked; Local engines: LibreTranslate only on loopback addresses (checked when saving and when translating, no redirects, no proxy); a local program run without a shell, with an argument list, stdin/stdout and a timeout; Online engines (DeepL, Google v2) off by default: every text request is confirmed, documents and batches are confirmed by a fingerprint of the content; keys in the OS keychain, a plain file only after explicit consent; keys and texts are not logged; 31 language codes; UI in English and German (de-CH formats), light/dark.
+- **Architecture and dependencies:** Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); SQLite (translation memory, glossary, history), ureq + rustls with platform certificate verification, keyring; no bundled machine-translation model. Depends on: OpenUI. Licence MPL-2.0 (proposed).
+- **User interface:** Tauri 2 desktop app with OpenUI, EN/DE, light/dark; 12 screenshots in `incubator/opentranslate/docs/screenshots/`.
+- **Build and tests:** CI run [48652766627](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766627) on `4425d15`, success: Linux Rust 46, vitest 11, browser e2e 19, native GUI 6; Windows runner Rust 43, vitest 11, native GUI 6, NSIS and MSI install/start/uninstall smoke passed.
+- **Known bugs:** The online document confirmation counts characters that are later answered from the translation memory and not sent; Copy result includes untranslated segments in the source language; Fuzzy matching only considers the 5,000 most recently used memory entries per language pair.
+- **Missing / not verified:** Bundled or tested local machine-translation model (CTranslate2/Bergamot not integrated); Splitting and joining segments; QA beyond tag and term checks; inflection-aware term matching; Tests against real LibreTranslate, DeepL or Google and the real OS keychain; Manual test on a physical Windows desktop.
+- **Installer:** artifact `opentranslate-unsigned-preview` (see F).
 
-Missing / not verified:
-- Binary Steam VDF, GOG Galaxy and Lutris databases
-- Play time for store-launched games
-- Tests with real store installs
-- Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)
-
-Known bugs:
-- A session has no end record if the app is closed while the game runs
-
-CI: [48403408550](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408550) on `bf8edd7`, success — Linux: rust 32, vitest 10, browser e2e 15, native GUI 5; Windows runner: rust 32, vitest 10, native GUI 5 (Rust counts include mock-runtime tests, which are not GUI tests). Licence file: Apache-2.0.
-
-
-Not started, on purpose (optional items, not reached): OpenAsset (E07), OpenOCR (F04), OpenTransfer (D05). No empty projects were created.
-
-## F. Builds, tests, downloads and benchmarks
+## F. Verification and downloads
 
 ### Per-app CI (OpenSuite, latest run after the last change to each app)
 
-| App | Run | Commit | Result | Linux: Rust / vitest / browser e2e / native GUI | Windows runner: Rust / vitest / native GUI |
-|---|---|---|---|---|---|
-| openhub | [48403408433](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408433) | `bf8edd7` | success | 143 / 13 / 29 / 5 | 149 / 13 / 5 |
-| openclean | [48403408698](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408698) | `bf8edd7` | success | 72 / 10 / 21 / 5 | 66 / 10 / 5 |
-| opendisk | [48403408532](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408532) | `bf8edd7` | success | 44 / 17 / 26 / 5 | 42 / 17 / 2 |
-| openmonitor | [48403408593](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408593) | `bf8edd7` | success | 45 / 12 / 28 / 3 | 43 / 12 / 3 |
-| opensearch | [48403408645](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408645) | `bf8edd7` | success | 38 / 10 / 25 / 3 | 35 / 10 / 3 |
-| openrecover | [48403408674](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408674) | `bf8edd7` | success | 44 / 17 / 21 / 6 | 44 / 17 / 6 |
-| openbackup | [48403408608](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408608) | `bf8edd7` | success | 40 / 11 / 20 / 6 | 38 / 11 / 6 |
-| openbench | [48403408570](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408570) | `bf8edd7` | success | 42 / 13 / 19 / 5 | 41 / 13 / 5 |
-| opengarage | [48403408469](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408469) | `bf8edd7` | success | 34 / 18 / 18 / 7 | 34 / 18 / 7 |
-| openparts | [48403408531](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408531) | `bf8edd7` | success | 30 / 11 / 22 / 5 | 30 / 11 / 5 |
-| opencalc | [48403408491](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408491) | `bf8edd7` | success | 64 / 16 / 27 / 6 | 64 / 16 / 6 |
-| openlearn | [48403408477](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408477) | `bf8edd7` | success | 24 / 15 / 17 / 4 | 24 / 15 / 4 |
-| openprivacy | [48403408636](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408636) | `bf8edd7` | success | 24 / 8 / 11 / 5 | 25 / 8 / 5 |
-| opendriver | [48407678717](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48407678717) | `ed5adf4` | success | 13 / 8 / 11 / 5 | 12 / 8 / 5 |
-| openlauncher | [48403408550](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408550) | `bf8edd7` | success | 32 / 10 / 15 / 5 | 32 / 10 / 5 |
-| registry + OpenUI | [48403408387](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408387) | `bf8edd7` | success | 6 node tests, 28 visual tests, registry tests | – |
+| ID | App | Run | Commit | Result | Linux: Rust / vitest / browser e2e / native GUI | Windows runner: Rust / vitest / native GUI |
+|---|---|---|---|---|---|---|
+| A01 | OpenRecover | [48652766633](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766633) | `4425d15` | success | 60 / 19 / 27 / 7 | 59 / 19 / 7 |
+| A02 | OpenDisk | [48652766744](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766744) | `4425d15` | success | 44 / 17 / 26 / 5 | 42 / 17 / 2 |
+| A03 | OpenClean | [48652766755](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766755) | `4425d15` | success | 89 / 11 / 24 / 6 | 79 / 11 / 6 |
+| A04 | OpenMonitor | [48664356642](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48664356642) | `096731c` | success | 46 / 16 / 29 / 4 | 44 / 16 / 4 |
+| A05 | OpenBench | [48652766634](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766634) | `4425d15` | success | 48 / 13 / 20 / 5 | 47 / 13 / 5 |
+| A06 | OpenDriver | [48652767023](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767023) | `4425d15` | success | 15 / 9 / 11 / 5 | 14 / 9 / 5 |
+| A07 | OpenSearch | [48652766701](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766701) | `4425d15` | success | 38 / 10 / 25 / 3 | 35 / 10 / 3 |
+| A08 | OpenBackup | [48652766678](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766678) | `4425d15` | success | 78 / 16 / 23 / 7 | 75 / 16 / 7 |
+| B03 | OpenPhoto | [48652767165](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767165) | `4425d15` | success | 50 / 21 / 19 / 5 | 50 / 21 / 5 |
+| C03 | OpenBIM | [48652767073](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767073) | `4425d15` | success | 36 / 15 / 20 / 6 | 36 / 15 / 6 |
+| C04 | OpenSchema | [48652766763](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766763) | `4425d15` | success | 31 / 19 / 15 / 6 | 31 / 19 / 6 |
+| C05 | OpenCalc | [48652767075](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767075) | `4425d15` | success | 65 / 16 / 27 / 6 | 65 / 16 / 6 |
+| C06 | OpenCable | [48652767060](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767060) | `4425d15` | success | 38 / 14 / 16 / 6 | 38 / 14 / 6 |
+| D01 | OpenDNS | [48652766771](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766771) | `4425d15` | success | 59 / 11 / 13 / 4 | 59 / 11 / 4 |
+| D02 | OpenVault | [48652766669](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766669) | `4425d15` | success | 64 / 14 / 16 / 6 | 63 / 14 / 6 |
+| D04 | OpenSync | [48652766797](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766797) | `4425d15` | success | 59 / 10 / 14 / 4 | 59 / 10 / 4 |
+| D05 | OpenTransfer | [48652766648](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766648) | `4425d15` | success | 53 / 13 / 11 / 3 | 51 / 13 / 3 |
+| D06 | OpenNet | [48652767122](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767122) | `4425d15` | success | 39 / 10 / 17 / 8 | 39 / 10 / 8 |
+| D07 | OpenPrivacy | [48652766942](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766942) | `4425d15` | success | 44 / 12 / 18 / 6 | 44 / 12 / 6 |
+| D09 | OpenAudit | [48652766691](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766691) | `4425d15` | success | 46 / 14 / 12 / 4 | 46 / 14 / 4 |
+| E01 | OpenLauncher | [48652767273](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767273) | `4425d15` | success | 38 / 10 / 16 / 5 | 38 / 10 / 5 |
+| E02 | OpenFPS | [48652766670](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766670) | `4425d15` | success | 64 / 15 / 19 / 6 | 62 / 15 / 6 |
+| E07 | OpenAsset | [48652766690](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766690) | `4425d15` | success | 30 / 19 / 15 / 7 | 29 / 19 / 7 |
+| F04 | OpenOCR | [48652766719](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766719) | `4425d15` | success | 48 / 12 / 17 / 6 | 48 / 12 / 6 |
+| F05 | OpenLearn | [48652766699](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766699) | `4425d15` | success | 46 / 24 / 24 / 7 | 46 / 24 / 7 |
+| F06 | OpenTranslate | [48652766627](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766627) | `4425d15` | success | 46 / 11 / 19 / 6 | 43 / 11 / 6 |
+| F08 | OpenIndex | [48652767045](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767045) | `4425d15` | success | 48 / 7 / 18 / 7 | 46 / 7 / 7 |
+| G01 | OpenOBD | [48652766601](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766601) | `4425d15` | success | 43 / 11 / 15 / 6 | 42 / 11 / 5 |
+| G02 | OpenGarage | [48652767087](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767087) | `4425d15` | success | 56 / 27 / 25 / 10 | 56 / 27 / 10 |
+| G03 | OpenPrint | [48652767069](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767069) | `4425d15` | success | 26 / 12 / 23 / 6 | 26 / 12 / 6 |
+| G05 | OpenMesh3D | [48676473558](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48676473558) | `629cb14` | success | 29 / 17 / 18 / 5 | 29 / 17 / 5 |
+| G07 | OpenParts | [48674649979](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48674649979) | `560a984` | success | 63 / 20 / 31 / 10 | 63 / 20 / 10 |
+| H01 | OpenHub | [48658133959](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48658133959) | `bcb1d63` | success | 174 / 28 / 39 / 8 | 180 / 28 / 8 |
 
-Totals over these runs: Linux vitest 189, Linux rust 689, Linux browser e2e 310, Linux native GUI 75, Windows vitest 189, Windows rust 679, Windows native GUI 72. The OpenHub Windows count includes the Authenticode test run twice (untrusted and trusted).
+Totals over these 33 runs (each test counted once per platform): Linux Rust 1713, vitest 493, browser e2e 662, native GUI 195; Windows runner Rust 1684, vitest 493, native GUI 191. Failed: 0 in every job.
 
-Rust counts include mock-runtime tests (not GUI tests). The Windows column is the GitHub runner only.
+- Rust counts include mock-runtime tests (not GUI tests). The Windows column is the GitHub runner only. Each number is one execution of each test on that platform; repeated local runs are not counted.
+- **Skipped:** one test is ignored by design in both jobs: `opentransfer-core` `large_file_throughput_on_loopback` (a 1 GiB benchmark run by hand with `--ignored`). No other ignored test.
+- **Installer results:** every Windows job built the NSIS setup, the MSI and the executable, checked that the executable's ProductVersion and the installer names carry the version, then installed, started and uninstalled with NSIS and with MSI (`windows-installer-smoke.ps1`): passed for all 33 apps.
+- **Native Windows GUI:** WebView2 + msedgedriver in a window of about 1012–1028 px on the 1024×768 runner display; passed for all 33 apps (counts above).
+- **Failures during the session, all fixed before the final runs:** OpenPhoto Windows (ICC creation date made renders non-deterministic; Export button outside the window), OpenPrivacy Windows (CRLF in source checks), OpenParts Windows (flush on a read-only handle) and Linux (German layout overflow), OpenTranslate Linux (runner package mirror: `apt-get` could not locate packages; the failed job was re-run once and passed), OpenParts Linux (scan-check timing, fixed in `8550b0f`), OpenMesh3D Linux (toolbar cut off; the first fix `560a984` failed on the runner, the second `629cb14` passed), OpenTransfer Windows (runner drive D: vanished in the full regression; passed on re-run).
 
-After `ae9a6ac` (README and registry changes only), the workflows of the 11 apps whose README changed and the registry workflow ran again on that commit: all 12 **success** (OpenBackup [48412142630](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48412142630), OpenBench [48412144330](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48412144330), OpenCalc [48412142608](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48412142608), OpenDisk [48412142642](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48412142642), OpenDriver [48412142685](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48412142685), OpenGarage [48412142741](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48412142741), OpenLauncher [48412142600](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48412142600), OpenLearn [48412142964](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48412142964), OpenParts [48412143029](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48412143029), OpenPrivacy [48412142627](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48412142627), OpenRecover [48412142695](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48412142695), registry + OpenUI [48412142565](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48412142565)).
+### Full regression
 
-### Full regression and extended checks
+Full regression run [48666598281](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48666598281) on `a438ab6`: all 33 apps plus the registry check, Linux and Windows runner, with the extended checks. 67 jobs.
 
-Run [48407692138](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48407692138) (manually started once, on `ed5adf4`): **success, 31 of 31 jobs** (registry + 15 apps × Linux and Windows). In addition to the per-app checks:
+- **Attempt 1:** 64 jobs passed, 3 failed.
+  - OpenParts Linux: the keyboard-wedge scan check timed out. The native size steps then failed only because `tauri-driver` was not installed after the failed browser step.
+  - OpenTransfer Windows: the runner's drive D: disappeared during checkout (`os error 433`, `.git/config.lock`). This is a runner fault, not a test failure.
+  - OpenMesh3D Linux: the native size check found a real defect: German toolbar controls outside the window at 1280×720 and 1920×1080.
+- **Attempt 2:** the failed OpenTransfer job was re-run once, and GitHub re-ran all 67 jobs on the same commit. 65 passed. OpenTransfer passed on Linux and Windows. The same 2 failures came back on the old code: the OpenParts scan timeout, and OpenMesh3D "cut off: Einstellungen" / "Fläche aufs Bett, Analysieren, Einstellungen".
+- **Fixes, verified per app with the same extended checks** (dispatch input `extended`, added to the OpenParts and OpenMesh3D workflows):
 
-| Check | Result |
-|---|---|
-| Native window at 1280×720, 1920×1080, 2560×1440, 3440×1440, 3840×2160 (Linux, Xvfb), plus 1280×720 and 1920×1080 at GDK scale 2 | 7 of 7 ok for each of the 15 apps (app rendered, window has the requested size, no horizontal scroll, nothing cut off) |
-| Standard (non-administrator) user on the Windows runner: new local account in the Users group only; NSIS per-user install; app runs 20 s as that user; uninstall as that user | **passed for all 15 apps**: installed to `C:\Users\osstd…\AppData\Local\<App>\<app>-app.exe`, 1 WebView2 child process running as the user, uninstall exit 0 |
-| Windows display scaling 125 %, 150 %, 200 % | **not tested**: the runner display is 1024×768, so no requested size fits; the script says so in each log |
+  | App | Fix commit | CI run | Result |
+  |---|---|---|---|
+  | OpenParts | `8550b0f` | [48674649979](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48674649979) on `560a984` | Success on Linux and Windows: browser e2e 31/0, native sizes, GDK scale 2, standard user |
+  | OpenMesh3D, first version | `560a984` | [48674646686](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48674646686) | **Failed**: still "Einstellungen" at 1280×720 with the runner's fonts |
+  | OpenMesh3D, second version | `629cb14` | [48676473558](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48676473558) | Success: browser e2e 18/0, native sizes, GDK scale 2, Windows standard user |
 
-The previous full regression ([48396373074](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48396373074), `9f9a266`) failed only in the standard-user step for all 15 apps: the installer returned 0 but nothing was installed in the user's profile. Cause: processes started with `Start-Process -Credential` inherited the administrator's environment (TEMP, LOCALAPPDATA). Fix `0d8a9bd`: the profile is created first and the child processes get the standard user's own profile environment. No app code was changed for this.
+  The full regression itself was not repeated on the final commit.
+- **Extended checks over the latest attempt, counted per app:**
+  - Linux native window sizes (1280×720, 1920×1080, 2560×1440, 3440×1440, 3840×2160): 31 of 33 apps passed in the full regression. The other 2 passed in their per-app runs after the fixes.
+  - GDK scale 2 (Linux): same counts.
+  - Windows standard user (a new account in the Users group only; setup, start for 20 s with a WebView2 child process, uninstall): 33 of 33 passed.
+- **Windows scale emulation tested nothing.** The step exits successfully but reports "not tested" for scales 1.25, 1.5 and 2. The runner's display is 1024×768, and `setres` cannot set 3840×2160 ("not supported by your video device"). This was read in the OpenHub log; every job uses the same runner image. Windows HiDPI therefore remains unverified.
 
-OpenHub Authenticode test (per-app run [48403408433](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48403408433), Windows job): signed with a throw-away certificate (1 day), untrusted → "not trusted … (0x800B0109)", test passed; trusted in LocalMachine\Root → "valid, signed by OpenHub CI Test", test passed; certificate removed from the stores.
+### Hardware verification
+None. No physical drive, GPU, printer, vehicle adapter, scanner, network device or physical Windows PC was used. Every hardware-facing feature was tested with fixtures, simulators or loopback fakes written in this project, which is not independent verification.
+
+### Windows manual test
+`ecosystem/WINDOWS-MANUAL-TEST.md` is extended for the new apps and the OpenHub changes. **Not executed** — it needs a person with a Windows PC. Separate records: CI compilation (done, runner), native CI GUI (done, runner), installer smoke (done, runner), standard-user CI (see full regression), physical desktop (not done), real hardware (not done), Windows DPI (not done).
 
 ### Dependency audit
-
-Run [48396373067](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48396373067) on `9f9a266`, success for all 15 apps: `cargo audit` found no vulnerabilities, only "unmaintained" warnings (RUSTSEC-2026-0543 chrono in all apps; zbus/zvariant crates in 2 apps, all through Tauri); `npm audit` found 0 vulnerabilities in every app.
+Run [48658134074](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48658134074) on `bcb1d63`, success for all 33 apps: `npm audit` found 0 vulnerabilities in every app; `cargo audit` found no vulnerabilities, only "unmaintained" warnings, all for transitive crates with no fixed release: RUSTSEC-2026-0543 (chrono, through Tauri) in all 33 apps; RUSTSEC-2026-0370/0371/0372 (zvariant, zvariant_derive, zbus_names) in 6 apps (OpenBackup, OpenClean, OpenIndex, OpenPrint, OpenSearch, OpenTranslate); RUSTSEC-2026-0192 (ttf-parser) in OpenLearn (through lopdf) and OpenOCR (through owned_ttf_parser). Licences of shipped dependencies are listed per app by `ecosystem/tools/licences.py` (e.g. OpenHub: cargo 521 packages, 516 permissive, 5 weak copyleft; npm 85, 73 permissive, 12 weak copyleft); no strong copyleft.
 
 ### Downloads: unsigned development builds
 
-All in one artifact: **`unsigned-preview-builds`** of run [48409488135](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48409488135) — download: https://github.com/4inzOoalGown/OpenSuite/actions/runs/48409488135/artifacts/16335479383 (signed-in GitHub account needed; zip of 156 MB; kept until 2027-03-09).
+Workflow "Preview builds", run [48678093047](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047) on the commit that set `ecosystem/releases/preview.txt`. Each app package is collected from the app's own successful CI run (column "Run" in the CI table above), so the source commit is that run's commit (in the folder name).
 
-Each app folder holds the NSIS setup (per-user, no administrator rights), the MSI (per-machine), a portable exe (needs the WebView2 runtime), `SHA256SUMS.txt`, `notes.md` and the Windows screenshots from CI. **All are unsigned development builds**: SmartScreen will warn; compare the SHA-256 first. Folder names: `<app>-v0.1.0-preview.<commit>`.
+- **Combined package:** artifact `unsigned-preview-builds` — https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16471380317 (zip, 400 MiB, kept until 2027-03-11; needs a signed-in GitHub account). Contains every app folder and `SHA256SUMS-all.txt`.
+- **Individual packages:** one artifact per app, `<app>-unsigned-preview`:
+
+| App package | Download | Size |
+|---|---|---|
+| `openasset-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16470119265 | 14 MiB |
+| `openaudit-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16470104114 | 10 MiB |
+| `openbackup-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16470826069 | 11 MiB |
+| `openbench-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16469484936 | 8 MiB |
+| `openbim-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16470386681 | 10 MiB |
+| `opencable-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16470563367 | 9 MiB |
+| `opencalc-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16470891409 | 12 MiB |
+| `openclean-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16471240420 | 8 MiB |
+| `opendisk-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16470368751 | 8 MiB |
+| `opendns-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16471385258 | 15 MiB |
+| `opendriver-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16469364093 | 8 MiB |
+| `openfps-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16471350310 | 11 MiB |
+| `opengarage-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16470986349 | 12 MiB |
+| `openhub-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16469762391 | 17 MiB |
+| `openindex-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16471051240 | 17 MiB |
+| `openlauncher-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16471130661 | 8 MiB |
+| `openlearn-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16470184071 | 16 MiB |
+| `openmesh3d-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16469618773 | 10 MiB |
+| `openmonitor-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16470866502 | 8 MiB |
+| `opennet-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16469944554 | 11 MiB |
+| `openobd-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16470318935 | 11 MiB |
+| `openocr-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16470866506 | 13 MiB |
+| `openparts-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16471410206 | 11 MiB |
+| `openphoto-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16469984345 | 18 MiB |
+| `openprint-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16470403880 | 15 MiB |
+| `openprivacy-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16471315393 | 8 MiB |
+| `openrecover-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16470836525 | 8 MiB |
+| `openschema-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16471100941 | 8 MiB |
+| `opensearch-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16469154296 | 12 MiB |
+| `opensync-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16470596773 | 13 MiB |
+| `opentransfer-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16471285490 | 15 MiB |
+| `opentranslate-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16471032214 | 14 MiB |
+| `openvault-unsigned-preview` | https://github.com/4inzOoalGown/OpenSuite/actions/runs/48678093047/artifacts/16471225502 | 11 MiB |
+
+Each folder holds the NSIS setup (per-user, no administrator rights), the MSI (per-machine), a portable exe (needs the WebView2 runtime), `SHA256SUMS.txt`, `notes.md` (source commit, CI run, known limitations from the README) and the Windows screenshots from CI. **All are unsigned development builds**: SmartScreen will warn; compare the SHA-256 first. Folder names: `<app>-v<version>-preview.<commit>`. GitHub Releases were not created (see A).
+
+SHA-256 of all 99 files, copied from the log of the `combined` job:
 
 | File | SHA-256 |
 |---|---|
-| `openbackup-v0.1.0-preview.bf8edd7/OpenBackup_0.1.0_x64-setup.exe` | `09ef817bac5c4d19717e8139d73923bdb4c1cce084d8df08aaa8329d52ced75d` |
-| `openbackup-v0.1.0-preview.bf8edd7/OpenBackup_0.1.0_x64_en-US.msi` | `88f97e29c6d0f89ec7e6517d8d294eed7761cba310b921238058c062142adf02` |
-| `openbackup-v0.1.0-preview.bf8edd7/OpenBackup_0.1.0_x64_portable.exe` | `18275a48badcbe8fc17a717d26024ece6b0936af8f2655f4d766bda3033e3cad` |
-| `openbench-v0.1.0-preview.bf8edd7/OpenBench_0.1.0_x64-setup.exe` | `f7d942fb2c15b2e449a1a49be6ac888ab0fd0a3726728b06af6528dd17c11036` |
-| `openbench-v0.1.0-preview.bf8edd7/OpenBench_0.1.0_x64_en-US.msi` | `50e74144053ad7a28bda8293cc26f72a6436ce7d06c88fa90d97a221c721f279` |
-| `openbench-v0.1.0-preview.bf8edd7/OpenBench_0.1.0_x64_portable.exe` | `92b51211b0c1b627618f59ed8c66c9b969823809561267a25f2f4a38fe9a0c30` |
-| `opencalc-v0.1.0-preview.bf8edd7/OpenCalc_0.1.0_x64-setup.exe` | `1e47b25a3eb668649b4d12cb70cf808a5108a8736a14623b9498922893d614cf` |
-| `opencalc-v0.1.0-preview.bf8edd7/OpenCalc_0.1.0_x64_en-US.msi` | `9dd0a212e30ad4b95007d600ae23e620c81b314d1c303e4542c2ae0d1dfa582c` |
-| `opencalc-v0.1.0-preview.bf8edd7/OpenCalc_0.1.0_x64_portable.exe` | `ba81c17b19afc293c5b2a1ee5462f8f458e51502b1bf151b3476d9908e628464` |
-| `openclean-v0.1.0-preview.bf8edd7/OpenClean_0.1.0_x64-setup.exe` | `369bb43c9e2d5afe638e9cd9141ce83b1ab506bfea274a7520f59f75b584ba8b` |
-| `openclean-v0.1.0-preview.bf8edd7/OpenClean_0.1.0_x64_en-US.msi` | `2a9c7d6f74e29f703690f7e04a5a9083c227efdd1b0879d4f0b806a1b209713e` |
-| `openclean-v0.1.0-preview.bf8edd7/OpenClean_0.1.0_x64_portable.exe` | `3b501f255a8b98a2e92897244256e0348184e6ae760e40b32b4de2bc83396945` |
-| `opendisk-v0.1.0-preview.bf8edd7/OpenDisk_0.1.0_x64-setup.exe` | `61e64d9a6b292e117e61ac037c3350c91f65d6995d640d53cdbdb942cb248734` |
-| `opendisk-v0.1.0-preview.bf8edd7/OpenDisk_0.1.0_x64_en-US.msi` | `4236b5ef3cc1d87f43ca2d474d688df0217157ef63071838c6ebe8eb738c34b8` |
-| `opendisk-v0.1.0-preview.bf8edd7/OpenDisk_0.1.0_x64_portable.exe` | `2911feaf61dd4ea055e8c5c8986379c98fdc15cd1661fe75bb01db1974a47c7d` |
-| `opendriver-v0.1.0-preview.ed5adf4/OpenDriver_0.1.0_x64-setup.exe` | `9066f8a060434db867a94a2c1de7b9ea1c0f8cfa0a09b8e20535b57272ce8cbf` |
-| `opendriver-v0.1.0-preview.ed5adf4/OpenDriver_0.1.0_x64_en-US.msi` | `4beb8c4932641e61e1c8b79f82f0bfb9bf42c634ef3d76b7c58431e513c77abb` |
-| `opendriver-v0.1.0-preview.ed5adf4/OpenDriver_0.1.0_x64_portable.exe` | `d11a692bf07f0b6006faac13553e6f8a7931523e030c90f5b5336cc3312c0ad8` |
-| `opengarage-v0.1.0-preview.bf8edd7/OpenGarage_0.1.0_x64-setup.exe` | `324c75b7e0b5af990083525fd2cbb0aa70791adf3a26903a0864fde66de30f0e` |
-| `opengarage-v0.1.0-preview.bf8edd7/OpenGarage_0.1.0_x64_en-US.msi` | `0600a2ee6862fa743f888a0faa46b1932a7d3c20b00ba7d20fe55549cbc5457e` |
-| `opengarage-v0.1.0-preview.bf8edd7/OpenGarage_0.1.0_x64_portable.exe` | `77cf5db7fa6ac1658171909458d099a92702d87be4edd7f3daf3bb1487fe6fb3` |
-| `openhub-v0.1.0-preview.bf8edd7/OpenHub_0.1.0_x64-setup.exe` | `68097687d8fa8f5bf3ee163c6fbd6a5985e3af065666c8ddabd0beb57ffb57da` |
-| `openhub-v0.1.0-preview.bf8edd7/OpenHub_0.1.0_x64_en-US.msi` | `5909d580a3b462595af218668ea3c1de671f77bc2edd41dd912d3699adfbb4fe` |
-| `openhub-v0.1.0-preview.bf8edd7/OpenHub_0.1.0_x64_portable.exe` | `08e1247901630421e4c0d68ad74652ff1c1ecbc5705cece3525d49d69f8ccd56` |
-| `openlauncher-v0.1.0-preview.bf8edd7/OpenLauncher_0.1.0_x64-setup.exe` | `efe10cd1634d84edfedebf0845ee13608143d63ecef9f48cd4fa04c6667dcf88` |
-| `openlauncher-v0.1.0-preview.bf8edd7/OpenLauncher_0.1.0_x64_en-US.msi` | `86c2467fcbb188cc57a2e3647d958c47503eb020ff68c284898595d9506f0f81` |
-| `openlauncher-v0.1.0-preview.bf8edd7/OpenLauncher_0.1.0_x64_portable.exe` | `b9aa2c1ce907d500c4d50132d7b67c204067501cbc51f6a72676517141c6f63e` |
-| `openlearn-v0.1.0-preview.bf8edd7/OpenLearn_0.1.0_x64-setup.exe` | `bbb74716302d7713d224c8ff59196a1cd52bce58cd0bc6ea6ca26ef412811a8c` |
-| `openlearn-v0.1.0-preview.bf8edd7/OpenLearn_0.1.0_x64_en-US.msi` | `87b3034a54be9161dc8b1dda6129fb70586a92f8905477cc53afb230981e6737` |
-| `openlearn-v0.1.0-preview.bf8edd7/OpenLearn_0.1.0_x64_portable.exe` | `38eb90e719ea728f4a5b0e9d8e260fd85e58ec38c1e0e346817cc1fcd8cace23` |
-| `openmonitor-v0.1.0-preview.bf8edd7/OpenMonitor_0.1.0_x64-setup.exe` | `987471fe282a902d2f246b1bf170d72bf3c6279926680c8485b2f5c4cb8682a7` |
-| `openmonitor-v0.1.0-preview.bf8edd7/OpenMonitor_0.1.0_x64_en-US.msi` | `67434c7daa219770a6e062e026e851ddeae48faa086d68214a559bfc83acc628` |
-| `openmonitor-v0.1.0-preview.bf8edd7/OpenMonitor_0.1.0_x64_portable.exe` | `64b6c1c867df827fbce3fa492896b516718e83944617d7d97f604e4bb39202d4` |
-| `openparts-v0.1.0-preview.bf8edd7/OpenParts_0.1.0_x64-setup.exe` | `947eabd9f14b26522853dd48a0cbe724bfc726f0cdfba9d4d42226b4cc331b95` |
-| `openparts-v0.1.0-preview.bf8edd7/OpenParts_0.1.0_x64_en-US.msi` | `5f34a2359ca6006a01b5d50865c0a7f1634fd0522352ef29e20603d91c528143` |
-| `openparts-v0.1.0-preview.bf8edd7/OpenParts_0.1.0_x64_portable.exe` | `d06e19afba7b394e9d3939e1341eef03ca8dc5b9866ad0d4d2e929836732b794` |
-| `openprivacy-v0.1.0-preview.bf8edd7/OpenPrivacy_0.1.0_x64-setup.exe` | `6b7685f04f45786c9a92ff07ca08fab09d30c60e2c7ae18e8de041072d98f7a6` |
-| `openprivacy-v0.1.0-preview.bf8edd7/OpenPrivacy_0.1.0_x64_en-US.msi` | `a802659a85263ce884dadcdb09d3aeb63dd683600cb749fa1ffdc87e8022df2d` |
-| `openprivacy-v0.1.0-preview.bf8edd7/OpenPrivacy_0.1.0_x64_portable.exe` | `d45a55e9e65568a126c0b200e7904dad29a92db544f2dbf09b1bc4b59203dc19` |
-| `openrecover-v0.1.0-preview.bf8edd7/OpenRecover_0.1.0_x64-setup.exe` | `e455d6e52f33fbcd71d5dbbaaa04813dfc020fc9c591b39251589407b2c5bedb` |
-| `openrecover-v0.1.0-preview.bf8edd7/OpenRecover_0.1.0_x64_en-US.msi` | `453694a44aeee014b81b4718ad093d6acb5e602f8d0787f7b95a385d2e89ca59` |
-| `openrecover-v0.1.0-preview.bf8edd7/OpenRecover_0.1.0_x64_portable.exe` | `26c975205c283828eeabda1a330771cfa062d3ee0d6d097c4d21cf3c8671a3a5` |
-| `opensearch-v0.1.0-preview.bf8edd7/OpenSearch_0.1.0_x64-setup.exe` | `cb37f3e8acdd85ddd75a1a0f3e7e0f0aad4605dbb47e5bc9cff704ca97c6b3d9` |
-| `opensearch-v0.1.0-preview.bf8edd7/OpenSearch_0.1.0_x64_en-US.msi` | `de1734e541df22351ddfe1484701bb108be608f3e1f6e892bb5baf83a0c3bccf` |
-| `opensearch-v0.1.0-preview.bf8edd7/OpenSearch_0.1.0_x64_portable.exe` | `ee8e25dc6182f3e286f339094d7efee7af42b6383a9aac0538e51928969f6583` |
-
-### Benchmarks (cloud VM, 4 vCPU Xeon 2.30 GHz, shared; Linux; from the app READMEs)
-
-| App | Measurement |
-|---|---|
-| OpenBackup | 1 GiB first backup 3.51 s (292 MiB/s); unchanged incremental 0.15 s, 0 new bytes; verify 679 MiB/s; restore 186 MiB/s; peak RSS 68 MiB (Argon2 64 MiB) |
-| OpenRecover | 2 GiB image: 654.5 MiB/s cold, 930.5 MiB/s warm |
-| OpenBench | Quick profile spread up to 38 % (float multi-core) between runs on the shared VM; not usable as a hardware result |
-| OpenGarage | IPC calls 3–117 ms (debug build) |
-| OpenParts | 200 bookings 35.4 s (≈177 ms each, with fsync per transaction) |
-| OpenCalc | CLI calculation 4.3–4.8 ms |
-| OpenLauncher | list of 2,000 manifests 60–87 ms; size of 50,000 files 63–74 ms |
-| OpenMonitor | see D4 |
-
-Not measured: Windows, macOS, physical drives, real user data.
+| `openasset-v0.1.0-preview.4425d15/OpenAsset_0.1.0_x64-setup.exe` | `8965cad59f04b01f9c6b531c8700cbc3979161acf8eac81981864d9d53a6f6d8` |
+| `openasset-v0.1.0-preview.4425d15/OpenAsset_0.1.0_x64_en-US.msi` | `c0ce53819be9cd07cf76c1351c9422c493da284528422d1b875dfc26e86944f7` |
+| `openasset-v0.1.0-preview.4425d15/OpenAsset_0.1.0_x64_portable.exe` | `5a7bd1fa9e5abf951e21986f7c19cb9cf5c68b4bc4177555b9820fd1a97c60c6` |
+| `openaudit-v0.1.0-preview.4425d15/OpenAudit_0.1.0_x64-setup.exe` | `2212709acb446be7784318e9b68cd091c06e9269bb051666d07d7f223580f40f` |
+| `openaudit-v0.1.0-preview.4425d15/OpenAudit_0.1.0_x64_en-US.msi` | `d8311647a430ad6d90be56f22db3c545c76e20a1817f9b9d4eae01a38ae1bcba` |
+| `openaudit-v0.1.0-preview.4425d15/OpenAudit_0.1.0_x64_portable.exe` | `2e431a241ea055d055b7ca8fd92bcd7a7a01d45f69a0ec92bb8c777ad5533a21` |
+| `openbackup-v0.1.0-preview.4425d15/OpenBackup_0.1.0_x64-setup.exe` | `33ab200d800853c9e9d5f227a2bff0a7e4a2857f1ec02293bc4115be72636921` |
+| `openbackup-v0.1.0-preview.4425d15/OpenBackup_0.1.0_x64_en-US.msi` | `4e9ffbb25783bc3144c72ea6a2a5372acff9b78450caf6f7a037c91deb24ff67` |
+| `openbackup-v0.1.0-preview.4425d15/OpenBackup_0.1.0_x64_portable.exe` | `a8b756acf48da0bd220c1288ce3acc7c64e7e61b2c2e6d470ed19b4abd3ba357` |
+| `openbench-v0.1.0-preview.4425d15/OpenBench_0.1.0_x64-setup.exe` | `222a2a4353cefec4f9b72ae56d205cf04bd52ba91e572161354325dfe1ae271f` |
+| `openbench-v0.1.0-preview.4425d15/OpenBench_0.1.0_x64_en-US.msi` | `51a677d3d55a98f430dd2cc66b0af0bb7f99a586eca13441904a5ecf08eda8fa` |
+| `openbench-v0.1.0-preview.4425d15/OpenBench_0.1.0_x64_portable.exe` | `8558937025468631bdcb465b747f6af821a011c6fb9953a360579cb71d0ece8c` |
+| `openbim-v0.1.0-preview.4425d15/OpenBIM_0.1.0_x64-setup.exe` | `a5c716e61dfda82e430c2c07e6c75b913e775212602b3c5f99aacf459da0a8a8` |
+| `openbim-v0.1.0-preview.4425d15/OpenBIM_0.1.0_x64_en-US.msi` | `f56bfd51a08bb224b450c5ef4f0e5e0b03dd50a174a9e8cf7fc3f2ca153e6c40` |
+| `openbim-v0.1.0-preview.4425d15/OpenBIM_0.1.0_x64_portable.exe` | `2b94b1c4ee9f30415cb92dccd56ac334fbb18172d6d92007a38004ea2e09529c` |
+| `opencable-v0.1.0-preview.4425d15/OpenCable_0.1.0_x64-setup.exe` | `a138aba7fe79ac17cb41605127e511ded174faefda63485b14691d05b832c3e6` |
+| `opencable-v0.1.0-preview.4425d15/OpenCable_0.1.0_x64_en-US.msi` | `a7090e8df9ddf74334a94b25178e410b525ee25445218913ef3d44a9b08ca225` |
+| `opencable-v0.1.0-preview.4425d15/OpenCable_0.1.0_x64_portable.exe` | `b9ff2a8a74e41504905973b67a3dee6adf590d449b3a781f66e69ef029a9be8f` |
+| `opencalc-v0.1.0-preview.4425d15/OpenCalc_0.1.0_x64-setup.exe` | `b98c115a19c4aed83165c4d20adc1fcd25b055a020efdd477de66cbb18d517d8` |
+| `opencalc-v0.1.0-preview.4425d15/OpenCalc_0.1.0_x64_en-US.msi` | `7fb158e1e9696ed0905faf52a1f855704022068e5c39f5c99a1a120a7a66c03e` |
+| `opencalc-v0.1.0-preview.4425d15/OpenCalc_0.1.0_x64_portable.exe` | `e271fe2a9a2a23bddf20acfdc6567e0987413502230e805335c1c21fb8b91289` |
+| `openclean-v0.1.0-preview.4425d15/OpenClean_0.1.0_x64-setup.exe` | `427f9ca31ee05fd88c202acc599d41530f056618555b92e16f1f6757577b29e6` |
+| `openclean-v0.1.0-preview.4425d15/OpenClean_0.1.0_x64_en-US.msi` | `ecf86d1b14d7fd47cce8ff862e71e50eb36767957da69c75247607c416aca2ad` |
+| `openclean-v0.1.0-preview.4425d15/OpenClean_0.1.0_x64_portable.exe` | `debfb0c2d304e459d8491e2ca1ea450eefc07c1f7530d346fa364ad39547c9ad` |
+| `opendisk-v0.1.0-preview.4425d15/OpenDisk_0.1.0_x64-setup.exe` | `1d9e4cc5c6508ead75e30b367f9fb29ca4e7d2180ee818478ed97e024b67c94d` |
+| `opendisk-v0.1.0-preview.4425d15/OpenDisk_0.1.0_x64_en-US.msi` | `94c9d1a9e9d93ddde11015fe1c0e6a967cf988813f16b67381fb017d9cd3286b` |
+| `opendisk-v0.1.0-preview.4425d15/OpenDisk_0.1.0_x64_portable.exe` | `dd74b4708093b5b69cb3f10a462453666195090cc7e1010a12e773fb4c0abe88` |
+| `opendns-v0.1.0-preview.4425d15/OpenDNS_0.1.0_x64-setup.exe` | `240d4155b74e9a48bb01a602e61637105a28ab2773ac14640c72d0afc4065062` |
+| `opendns-v0.1.0-preview.4425d15/OpenDNS_0.1.0_x64_en-US.msi` | `669d3bd61bf3d9cd44e909770b4e20135369bcfcca61ea2405748fbfb009b782` |
+| `opendns-v0.1.0-preview.4425d15/OpenDNS_0.1.0_x64_portable.exe` | `571b68b06f91912f888081c15c0bb2506ba483ef3b1fa20fa79a111882ddee3a` |
+| `opendriver-v0.1.0-preview.4425d15/OpenDriver_0.1.0_x64-setup.exe` | `59276afe09cf27b9eec7d9032a5605da7533fc88cef5342d0e6ab0428ad73cbf` |
+| `opendriver-v0.1.0-preview.4425d15/OpenDriver_0.1.0_x64_en-US.msi` | `9da29ee124db6bd9e4465b6847439944dbee5b107b93ad04035e5d752bd34c61` |
+| `opendriver-v0.1.0-preview.4425d15/OpenDriver_0.1.0_x64_portable.exe` | `7f0d2c234114db715ba5e85e714731073fd2e3455edd3f39b8a1c5a89b69e065` |
+| `openfps-v0.1.0-preview.4425d15/OpenFPS_0.1.0_x64-setup.exe` | `acba0ed40bb78e5eae3598c98b47a11714d9c1b02e818db8b55c8cc62417a64e` |
+| `openfps-v0.1.0-preview.4425d15/OpenFPS_0.1.0_x64_en-US.msi` | `3106c8a2f7c9ca4755ff22d25ea819b3bda351302a90e0fb44f4c032d1e11647` |
+| `openfps-v0.1.0-preview.4425d15/OpenFPS_0.1.0_x64_portable.exe` | `c428c722b181e831b002847a0f0992fb7361a1318d8bda5a01c853c37bebe63d` |
+| `opengarage-v0.1.0-preview.4425d15/OpenGarage_0.1.0_x64-setup.exe` | `efb60ef1ad799e1ba28b4f5963fc8bbd72ba87f9d18a18a1ec9b3ad2706d6258` |
+| `opengarage-v0.1.0-preview.4425d15/OpenGarage_0.1.0_x64_en-US.msi` | `01cf8dcb987e7c1680d054aa2c973ac9aeb30fa8c84c910f0509ba90c4f72a9b` |
+| `opengarage-v0.1.0-preview.4425d15/OpenGarage_0.1.0_x64_portable.exe` | `f61cf890d6cf1795c999845d3092520c369c474a5a846c77d2fdce13bfcbaac4` |
+| `openhub-v0.3.0-preview.bcb1d63/OpenHub_0.3.0_x64-setup.exe` | `59bacd7df866ce8c2686043b321ca3544b47b868524d883dc98b0a1ee5e19ac3` |
+| `openhub-v0.3.0-preview.bcb1d63/OpenHub_0.3.0_x64_en-US.msi` | `155942394f8ad5ffa21bda203cddccfd34a8e99cccdfa33c9aca507ec301098b` |
+| `openhub-v0.3.0-preview.bcb1d63/OpenHub_0.3.0_x64_portable.exe` | `7ad5f8c084b7a59ae1b5867e1cec6902df3f69ebcda530ebac0d102b98abf99a` |
+| `openindex-v0.1.0-preview.4425d15/OpenIndex_0.1.0_x64-setup.exe` | `63bdf92eeb394279289e868bbbaf963ad722362cfe8155ba137f95b5c34f898a` |
+| `openindex-v0.1.0-preview.4425d15/OpenIndex_0.1.0_x64_en-US.msi` | `57d2f8f9fc0187e55880c16ba7b98430711cb579a1093404c1c97a9364f646de` |
+| `openindex-v0.1.0-preview.4425d15/OpenIndex_0.1.0_x64_portable.exe` | `778f255088a7bbf9e90f70ddfe132275c34320f9781c1acdc56d3763841a70da` |
+| `openlauncher-v0.1.0-preview.4425d15/OpenLauncher_0.1.0_x64-setup.exe` | `f5d26856f8c7f62596a699492107c10f9c4963e4f5c39e107ba2ef8d3e88b6dd` |
+| `openlauncher-v0.1.0-preview.4425d15/OpenLauncher_0.1.0_x64_en-US.msi` | `55384b3ee78758c56678f8da91fa9ab72b6066d8945220986a6cc620f0bc99b7` |
+| `openlauncher-v0.1.0-preview.4425d15/OpenLauncher_0.1.0_x64_portable.exe` | `19efe553a12a366657bb6a33ee43b7bc393b5005eda2c9a70ecfa93858ce3b61` |
+| `openlearn-v0.1.0-preview.4425d15/OpenLearn_0.1.0_x64-setup.exe` | `b23d420d3291f7e01a75cf3b6c11a94cd0003916859e138dca3f56657fb87e77` |
+| `openlearn-v0.1.0-preview.4425d15/OpenLearn_0.1.0_x64_en-US.msi` | `6c1923664103a204971fdc3172cb37d36dae6d19ce0bb6b90c21c4b16c11c241` |
+| `openlearn-v0.1.0-preview.4425d15/OpenLearn_0.1.0_x64_portable.exe` | `9507b50d0c90bafa210c8da8523b96c10d8f55e5b18b10065182cf210196bb09` |
+| `openmesh3d-v0.1.0-preview.629cb14/OpenMesh3D_0.1.0_x64-setup.exe` | `a003af29e1625e54b0c9dffe18ad3fc985679266e47e54dfe1944becd9f68c0d` |
+| `openmesh3d-v0.1.0-preview.629cb14/OpenMesh3D_0.1.0_x64_en-US.msi` | `3a55a9320e25eedf5df36668e0b2cbf0cb65de28cb9e5aaf0a33fc07a56f76fd` |
+| `openmesh3d-v0.1.0-preview.629cb14/OpenMesh3D_0.1.0_x64_portable.exe` | `d51319232e32cdc7dc5a0b879e18f346af43f884d909d7f7fd39901544786e3b` |
+| `openmonitor-v0.1.0-preview.096731c/OpenMonitor_0.1.0_x64-setup.exe` | `1eeeb5bbee9bf06cb80a406b3e654c35ebaa1a8b4296d3bca0734e872114cef6` |
+| `openmonitor-v0.1.0-preview.096731c/OpenMonitor_0.1.0_x64_en-US.msi` | `d25eb5977afcbe8471b3523376e1e8dd903a2ad73edc4df1a49b7ccc04c5024e` |
+| `openmonitor-v0.1.0-preview.096731c/OpenMonitor_0.1.0_x64_portable.exe` | `607ec2de58ba9d32ee31830b5e000f8daf8993cac5f635f5f0ad22aaa436554b` |
+| `opennet-v0.1.0-preview.4425d15/OpenNet_0.1.0_x64-setup.exe` | `85c5f8226c994466ccfe27e2d63e845e5dee2c221189b1dcc70a76620243a1c2` |
+| `opennet-v0.1.0-preview.4425d15/OpenNet_0.1.0_x64_en-US.msi` | `22e575f5193bd6c89c7ba34d4db1e6be87810faf558759ff6a8ea3f9a1391e86` |
+| `opennet-v0.1.0-preview.4425d15/OpenNet_0.1.0_x64_portable.exe` | `3c369d4affbf649343f4338fa0adc0690d0bfa332bafb2d343ca436a6430f9b6` |
+| `openobd-v0.1.0-preview.4425d15/OpenOBD_0.1.0_x64-setup.exe` | `6b00769f9110f0373f4b5ca5b0e2bf72470c7cb5a23644b9e3c738ffebe40642` |
+| `openobd-v0.1.0-preview.4425d15/OpenOBD_0.1.0_x64_en-US.msi` | `579b48ab425689ab07a531d19dcb0b54b7ce496d19fd6a464d381783a16b550c` |
+| `openobd-v0.1.0-preview.4425d15/OpenOBD_0.1.0_x64_portable.exe` | `72d085638571387270cbfa3bdfcb992e383bc0ca0dc3cb928c3105e766745125` |
+| `openocr-v0.1.0-preview.4425d15/OpenOCR_0.1.0_x64-setup.exe` | `855dd9a428b94ef61f3b16c231037488d0644973fda037047700b6966bc5a54c` |
+| `openocr-v0.1.0-preview.4425d15/OpenOCR_0.1.0_x64_en-US.msi` | `38efa1b2f95a562b00c00afd2e528bad04dd0eb3c9d37537d7be6c8246ce168a` |
+| `openocr-v0.1.0-preview.4425d15/OpenOCR_0.1.0_x64_portable.exe` | `337be200e56ee25d812bfddf281f2ceb0aed863f9fa96ab9ac62e81bc3952839` |
+| `openparts-v0.1.0-preview.560a984/OpenParts_0.1.0_x64-setup.exe` | `6cfac1be255985cd543039cc84734e29d59cb00e9194eb4a46c73143f92a965f` |
+| `openparts-v0.1.0-preview.560a984/OpenParts_0.1.0_x64_en-US.msi` | `80c384eed57e0d67ba47216fce13b1e27f4dee66e3663017495af82b4280ee19` |
+| `openparts-v0.1.0-preview.560a984/OpenParts_0.1.0_x64_portable.exe` | `6475aed728c7558caab3d589127a63750789b7f078b01243a9694f05d875315f` |
+| `openphoto-v0.1.0-preview.4425d15/OpenPhoto_0.1.0_x64-setup.exe` | `25c31060c80b988bc1fb138b0fbdb6f2a547176729801766c60367691d4efa4b` |
+| `openphoto-v0.1.0-preview.4425d15/OpenPhoto_0.1.0_x64_en-US.msi` | `58654da8f198157c4917c78013a26ba3e102ec672777b56b5b1c8528ce653e2b` |
+| `openphoto-v0.1.0-preview.4425d15/OpenPhoto_0.1.0_x64_portable.exe` | `75b0b36dabd144348382aa7437c9e3b4e2e1cdc3450c9784fbfb7a175da425f9` |
+| `openprint-v0.1.0-preview.4425d15/OpenPrint_0.1.0_x64-setup.exe` | `8c11ef0b40c2dd844e31019ae0f8183cb8b41d1a0fafbd94ac1840eb861a41cc` |
+| `openprint-v0.1.0-preview.4425d15/OpenPrint_0.1.0_x64_en-US.msi` | `f0bcb3c052995cadb63056aa0689e7dcd3cc4f086eebda62ef3b91b307a5e697` |
+| `openprint-v0.1.0-preview.4425d15/OpenPrint_0.1.0_x64_portable.exe` | `a9e5f1489573db67424fb9bc87dbc2fdff76323bf5ab341e6b7e484aeb18db5e` |
+| `openprivacy-v0.1.0-preview.4425d15/OpenPrivacy_0.1.0_x64-setup.exe` | `18a2b43c4defb579760e1798eebf96ba43b04aadc787045cd7a0997a324159c5` |
+| `openprivacy-v0.1.0-preview.4425d15/OpenPrivacy_0.1.0_x64_en-US.msi` | `13a56451328c4ed109fb19ced9a5e3fc58a6ebdd15ce5d48999a157798de7e3e` |
+| `openprivacy-v0.1.0-preview.4425d15/OpenPrivacy_0.1.0_x64_portable.exe` | `9e3f50111a1d01474be790e48e06edfa4f7e3952c622e92536595f997dcb64bf` |
+| `openrecover-v0.1.0-preview.4425d15/OpenRecover_0.1.0_x64-setup.exe` | `0b43e70cd8de06e40de50a6ce4fb2806017d6b0704b43029a8a4227fa5497650` |
+| `openrecover-v0.1.0-preview.4425d15/OpenRecover_0.1.0_x64_en-US.msi` | `376b58cd451c4081abf214d6464355dbd87be55eabb551278b3a7ffa81b93804` |
+| `openrecover-v0.1.0-preview.4425d15/OpenRecover_0.1.0_x64_portable.exe` | `c5f63a0d5354c09e652eab8509af5d350800a74ffaa910166af4d98e5636d102` |
+| `openschema-v0.1.0-preview.4425d15/OpenSchema_0.1.0_x64-setup.exe` | `9050b60a5d5a1e96b253363e31140a95e9376cd810c4bd1618669d65df18f5de` |
+| `openschema-v0.1.0-preview.4425d15/OpenSchema_0.1.0_x64_en-US.msi` | `829c411397e0986191ea361eb6bfe694c8afccdc4ad1c2d5078ea3c21d88a5d4` |
+| `openschema-v0.1.0-preview.4425d15/OpenSchema_0.1.0_x64_portable.exe` | `0c6cdc26157d454d3d7688ab8dca4107cf065b6a3ef184bd431ee91814a9b17e` |
+| `opensearch-v0.1.0-preview.4425d15/OpenSearch_0.1.0_x64-setup.exe` | `e663dd17ee0b2b4534542dcf9c55703a39f45bd1fd2a1a8bee3be4a3617dafba` |
+| `opensearch-v0.1.0-preview.4425d15/OpenSearch_0.1.0_x64_en-US.msi` | `c0b1ca413af00ecdd1c2958650b6229298e2334c4ac92336d9ae70361c9678a5` |
+| `opensearch-v0.1.0-preview.4425d15/OpenSearch_0.1.0_x64_portable.exe` | `c5b24a86b2c52a8befb6bcb2e74c5249e13c8b4a35f542530e35e2bf445a3cdb` |
+| `opensync-v0.1.0-preview.4425d15/OpenSync_0.1.0_x64-setup.exe` | `e5bf58f60f60f2a945b3db61770da596a84d20999bb4604a544c5f566e34f374` |
+| `opensync-v0.1.0-preview.4425d15/OpenSync_0.1.0_x64_en-US.msi` | `ead5081b85862e1264ef1ed21b548a3d25b2c737f94a51423a50f00907ff5d08` |
+| `opensync-v0.1.0-preview.4425d15/OpenSync_0.1.0_x64_portable.exe` | `d7daacd98662e912b0d1d3cada3e329ab8bc50cde165d56c209c0a002fba29bf` |
+| `opentransfer-v0.1.0-preview.4425d15/OpenTransfer_0.1.0_x64-setup.exe` | `0264a4f95858b5e5af3bb5551801446afa5124b0dac6c007652a8298ec5a5263` |
+| `opentransfer-v0.1.0-preview.4425d15/OpenTransfer_0.1.0_x64_en-US.msi` | `0b4f24d9fe87a5700e2250d309fbaf7ef06e1974cc13b15f27d7f98541773942` |
+| `opentransfer-v0.1.0-preview.4425d15/OpenTransfer_0.1.0_x64_portable.exe` | `56867011b9c0398ef123819e4e7382a16258fdbe906ebad9135833724b19bc82` |
+| `opentranslate-v0.1.0-preview.4425d15/OpenTranslate_0.1.0_x64-setup.exe` | `20b737b82eb2cde88a6f5927467c6f6c8aa6ee452b7cb3aaaa1df544d4f6a5d2` |
+| `opentranslate-v0.1.0-preview.4425d15/OpenTranslate_0.1.0_x64_en-US.msi` | `e079ee453125cb247a178c2f7be9e9b8ffc45af2c9ec4be895047c897aca2bdf` |
+| `opentranslate-v0.1.0-preview.4425d15/OpenTranslate_0.1.0_x64_portable.exe` | `ba5ce1241774b67eac8f1e60563b05038a5ea58dcaa2ff603f234b43e4d3168a` |
+| `openvault-v0.1.0-preview.4425d15/OpenVault_0.1.0_x64-setup.exe` | `900f3996180279aae8f4520f286bd389daa3759d39829502f5d4da859f80a18a` |
+| `openvault-v0.1.0-preview.4425d15/OpenVault_0.1.0_x64_en-US.msi` | `77e82edbc8b0c1d3fde98ebccb15c3885ea41136eb615b0e24b7d24741c49b33` |
+| `openvault-v0.1.0-preview.4425d15/OpenVault_0.1.0_x64_portable.exe` | `a9e5850477c0cdf3e6596597c5f1fac1f413d87e0f9a50b87ac1a354271347c5` |
 
 ## G. Safety and security
 
-| # | App | Finding | State |
+| # | Area | Finding / design | State |
 |---|---|---|---|
-| 1 | OpenClean | Folder swapped for a link between check and rename moved an outside file (session 3 code) | Fixed and narrowed (handle-relative rename, check after the move with undo); regression tests |
-| 2 | OpenClean | Root replaced by a link with the same name accepted | Fixed; regression tests |
-| 3 | OpenClean | Folder content compared by totals only after a copy | Fixed (file-by-file manifest); regression tests |
-| 4 | OpenClean | Recovery removed the original although the quarantine copy was missing or damaged | Fixed; regression tests |
-| 5 | OpenClean | Recovery discarded a quarantine copy that differed from the original | Fixed; regression tests |
-| 6 | OpenClean | Residual rename window on Windows (path-based `MoveFileExW`) and POSIX removal after copy | Open, documented, detected afterwards |
-| 7 | OpenHub | Authenticode check only tested with unsigned and system files | Now tested in CI with a throw-away certificate, untrusted and trusted |
-| 8 | OpenBackup | Repository format and key handling reviewed by one AI agent only | Open: needs independent review before use as the only backup |
-| 9 | OpenLauncher | Launch of store IDs and programs | Reviewed: IDs validated per store (Steam digits only, whitelist, URL encoding, Lutris slug), programs started without a shell after confirmation |
-| 10 | OpenPrivacy / OpenDriver | Must never change the system | Reviewed: registry opened with `KEY_READ` only; `schtasks` by absolute path with `/query`; no driver install APIs used; CSV formula-safe; HTML escaped |
-| 11 | All | Dependencies | `cargo audit`/`npm audit`: no vulnerabilities; unmaintained warnings through Tauri |
-| 12 | All | Unsigned installers | SmartScreen will warn; SHA-256 published; no signing keys requested or created |
+| 1 | OpenBackup format | AI-agent review `docs/REVIEW-S5.md`: config downgrade, unbounded KDF/chunker parameters, unbounded allocations, lock deletion, temp files | 7 findings fixed with tests; format limits #9–#12 open; **not an independent audit**; must not be the only backup |
+| 2 | OpenClean | 4 confirmed defects (lock, swap before unlink, changed quarantine copy, root spelling) | Fixed with regression tests; residual TOCTOU windows documented; **not for real personal files** |
+| 3 | OpenHub trust | TUF metadata (tough 0.24.1): root rotation, threshold, expiry, rollback, freeze, consistent snapshots; per-app publisher keys; downloads never executed; dev tools gated and loopback-only | 89 TUF tests; no production catalogue, keys or signing; one trust anchor per data folder |
+| 4 | OpenRecover | Read-only sources; no raw writes; imaging only from image files with identity check and read-back verification | Physical-device acquisition disabled |
+| 5 | OpenParts | Attachments could launch executables through the system opener | **Fixed** (allowlist) in review |
+| 6 | Network apps | OpenNet: confirmed scope, refused broadcast/reserved ranges, core-enforced rate limits, read-only SNMP. OpenDNS: 127.0.0.1:5335 default, wide client ranges refused, public bind needs confirmation, certificate checks cannot be disabled. OpenTransfer/OpenSync: paired keys only (mutual TLS), receiving off by default, approval per transfer. OpenTranslate: local engines loopback-only, online engines off by default with confirmation per request. OpenAudit: read-only, no elevation, no network scanning | Tested on loopback with own fakes only; no real network, no penetration test |
+| 7 | OpenVault | Argon2id + XChaCha20-Poly1305 from RustCrypto crates, header as associated data, atomic save with read-back | AI review only; **no independent audit** |
+| 8 | OpenPrivacy | Only 3 per-user settings; journal before write; policy-managed settings refused | Real writes only on a disposable fixture key on the runner |
+| 9 | Dependencies | cargo/npm audit | No vulnerabilities; unmaintained transitive crates (F) |
+| 10 | Unsigned builds | SmartScreen will warn | SHA-256 published; no signing keys requested, created or used |
 
-All reviews were done by AI agents (one wrote, another reviewed). There was no human or external security review.
+**Unverified assumptions:** that the runner's Windows Server behaves like Windows 10/11 for these apps; that WebDriver input matches human keyboard input (OpenParts, OpenLearn workarounds documented); that the simulators (OpenOBD, OpenPrint, OpenFPS, OpenNet) match real devices; that synthetic fixtures (IFC, PDFs, scans, images) represent real files.
 
-## H. Known bugs and limitations
+**Independent review status:** none. All reviews were by AI agents or the lead AI session. No credentials or private keys are in this report or the repository.
 
-- **Standard-user test**: passed on the Windows runner for all 15 apps (F). Not covered: an interactive desktop session of a standard user, the MSI as a standard user (per-machine, needs administrator rights by design), a physical PC.
-- **Display scaling on Windows**: not tested (runner display 1024×768; `--force-device-scale-factor` emulation only possible up to the display size). Linux: 1280×720, 1920×1080, 2560×1440, 3440×1440, 3840×2160 at 1× and 1280×720, 1920×1080 at 2× pass for all 15 apps (no horizontal scroll, nothing cut off).
-- **WebView2 typing on the runner**: msedgedriver dropped one typed character in the OpenBackup restore target and the OpenParts import path in every run (always the same position). The tests retype and then set the value through an input event and log it. Unknown whether real keyboard input is affected; listed in the manual checklist.
-- **OpenDriver native test race** (fixed in `ed5adf4`): the test read the status bar before the WMI inventory had arrived.
-- OpenHub version numbers disagree: Cargo, package.json and the installers say 0.1.0, the registry says 0.2.0, CHANGELOG.md says "0.3.0 (unreleased)". Not changed in this session; decide the version before any release.
-- OpenBench: comparison noise rule too permissive (spread up to 31–38 % on the shared VM).
-- OpenCalc: a calculation continued on a new PDF page has no heading; no cable sizing or protective device coordination.
-- OpenLearn: answers of an open exam are lost when the app is closed (the exam can be resumed).
-- OpenLauncher: no end record for a session if the app is closed while the game runs.
-- OpenDriver: WMI class names that differ only in case are listed twice.
-- OpenMonitor: web process growth in the processes view (D4).
-- OpenRecover: no exFAT/ext4 listing; fragmented FAT files; no real damaged media.
-- Registry licence mismatches: C05, F05, G02, G07 were proposed as GPL in the registry, the LICENSE files are Apache-2.0. Recorded in the registry notes; **owner to decide**.
-- No physical Windows hardware, no human test, no macOS run.
+## H. Performance comparison
+
+Environment for all numbers: shared cloud VM, 4 vCPU Intel Xeon 2.10–2.30 GHz, about 16 GB RAM, Linux 6.18, other build jobs often running. **No physical hardware.** Synthetic fixtures unless stated.
+
+**Comparable before/after (same VM, same method):**
+
+| Measurement | Session 4 | Session 5 | Notes |
+|---|---|---|---|
+| OpenMonitor, Processes view, web anon memory at 10 min | 119.0 MB (session-5 "before" build) | 79.2 MB | debug builds, same frontend bundle, runs one after the other |
+| OpenMonitor, Processes view, total RSS at 10 min | 487.8 MB | 446.0 MB | as above |
+| OpenMonitor, Processes view, active CPU min 5–10 | 4.67 % | 3.57 % | as above |
+| OpenMonitor, 30–60 min, web anon | 132.5–147.4 MB (to 30 min) | 64.7–90.4 MB (min 32–64) | before and after ran at the same time |
+| OpenMonitor, hidden window CPU | 0.10–0.12 % | 0.08–0.12 % | unchanged |
+
+Session 4's release-build OpenMonitor table (overview 401.6 MB RSS, 3.32 % CPU) is **not comparable** with the session-5 debug builds. No other app was re-measured with the same method; OpenRecover (2 GiB image: 654.5 MiB/s cold, 930.5 MiB/s warm) and OpenBackup numbers are from session 4.
+
+**New measurements (session 5, from the READMEs; indication only):**
+
+| App | Build | Measurement |
+|---|---|---|
+| OpenAsset | debug | 2,020 synthetic files (267 MB): first scan 0.38 s, rescan 0.02 s, peak RSS 13 MB (warm cache) |
+| OpenTransfer | release | 1 GiB over 127.0.0.1: hashing 2,509 MiB/s, transfer 206.9 MiB/s |
+| OpenSync | debug | bandwidth limit 1,024 KiB/s → 902 KiB/s measured; 512 → 531 KiB/s (loopback) |
+| OpenDNS | release | cache hit p50 55.8 µs, 18,278–51,500 q/s (1–16 clients, loopback fake upstream) |
+| OpenFPS | debug | `stats` on 100,000 frames (12.4 MB CSV) 1.25–1.63 s, 31 MB RSS |
+| OpenOBD | debug | scan against built-in simulator 63–75 ms |
+| OpenPrint | debug | 1,000,005-line G-code check 4.90–5.32 s, 47.8 MB RSS |
+| OpenSchema | debug | 200 pages / 22,000 symbols: save 624 ms, load 486 ms |
+| OpenVault | debug + optimised crypto | Argon2id 64 MiB, t=3: key derivation 145–173 ms |
+| OpenIndex | release | 10,000 text files + 200 PDFs (26.4 MiB): full index 9.3 s, unchanged re-index 0.04 s |
+| OpenPhoto | release | 24 MP render, proxy 2000×1333: 43 ms |
+| OpenTranslate | release | 2,000 segments with fuzzy search over 5,000 TM units: 4.5–7.2 s |
+| OpenParts | debug | import of 10,000 articles with commit: 6.26 s |
+
+Cold/warm: only OpenRecover (session 4) separates cold and warm cache; the others are warm-cache runs on the VM.
 
 ## I. Critical self-assessment
 
 | Item from the assignment | State |
 |---|---|
-| OpenClean safety (P0) | Done for every defect found; not externally reviewed; still not for real personal files |
-| OpenHub TUF (P0) | Done, 75 tests; real TUF repository with offline root keys not set up |
-| Windows MSI/NSIS smoke (P0) | Done for 15 apps on the runner |
-| Standard-user, DPI (P0) | Standard user **done on the runner** (all 15 apps, after one failed run and a fix to the test). Interactive desktop session not covered. DPI on Windows **not done** (runner limit) |
-| Manual checklist (P0) | Written (`ecosystem/WINDOWS-MANUAL-TEST.md`), extended for all apps; **not executed** — needs a person with a Windows PC |
-| New apps | OpenBackup, OpenBench, OpenGarage, OpenParts, OpenCalc, OpenLearn, OpenPrivacy, OpenDriver done as functional prototypes; OpenLauncher (optional) too; OpenAsset, OpenOCR, OpenTransfer not started |
-| OpenRecover FS phase A, OpenDisk SMART, OpenMonitor memory | Done as described in D; hardware not available |
-| Releases | Unsigned builds with SHA-256 as a CI artifact; not GitHub Releases (token permission) |
-| Standalone sync | 6 repositories updated; their CI blocked by billing |
+| OpenBackup reliability (6) | Implemented and tested; format reviewed by an AI agent only |
+| OpenClean residual defects (7) | Implemented (4 defects); residual windows documented |
+| OpenHub version and readiness (5, 8) | Implemented; no production catalogue (by rule) |
+| OpenLearn exam persistence (9) | Implemented; human keyboard input not verified |
+| OpenCalc (10) | Partial: PDF heading fix only |
+| OpenMonitor memory (11) | Implemented: cause found, fix measured over 60 min on Linux |
+| OpenBench reliability (12) | Partial: comparison rule done; **GPU benchmark not started** |
+| OpenRecover expansion (13) | Implemented for image files; physical imaging disabled by design |
+| OpenDriver (14) | Partial: case fix; **driver-package backup not started** |
+| OpenPrivacy (15) | Implemented for 3 settings; real settings untested on Windows |
+| OpenLauncher (16) | Implemented (session ends); library imports unchanged |
+| OpenParts, OpenGarage (17) | Implemented |
+| New apps (18–30) | 18 functional prototypes, including all 6 optional ones |
+| Release infrastructure (5) | Implemented; GitHub Releases blocked by the owner setting |
+| Windows manual test (35) | Checklist updated; **not executed** |
 
 Weak points:
-1. **Windows is still only a CI runner.** Everything Windows-related was verified on a virtual Windows Server, mostly with an administrator account; only the install test used a standard account.
-2. **Agent-written and agent-reviewed.** About 15 apps' worth of code was written by AI agents; reviews were by other agents. OpenBackup's crypto composition and OpenClean's safety code need a human review before real use.
-3. **Benchmarks** come from a shared VM; they show the method works, not what a PC achieves.
-4. **Release distribution** depends on the owner: GitHub Releases need "Read and write permissions" for workflows (Settings → Actions → General) or a release made by the owner.
-5. **Repository layout** is unresolved: OpenSuite incubator is the working copy; six private repositories follow it; ten apps have no accessible repository.
+1. **Breadth over depth.** 33 apps are functional prototypes; none is Alpha. Every hardware-facing feature rests on simulators and fixtures written by the same AI developers.
+2. **Windows is still only a CI runner.** No interactive desktop, no DPI scaling, no SmartScreen, no real user.
+3. **Security-sensitive apps without independent review:** OpenVault, OpenBackup, OpenClean, OpenHub, OpenTransfer, OpenSync. They must not be presented as safe for real data.
+4. **Duplication:** each app has its own copy of the dev bridge, e2e helpers, native-test harness and Tauri boilerplate; a shared harness package would reduce maintenance. 33 nearly identical workflow files call one template.
+5. **Technical debt:** debug-build measurements in several READMEs; one README line about CI is outdated (OpenLauncher); proxy credentials in plain text (OpenHub).
+6. **UI:** checked at 960×640 to 3840×2160 in the browser and at five sizes natively on Linux; the OpenPhoto/OpenParts/OpenMesh3D overflows showed that layouts were not checked well enough before this session. Windows HiDPI is unverified: the Windows scale step reports "not tested" for every scale because the runner display is 1024×768.
+7. **Process:** an OpenUI change triggers all 33 app workflows (path filter), which used 36 runs for a 1-line CSS fix.
+8. **Claims to watch:** "Windows: passed" means the runner only; "verified" PNGs in OpenRecover mean CRC-checked structure, not that the content is what the user lost.
 
-## J. Session 5 priorities
+## J. Proposed session 6 assignment
 
 Same rules as before: no merge into `main` without approval, no force-push, no visibility change, no billing change, no production keys, nothing unverified executed, no invented results, mock-runtime tests are never GUI tests.
 
-**P0 — Windows with a person**
-1. Owner runs `ecosystem/WINDOWS-MANUAL-TEST.md` on a physical Windows 10/11 PC for at least OpenClean (test folder only), OpenBackup, OpenDisk, OpenMonitor and OpenHub, at 100 % and 150 % scaling, as a standard user. *Accepted when:* a written result from the owner; never marked done by an agent.
-2. Standard user on a physical PC as part of item 1 (the runner test does not cover an interactive desktop session, Start menu use or SmartScreen).
-3. Windows scaling: a runner or VM with a display large enough for 125–200 % (or a real PC from item 1).
+**P0 — Real use**
+1. Owner runs `ecosystem/WINDOWS-MANUAL-TEST.md` on a physical Windows 10/11 PC for at least OpenHub, OpenBackup, OpenMonitor, OpenClean (test folder only) and OpenVault, at 100 % and 150 %, as a standard user. *Accepted when:* a written result from the owner; never marked done by an agent.
+2. Independent (human or external) review of OpenVault, OpenBackup `FORMAT.md` and `openclean-core`. *Accepted when:* a review document with findings; each finding fixed with a regression test or accepted in writing.
 
-**P0 — Safety reviews**
-4. Human or external review of `openclean-core` and of OpenBackup's `FORMAT.md` and key handling. *Accepted when:* a review document with findings and fixes.
+**P1 — Maturity (move apps to Alpha)**
+3. Define Alpha criteria in the registry (e.g. release-build benchmarks, a physical-PC test, no open high-severity finding, user documentation) and promote at most 5 apps that meet them. *Accepted when:* criteria committed and each promoted app links its evidence.
+4. OpenBench GPU benchmark (adapter detection, bounded compute with result check, cancel, "unavailable" without hardware). *Accepted when:* tests pass on CI without a GPU and the app shows "unavailable" with the reason.
+5. OpenDriver driver-package backup through supported Windows mechanisms (inventory, preview, export, manifest with SHA-256 and signature info; never install). *Accepted when:* tests on the Windows runner export a package from the runner's driver store and verify the manifest.
+6. Shared test harness (dev bridge, e2e helpers, native runner) used by at least 10 apps without lowering test counts.
 
-**P1 — Distribution and repositories (owner decisions)**
-5. Allow workflow write access or publish releases by hand from the `unsigned-preview-builds` artifact; keep "unsigned development build" in the title.
-6. Decide the source of truth per app; create `main` in the six private repositories; create or grant access to repositories for the ten newer apps; fix or accept standalone CI billing.
-7. Decide the licence for C05, F05, G02, G07 and the name conflicts (OpenSearch, OpenClean).
+**P2 — Remaining projects**
+7. Up to 8 of the 24 not-started projects, preferring those with clear local value (e.g. A09, A10, B01, B02, C01, E03, F01, G04), each with the same test layers. *Accepted when:* CI green on Linux and the Windows runner with installer smoke, and registry entries generated from facts.
 
-**P1 — Hardware**
-8. OpenDisk with smartctl on real SATA/NVMe/USB drives; OpenBench on two physical machines; OpenRecover with a real camera-card image; OpenDriver on a PC with a problem device.
+**P3 — Distribution**
+8. Owner decides: workflow write permission or manual releases; licence for C05, F05, G02, G07, A01; names before public branding (the registry flags a potential conflict for 37 entries, e.g. OpenSearch, OpenClean, OpenHub, OpenOCR, OpenDNS, OpenAudit; OpenDNS, OpenVault and OpenAudit are working names); standalone CI billing.
 
-**P2 — Apps**
-9. OpenMonitor: find the web-process growth in the processes view; measure on Windows.
-10. OpenBackup scheduling; OpenParts Code128; OpenLearn FSRS; OpenCalc reviewed by a qualified electrician.
-11. Optional new apps only with real function and tests: OpenTransfer, OpenOCR, OpenAsset.
-
-**P3**
-12. Registry, DASHBOARD.md, JOURNAL.md and the session 5 handover in the same A–J format.
+**Request to ChatGPT:** please review this handover independently — in particular the claims in A, E and G against the linked CI runs and the code — and generate the detailed session 6 development prompt.
