@@ -1201,7 +1201,8 @@
       "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766797 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766797): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
       "tests": "CI run 48652766797 on 4425d15: Linux rust 59, vitest 10, browser e2e 14, native GUI 4; Windows runner rust 59, vitest 10, native GUI 4 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 29 (incl. 2 mock-runtime, not GUI tests; 11 multi-peer loopback tests), fault injection 3, vitest 10, browser e2e 14, native GUI 4",
       "knownBugs": [
-        "Conflict winner depends on modification times (wrong clocks can pick the wrong one)"
+        "Conflict winner depends on modification times (wrong clocks can pick the wrong one)",
+        "Fixed 2026-12-18: the browser check of the device view read the session list before its separate request had answered (failed once in the full regression of 2026-12-18); it now waits for the sessions"
       ],
       "securityIssues": [
         "No post-quantum key exchange (rustls ring provider)"
@@ -1295,7 +1296,8 @@
       "tests": "CI run 48652767122 on 4425d15: Linux rust 39, vitest 10, browser e2e 17, native GUI 8; Windows runner rust 39, vitest 10, native GUI 8 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 39 (unit 21, integration 13, CLI 3, mock-runtime 2 - not GUI tests), vitest 10, browser e2e 17, native GUI 8; all on 127.0.0.1, ICMP path not run (unprivileged ICMP blocked in the container)",
       "knownBugs": [
         "Probe counter is per process",
-        "Loopback bandwidth mostly measures memory copies"
+        "Loopback bandwidth mostly measures memory copies",
+        "Fixed 2026-12-18: the native latency check could start while the previous check's Refresh was still loading; the view then reloaded, emptied the address and the Run button stayed disabled (failed once on the Windows runner, reproduced locally 1 in 2); the test now waits for the refresh to finish. Refresh still clears typed but not yet run tool inputs by design"
       ],
       "securityIssues": [
         "Bandwidth access code is a six-digit code from a hasher seed: prevents accidental use, not strong authentication"
@@ -2082,7 +2084,8 @@
       "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766601 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766601): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
       "tests": "CI run 48652766601 on 4425d15: Linux rust 43, vitest 11, browser e2e 15, native GUI 6; Windows runner rust 42, vitest 11, native GUI 5 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 43 (incl. 2 mock-runtime, not GUI tests), vitest 11, browser e2e 15, native GUI 6; simulator only (written by the same developer), no real adapter",
       "knownBugs": [
-        "Details-pane width remembered from the first window size"
+        "Details-pane width remembered from the first window size",
+        "Intermittent 2026-12-18: the native serial (pseudo-terminal) check timed out once on the Linux runner waiting for ISO 9141; not reproduced in 18 local runs (8 under CPU load); cause not found; the test now prints the UI state on timeout"
       ],
       "securityIssues": [],
       "nextMilestone": "Test with a real ELM327 adapter on a vehicle; Windows CI run",

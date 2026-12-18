@@ -315,7 +315,7 @@ await check('settings: bandwidth limit and German with Swiss formats', async () 
 await check('device view lists shared folders and sessions; no console errors', async () => {
   await nav('Peer B').click();
   await until('folders listed', async () => (await rows('os-dev-folders').count()) === 2);
-  assert((await rows('os-log').count()) > 3, 'sessions with Peer B');
+  await until('sessions with Peer B', async () => (await rows('os-log').count()) > 3);
   assert((await details().innerText()).includes(idB), 'device id in inspector');
   assert(errors.length === 0, errors.join('\n'));
 });

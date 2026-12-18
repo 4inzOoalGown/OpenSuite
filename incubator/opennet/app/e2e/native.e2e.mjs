@@ -26,7 +26,7 @@ const waitFor = async (script, timeout = 30000) => {
   const end = Date.now() + timeout;
   while (!(await s.exec(script))) {
     if (Date.now() > end) {
-      const ui = await s.exec("return [...document.querySelectorAll('.ou-toast, [role=alert], .ou-statusbar, [data-result]')].map((e) => e.innerText.replace(/\\s+/g, ' ').slice(0, 300)).join(' | ')").catch((e) => String(e));
+      const ui = await s.exec("return [...document.querySelectorAll('.ou-toast, [role=alert], .ou-statusbar, [data-result], .on-toolbar button[type=submit]')].map((e) => (e.disabled ? '[disabled] ' : '') + (e.querySelector('.ou-spinner') ? '[running] ' : '') + e.innerText.replace(/\\s+/g, ' ').slice(0, 300)).concat([...document.querySelectorAll('.on-toolbar input')].map((i) => `${i.placeholder || i.className}=${i.value}`)).join(' | ')").catch((e) => String(e));
       console.log(`     ui: ${ui}`);
       throw new Error(`timed out: ${script}`);
     }
@@ -93,6 +93,7 @@ await check('an address outside the scope is refused without a probe', async () 
   await click('.on-toolbar button[type="submit"]');
   await waitFor("return document.querySelector('[data-error]')?.innerText.includes('8.8.8.8 is outside the confirmed scope')");
   await click('.on-toolbar-main button[aria-label="Refresh"]');
+  await waitFor("return !document.querySelector('[data-error]')");
   await waitFor(`return Number((document.querySelector('[data-sb="issued"]')?.textContent ?? '').replace(/[^0-9]/g, '')) === ${before}`);
 });
 
