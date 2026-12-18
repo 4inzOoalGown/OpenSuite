@@ -36,7 +36,18 @@ jobs:
       run:
         working-directory: incubator/${{ inputs.app }}
     steps:
-      - uses: actions/checkout@v7
+      - id: checkout
+        uses: actions/checkout@v7
+        continue-on-error: true
+      - if: steps.checkout.outcome == 'failure'
+        name: GitHub was not reachable for the checkout; wait and try once more
+        shell: bash
+        working-directory: .
+        run: |
+          echo "::warning::checkout failed once (GitHub not reachable); trying once more after 45 s"
+          sleep 45
+      - if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -49,10 +60,20 @@ jobs:
         with:
           workspaces: incubator/${{ inputs.app }}
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+        run: |
+          for i in 1 2 3; do
+            sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev && exit 0
+            echo "::warning::apt-get failed (attempt $i); package mirror not reachable"; sleep 30
+          done
+          exit 1
         working-directory: .
       - if: runner.os == 'Linux' && contains(inputs.deps, 'tesseract')
-        run: sudo apt-get install -y tesseract-ocr tesseract-ocr-eng tesseract-ocr-deu
+        run: |
+          for i in 1 2 3; do
+            sudo apt-get install -y tesseract-ocr tesseract-ocr-eng tesseract-ocr-deu && exit 0
+            echo "::warning::apt-get failed (attempt $i)"; sleep 30; sudo apt-get update
+          done
+          exit 1
         working-directory: .
       - if: runner.os == 'Windows' && contains(inputs.deps, 'tesseract')
         shell: pwsh
@@ -61,7 +82,8 @@ jobs:
       - if: runner.os == 'Linux'
         run: node ecosystem/tools/versions.mjs ${{ inputs.app }}
         working-directory: .
-      - run: npm ci
+      - shell: bash
+        run: npm ci || { echo "::warning::npm ci failed once (registry not reachable); trying once more after 30 s"; sleep 30; npm ci; }
         working-directory: incubator/${{ inputs.app }}/app
       - run: npm run typecheck
         working-directory: incubator/${{ inputs.app }}/app
@@ -81,7 +103,9 @@ jobs:
       - if: inputs.cli_smoke != ''
         run: ${{ inputs.cli_smoke }}
       - if: runner.os == 'Linux'
-        run: npx playwright install --with-deps chromium && node e2e/ui.e2e.mjs
+        run: |
+          npx playwright install --with-deps chromium || { echo "::warning::browser download failed once; trying once more after 30 s"; sleep 30; npx playwright install --with-deps chromium; }
+          node e2e/ui.e2e.mjs
         working-directory: incubator/${{ inputs.app }}/app
         env:
           SHOTS: ${{ runner.temp }}/shots
@@ -92,6 +116,17 @@ jobs:
           path: ${{ runner.temp }}/shots
           if-no-files-found: ignore
       - if: inputs.native && runner.os == 'Linux'
+        id: driver
+        continue-on-error: true
+        uses: taiki-e/install-action@v2
+        with:
+          tool: tauri-driver@2.2.0
+      - if: inputs.native && runner.os == 'Linux' && steps.driver.outcome == 'failure'
+        working-directory: .
+        run: |
+          echo "::warning::tauri-driver install failed once; trying once more after 30 s"
+          sleep 30
+      - if: inputs.native && runner.os == 'Linux' && steps.driver.outcome == 'failure'
         uses: taiki-e/install-action@v2
         with:
           tool: tauri-driver@2.2.0
@@ -99,7 +134,7 @@ jobs:
         run: |
           driver=webkitgtk-webdriver
           apt-cache show $driver >/dev/null 2>&1 || driver=webkit2gtk-driver
-          sudo apt-get install -y $driver xvfb imagemagick
+          sudo apt-get install -y $driver xvfb imagemagick || { sleep 30; sudo apt-get update; sudo apt-get install -y $driver xvfb imagemagick; }
           command -v WebKitWebDriver
         working-directory: .
       - if: inputs.native && runner.os == 'Linux'
