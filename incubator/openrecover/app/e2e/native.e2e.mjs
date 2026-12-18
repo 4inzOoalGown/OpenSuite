@@ -34,11 +34,18 @@ const waitFor = async (script, timeout = 30000) => {
     await new Promise((r) => setTimeout(r, 200));
   }
 };
+const waitForReload = async () => {
+  const end = Date.now() + 30000;
+  while (await s.exec('return window.__reloading === 1').catch(() => true)) {
+    if (Date.now() > end) throw new Error('timed out: page reload');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+};
 
 await check('native window starts with Tauri IPC and the safety notes', async () => {
   await s.find('.or-tabs', 20000);
-  await s.exec('localStorage.clear(); location.reload(); return null');
-  await new Promise((r) => setTimeout(r, 500));
+  await s.exec('window.__reloading = 1; localStorage.clear(); location.reload(); return null');
+  await waitForReload();
   await s.find('.or-intro', 20000);
   assert(await s.exec("return document.querySelector('.or-toolbar input').value") === '', 'fresh settings');
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');

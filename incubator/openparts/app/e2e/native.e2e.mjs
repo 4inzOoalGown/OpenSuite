@@ -28,6 +28,13 @@ const waitFor = async (script, timeout = 30000) => {
     await new Promise((r) => setTimeout(r, 200));
   }
 };
+const waitForReload = async () => {
+  const end = Date.now() + 30000;
+  while (await s.exec('return window.__reloading === 1').catch(() => true)) {
+    if (Date.now() > end) throw new Error('timed out: page reload');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+};
 const text = (css) => s.exec(`return document.querySelector(${JSON.stringify(css)})?.innerText ?? ''`);
 const button = (scope, label) => s.findText(`${scope} button`, label);
 const pasteValue = (css, value) => s.exec(`const e = document.querySelector(${JSON.stringify(css)}); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(e, ${JSON.stringify(value)}); e.dispatchEvent(new Event('input', { bubbles: true })); return e.value`);
@@ -72,8 +79,8 @@ const waitFile = async (file) => {
 
 await check('native window starts with Tauri IPC and an empty database in OPENPARTS_DATA', async () => {
   await s.find('.op-toolbar', 20000);
-  await s.exec('localStorage.clear(); location.reload(); return null');
-  await new Promise((r) => setTimeout(r, 500));
+  await s.exec('window.__reloading = 1; localStorage.clear(); location.reload(); return null');
+  await waitForReload();
   await s.find('.ou-empty', 20000);
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');
   await waitFor("return document.querySelector('.op-sb-check')?.innerText.includes('passed')");

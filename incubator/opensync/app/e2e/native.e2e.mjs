@@ -60,6 +60,13 @@ const waitFor = async (script, timeout = 30000) => {
     await new Promise((r) => setTimeout(r, 200));
   }
 };
+const waitForReload = async () => {
+  const end = Date.now() + 30000;
+  while (await s.exec('return window.__reloading === 1').catch(() => true)) {
+    if (Date.now() > end) throw new Error('timed out: page reload');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+};
 const until = async (what, fn, timeout = 60000) => {
   const end = Date.now() + timeout;
   while (!(await fn())) {
@@ -84,8 +91,8 @@ let idA = '';
 
 await check('native window starts the background service and listens on loopback', async () => {
   await s.find('.os-toolbar', 30000);
-  await s.exec("localStorage.clear(); localStorage.setItem('opensync.lang', 'en'); location.reload(); return null");
-  await new Promise((r) => setTimeout(r, 500));
+  await s.exec("window.__reloading = 1; localStorage.clear(); localStorage.setItem('opensync.lang', 'en'); location.reload(); return null");
+  await waitForReload();
   await waitFor("return !!document.querySelector('[data-testid=\"me-id\"]')");
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');
   await waitFor("return /Listening on 127\\.0\\.0\\.1:\\d+/.test(document.querySelector('.ou-statusbar')?.innerText ?? '')");

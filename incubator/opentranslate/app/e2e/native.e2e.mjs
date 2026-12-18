@@ -32,6 +32,13 @@ const waitFor = async (script, timeout = 30000) => {
     await new Promise((r) => setTimeout(r, 200));
   }
 };
+const waitForReload = async () => {
+  const end = Date.now() + 30000;
+  while (await s.exec('return window.__reloading === 1').catch(() => true)) {
+    if (Date.now() > end) throw new Error('timed out: page reload');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+};
 const q = (css) => JSON.stringify(css);
 const text = (css) => s.exec(`return document.querySelector(${q(css)})?.innerText ?? ''`);
 const has = (css, t) => waitFor(`return (document.querySelector(${q(css)})?.innerText ?? '').includes(${JSON.stringify(t)})`);
@@ -46,8 +53,8 @@ const toast = (t) => waitFor(`return [...document.querySelectorAll('.ou-toast')]
 
 await check('native window starts with Tauri IPC and the offline engine', async () => {
   await s.find('.ot-toolbar', 20000);
-  await s.exec("localStorage.clear(); localStorage.setItem('opentranslate.lang', 'en'); location.reload(); return null");
-  await new Promise((r) => setTimeout(r, 500));
+  await s.exec("window.__reloading = 1; localStorage.clear(); localStorage.setItem('opentranslate.lang', 'en'); location.reload(); return null");
+  await waitForReload();
   await waitFor(`return document.querySelector('[data-testid="sb-engine"]')?.innerText.includes('Built-in (offline)')`);
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');
   const sb = await text(tid('statusbar'));

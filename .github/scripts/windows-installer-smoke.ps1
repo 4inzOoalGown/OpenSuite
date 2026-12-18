@@ -41,8 +41,13 @@ if ($proc.HasExited) { throw "program exited with $($proc.ExitCode)" }
 if ($proc.MainWindowHandle -eq 0) { throw 'no window after 45 s' }
 Write-Output "window: '$($proc.MainWindowTitle)'"
 Start-Sleep -Seconds 6
-$wv = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.ParentProcessId -eq $proc.Id })
-Write-Output "WebView2 child processes: $($wv.Count)"
+$deadline = (Get-Date).AddSeconds(30)
+do {
+  $wv = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.ParentProcessId -eq $proc.Id })
+  if ($wv.Count) { break }
+  Start-Sleep -Milliseconds 500
+} until ((Get-Date) -gt $deadline)
+Write-Output "WebView2 child processes: $($wv.Count) (after $([math]::Round(((Get-Date) - $deadline.AddSeconds(-30)).TotalSeconds + 6, 1)) s)"
 if ($wv.Count -lt 1) { throw 'no WebView2 process belongs to the program' }
 $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 Write-Output "screen: $($screen.Width)x$($screen.Height)"
@@ -54,8 +59,9 @@ $started = Get-Date
 $null = $proc.CloseMainWindow()
 if (-not $proc.WaitForExit(15000)) { Stop-Process -Id $proc.Id; throw 'program did not close within 15 s after its window was closed' }
 Write-Output "closed: exit code $($proc.ExitCode) after $([math]::Round(((Get-Date) - $started).TotalSeconds, 1)) s"
-$deadline = (Get-Date).AddSeconds(15)
+$deadline = (Get-Date).AddSeconds(30)
 while (@(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $wv.ProcessId -contains $_.ProcessId }).Count -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+Write-Output "WebView2 processes checked $([math]::Round(((Get-Date) - $deadline.AddSeconds(-30)).TotalSeconds, 1)) s after the window closed"
 $alive = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $wv.ProcessId -contains $_.ProcessId })
 if ($alive.Count) { throw "WebView2 processes still running after close: $($alive.Count)" }
 Write-Output 'WebView2 processes ended'

@@ -31,6 +31,13 @@ const waitFor = async (script, timeout = 30000) => {
     await new Promise((r) => setTimeout(r, 200));
   }
 };
+const waitForReload = async () => {
+  const end = Date.now() + 30000;
+  while (await s.exec('return window.__reloading === 1').catch(() => true)) {
+    if (Date.now() > end) throw new Error('timed out: page reload');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+};
 const setField = async (label, value) => {
   const f = await s.find(sel(label));
   await f.click();
@@ -44,8 +51,8 @@ const results = () => (existsSync(join(data, 'results')) ? readdirSync(join(data
 
 await check('native window starts with Tauri IPC, inventory and 20 tests', async () => {
   await s.find('.ob-tests', 20000);
-  await s.exec("localStorage.clear(); localStorage.setItem('openbench.lang', 'en'); location.reload(); return null");
-  await new Promise((r) => setTimeout(r, 500));
+  await s.exec("window.__reloading = 1; localStorage.clear(); localStorage.setItem('openbench.lang', 'en'); location.reload(); return null");
+  await waitForReload();
   await s.find('.ob-tests tr[data-id]', 20000);
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');
   assert(await s.count('.ob-tests tr[data-id]') === 20, 'rows');

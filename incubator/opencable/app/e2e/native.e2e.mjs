@@ -89,7 +89,7 @@ await check('project is saved through the native command with a backup on the se
   await submit();
   await waitFile(path);
   assert(JSON.parse(readFileSync(path, 'utf8')).cables.length === 48, 'saved project');
-  await waitFor("return !document.querySelector('.oc-dirty')");
+  await waitFor(`return !document.querySelector('.oc-dirty') && document.querySelector('.oc-sb-path')?.title === ${JSON.stringify(path)} && !document.querySelector('dialog[open]')`);
   await click('.oc-toolbar button[aria-label="Save"]');
   await waitFile(`${path}.bak`);
 });

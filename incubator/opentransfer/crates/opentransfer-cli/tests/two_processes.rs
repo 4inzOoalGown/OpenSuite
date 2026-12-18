@@ -107,6 +107,20 @@ fn two_cli_processes_pair_and_transfer() {
     assert_eq!(t["status"], "completed", "{t}");
     let got = std::fs::read(dir.path().join("down-a/hello.txt")).unwrap();
     assert_eq!(got, std::fs::read(&src).unwrap());
-    let ta = a.call("history", json!({}));
-    assert_eq!(ta[0]["checksum"], t["checksum"]);
+    let end = Instant::now() + Duration::from_secs(60);
+    let ta = loop {
+        let h = a.call("history", json!({}));
+        if let Some(x) = h
+            .as_array()
+            .unwrap()
+            .first()
+            .filter(|x| x["status"] != "running")
+        {
+            break x.clone();
+        }
+        assert!(Instant::now() < end, "sender history: {h}");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(ta["status"], "completed", "{ta}");
+    assert_eq!(ta["checksum"], t["checksum"]);
 }

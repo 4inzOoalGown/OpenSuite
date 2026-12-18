@@ -109,7 +109,13 @@ jobs:
           SHOTS: ${{ runner.temp }}/native-shots
       - if: runner.os == 'Windows'
         id: winbuild
-        run: npx tauri build
+        run: |
+          npx tauri build
+          if ($LASTEXITCODE -ne 0) {
+            Write-Output '::warning::tauri build failed once (bundler tools are downloaded from GitHub); trying once more after 30 s'
+            Start-Sleep -Seconds 30
+            npx tauri build
+          }
         working-directory: incubator/${{ inputs.app }}/app
       - if: runner.os == 'Windows' && steps.winbuild.outcome == 'success'
         shell: pwsh

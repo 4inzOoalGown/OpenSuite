@@ -28,6 +28,13 @@ const waitFor = async (script, timeout = 20000) => {
     await new Promise((r) => setTimeout(r, 200));
   }
 };
+const waitForReload = async () => {
+  const end = Date.now() + 30000;
+  while (await s.exec('return window.__reloading === 1').catch(() => true)) {
+    if (Date.now() > end) throw new Error('timed out: page reload');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+};
 const text = (css) => s.exec(`return document.querySelector(${JSON.stringify(css)})?.innerText ?? ''`);
 const setValue = (css, value) => s.exec(`
   const e = document.querySelector(arguments[0]);
@@ -38,8 +45,8 @@ const setValue = (css, value) => s.exec(`
 
 await check('native window starts with Tauri IPC, the catalogue and the disclaimer', async () => {
   await s.find('.oc-catalog button[data-calc]', 30000);
-  await s.exec("localStorage.clear(); localStorage.setItem('opencalc.lang', 'en'); location.reload(); return null");
-  await new Promise((r) => setTimeout(r, 500));
+  await s.exec("window.__reloading = 1; localStorage.clear(); localStorage.setItem('opencalc.lang', 'en'); location.reload(); return null");
+  await waitForReload();
   await s.find('.oc-catalog button[data-calc]', 30000);
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');
   assert(await s.count('.oc-catalog button[data-calc]') === 14, 'calculations');
