@@ -572,7 +572,8 @@
       "knownBugs": [
         "Synthetic fixtures are small (about 90x60), so native screenshots show an upscaled preview",
         "Intermittent test failures on 2026-12-10: the browser check for the opened photo routed a URL the bridge never uses, so it depended on timing (fixed: it now holds the real request); the browser keyboard rating/label/flag check timed out once in 4 runs and the native GUI test failed once in 9 runs on 'rating stored' (cause not found)",
-        "Fixed 2026-12-10: a long catalogue path in the status bar widened the whole window grid, so Import, Export and Settings were pushed out of the window (seen on the Windows runner); the grid column is now limited and a browser check fakes a long path at 1024 px"
+        "Fixed 2026-12-10: a long catalogue path in the status bar widened the whole window grid, so Import, Export and Settings were pushed out of the window (seen on the Windows runner); the grid column is now limited and a browser check fakes a long path at 1024 px",
+        "Fixed 2026-12-18: the browser search check waited for one result and then read it at once, so a result still on screen from an earlier query could fail it (once in the full regression); it now waits until the only result is warm-cast.tif"
       ],
       "securityIssues": [],
       "nextMilestone": "Licence decision for the RAW decoder (rawler LGPL-2.1, statically linked, optional); Windows CI; tests with real camera files",

@@ -141,8 +141,7 @@ await check('collections are created and photos added from the inspector', async
 
 await check('search and rating filter narrow the grid', async () => {
   await page.getByRole('searchbox', { name: 'Search' }).fill('warm');
-  await until(async () => (await cells().count()) === 1, 'search result');
-  assert((await cells().first().innerText()).includes('warm-cast.tif'), 'warm-cast found');
+  await until(async () => (await cells().count()) === 1 && (await cells().first().innerText()).includes('warm-cast.tif'), 'search result is warm-cast.tif only');
   await page.getByRole('searchbox', { name: 'Search' }).fill('');
   await page.getByLabel('Rating', { exact: true }).first().selectOption('4');
   await until(async () => (await cells().count()) === 1, 'rating filter');
