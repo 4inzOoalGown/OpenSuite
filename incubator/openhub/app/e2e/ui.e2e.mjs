@@ -150,7 +150,9 @@ await check('tampered catalogue is refused and the verified one stays', async ()
   await page.click('button:has-text("Refresh")');
   await page.locator('.ou-toast.ou-error').waitFor();
   assert((await toastText()).toLowerCase().includes('signature'), await toastText());
-  assert(await page.locator('.hub-st-ok').count() === 1, 'cached verified catalogue still used');
+  await page.locator('button:has-text("Refresh"):not([disabled])').waitFor();
+  const ok = await page.locator('.hub-st-ok').waitFor({ timeout: 5000 }).then(() => true, () => false);
+  assert(ok && await page.locator('.hub-st-ok').count() === 1 && await page.locator('.hub-st-bad').count() === 0, `cached verified catalogue still used: ${await page.locator('.ou-statusbar').innerText().catch((e) => String(e))}`);
 });
 
 await check('keyboard: arrows move the selection, Ctrl+F focuses search', async () => {

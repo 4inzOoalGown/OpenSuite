@@ -292,16 +292,22 @@ await check('exports a Markdown and JSON report into a new folder', async () => 
 });
 
 await check('limits can be lowered but not raised above the caps', async () => {
+  const wait = async (what, fn) => {
+    try { await page.waitForFunction(fn); } catch {
+      const ui = await page.evaluate(() => [...document.querySelectorAll('dialog[open], .ou-toast, [data-sb="limits"]')].map((e) => e.innerText.replace(/\s+/g, ' ').slice(0, 300)).join(' | '));
+      throw new Error(`timed out: ${what}; ui: ${ui}`);
+    }
+  };
   await page.keyboard.press('Control+,');
   const d = page.locator('dialog[data-dialog="settings"]');
   await d.waitFor();
   await d.locator('[data-field="rate"]').fill('50');
   await d.locator('button[type="submit"]').click();
-  await page.waitForFunction(() => document.querySelector('dialog[data-dialog="settings"] [data-error]')?.textContent.includes('between 1 and 10'));
+  await wait('rate 50 refused', () => document.querySelector('dialog[data-dialog="settings"] [data-error]')?.textContent.includes('between 1 and 10'));
   await d.locator('[data-field="rate"]').fill('3');
   await d.locator('button[type="submit"]').click();
   await d.waitFor({ state: 'detached' });
-  await page.waitForFunction(() => document.querySelector('[data-sb="limits"]')?.textContent.includes('≤ 3/s'));
+  await wait('status bar shows the lowered rate', () => document.querySelector('[data-sb="limits"]')?.textContent.includes('≤ 3/s'));
 });
 
 await check('switches to German with Swiss formats and back', async () => {

@@ -1297,7 +1297,8 @@
       "knownBugs": [
         "Probe counter is per process",
         "Loopback bandwidth mostly measures memory copies",
-        "Fixed 2026-12-18: the native latency check could start while the previous check's Refresh was still loading; the view then reloaded, emptied the address and the Run button stayed disabled (failed once on the Windows runner, reproduced locally 1 in 2); the test now waits for the refresh to finish. Refresh still clears typed but not yet run tool inputs by design"
+        "Fixed 2026-12-18: the native latency check could start while the previous check's Refresh was still loading; the view then reloaded, emptied the address and the Run button stayed disabled (failed once on the Windows runner, reproduced locally 1 in 2); the test now waits for the refresh to finish. Refresh still clears typed but not yet run tool inputs by design",
+        "Intermittent 2026-12-18: the browser check 'limits can be lowered but not raised above the caps' timed out once on the Linux runner; not reproduced in 8 local runs; cause not found; the check now names the step that timed out and prints the dialog and status bar"
       ],
       "securityIssues": [
         "Bandwidth access code is a six-digit code from a hasher seed: prevents accidental use, not strong authentication"
@@ -2409,7 +2410,9 @@
       ],
       "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48658133959 on bcb1d63 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48658133959): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
       "tests": "CI run 48658133959 on bcb1d63: Linux rust 174, vitest 28, browser e2e 39, native GUI 8; Windows runner rust 180, vitest 28, native GUI 8 (Rust counts include Tauri mock-runtime tests, which are not GUI tests).",
-      "knownBugs": [],
+      "knownBugs": [
+        "Intermittent 2026-12-18: in the full regression the browser check found the tampered catalogue refused (signature error shown) but the status bar did not show the verified catalogue at that moment; not reproduced in 8 local runs; cause not found. The check now waits until the refused refresh has finished, also requires that no catalogue error is shown, and prints the status bar on failure"
+      ],
       "securityIssues": [
         "Fixed in session 2: zip 2.6.1 advisories (RUSTSEC-2026-0367/0368/0369/0429/0545/0548) by zip 9.9.0; curve25519-dalek 4.1.3 RUSTSEC-2026-0620 by ed25519-dalek 3.0.0 / curve25519-dalek 5.1.0. Remaining: chrono unmaintained (RUSTSEC-2026-0543), via Tauri."
       ],
