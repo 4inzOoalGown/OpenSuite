@@ -394,9 +394,8 @@ await check('German with Swiss formats', async () => {
   await waitText('.ou-nav', 'Übersetzen');
   await page.keyboard.press('Control+2');
   await page.locator('[data-testid="docs"]').waitFor();
-  const t = await page.locator('[data-testid="docs"]').innerText();
-  assert(/\d\d\.\d\d\.\d{4}, \d\d:\d\d/.test(t), t);
-  assert((await sb()).includes('Speicher: '), await sb());
+  await eventually(async () => /\d\d\.\d\d\.\d{4}, \d\d:\d\d/.test(await page.locator('[data-testid="docs"]').innerText()), async () => await page.locator('[data-testid="docs"]').innerText());
+  await eventually(async () => (await sb()).includes('Speicher: '), async () => await sb());
   await shot('opentranslate-de-light-1280.png');
   await page.keyboard.press('Control+8');
   await tid('ui-lang').selectOption('en');

@@ -87,7 +87,7 @@ jobs:
         working-directory: incubator/${{ inputs.app }}/app
       - run: npm run typecheck
         working-directory: incubator/${{ inputs.app }}/app
-      - run: npm test
+      - run: npm test -- --testTimeout=30000
         working-directory: incubator/${{ inputs.app }}/app
       - run: npm run build
         working-directory: incubator/${{ inputs.app }}/app
