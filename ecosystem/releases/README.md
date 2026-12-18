@@ -7,7 +7,7 @@ All builds here are **unsigned development builds**. They are built and tested b
 1. Each app workflow builds an NSIS setup, an MSI and the app executable on the Windows runner and checks that the executable and installer names carry the version from `tauri.conf.json`.
 2. `preview.txt` lists one successful CI run per app. Changing it on a `claude/**` branch (or starting "Preview builds" by hand) runs `.github/workflows/preview-release.yml` with read-only permissions:
    - one artifact per app, `<app>-unsigned-preview`: NSIS setup, MSI, portable exe, `SHA256SUMS.txt`, `notes.md` (source commit, CI run, known limitations from the README at that commit), Windows screenshots from CI;
-   - one combined artifact, `unsigned-preview-builds`, with all apps and `SHA256SUMS-all.txt`.
+   - one combined artifact, `unsigned-preview-builds`, with all apps, `SHA256SUMS-all.txt`, the German guide `ANLEITUNG.md`, `WINDOWS-MANUAL-TEST.md`, and `Installieren.cmd` / `Deinstallieren.cmd` (`windows/Install-OpenApps.ps1` and `windows/Uninstall-OpenApps.ps1`: SHA-256 check, per-user silent NSIS install for the current user, uninstall of only these apps). The job `package-check` installs every app from the combined artifact with these scripts on the Windows runner, checks the program and start menu entry of each, and uninstalls them again.
    Artifacts are kept for 90 days and need a signed-in GitHub account to download.
 
 ## GitHub Releases (needs one owner action)

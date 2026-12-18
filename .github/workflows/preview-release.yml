@@ -55,6 +55,7 @@ jobs:
     needs: app
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v5
       - uses: actions/download-artifact@v5
         with:
           pattern: '*-unsigned-preview'
@@ -65,8 +66,43 @@ jobs:
           find . -mindepth 2 -type f ! -name '*.png' ! -name notes.md ! -name SHA256SUMS.txt ! -name TAG | sort | xargs sha256sum > /tmp/sums
           mv /tmp/sums SHA256SUMS-all.txt
           cat SHA256SUMS-all.txt
+          cp ../ecosystem/releases/windows/* ../ecosystem/WINDOWS-MANUAL-TEST.md .
       - uses: actions/upload-artifact@v5
         with:
           name: unsigned-preview-builds
           path: preview
           retention-days: 90
+
+  package-check:
+    needs: combined
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: unsigned-preview-builds
+          path: package
+      - name: Install every app with the package script, check it, uninstall with the package script
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-Location package
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\Install-OpenApps.ps1 -List
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\Install-OpenApps.ps1 -Yes
+          if ($LASTEXITCODE -ne 0) { throw "install script exited with $LASTEXITCODE" }
+          $names = Get-ChildItem -Directory | ForEach-Object { Get-ChildItem $_.FullName -Filter '*_x64-setup.exe' } | ForEach-Object { $_.Name.Split('_')[0] }
+          $menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"
+          $missing = foreach ($n in $names) {
+            $exe = Get-ChildItem (Join-Path $env:LOCALAPPDATA $n) -Filter *.exe -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch '^uninstall' }
+            $lnk = Get-ChildItem $menu -Recurse -Filter "$n.lnk" -ErrorAction SilentlyContinue
+            if (-not $exe -or -not $lnk) { $n }
+          }
+          Write-Output "installed and in the start menu: $($names.Count - @($missing).Count) of $($names.Count)"
+          if ($missing) { throw "missing after install: $($missing -join ', ')" }
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\Uninstall-OpenApps.ps1 -Yes
+          if ($LASTEXITCODE -ne 0) { throw "uninstall script exited with $LASTEXITCODE" }
+          $left = foreach ($n in $names) {
+            if (Get-ChildItem (Join-Path $env:LOCALAPPDATA $n) -Filter *.exe -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch '^uninstall' }) { $n }
+            elseif (Get-ChildItem $menu -Recurse -Filter "$n.lnk" -ErrorAction SilentlyContinue) { "$n (start menu)" }
+          }
+          if ($left) { throw "left after uninstall: $($left -join ', ')" }
+          Write-Output "uninstalled: $($names.Count) of $($names.Count), no program or start menu entry left"
