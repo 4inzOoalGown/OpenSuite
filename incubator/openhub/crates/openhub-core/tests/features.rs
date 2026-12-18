@@ -722,6 +722,8 @@ fn other_open_apps_are_matched_by_name_and_only_on_windows() {
         publisher: Some("Open ecosystem".into()),
         location: None,
         scope: scope.into(),
+        icon: None,
+        uninstaller: None,
     };
     let apps = vec![("opensearch".to_string(), "OpenSearch".to_string())];
     let m = match_entries(

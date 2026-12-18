@@ -4,6 +4,7 @@ pub mod detect;
 pub mod digest;
 pub mod error;
 pub mod hub;
+pub mod local;
 pub mod net;
 pub mod queue;
 pub mod service;

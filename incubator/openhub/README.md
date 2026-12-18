@@ -116,6 +116,13 @@ On first start it asks for the catalogue address and the publisher's public key,
 
 Settings shows the trust state per source: format, TUF role versions, expiry dates and thresholds, root SHA-256, last attempt, last successful verification and the last error.
 
+**On this PC** (start page when it finds something): lists the Open ecosystem apps installed on this Windows computer, read from the per-user and per-machine uninstall lists, and starts them on request. These apps were not installed through OpenHub and their files are not checked; the page says so. Rules (`crates/openhub-core/src/local.rs`):
+- only entries whose display name is exactly one of the 32 suite app names (OpenHub itself is left out);
+- the program is the `DisplayIcon` path, which must be an absolute local `.exe` directly inside the install folder (`InstallLocation`, or the uninstaller's folder) and must exist; network paths, the uninstaller and programs elsewhere are refused and listed with the reason;
+- the entry is looked up again at the moment of starting; the program is started without a shell and without arguments, from its own folder; nothing is started automatically; every start or refusal is written to the history.
+
+Apps installed with their MSI package are listed under "Not listed" when their uninstall entry names an icon file instead of the program (the per-user NSIS setups and `Installieren.cmd` name the program). On Linux and macOS the page says that it is only available on Windows. Tests: unit tests with sample entries (all platforms); a Windows-only test that writes a temporary entry into the runner's uninstall list, lists and starts a copy of `whoami.exe` and refuses an entry whose program lies outside its folder (runs only when `CI=true`); a mock-runtime test; a browser test with a test-data file (`OPENHUB_DEV_TOOLS=1` and `OPENHUB_LOCAL_APPS_FIXTURE`). Not tested: a person starting the real apps on a physical PC.
+
 ## Documents
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): data layout, catalogue format, install flow

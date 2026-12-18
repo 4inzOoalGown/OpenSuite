@@ -1935,8 +1935,48 @@ impl Hub {
     }
 
     fn launch_inner(&self, id: &str, watch: std::time::Duration) -> Result<Launched> {
+        run_program(self.entry_path(id)?, watch)
+    }
+
+    pub fn log_local_launch(
+        &self,
+        name: &str,
+        version: Option<&str>,
+        res: &Result<Launched>,
+    ) -> Result<()> {
+        let (ok, detail) = match res {
+            Ok(l) if l.running => (
+                true,
+                format!(
+                    "started {}, process {} (not installed through OpenHub)",
+                    l.path.display(),
+                    l.pid
+                ),
+            ),
+            Ok(l) => (
+                true,
+                format!(
+                    "{} ended right away with code 0 (not installed through OpenHub)",
+                    l.path.display()
+                ),
+            ),
+            Err(e) => (false, e.to_string()),
+        };
+        self.log(HistoryEntry {
+            at: Utc::now(),
+            app: name.to_string(),
+            action: "launch".into(),
+            version: version.and_then(|v| semver::Version::parse(v).ok()),
+            from: None,
+            ok,
+            detail,
+        })
+    }
+}
+
+pub(crate) fn run_program(path: PathBuf, watch: std::time::Duration) -> Result<Launched> {
+    {
         use std::process::{Command, Stdio};
-        let path = self.entry_path(id)?;
         let mut child = Command::new(&path)
             .current_dir(path.parent().unwrap_or(Path::new(".")))
             .stdin(Stdio::null())
@@ -1975,7 +2015,9 @@ impl Hub {
             running: true,
         })
     }
+}
 
+impl Hub {
     pub fn history(&self) -> Result<Vec<HistoryEntry>> {
         let p = self.root.join("history.jsonl");
         if !p.exists() {

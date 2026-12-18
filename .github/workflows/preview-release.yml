@@ -77,6 +77,11 @@ jobs:
     needs: combined
     runs-on: windows-latest
     steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build the OpenHub command line (to check "On this PC" against the really installed apps)
+        working-directory: incubator/openhub
+        run: cargo build --locked -p openhub-cli
       - uses: actions/download-artifact@v5
         with:
           name: unsigned-preview-builds
@@ -98,6 +103,26 @@ jobs:
           }
           Write-Output "installed and in the start menu: $($names.Count - @($missing).Count) of $($names.Count)"
           if ($missing) { throw "missing after install: $($missing -join ', ')" }
+          $PSNativeCommandArgumentPassing = 'Standard'
+          $hub = Join-Path $env:GITHUB_WORKSPACE 'incubator\openhub\target\debug\openhub.exe'
+          $hubRoot = Join-Path $env:RUNNER_TEMP 'hub-root'
+          $local = (& $hub --root $hubRoot ipc local_apps '{}' | ConvertFrom-Json).ok
+          $found = @($local.apps | ForEach-Object { $_.name })
+          Write-Output "OpenHub 'On this PC' lists $($found.Count) apps: $($found -join ', ')"
+          if ($local.skipped) { Write-Output "skipped: $(($local.skipped | ForEach-Object { "$($_.name): $($_.reason)" }) -join '; ')" }
+          $expected = @($names | Where-Object { $_ -ne 'OpenHub' })
+          $notFound = @($expected | Where-Object { $_ -notin $found })
+          if (-not $local.supported -or $local.test_data -or $notFound.Count -or $local.skipped) { throw "OpenHub did not list every installed app; missing: $($notFound -join ', ')" }
+          $started = (& $hub --root $hubRoot ipc launch_local '{"name":"OpenCalc"}' | ConvertFrom-Json)
+          if (-not $started.ok) { throw "OpenHub could not start OpenCalc: $($started | ConvertTo-Json -Compress)" }
+          Write-Output "OpenHub started OpenCalc: $($started.ok.path), process $($started.ok.pid), running $($started.ok.running)"
+          if (-not $started.ok.running) { throw 'OpenCalc ended right away' }
+          Start-Sleep -Seconds 3
+          $p = Get-Process -Id $started.ok.pid -ErrorAction SilentlyContinue
+          if (-not $p -or $p.MainWindowHandle -eq 0) { throw 'OpenCalc has no window after being started by OpenHub' }
+          Write-Output "OpenCalc window: '$($p.MainWindowTitle)'"
+          Stop-Process -Id $started.ok.pid
+          Start-Sleep -Seconds 2
           powershell -NoProfile -ExecutionPolicy Bypass -File .\Uninstall-OpenApps.ps1 -Yes
           if ($LASTEXITCODE -ne 0) { throw "uninstall script exited with $LASTEXITCODE" }
           $left = foreach ($n in $names) {

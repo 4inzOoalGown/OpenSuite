@@ -195,6 +195,22 @@ pub fn launch(root: &Path, id: &str) -> Result<Launched> {
     Hub::open(root)?.launch(id, std::time::Duration::from_millis(1500))
 }
 
+pub fn local_apps() -> crate::local::LocalApps {
+    crate::local::local_apps()
+}
+
+pub fn launch_local(root: &Path, name: &str) -> Result<Launched> {
+    let res = crate::local::launch_local(name, std::time::Duration::from_millis(1500));
+    let (shown, version, out) = match res {
+        Ok((app, l)) => (app.name, app.version, Ok(l)),
+        Err(e) => (name.to_string(), None, Err(e)),
+    };
+    if let Ok(hub) = Hub::open(root) {
+        let _ = hub.log_local_launch(&shown, version.as_deref(), &out);
+    }
+    out
+}
+
 pub fn history(root: &Path) -> Result<Vec<HistoryEntry>> {
     Hub::open(root)?.history()
 }
@@ -488,6 +504,8 @@ pub fn dispatch(
             Value::Null
         }
         "launch" => json!(launch(root, &arg::<String>(args, "id")?)?),
+        "local_apps" => json!(local_apps()),
+        "launch_local" => json!(launch_local(root, &arg::<String>(args, "name")?)?),
         "history" => json!(history(root)?),
         "configure" => json!(configure(root, arg(args, "settings")?)?),
         "use_tuf" => json!(use_tuf(root, arg(args, "args")?)?),

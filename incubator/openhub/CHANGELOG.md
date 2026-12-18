@@ -2,6 +2,7 @@
 
 ## 0.3.0 (unreleased)
 
+- "On this PC": lists the Open ecosystem apps installed on this Windows computer (uninstall list, exact names, program inside its install folder) and starts them on request; marked as not installed or checked by OpenHub; starts and refusals are written to the history
 - Version numbers aligned at 0.3.0 in Cargo, package.json, tauri.conf.json, installers and the ecosystem registry; the session 4 preview builds were named 0.1.0 although they already contained these changes
 - TUF update metadata (format 2) with `tough` 0.24.1: root, targets, snapshot and timestamp roles, thresholds, expiry, root rotation chain, rollback protection in tough's datastore and in `state.json`, fast-forward recovery by key rotation, consistent and plain snapshots, size limits, OpenHub's HTTPS transport (TLS validation, proxy and CA settings unchanged)
 - Catalogue schema 2 as the TUF target `catalog.json`; artifacts must match the signed target entries

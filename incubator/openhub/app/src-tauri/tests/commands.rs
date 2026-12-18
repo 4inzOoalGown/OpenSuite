@@ -233,6 +233,32 @@ fn settings_and_launch() {
         }
         assert_eq!(std::fs::read_to_string(marker).unwrap().trim(), "1.0.0");
     }
+    let l = call(w, "local_apps", json!({})).unwrap();
+    let e = call(w, "launch_local", json!({"name": "OpenCalc"})).unwrap_err();
+    if cfg!(windows) {
+        assert_eq!(l["supported"], true);
+        assert_eq!(l["test_data"], false);
+        assert_eq!(e["code"], "OH-NOT-FOUND");
+        assert!(e["message"]
+            .as_str()
+            .unwrap()
+            .contains("not installed on this computer"));
+    } else {
+        assert_eq!(l["supported"], false);
+        assert!(l["reason"]
+            .as_str()
+            .unwrap()
+            .contains("only exists on Windows"));
+        assert_eq!(e["code"], "OH-REFUSED");
+    }
+    let h = call(w, "history", json!({})).unwrap();
+    assert!(
+        h.as_array()
+            .unwrap()
+            .iter()
+            .any(|x| x["app"] == "OpenCalc" && x["action"] == "launch" && x["ok"] == false),
+        "refused local start is in the history"
+    );
 }
 
 #[test]

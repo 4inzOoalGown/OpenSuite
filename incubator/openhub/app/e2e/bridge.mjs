@@ -17,6 +17,7 @@ export function handle(cmd, args) {
     return Promise.resolve(null);
   }
   if (cmd === 'progress') return Promise.resolve(running.size ? latest : null);
+  if (cmd === 'launch_local') return Promise.reject(new BridgeError('Starting programs is only available in the desktop app', 'OH-REFUSED'));
   if (cmd === 'launch') return Promise.reject(new BridgeError('Starting programs is only available in the desktop app', 'OH-REFUSED'));
   if (cmd === 'open_folder') return Promise.reject(new BridgeError('Opening folders is only available in the desktop app', 'OH-REFUSED'));
   return new Promise((resolve, reject) => {

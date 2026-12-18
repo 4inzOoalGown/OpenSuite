@@ -1,13 +1,20 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct UninstallEntry {
     pub key: String,
     pub display_name: String,
+    #[serde(default)]
     pub version: Option<String>,
+    #[serde(default)]
     pub publisher: Option<String>,
+    #[serde(default)]
     pub location: Option<String>,
     pub scope: String,
+    #[serde(default)]
+    pub icon: Option<String>,
+    #[serde(default)]
+    pub uninstaller: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -161,6 +168,8 @@ pub fn read_key(
                 publisher: value(sub, "Publisher"),
                 location: value(sub, "InstallLocation"),
                 scope: scope.into(),
+                icon: value(sub, "DisplayIcon"),
+                uninstaller: value(sub, "UninstallString"),
             });
         }
         unsafe {

@@ -176,6 +176,16 @@ async fn launch(ctx: State<'_, Ctx>, id: String) -> Res<Launched> {
 }
 
 #[tauri::command]
+fn local_apps() -> openhub_core::local::LocalApps {
+    service::local_apps()
+}
+
+#[tauri::command]
+async fn launch_local(ctx: State<'_, Ctx>, name: String) -> Res<Launched> {
+    service::launch_local(&ctx.root, &name).map_err(err)
+}
+
+#[tauri::command]
 async fn use_tuf(ctx: State<'_, Ctx>, args: UseTufArgs) -> Res<Status> {
     service::use_tuf(&ctx.root, args).map_err(err)
 }
@@ -225,6 +235,8 @@ pub fn with_commands<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         rollback,
         uninstall,
         launch,
+        local_apps,
+        launch_local,
         history,
         configure,
         use_tuf,

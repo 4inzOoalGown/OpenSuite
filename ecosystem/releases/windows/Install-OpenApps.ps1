@@ -62,5 +62,5 @@ $results = foreach ($a in $ok) {
 $results | Format-Table -AutoSize
 $failed = @($results | Where-Object { $_.Ergebnis -ne 'installiert' }) + @($bad)
 Write-Host "Fertig: $(@($results | Where-Object { $_.Ergebnis -eq 'installiert' }).Count) installiert, $($failed.Count) nicht installiert."
-Write-Host 'Die Apps stehen im Startmenue unter ihrem Namen (z. B. OpenHub, OpenMonitor).'
+Write-Host 'Starte OpenHub (Startmenue): Die Seite "Auf diesem PC" zeigt alle installierten Apps mit Start-Knopf. Jede App steht auch einzeln im Startmenue.'
 if ($failed.Count) { exit 1 }

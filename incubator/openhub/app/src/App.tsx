@@ -6,10 +6,11 @@ import { Confirm, ErrorDialog, HubToasts, Icon, useSplitter, type ConfirmSpec, t
 import { AppTable, Details, External, type Actions } from './views/Library';
 import { Downloads } from './views/Downloads';
 import { Ecosystem } from './views/Ecosystem';
+import { Local } from './views/Local';
 import { History, Settings, Setup } from './views/Pages';
 import pkg from '../package.json';
 
-type Page = View | { kind: 'ecosystem' } | { kind: 'history' } | { kind: 'settings' } | { kind: 'downloads' };
+type Page = View | { kind: 'local' } | { kind: 'ecosystem' } | { kind: 'history' } | { kind: 'settings' } | { kind: 'downloads' };
 
 const localeOf = (l: Lang) => (l === 'de' ? 'de-CH' : 'en-GB');
 
@@ -25,6 +26,14 @@ export function App() {
   const [status, setStatus] = useState<Status | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [page, setPage] = useState<Page>({ kind: 'all' });
+  const [localCount, setLocalCount] = useState<number | null>(null);
+  useEffect(() => {
+    api.localApps().then((d) => {
+      if (!d.supported) return;
+      setLocalCount(d.apps.length);
+      if (d.apps.length) setPage((p) => (p.kind === 'all' ? { kind: 'local' } : p));
+    }, () => undefined);
+  }, []);
   const [q, setQ] = useState('');
   const [sel, setSel] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -204,6 +213,13 @@ export function App() {
     openFolder: () => void openFolder(),
   };
 
+  const launchLocal = useCallback(async (name: string) => {
+    try {
+      const l = await api.launchLocal(name);
+      toast({ kind: 'info', title: t(l.running ? 'started' : 'startedEnded', { name }) });
+    } catch (e) { fail(t('launchFailed', { name }), `${t('launch')} ${name}`, e); }
+    setStamp((x) => x + 1);
+  }, [t, toast, fail]);
   const refresh = () => run(null, async () => { setStatus(await api.refresh()); toast({ kind: 'ok', title: t('refreshed') }); }, t('refresh'), t('refreshFailed'));
   const switchTuf = async (source: string, root: string | null) => {
     const go = () => run(null, async () => { setStatus(await api.useTuf({ source, root })); toast({ kind: 'ok', title: t('switched') }); });
@@ -277,7 +293,7 @@ export function App() {
           <div className="ou-search" style={{ width: 280 }}>
             <Icon name="search" />
             <input ref={searchRef} className="ou-input" placeholder={t('search')} aria-label={t('search')} value={q}
-              onChange={(e) => { setQ(e.target.value); if (!listView) setPage({ kind: 'all' }); }}
+              onChange={(e) => { setQ(e.target.value); if (!listView && page.kind !== 'local') setPage({ kind: 'all' }); }}
               onKeyDown={(e) => { if (e.key === 'Escape') setQ(''); }} />
             <kbd>Ctrl+F</kbd>
           </div>
@@ -290,6 +306,7 @@ export function App() {
             <div className="ou-panel-body">
               <nav className="ou-nav" aria-label="OpenHub">
                 <h4>{t('library')}</h4>
+                {navItem({ kind: 'local' }, t('local'), 'play', localCount ?? undefined)}
                 {navItem({ kind: 'all' }, t('all'), 'apps', c.all)}
                 {navItem({ kind: 'installed' }, t('installed'), 'check', c.installed)}
                 {navItem({ kind: 'updates' }, t('updates'), 'up', c.updates)}
@@ -334,6 +351,7 @@ export function App() {
                     openFolder: () => void openFolder(),
                   }} />
               )}
+              {page.kind === 'local' && <Local q={q} onLaunch={launchLocal} onLoaded={setLocalCount} />}
               {page.kind === 'ecosystem' && <Ecosystem catalog={apps} />}
               {page.kind === 'history' && <History names={Object.fromEntries(apps.map((a) => [a.id, a.name]))} stamp={stamp} />}
               {page.kind === 'settings' && (

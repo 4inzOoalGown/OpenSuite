@@ -184,6 +184,52 @@ await check('history records every action', async () => {
   assert(n === 6, `expected 6 history rows, got ${n}`);
 });
 
+await check('on this PC: only on Windows here; with test data it lists suite apps, refuses bad entries and starts nothing in the browser', async () => {
+  await page.locator('nav button:has-text("On this PC")').click();
+  await page.locator('[data-testid="local-unsupported"]').waitFor();
+  assert((await page.locator('[data-testid="local-unsupported"]').innerText()).includes('only exists on Windows'), await page.locator('[data-testid="local-unsupported"]').innerText());
+  const ldir = join(dir, 'local');
+  mkdirSync(join(ldir, 'OpenCalc'), { recursive: true });
+  writeFileSync(join(ldir, 'OpenCalc', 'opencalc-app.exe'), 'not a real program');
+  const entry = (name, extra) => ({ key: name, display_name: name, version: '0.1.0', scope: 'user', ...extra });
+  writeFileSync(join(ldir, 'fixture.json'), JSON.stringify([
+    entry('OpenCalc', { location: join(ldir, 'OpenCalc'), icon: `"${join(ldir, 'OpenCalc', 'opencalc-app.exe')}",0` }),
+    entry('OpenNet', { location: join(ldir, 'OpenNet'), icon: join(ldir, 'OpenCalc', 'opencalc-app.exe') }),
+    entry('OpenHub', { location: join(ldir, 'OpenHub'), icon: join(ldir, 'OpenHub', 'openhub-app.exe') }),
+    entry('Some Other App', { location: ldir, icon: join(ldir, 'x.exe') }),
+  ]));
+  process.env.OPENHUB_DEV_TOOLS = '1';
+  process.env.OPENHUB_LOCAL_APPS_FIXTURE = join(ldir, 'fixture.json');
+  try {
+    await page.locator('.hub-local button:has-text("Reload")').click();
+    await page.locator('[data-testid="local-test-data"]').waitFor();
+    const cards = page.locator('.hub-local-card');
+    await eventually(async () => (await cards.count()) === 1, async () => `cards: ${await cards.allInnerTexts()}`);
+    const card = await cards.first().innerText();
+    assert(card.includes('OpenCalc') && card.includes('0.1.0') && card.includes('Engineering') && card.includes(join(ldir, 'OpenCalc')), card);
+    assert((await page.locator('nav button:has-text("On this PC") .ou-count').innerText()).trim() === '1', 'count in the navigation');
+    await page.locator('[data-testid="local-skipped"] summary').click();
+    await page.locator('[data-testid="local-skipped"] li').first().waitFor();
+    const skipped = await page.locator('[data-testid="local-skipped"]').innerText();
+    assert(skipped.includes('OpenNet') && skipped.includes('not directly in the install folder') && !skipped.includes('OpenHub'), skipped);
+    assert((await page.locator('.hub-local').innerText()).includes('not installed through OpenHub'), 'not-verified note');
+    await page.locator('button[aria-label="Start OpenCalc"]').click();
+    const refused = page.locator('.ou-toast.ou-error:has-text("only available in the desktop app")');
+    await refused.waitFor();
+    assert((await refused.innerText()).includes('OpenCalc could not start'), await refused.innerText());
+    await page.getByLabel('Search applications').fill('net');
+    await page.locator('.hub-local .ou-empty').waitFor();
+    assert(await page.locator('.hub-local-card').count() === 0, 'search filters the cards');
+    await page.getByLabel('Search applications').fill('');
+    await eventually(async () => (await page.locator('.hub-local-card').count()) === 1, 'search cleared');
+    if (shots) await page.screenshot({ path: join(shots, 'openhub-local-1280.png') });
+  } finally {
+    delete process.env.OPENHUB_DEV_TOOLS;
+    delete process.env.OPENHUB_LOCAL_APPS_FIXTURE;
+  }
+  await page.locator('nav button:has-text("All applications")').click();
+});
+
 await check('ecosystem view shows the registry', async () => {
   await page.locator('nav button:has-text("Ecosystem")').click();
   const n = await page.locator('.hub-eco-item').count();

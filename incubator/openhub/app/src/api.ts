@@ -340,6 +340,9 @@ export function toHubError(e: unknown): HubError {
   return new HubError(String(e));
 }
 
+export interface LocalApp { name: string; version: string | null; exe: string; folder: string; scope: string }
+export interface LocalApps { supported: boolean; reason: string | null; test_data: boolean; apps: LocalApp[]; skipped: { name: string; reason: string }[] }
+
 async function call<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
   if (isTauri()) {
     const { invoke } = await import('@tauri-apps/api/core');
@@ -361,6 +364,8 @@ export const api = {
   rollback: (id: string) => call<string>('rollback', { id }),
   uninstall: (id: string) => call<void>('uninstall', { id }),
   launch: (id: string) => call<Launched>('launch', { id }),
+  localApps: () => call<LocalApps>('local_apps'),
+  launchLocal: (name: string) => call<Launched>('launch_local', { name }),
   history: () => call<HistoryEntry[]>('history'),
   configure: (settings: Settings) => call<Status>('configure', { settings }),
   useTuf: (args: UseTufArgs) => call<Status>('use_tuf', { args }),

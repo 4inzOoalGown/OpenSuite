@@ -1,6 +1,11 @@
 # Open-Ökosystem: Testversionen für Windows
 
-Dieses Paket enthält 33 einzelne Desktop-Apps als **unsignierte Testversionen** (Prototypen). Jede App ist ein eigenes Programm mit eigenem Startmenü-Eintrag. Es gibt noch kein gemeinsames Startprogramm. OpenHub ist als zentraler Katalog gedacht, kann diese Apps aber noch nicht selbst installieren, weil es noch keinen echten, signierten Katalog gibt.
+Dieses Paket enthält 33 Desktop-Apps als **unsignierte Testversionen** (Prototypen). Jede App ist ein eigenes Programm mit eigenem Startmenü-Eintrag.
+
+**Gemeinsamer Startpunkt: OpenHub.** Nach der Installation öffnet OpenHub die Seite **„Auf diesem PC“**. Sie zeigt alle installierten Apps dieses Pakets mit einem Start-Knopf.
+- OpenHub liest dafür die Windows-Liste der installierten Programme.
+- Es startet nur auf Klick und nur das Programm im eigenen Installationsordner der jeweiligen App.
+- Installieren kann OpenHub diese Apps noch nicht selbst, weil es noch keinen echten, signierten Katalog gibt. Die Seite weist auch darauf hin, dass diese Apps nicht über OpenHub installiert und von OpenHub nicht geprüft wurden.
 
 ## Bevor du anfängst
 
@@ -27,7 +32,7 @@ Dieses Paket enthält 33 einzelne Desktop-Apps als **unsignierte Testversionen**
 3. Das Skript zeigt die Liste der Apps und fragt: „Installieren? (j/n)“. Mit `j` bestätigen.
    - Die Apps werden **nur für deinen Benutzer** installiert, ohne Administratorrechte, nach `%LOCALAPPDATA%\<App-Name>`.
    - Vor dem Installieren wird von jeder Datei die Prüfsumme kontrolliert. Dateien mit falscher Prüfsumme werden übersprungen.
-4. Danach findest du jede App im Startmenü unter ihrem Namen.
+4. Danach **OpenHub** starten (Startmenü) und auf der Seite „Auf diesem PC“ die gewünschte App starten. Jede App steht auch einzeln im Startmenü.
 
 Nur einzelne Apps installieren, z. B. in PowerShell im entpackten Ordner:
 
@@ -49,7 +54,7 @@ Doppelklick auf **`Deinstallieren.cmd`**. Das Skript entfernt nur Apps aus diese
 
 | App | Wofür |
 |---|---|
-| OpenHub | App-Katalog mit geprüften (signierten) Paketen, Updates, Downloads |
+| OpenHub | Startpunkt für alle installierten Apps („Auf diesem PC“); App-Katalog mit geprüften (signierten) Paketen, Updates, Downloads |
 | OpenMonitor | System-Monitor: CPU, Speicher, Prozesse, Netzwerk |
 | OpenDisk | Speicherplatz-Analyse und Laufwerkszustand (SMART) |
 | OpenSearch | Schnelle Dateisuche nach Namen und Inhalt |
