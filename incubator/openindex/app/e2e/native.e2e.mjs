@@ -30,6 +30,13 @@ const waitFor = async (script, timeout = 60000) => {
     await new Promise((r) => setTimeout(r, 200));
   }
 };
+const waitForReload = async () => {
+  const end = Date.now() + 30000;
+  while (await s.exec('return window.__reloading === 1').catch(() => true)) {
+    if (Date.now() > end) throw new Error('timed out: page reload');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+};
 const text = (css) => s.exec(`return document.querySelector(${JSON.stringify(css)})?.innerText ?? ''`);
 const setValue = (css, value) => s.exec(`const i = document.querySelector(${JSON.stringify(css)});
   const proto = i instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -46,8 +53,9 @@ const search = async (q) => {
 
 await check('native window starts with Tauri IPC and an empty index in the given data folder', async () => {
   await s.find('.oi-toolbar', 20000);
-  await s.exec("localStorage.clear(); localStorage.setItem('openindex.lang', 'en'); location.reload(); return null");
-  await waitFor("return document.querySelector('.ou-statusbar')?.innerText.includes('0 documents')");
+  await s.exec("window.__reloading = 1; localStorage.clear(); localStorage.setItem('openindex.lang', 'en'); location.reload(); return null");
+  await waitForReload();
+  await waitFor("return document.querySelector('.ou-statusbar')?.innerText.includes('0 documents')", 60000);
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');
   const sb = await text('.ou-statusbar');
   console.log(`     status: ${sb.replace(/\s+/g, ' ')}`);

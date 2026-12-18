@@ -84,8 +84,7 @@ await check('native window starts with Tauri IPC and an empty database in OPENPA
   await s.find('.ou-empty', 20000);
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');
   await waitFor("return document.querySelector('.op-sb-check')?.innerText.includes('passed')");
-  const sb = await text('.ou-statusbar');
-  assert(sb.includes(join(data, 'openparts.sqlite')) && sb.includes('0 articles'), sb);
+  await waitFor(`return (document.querySelector('.ou-statusbar')?.innerText ?? '').includes(${JSON.stringify(join(data, 'openparts.sqlite'))}) && document.querySelector('.ou-statusbar').innerText.includes('0 articles')`, 60000);
   assert(existsSync(join(data, 'openparts.sqlite')), 'database file created');
   console.log(`     webview: ${await s.exec('return navigator.userAgent')}`);
 });
