@@ -101,12 +101,27 @@ fn answer(req: &Message, truncate: bool) -> Vec<u8> {
 }
 
 pub fn fake_dns() -> FakeDns {
-    for _ in 0..20 {
-        let u = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let addr = u.local_addr().unwrap();
-        let Ok(t) = TcpListener::bind(addr) else {
-            continue;
+    let mut last = None;
+    for i in 0..200 {
+        let pair = if i % 2 == 0 {
+            UdpSocket::bind("127.0.0.1:0").and_then(|u| {
+                let a = u.local_addr()?;
+                TcpListener::bind(a).map(|t| (u, t))
+            })
+        } else {
+            TcpListener::bind("127.0.0.1:0").and_then(|t| {
+                let a = t.local_addr()?;
+                UdpSocket::bind(a).map(|u| (u, t))
+            })
         };
+        let (u, t) = match pair {
+            Ok(p) => p,
+            Err(e) => {
+                last = Some(e);
+                continue;
+            }
+        };
+        let addr = u.local_addr().unwrap();
         let stop = Arc::new(AtomicBool::new(false));
         let queries = Arc::new(AtomicUsize::new(0));
         u.set_read_timeout(Some(Duration::from_millis(100)))
@@ -152,7 +167,7 @@ pub fn fake_dns() -> FakeDns {
             stop,
         };
     }
-    panic!("no port for fake DNS");
+    panic!("no port free for both UDP and TCP for the fake DNS server: {last:?}");
 }
 
 #[derive(Clone)]
