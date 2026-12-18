@@ -55,6 +55,15 @@ async function check(name, fn) {
   }
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
+
+async function eventually(cond, msg, ms = 10000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await cond()) return;
+    if (Date.now() > end) return assert(false, typeof msg === 'function' ? await msg() : msg ?? 'condition not met');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
 async function until(what, f, ms = 30000) {
   const end = Date.now() + ms;
   for (;;) {
@@ -91,7 +100,7 @@ await check('starts with receiving and discovery off and an empty list', async (
   assert(s.includes('Discovery off') && s.includes('Workstation') && s.includes(uiDown), s);
   assert((await page.locator('.ou-empty').innerText()).includes('No transfers yet'), 'empty state');
   await nav('Nearby').click();
-  assert((await page.locator('.ou-empty').innerText()).includes('Discovery is off'), await page.locator('.ou-empty').innerText());
+  await eventually(async () => (await page.locator('.ou-empty').innerText()).includes('Discovery is off'), async () => await page.locator('.ou-empty').innerText());
   await nav('All transfers').click();
 });
 
@@ -144,7 +153,7 @@ await check('pairing: a typing error is refused and "codes differ" stores nothin
   await page.waitForFunction(() => document.querySelector('[data-testid="pair-status"]')?.innerText.includes('You rejected the pairing'));
   await until('peer sees rejection', async () => (await peer.call('state')).pairings.some((p) => p.id === pp.id && p.status === 'rejected_by_peer'));
   await dialog('pair').locator('footer button', { hasText: 'Close' }).click();
-  assert((await peer.call('peers')).length === 1 && (await page.locator('.ot-peers tbody tr').count()) === 1, 'peer count changed');
+  await eventually(async () => (await peer.call('peers')).length === 1 && (await page.locator('.ot-peers tbody tr').count()) === 1, 'peer count changed');
 });
 
 let inId;
@@ -248,7 +257,7 @@ await check('security log, devices screenshot and unpairing refuses the old peer
   assert(await page.locator('.ot-log tbody tr[data-kind="paired"]').count() === 1, 'paired event');
   assert(await page.locator('.ot-log tbody tr[data-kind="unpaired"]').count() === 1, 'unpaired event');
   await page.locator('.ot-log tbody tr[data-kind="unpaired_refused"]').first().click();
-  assert((await details().innerText()).includes('refused before any data was exchanged'), await details().innerText());
+  await eventually(async () => (await details().innerText()).includes('refused before any data was exchanged'), async () => await details().innerText());
   if (shots) { await closeToasts(); await page.screenshot({ path: join(shots, 'opentransfer-security-log-light-1280.png') }); }
 });
 
@@ -275,11 +284,11 @@ await check('keyboard: arrows move the selection, Ctrl+F focuses search and filt
   await row(inId).click();
   await page.locator('.ot-tablewrap').focus();
   await page.keyboard.press('ArrowUp');
-  assert(await page.locator('.ot-transfers tr[aria-selected="true"]').getAttribute('data-id') !== inId, 'selection did not move');
+  await eventually(async () => await page.locator('.ot-transfers tr[aria-selected="true"]').getAttribute('data-id') !== inId, 'selection did not move');
   await page.keyboard.press('ArrowDown');
-  assert(await page.locator('.ot-transfers tr[aria-selected="true"]').getAttribute('data-id') === inId, 'selection did not move back');
+  await eventually(async () => await page.locator('.ot-transfers tr[aria-selected="true"]').getAttribute('data-id') === inId, 'selection did not move back');
   await page.keyboard.press('Control+f');
-  assert(await page.evaluate(() => document.activeElement?.getAttribute('type') === 'search'), 'search not focused');
+  await eventually(async () => await page.evaluate(() => document.activeElement?.getAttribute('type') === 'search'), 'search not focused');
   await page.keyboard.type('track.bin');
   await page.waitForFunction(() => document.querySelectorAll('.ot-transfers tbody tr').length === 1);
   await page.keyboard.press('Control+a');

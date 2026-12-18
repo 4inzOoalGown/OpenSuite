@@ -34,6 +34,15 @@ async function check(name, fn) {
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
+async function eventually(cond, msg, ms = 10000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await cond()) return;
+    if (Date.now() > end) return assert(false, typeof msg === 'function' ? await msg() : msg ?? 'condition not met');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-GB' });
 await ctx.addInitScript(() => { if (!localStorage.getItem('openasset.theme')) localStorage.setItem('openasset.theme', 'light'); });
@@ -108,7 +117,7 @@ await check('image inspector shows metadata, preview zooms', async () => {
   const z1 = await page.getByTestId('zoom').innerText();
   assert(parseInt(z1) > parseInt(z0), `${z0} -> ${z1}`);
   await insp().locator('button', { hasText: '100 %' }).click();
-  assert((await page.getByTestId('zoom').innerText()) === '100 %', 'zoom 100');
+  await eventually(async () => (await page.getByTestId('zoom').innerText()) === '100 %', 'zoom 100');
 });
 
 await check('audio preview plays a WAV data URL with its real duration', async () => {

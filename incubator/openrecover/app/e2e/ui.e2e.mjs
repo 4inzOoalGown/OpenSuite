@@ -33,6 +33,15 @@ async function check(name, fn) {
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
+async function eventually(cond, msg, ms = 10000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await cond()) return;
+    if (Date.now() > end) return assert(false, typeof msg === 'function' ? await msg() : msg ?? 'condition not met');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-GB' });
 const page = await ctx.newPage();
@@ -111,17 +120,17 @@ await check('recovery lists every embedded file with status, end and hash', asyn
 
 await check('filters by type and status', async () => {
   await page.selectOption('select[aria-label="Filter by type"]', 'png');
-  assert(await rows().count() === 2, `png rows ${await rows().count()}`);
+  await eventually(async () => await rows().count() === 2, async () => `png rows ${await rows().count()}`);
   await page.selectOption('select[aria-label="Filter by status"]', 'truncated');
-  assert(await rows().count() === 1, 'truncated png');
+  await eventually(async () => await rows().count() === 1, 'truncated png');
   assert((await rows().first().innerText()).includes('Truncated'), 'status label');
   await rows().first().click();
-  assert((await page.locator('.or-props').innerText()).includes('Truncated / unverified'), 'full status label in details');
+  await eventually(async () => (await page.locator('.or-props').innerText()).includes('Truncated / unverified'), 'full status label in details');
   await page.selectOption('select[aria-label="Filter by type"]', 'gif');
-  assert((await page.locator('.or-tablewrap .ou-empty').innerText()).includes('No files match'), 'empty filter');
+  await eventually(async () => (await page.locator('.or-tablewrap .ou-empty').innerText()).includes('No files match'), 'empty filter');
   await page.selectOption('select[aria-label="Filter by type"]', 'all');
   await page.selectOption('select[aria-label="Filter by status"]', 'all');
-  assert(await rows().count() === 8, 'all rows back');
+  await eventually(async () => await rows().count() === 8, 'all rows back');
 });
 
 const pick = (type) => rows().filter({ hasText: type }).first().click();
@@ -147,7 +156,7 @@ await check('details: hex preview from the image and thumbnails from the recover
   assert(await page.locator('.or-thumb').count() === 0, 'no thumbnail for pdf');
   await rows().first().click();
   await page.keyboard.press('ArrowDown');
-  assert((await page.locator('.or-results tr[aria-selected="true"]').innerText()).includes('PNG'), 'arrow key selection');
+  await eventually(async () => (await page.locator('.or-results tr[aria-selected="true"]').innerText()).includes('PNG'), 'arrow key selection');
 });
 
 await check('a second run and the history of runs', async () => {
@@ -216,13 +225,13 @@ await check('file system view: intro, partitions of a GPT image and deleted NTFS
   const head = await page.locator('.or-head').innerText();
   assert(head.includes('6 of 8 entries'), head);
   await page.locator('.or-folders input').check();
-  assert(await fsRows().count() === 8, 'folders shown');
+  await eventually(async () => await fsRows().count() === 8, 'folders shown');
   await page.locator('.or-folders input').uncheck();
 });
 
 await check('file system view: details with data runs, timestamps and hex of a fragmented file', async () => {
   await page.fill('input[aria-label="Search name or path"]', 'frag');
-  assert(await fsRows().count() === 1, 'search');
+  await eventually(async () => await fsRows().count() === 1, 'search');
   const row = await fsRows().first().innerText();
   assert(row.includes('frag.txt') && row.includes('High') && row.includes('Not allocated') && row.includes('2 runs'), row);
   await fsRows().first().click();
@@ -233,18 +242,18 @@ await check('file system view: details with data runs, timestamps and hex of a f
   assert(await page.locator('.or-runs-table tbody tr').count() === 2, 'two runs');
   await page.fill('input[aria-label="Search name or path"]', '');
   await page.selectOption('select[aria-label="Filter by overwrite state"]', 'full');
-  assert(await fsRows().count() === 1 && (await fsRows().first().innerText()).includes('victim.txt'), 'overwritten filter');
+  await eventually(async () => await fsRows().count() === 1 && (await fsRows().first().innerText()).includes('victim.txt'), 'overwritten filter');
   await fsRows().first().click();
-  assert((await page.locator('.or-props').innerText()).includes('All 17 clusters are now in use by another file'), 'overwrite detail');
+  await eventually(async () => (await page.locator('.or-props').innerText()).includes('All 17 clusters are now in use by another file'), 'overwrite detail');
   await page.selectOption('select[aria-label="Filter by overwrite state"]', 'all');
   await page.selectOption('select[aria-label="Filter by confidence"]', 'high');
-  assert(await fsRows().count() === 5, 'high confidence');
+  await eventually(async () => await fsRows().count() === 5, 'high confidence');
   await page.selectOption('select[aria-label="Filter by confidence"]', 'all');
 });
 
 await check('file system view: recovery of the selected files writes the original content', async () => {
   await page.locator('input[aria-label="Select all shown files"]').check();
-  assert((await page.locator('button.or-recover').innerText()).includes('(6)'), 'six selected');
+  await eventually(async () => (await page.locator('button.or-recover').innerText()).includes('(6)'), 'six selected');
   await page.click('button.or-recover');
   await page.locator('.ou-toast:has-text("Files recovered")').waitFor({ timeout: 30000 });
   assert(await page.locator('.or-fsrun-table tbody tr').count() === 6, 'run table');
@@ -274,9 +283,9 @@ await check('file system view: MBR with FAT32 and a logical FAT16 partition', as
   const d = await page.locator('.or-details').innerText();
   assert(d.includes('assumed to be contiguous') && d.includes('local time of the device') && d.includes('Medium'), d);
   await fsRows().filter({ hasText: '_rag.txt' }).click();
-  assert((await page.locator('.or-props').innerText()).includes('4 of 12 clusters are now in use'), 'partial overwrite');
+  await eventually(async () => (await page.locator('.or-props').innerText()).includes('4 of 12 clusters are now in use'), 'partial overwrite');
   await page.locator('.or-parts button:not(.or-fsrun)', { hasText: '#5' }).click();
-  assert(await fsRows().count() === 2, 'logical partition rows');
+  await eventually(async () => await fsRows().count() === 2, 'logical partition rows');
   await page.locator('.or-fsrun').click();
   await page.locator('.or-fsrun-table').waitFor();
   assert(sha256(readFileSync(ntfsImg)) === fsBefore.ntfs && sha256(readFileSync(fatImg)) === fsBefore.fat, 'images unchanged');
@@ -304,14 +313,14 @@ await check('exFAT: deleted files, a lost cluster chain and integrity levels aft
   assert(row.includes('Cluster chain lost') && row.includes('Low'), row);
   assert(await fsRows().first().locator('input').isDisabled(), 'chain lost is not selectable');
   await fsRows().first().click();
-  assert((await page.locator('.or-details').innerText()).includes('cluster chain was cleared on delete'), 'chain lost note');
+  await eventually(async () => (await page.locator('.or-details').innerText()).includes('cluster chain was cleared on delete'), 'chain lost note');
   await page.fill('input[aria-label="Search name or path"]', 'Résumé');
   await fsRows().first().click();
   const d = await page.locator('.or-props').innerText();
   assert(d.includes('Directory entry set at 0x') && d.includes('File system metadata (exFAT)') && d.includes('Deleted'), d);
   await page.fill('input[aria-label="Search name or path"]', '');
   await page.locator('input[aria-label="Select all shown files"]').check();
-  assert((await page.locator('button.or-recover').innerText()).includes('(6)'), 'six selectable');
+  await eventually(async () => (await page.locator('button.or-recover').innerText()).includes('(6)'), 'six selectable');
   await page.click('button.or-recover');
   await page.locator('.or-fsrun-table').waitFor({ timeout: 30000 });
   const run = readdirSync(fsOut).map((r) => join(fsOut, r)).find((r) => JSON.parse(readFileSync(join(r, 'manifest.json'), 'utf8')).fs === 'exfat');
@@ -339,17 +348,17 @@ await check('mixed MBR: exFAT, ext4 with live files and a partition beyond the i
   const parts = await page.locator('.or-parts').innerText();
   assert(parts.includes('#1 exFAT · OR-MIXED') && parts.includes('#5 ext2/3/4 · OR-EXT4') && parts.includes('partition 3 extends 3145728 bytes beyond the end of the image'), parts);
   await page.locator('.or-parts button:not(.or-fsrun)', { hasText: '#5' }).click();
-  assert(await fsRows().count() === 3, `deleted rows ${await fsRows().count()}`);
+  await eventually(async () => await fsRows().count() === 3, async () => `deleted rows ${await fsRows().count()}`);
   const live = page.locator('.or-live');
   assert((await live.innerText()).includes('Files in use (4)'), await live.innerText());
   await live.locator('input').check();
-  assert(await fsRows().count() === 7, `with live ${await fsRows().count()}`);
+  await eventually(async () => await fsRows().count() === 7, async () => `with live ${await fsRows().count()}`);
   assert(await page.locator('.or-fs-table .or-live-badge').count() === 4, 'live badges');
   await fsRows().filter({ hasText: 'report.txt' }).click();
-  assert((await page.locator('.or-props').innerText()).includes('Not deleted'), 'live detail');
+  await eventually(async () => (await page.locator('.or-props').innerText()).includes('Not deleted'), 'live detail');
   await live.locator('input').uncheck();
   await fsRows().filter({ hasText: 'alias.txt' }).click();
-  assert((await page.locator('.or-details').innerText()).includes('the inode now belongs to another file'), 'inode reused note');
+  await eventually(async () => (await page.locator('.or-details').innerText()).includes('the inode now belongs to another file'), 'inode reused note');
   assert((await fsRows().filter({ hasText: 'inode 18' }).innerText()).includes('?'), 'orphan without folder');
   await fsRows().filter({ hasText: 'sparse.bin' }).click();
   const d = await page.locator('.or-props').innerText();
@@ -454,7 +463,7 @@ await check('settings: German, dark theme and max sizes', async () => {
   await page.selectOption('dialog[open] select[aria-label="Language"]', 'de');
   await page.selectOption('dialog[open] select[aria-label="Darstellung"]', 'dark');
   await page.fill('dialog[open] input[aria-label="Höchstgrösse pro Typ JPEG"]', '2');
-  assert((await page.locator('dialog[open] input[aria-label="Höchstgrösse pro Typ ZIP"]').inputValue()) === '256', 'default cap shown');
+  await eventually(async () => (await page.locator('dialog[open] input[aria-label="Höchstgrösse pro Typ ZIP"]').inputValue()) === '256', 'default cap shown');
   if (shots) await page.screenshot({ path: join(shots, 'openrecover-settings-de.png') });
   await page.keyboard.press('Escape');
   assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'dark');

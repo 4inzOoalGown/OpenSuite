@@ -27,6 +27,15 @@ async function check(name, fn) {
   try { await fn(); passed++; console.log(`ok   ${name}`); } catch (e) { failures.push(name); console.log(`FAIL ${name}\n     ${e.message.split('\n')[0]}`); }
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
+
+async function eventually(cond, msg, ms = 10000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await cond()) return;
+    if (Date.now() > end) return assert(false, typeof msg === 'function' ? await msg() : msg ?? 'condition not met');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
 const num = (s) => Number(String(s).replace(/[’'\s]/g, '').replace(/[^\d.-]/g, ''));
 const bytes = (s) => { const m = String(s).replace(/[’']/g, '').match(/([\d.]+)\s*(B|kB|MB|GB|TB)/); return m ? Number(m[1]) * { B: 1, kB: 1e3, MB: 1e6, GB: 1e9, TB: 1e12 }[m[2]] : NaN; };
 
@@ -129,14 +138,14 @@ await check('graph visibility is a setting', async () => {
   await page.locator('dialog[open] label:has-text("Network") input').uncheck();
   await page.locator('dialog[open] label:has-text("Cores") input').uncheck();
   await page.keyboard.press('Escape');
-  assert(await page.locator('section[data-chart="net"]').count() === 0, 'network chart hidden');
+  await eventually(async () => await page.locator('section[data-chart="net"]').count() === 0, 'network chart hidden');
   assert(await page.locator('.om-cores').count() === 0, 'cores hidden');
   assert(await page.evaluate(() => localStorage.getItem('openmonitor.charts')) === 'cpu,mem,disk,gpu,sensors', 'stored');
   await page.click('button[aria-label="Settings"]');
   await page.locator('dialog[open] label:has-text("Network") input').check();
   await page.locator('dialog[open] label:has-text("Cores") input').check();
   await page.keyboard.press('Escape');
-  assert(await page.locator('section[data-chart="net"]').count() === 1, 'network chart shown again');
+  await eventually(async () => await page.locator('section[data-chart="net"]').count() === 1, 'network chart shown again');
 });
 
 const bridge = (cmd, args = {}) => page.evaluate(async ([c, a]) => (await (await fetch(`/__bridge/${c}`, { method: 'POST', body: JSON.stringify(a) })).json()).ok, [cmd, args]);
@@ -201,7 +210,7 @@ await check('disks view: per-disk table and chart', async () => {
   assert(await rows.count() >= 1, 'disk rows');
   const name = await rows.first().locator('td').first().innerText();
   await rows.first().click();
-  assert((await page.locator('[data-chart="diskone"]').innerText()).includes(name), 'chart for the selected disk');
+  await eventually(async () => (await page.locator('[data-chart="diskone"]').innerText()).includes(name), 'chart for the selected disk');
   await fits();
 });
 
@@ -321,7 +330,7 @@ await check('alerts: a rule fires, is listed, persists and is removed', async ()
   await page.locator('table[aria-label="Rules"] tbody tr').nth(before).waitFor();
   assert(await page.locator('table[aria-label="Rules"] tbody tr').count() === before + 1, 'rule persisted');
   await page.locator('table[aria-label="Rules"] tbody tr').last().locator('button[aria-label="Remove rule"]').click();
-  assert(await page.locator('table[aria-label="Rules"] tbody tr').count() === before, 'rule removed');
+  await eventually(async () => await page.locator('table[aria-label="Rules"] tbody tr').count() === before, 'rule removed');
   await page.waitForTimeout(1200);
   await page.click('button:has-text("Clear list")');
   await page.locator('text=No alert has been triggered.').waitFor();

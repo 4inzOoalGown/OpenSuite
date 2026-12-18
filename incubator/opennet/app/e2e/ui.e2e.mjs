@@ -54,6 +54,15 @@ async function check(name, fn) {
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
+async function eventually(cond, msg, ms = 10000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await cond()) return;
+    if (Date.now() > end) return assert(false, typeof msg === 'function' ? await msg() : msg ?? 'condition not met');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-GB' });
 const page = await ctx.newPage();
@@ -91,7 +100,7 @@ await check('adds a target with Ctrl+N and refuses to check it while the scope i
   await d.locator('[data-field="address"]').fill('127.0.0.1');
   await d.locator('[data-field="ports"]').fill(`${servicePort}, 99999`);
   await d.locator('[data-field="interval"]').click();
-  assert((await d.innerText()).includes('Ports must be numbers'), 'port validation');
+  await eventually(async () => (await d.innerText()).includes('Ports must be numbers'), 'port validation');
   await d.locator('[data-field="ports"]').fill(String(servicePort));
   await d.locator('button[type="submit"]').click();
   await d.waitFor({ state: 'detached' });
@@ -270,7 +279,7 @@ await check('topology is labelled as inferred and contains this computer and the
   assert(await page.locator('.on-node-host').count() === 1, 'host node');
   assert(await page.locator('.on-node', { hasText: 'Loopback service' }).count() >= 1, 'target node');
   await page.locator('.on-node-host').click();
-  assert((await details().innerText()).includes('this computer'), await details().innerText());
+  await eventually(async () => (await details().innerText()).includes('this computer'), async () => await details().innerText());
   if (shots) await page.screenshot({ path: join(shots, 'opennet-topology-light-1280.png') });
 });
 

@@ -59,6 +59,15 @@ async function check(name, fn) {
   }
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
+
+async function eventually(cond, msg, ms = 10000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await cond()) return;
+    if (Date.now() > end) return assert(false, typeof msg === 'function' ? await msg() : msg ?? 'condition not met');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
 const fmt1 = (v) => new Intl.NumberFormat('en-GB', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(v);
 
 const browser = await chromium.launch();
@@ -105,7 +114,7 @@ await check('starts empty, shows the synthetic-source warning and the live view'
   await sbHas('0 sessions');
   await sbHas('Synthetic source enabled');
   await nav('Live monitor').click();
-  assert((await page.locator('[data-testid="live-fps"]').innerText()) === '–', 'no fps without a source');
+  await eventually(async () => (await page.locator('[data-testid="live-fps"]').innerText()) === '–', 'no fps without a source');
   assert(await page.locator('.of-graph-empty', { hasText: 'No frames yet' }).count() === 1, 'empty graph');
 });
 
@@ -330,7 +339,7 @@ await check('frame source settings are validated, saved and kept after a reload'
   await shot('openfps-sources-light-1280');
   await page.reload();
   await nav('Frame sources').click();
-  assert((await page.locator('[data-testid="mh-folder"]').inputValue()) === logs, 'folder kept');
+  await eventually(async () => (await page.locator('[data-testid="mh-folder"]').inputValue()) === logs, 'folder kept');
   assert((await page.locator('input[aria-label="Process name (recommended)"]').inputValue()) === 'Game.exe', 'process kept');
 });
 

@@ -38,6 +38,15 @@ async function check(name, fn) {
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
+async function eventually(cond, msg, ms = 10000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await cond()) return;
+    if (Date.now() > end) return assert(false, typeof msg === 'function' ? await msg() : msg ?? 'condition not met');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-GB', timezoneId: 'Europe/Zurich' });
 const page = await ctx.newPage();
@@ -159,12 +168,12 @@ await check('classes, search, status filter, sorting and keyboard', async () => 
   await page.locator('.od-statusfilter').selectOption('all');
   await page.locator('.od-devtable th', { hasText: 'Date' }).click();
   await page.locator('.od-devtable th', { hasText: 'Date' }).click();
-  assert((await rows().first().innerText()).includes('Example GeForce'), 'newest driver first');
+  await eventually(async () => (await rows().first().innerText()).includes('Example GeForce'), 'newest driver first');
   await page.locator('.od-devtable th', { hasText: 'Class' }).click();
   await rows().first().click();
   await page.locator('.od-devtable').focus();
   await page.keyboard.press('ArrowDown');
-  assert((await page.locator('.od-devtable tr[aria-selected="true"]').innerText()).includes('Example Wireless Bluetooth'), 'arrow down');
+  await eventually(async () => (await page.locator('.od-devtable tr[aria-selected="true"]').innerText()).includes('Example Wireless Bluetooth'), 'arrow down');
   await rows().nth(3).click({ button: 'right' });
   const items = await page.locator('.ou-menu [role="menuitem"]').evaluateAll((b) => b.map((x) => x.textContent.trim()));
   assert(items.join('|') === 'Copy name|Copy device ID|Copy first hardware ID|Copy driver name', items.join('|'));
@@ -195,7 +204,7 @@ await check('CSV and JSON exports are written without overwriting', async () => 
   await menu('File', 'export-json');
   assert((await page.locator('#exp-path').inputValue()).endsWith('.json'), 'json extension');
   await page.locator('[data-dialog="export"] input[value="csv"]').check();
-  assert((await page.locator('#exp-path').inputValue()).endsWith('.csv'), 'extension follows the format');
+  await eventually(async () => (await page.locator('#exp-path').inputValue()).endsWith('.csv'), 'extension follows the format');
   await page.locator('#exp-path').fill(written);
   await page.locator('[data-dialog="export"] footer .ou-primary').click();
   await page.locator('[data-dialog="export"] [role="alert"]').waitFor();

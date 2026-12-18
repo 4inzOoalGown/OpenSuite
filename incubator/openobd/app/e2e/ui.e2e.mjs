@@ -39,6 +39,15 @@ async function check(name, fn) {
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
+async function eventually(cond, msg, ms = 10000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await cond()) return;
+    if (Date.now() > end) return assert(false, typeof msg === 'function' ? await msg() : msg ?? 'condition not met');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-GB' });
 await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'http://localhost:5227' });
@@ -78,7 +87,7 @@ await check('starts disconnected and every diagnosis view explains why it is emp
     assert((await text('.ob-main .ou-empty')).includes('Connect an adapter or the simulator first'), v);
   }
   await nav('connection').click();
-  assert(await sel('Connection').inputValue() === 'simulator', 'simulator is the default');
+  await eventually(async () => await sel('Connection').inputValue() === 'simulator', 'simulator is the default');
 });
 
 await check('connection errors are shown: closed TCP port and adapter without vehicle', async () => {
@@ -136,7 +145,7 @@ await check('trouble codes: stored, pending and permanent with freeze frame and 
   const ff = await text('[data-testid="freeze"]');
   assert(ff.includes('Engine speed') && ff.includes('2,140 rpm'), ff);
   await sel('Type').selectOption('pending');
-  assert(await page.locator('[data-testid="dtc-table"] tbody tr').count() === 1, 'pending filter');
+  await eventually(async () => await page.locator('[data-testid="dtc-table"] tbody tr').count() === 1, 'pending filter');
   await sel('Type').selectOption('all');
   await page.locator('input[aria-label="Filter"]').fill('7e9');
   await page.waitForFunction(() => document.querySelectorAll('[data-testid="dtc-table"] tbody tr').length === 1);
@@ -146,7 +155,7 @@ await check('trouble codes: stored, pending and permanent with freeze frame and 
 await check('trouble code list: keyboard navigation and context menu', async () => {
   await page.locator('tr[data-code="P0133"]').click();
   await page.keyboard.press('ArrowDown');
-  assert(await page.locator('[data-testid="dtc-table"] tr[aria-selected="true"]').getAttribute('data-key') === 'stored:7E8:P0420', 'arrow down');
+  await eventually(async () => await page.locator('[data-testid="dtc-table"] tr[aria-selected="true"]').getAttribute('data-key') === 'stored:7E8:P0420', 'arrow down');
   await page.locator('tr[data-code="P0715"]').click({ button: 'right' });
   await page.waitForSelector('.ob-menu');
   await page.locator('.ob-menu button', { hasText: 'Copy code' }).click();
@@ -157,7 +166,7 @@ await check('trouble code list: keyboard navigation and context menu', async () 
 
 await check('live data polls the selected PIDs and estimates fuel consumption from MAF', async () => {
   await nav('live').click();
-  assert(await page.locator('[data-testid="sel-count"]').innerText() === '4 of 16 selected', await page.locator('[data-testid="sel-count"]').innerText());
+  await eventually(async () => await page.locator('[data-testid="sel-count"]').innerText() === '4 of 16 selected', async () => await page.locator('[data-testid="sel-count"]').innerText());
   await page.locator('[data-testid="live-toggle"]').click();
   await page.waitForFunction(() => /^[0-9,]+$/.test(document.querySelector('tr[data-ch="0C"] .ob-value')?.textContent ?? ''), null, { timeout: 15000 });
   await page.waitForFunction(() => /^\d+\.\d$/.test(document.querySelector('tr[data-ch="fuel_lph"] .ob-value')?.textContent ?? ''), null, { timeout: 15000 });
@@ -167,7 +176,7 @@ await check('live data polls the selected PIDs and estimates fuel consumption fr
   const d = await details().innerText();
   assert(d.includes('Estimate from mass air flow (MAF)') && d.includes('density 745 g/L') && d.includes('not a measured fuel flow'), d);
   await page.locator('tr[data-ch="0C"]').click();
-  assert((await details().innerText()).includes('(256 A + B) / 4'), await details().innerText());
+  await eventually(async () => (await details().innerText()).includes('(256 A + B) / 4'), async () => await details().innerText());
   assert(/Live: \d+ ms/.test(await sb()), await sb());
   await page.locator('tr[data-ch="0F"] input[type="checkbox"]').check();
   await page.waitForFunction(() => /^[−0-9]+$/.test(document.querySelector('tr[data-ch="0F"] .ob-value')?.textContent ?? ''), null, { timeout: 15000 });
@@ -263,7 +272,7 @@ await check('clearing codes: off by default, refused with the engine running, th
   await page.waitForFunction(() => document.querySelectorAll('[data-testid="dtc-table"] tbody tr').length === 1);
   assert(await page.locator('[data-testid="dtc-table"] tbody tr').getAttribute('data-key') === 'permanent:7E8:P0420', 'only permanent code stays');
   await nav('vehicle').click();
-  assert(await page.locator('[data-testid="mil"]').innerText() === 'Off', 'MIL off after clear');
+  await eventually(async () => await page.locator('[data-testid="mil"]').innerText() === 'Off', 'MIL off after clear');
   assert((await text('[data-testid="readiness"]')).includes('Incomplete'), 'monitors reset');
 });
 
@@ -311,7 +320,7 @@ await check('German with Swiss formats and keyboard view switching', async () =>
   await page.locator('.ob-toolbar .ou-icon-btn[aria-label="Settings"]').click();
   await sel('Language').selectOption('de');
   await page.locator('dialog[data-dialog="settings"] button', { hasText: 'Schliessen' }).click();
-  assert((await nav('dtcs').innerText()).startsWith('Fehlercodes'), await nav('dtcs').innerText());
+  await eventually(async () => (await nav('dtcs').innerText()).startsWith('Fehlercodes'), async () => await nav('dtcs').innerText());
   await page.waitForFunction(() => document.querySelector('[data-testid="statusbar"]')?.innerText.includes('Simulator: Benziner'));
   await page.locator('body').click({ position: { x: 600, y: 300 } });
   await page.keyboard.press('Control+3');

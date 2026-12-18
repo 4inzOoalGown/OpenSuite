@@ -31,6 +31,15 @@ async function check(name, fn) {
   try { await fn(); passed++; console.log(`ok   ${name}`); } catch (e) { failures.push(name); console.log(`FAIL ${name}\n     ${String(e.message).replace(/\s+/g, ' ').slice(0, 400)}${errors.length ? `\n     page errors: ${errors.slice(-3).join(' | ').slice(0, 600)}` : ''}`); }
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
+
+async function eventually(cond, msg, ms = 10000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await cond()) return;
+    if (Date.now() > end) return assert(false, typeof msg === 'function' ? await msg() : msg ?? 'condition not met');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
 const cli = (...args) => spawnSync(bin, args, { encoding: 'utf8' });
 
 function parseCsv(text) {
@@ -115,7 +124,7 @@ await check('a vehicle is saved with purchase data and selected', async () => {
   await page.locator('#veh-plate').fill('ZH 100 200');
   await page.locator('#veh-purchase_date').fill('31/02/2024');
   await dlg('vehicle').locator('button.ou-primary').click();
-  assert((await page.locator('#veh-purchase_date-err').innerText()).includes('Invalid date'), 'impossible date refused');
+  await eventually(async () => (await page.locator('#veh-purchase_date-err').innerText()).includes('Invalid date'), 'impossible date refused');
   await page.locator('#veh-purchase_date').fill('01/03/2024');
   await page.locator('#veh-purchase_price').fill("18'900");
   await page.locator('#veh-purchase_km').fill('9500');
@@ -151,7 +160,7 @@ await check('an odometer value lower than an earlier one is refused with a clear
   const msg = await dlg('record').locator('[role="alert"]').innerText();
   assert(msg.includes('9,000 km on 10/05/2024 is lower than 11,200 km on 01/05/2024'), msg);
   await dlg('record').locator('button', { hasText: 'Cancel' }).click();
-  assert((await rows().count()) === 3, 'nothing saved');
+  await eventually(async () => (await rows().count()) === 3, 'nothing saved');
 });
 
 await check('form validation marks bad fields instead of guessing', async () => {
@@ -270,7 +279,7 @@ await check('postponing needs a reason, keeps the original due date and shows in
   assert(!(await page.locator('#pp-km').count()), 'no km field for a date-only interval');
   await page.locator('#pp-date').fill(enDate(plusDays(60)));
   await dlg('postpone').locator('footer button.ou-primary').click();
-  assert((await page.locator('#pp-reason-err').innerText()) === 'Required', 'reason required');
+  await eventually(async () => (await page.locator('#pp-reason-err').innerText()) === 'Required', 'reason required');
   await page.locator('#pp-reason').fill('Appointment booked');
   await dlg('postpone').locator('footer button.ou-primary').click();
   await dlg('postpone').waitFor({ state: 'detached' });
@@ -320,9 +329,9 @@ await check('PDF report for a chosen period parses and contains the stored data'
   await page.locator('#pdf-from').fill('01/01/2025');
   await page.locator('#pdf-to').fill('01/01/2024');
   await dlg('pdf').locator('footer button.ou-primary').click();
-  assert((await page.locator('#pdf-to-err').innerText()).includes('ends before it starts'), 'period order checked');
+  await eventually(async () => (await page.locator('#pdf-to-err').innerText()).includes('ends before it starts'), 'period order checked');
   await dlg('pdf').locator('[data-preset="all"]').click();
-  assert((await page.locator('#pdf-from').inputValue()) === '' && (await page.locator('#pdf-to').inputValue()) === '', 'all records clears the period');
+  await eventually(async () => (await page.locator('#pdf-from').inputValue()) === '' && (await page.locator('#pdf-to').inputValue()) === '', 'all records clears the period');
   await dlg('pdf').locator('footer button.ou-primary').click();
   await dlg('export').waitFor();
   const p = (await dlg('export').locator('.og-export-path').innerText()).trim();
@@ -439,7 +448,7 @@ await check('documents get an expiry date and links, can be filtered, and verify
   await page.locator('#doc-cat').selectOption('insurance');
   await page.locator('#doc-expires').fill('32/13/2026');
   await dlg('document').locator('footer button.ou-primary').click();
-  assert((await page.locator('#doc-expires-err').innerText()) === 'Invalid date', 'expiry date validated');
+  await eventually(async () => (await page.locator('#doc-expires-err').innerText()) === 'Invalid date', 'expiry date validated');
   await page.locator('#doc-expires').fill(enDate(plusDays(10)));
   const costOpt = await page.locator('#doc-cost option', { hasText: 'Insurance' }).getAttribute('value');
   await page.locator('#doc-cost').selectOption(costOpt);
@@ -502,7 +511,7 @@ await check('the reminder lead time is a setting and the last verified backup is
   assert((await dlg('settings').locator('[data-testid="last-verified"]').innerText()) === zip, 'last verified backup path');
   await dlg('settings').locator('input[name="lead-days"]').fill('5000');
   await dlg('settings').locator('[data-act="save-lead"]').click();
-  assert((await dlg('settings').locator('[role="alert"]').innerText()).includes('between 0 and 3650'), 'range checked');
+  await eventually(async () => (await dlg('settings').locator('[role="alert"]').innerText()).includes('between 0 and 3650'), 'range checked');
   await dlg('settings').locator('input[name="lead-days"]').fill('20');
   await dlg('settings').locator('[data-act="save-lead"]').click();
   await page.waitForFunction(() => document.querySelector('.ou-toasts')?.innerText.includes('Saved'));

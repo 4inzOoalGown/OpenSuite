@@ -33,6 +33,15 @@ async function check(name, fn) {
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
+async function eventually(cond, msg, ms = 10000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await cond()) return;
+    if (Date.now() > end) return assert(false, typeof msg === 'function' ? await msg() : msg ?? 'condition not met');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-GB', acceptDownloads: true });
 const page = await ctx.newPage();
@@ -79,7 +88,7 @@ await check('partition map shows partitions and unallocated space in proportion'
   assert(rows[3].includes('Unallocated') && rows[3].includes('50.9 GB'), rows[3]);
   assert(rows[4].includes('Linux file system') && rows[4].includes('ext4') && rows[4].includes('161.0 GB'), rows[4]);
   await segs.nth(4).click();
-  assert(await page.locator('.od-parts tbody tr[aria-selected="true"]').innerText().then((t) => t.includes('root')), 'click selects row');
+  await eventually(async () => await page.locator('.od-parts tbody tr[aria-selected="true"]').innerText().then((t) => t.includes('root')), 'click selects row');
 });
 
 await check('NVMe health log values are shown as reported', async () => {
@@ -167,11 +176,11 @@ await check('health overview lists every drive with reported values only', async
   assert(src.includes('smartctl') && src.includes('Access denied; needs administrator rights'), src);
   await page.locator('.od-tablewrap[tabindex="0"]').focus();
   await page.keyboard.press('ArrowUp');
-  assert((await page.locator('.od-overview tbody tr[aria-selected="true"]').innerText()).includes('Fixture USB Flash'), 'arrow up');
+  await eventually(async () => (await page.locator('.od-overview tbody tr[aria-selected="true"]').innerText()).includes('Fixture USB Flash'), 'arrow up');
   await page.locator('input[aria-label="Filter"]').fill('2TB');
-  assert(await rows.count() === 1, 'filter');
+  await eventually(async () => await rows.count() === 1, 'filter');
   await page.locator('.od-overview tbody tr').first().dblclick();
-  assert((await page.locator('[role=tab][aria-selected=true]').innerText()) === 'Health', 'opens health tab');
+  await eventually(async () => (await page.locator('[role=tab][aria-selected=true]').innerText()) === 'Health', 'opens health tab');
   assert((await healthRow('Media and data integrity errors').innerText()) === '3', 'media errors from smartctl');
   assert((await healthRow('Critical warning').innerText()).includes('Reliability degraded'), 'critical warning decoded');
   assert((await healthRow('Time above warning temperature').innerText()) === '12 min', 'warning time');
@@ -204,7 +213,7 @@ await check('all partitions view with filter', async () => {
   const rows = page.locator('.od-allparts tbody tr');
   assert(await rows.count() === 6, `rows ${await rows.count()}`);
   await page.locator('input[aria-label="Filter"]').fill('ntfs');
-  assert(await rows.count() === 1 && (await rows.first().innerText()).includes('Basic data'), 'ntfs filter');
+  await eventually(async () => await rows.count() === 1 && (await rows.first().innerText()).includes('Basic data'), 'ntfs filter');
   await page.locator('input[aria-label="Filter"]').fill('');
   const all = await rows.allInnerTexts();
   assert(all[4].includes('sda') && all[4].includes('ext4') && all[4].includes('/data'), all[4]);

@@ -36,6 +36,15 @@ async function check(name, fn) {
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
+async function eventually(cond, msg, ms = 10000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await cond()) return;
+    if (Date.now() > end) return assert(false, typeof msg === 'function' ? await msg() : msg ?? 'condition not met');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 const browser = await chromium.launch();
 const errors = [];
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, locale: 'en-GB' });
@@ -92,7 +101,7 @@ await check('refresh finds an update and update all installs it', async () => {
   await page.click('button:has-text("Refresh")');
   await page.locator('button:has-text("Update all (1)")').waitFor();
   await page.locator('nav button:has-text("Updates")').click();
-  assert(await page.locator('.hub-table tbody tr').count() === 1, 'updates list has one row');
+  await eventually(async () => await page.locator('.hub-table tbody tr').count() === 1, 'updates list has one row');
   await page.click('button:has-text("Update all (1)")');
   await page.locator('.ou-toast:has-text("OpenSearch 0.4.0 installed")').waitFor();
   await page.locator('nav button:has-text("All applications")').click();
@@ -162,9 +171,9 @@ await check('keyboard: arrows move the selection, Ctrl+F focuses search', async 
   const after = await page.locator('tr[aria-selected=true] .hub-name').innerText();
   assert(before !== after, 'selection moved');
   await page.keyboard.press('Control+f');
-  assert(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')) === 'Search applications', 'search focused');
+  await eventually(async () => await page.evaluate(() => document.activeElement?.getAttribute('aria-label')) === 'Search applications', 'search focused');
   await page.keyboard.type('calc');
-  assert(await page.locator('.hub-table tbody tr').count() === 1, 'filtered');
+  await eventually(async () => await page.locator('.hub-table tbody tr').count() === 1, 'filtered');
   await page.keyboard.press('Escape');
 });
 
@@ -180,7 +189,7 @@ await check('ecosystem view shows the registry', async () => {
   const n = await page.locator('.hub-eco-item').count();
   assert(n === 65, `expected 65 projects, got ${n}`);
   await page.locator('.hub-eco-item:has-text("OpenAIHub")').click();
-  assert((await page.locator('.hub-eco-detail').innerText()).includes('trademark'), 'name check visible');
+  await eventually(async () => (await page.locator('.hub-eco-detail').innerText()).includes('trademark'), 'name check visible');
 });
 
 if (shots) await page.screenshot({ path: join(shots, 'openhub-ecosystem-1280.png') });
@@ -246,7 +255,7 @@ let tuf;
 await check('switch to a TUF repository accepted by the catalogue key', async () => {
   tuf = fx.tuf();
   await page.locator('nav button:has-text("Settings")').click();
-  assert((await page.locator('.ou-setting:has-text("Update metadata")').first().innerText()).includes('Signed catalogue'), 'signed format shown');
+  await eventually(async () => (await page.locator('.ou-setting:has-text("Update metadata")').first().innerText()).includes('Signed catalogue'), 'signed format shown');
   await page.fill('#tuf-src', tuf.source);
   await page.click('.hub-switch button.ou-primary');
   await page.locator('dialog[open]:has-text("Take update metadata from")').waitFor();
@@ -322,7 +331,7 @@ await check('German translation and dark theme', async () => {
   assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'dark');
   assert((await page.locator('.ou-statusbar').innerText()).includes('Update-Metadaten geprüft'), 'german status');
   await page.locator('nav button:has-text("Einstellungen")').click();
-  assert((await page.locator('.hub-roles thead').innerText()).includes('Läuft ab'), 'german trust table');
+  await eventually(async () => (await page.locator('.hub-roles thead').innerText()).includes('Läuft ab'), 'german trust table');
   const exp = await page.locator('.hub-roles tbody tr').first().locator('td').nth(2).innerText();
   assert(/^\d{2}\.\d{2}\.\d{4}/.test(exp), `Swiss date: ${exp}`);
   while (await page.locator('.ou-toast button').count()) await page.locator('.ou-toast button').first().click();
@@ -466,7 +475,7 @@ await check('download queue: pause, add, cancel, failure with code, retry and cl
   await closeToasts();
   assert((await page.locator('nav button:has-text("Downloads") .ou-count').innerText()) === '3', 'three waiting');
   await nav('Downloads');
-  assert(await page.locator('.hub-queue-table tbody tr[data-state=queued]').count() === 3, 'three queued');
+  await eventually(async () => await page.locator('.hub-queue-table tbody tr[data-state=queued]').count() === 3, 'three queued');
   await qrow('Sample Tools').locator('button:has-text("Cancel")').click();
   await qrow('Sample Tools').locator('.hub-q-cancelled').waitFor();
   if (shots) await page.screenshot({ path: join(shots, 'openhub-queue-paused-1280.png') });
@@ -543,7 +552,7 @@ await check('publisher key rules refuse releases signed by other keys', async ()
   assert(JSON.parse(readFileSync(join(hub2, 'config.json'), 'utf8')).publisher_keys['sample-viewer'][0] === '00112233445566778899aabbccddeeff', 'rule stored');
   await nav('All applications');
   await row('Sample Viewer').click();
-  assert((await page.locator('.hub-trust-catalogue').innerText()).includes('Refused: signed by'), await page.locator('.hub-trust-catalogue').innerText());
+  await eventually(async () => (await page.locator('.hub-trust-catalogue').innerText()).includes('Refused: signed by'), async () => await page.locator('.hub-trust-catalogue').innerText());
   await page.locator('.hub-details .hub-actions button.ou-primary').click();
   await page.locator('.ou-toast.ou-error:has-text("OH-PUBLISHER")').waitFor();
   assert(!existsSync(join(hub2, 'apps/sample-viewer')), 'nothing installed');
@@ -588,7 +597,7 @@ await check('metadata that expires blocks installing and says why', async () => 
   assert(names.length === 1 && names[0] === 'Sample Tools', `only the installed app stays listed: ${names}`);
   assert(await page.locator('.hub-table tbody button:has-text("Install"), .hub-table tbody button:has-text("Update")').count() === 0, 'nothing installable');
   await page.locator('.hub-fresh-expired button:has-text("Details")').click();
-  assert((await page.locator('dialog.hub-errdlg[open] .hub-err-code').innerText()) === 'OH-EXPIRED', 'expired code');
+  await eventually(async () => (await page.locator('dialog.hub-errdlg[open] .hub-err-code').innerText()) === 'OH-EXPIRED', 'expired code');
   await page.locator('dialog.hub-errdlg[open] button:has-text("Close")').click();
   await page.click('button:has-text("Refresh")');
   await page.locator('.ou-toast.ou-error:has-text("expired")').waitFor();

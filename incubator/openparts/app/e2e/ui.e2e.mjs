@@ -35,6 +35,15 @@ async function check(name, fn) {
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
+async function eventually(cond, msg, ms = 10000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await cond()) return;
+    if (Date.now() > end) return assert(false, typeof msg === 'function' ? await msg() : msg ?? 'condition not met');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-GB' });
 const page = await ctx.newPage();
@@ -92,7 +101,7 @@ await check('a CSV with bad rows is previewed per row and nothing is written', a
   assert((await page.locator('.op-preview tr[data-line="4"]').innerText()).includes('C-2001'), 'line numbers from the file');
   assert(await page.locator('dialog[open] footer .ou-primary').isDisabled(), 'import disabled');
   await page.uncheck('dialog[open] .op-only-errors input');
-  assert(await page.locator('.op-preview tbody tr').count() === PARTS.length, 'all rows listed');
+  await eventually(async () => await page.locator('.op-preview tbody tr').count() === PARTS.length, 'all rows listed');
   assert(count('articles') === 0 && count('movements') === 0, 'nothing written');
 });
 
@@ -118,7 +127,7 @@ await check('search filters the list and sorting by stock works', async () => {
   await page.waitForFunction((n) => document.querySelectorAll('.op-articles tbody tr').length === n, PARTS.length);
   await page.click('.op-articles th:has-text("Stock")');
   await page.click('.op-articles th:has-text("Stock")');
-  assert((await rows().first().innerText()).includes('C-2003'), 'largest stock first');
+  await eventually(async () => (await rows().first().innerText()).includes('C-2003'), 'largest stock first');
   await page.click('.op-articles th:has-text("Number")');
 });
 
@@ -170,7 +179,7 @@ await check('an issue beyond the stock is refused and books nothing', async () =
 await check('an adjustment needs a reason and books the counted difference', async () => {
   await openMove('Adjustment');
   await page.fill('dialog[open] input[aria-label="Counted quantity"]', '6');
-  assert((await page.locator('dialog[open] .ou-hint').first().innerText()).includes('Change: -1 pcs'), 'difference shown');
+  await eventually(async () => (await page.locator('dialog[open] .ou-hint').first().innerText()).includes('Change: -1 pcs'), 'difference shown');
   assert(await page.locator('dialog[open] button:has-text("Book adjustment")').isDisabled(), 'reason required');
   await page.fill('dialog[open] input[aria-label="Reason"]', '   ');
   assert(await page.locator('dialog[open] button:has-text("Book adjustment")').isDisabled(), 'blank reason');
@@ -222,7 +231,7 @@ await check('new article with validation, edit through the context menu', async 
   assert(await page.locator('dialog[open] button:has-text("Save")').isDisabled(), 'bad price');
   await page.fill('dialog[open] input[aria-label="Price"]', '2.40');
   await page.click('dialog[open] button:has-text("Save")');
-  assert((await page.locator('dialog[open] .ou-error-text').innerText()).includes('Article number b-1001 already exists'), 'duplicate');
+  await eventually(async () => (await page.locator('dialog[open] .ou-error-text').innerText()).includes('Article number b-1001 already exists'), 'duplicate');
   await page.fill('dialog[open] input[aria-label="Article number"]', 'R-9001');
   await page.fill('dialog[open] input[aria-label="Name"]', 'O-ring 20 x 2 NBR');
   await page.fill('dialog[open] input[aria-label="Minimum stock"]', '10');
@@ -237,7 +246,7 @@ await check('new article with validation, edit through the context menu', async 
   await dialog('article').waitFor();
   await page.fill('dialog[open] input[aria-label="Barcode / EAN"]', '0087295110397');
   await page.click('dialog[open] button:has-text("Save")');
-  assert((await page.locator('dialog[open] .ou-error-text').innerText()).includes('Barcode 0087295110397 is already used by B-1001'), 'barcode clash');
+  await eventually(async () => (await page.locator('dialog[open] .ou-error-text').innerText()).includes('Barcode 0087295110397 is already used by B-1001'), 'barcode clash');
   await page.keyboard.press('Escape');
   await page.keyboard.press('Alt+r');
   await dialog('move').waitFor();
@@ -381,17 +390,17 @@ await check('GTIN: wrong check digits are refused, scanning an EAN finds the art
   await page.keyboard.press('F2');
   await dialog('article').waitFor();
   await page.fill('dialog[open] input[aria-label="GTIN / EAN"]', '4006381333932');
-  assert((await page.locator('dialog[open] .ou-error-text').innerText()) === 'Wrong check digit: the last digit is 2, it must be 1', 'live check');
+  await eventually(async () => (await page.locator('dialog[open] .ou-error-text').innerText()) === 'Wrong check digit: the last digit is 2, it must be 1', 'live check');
   assert(await page.locator('dialog[open] button:has-text("Save")').isDisabled(), 'save disabled');
   await page.fill('dialog[open] input[aria-label="GTIN / EAN"]', '400 6381 33393');
-  assert((await page.locator('dialog[open] .ou-error-text').innerText()).includes('8 or 13 digits, not 12'), 'length');
+  await eventually(async () => (await page.locator('dialog[open] .ou-error-text').innerText()).includes('8 or 13 digits, not 12'), 'length');
   await page.fill('dialog[open] input[aria-label="GTIN / EAN"]', '4006381333931');
   await page.locator('dialog[open] .ou-hint', { hasText: 'Valid EAN-13' }).waitFor();
   await page.click('dialog[open] button:has-text("Save")');
   await toast('B-1001 saved').waitFor();
   assert(ipc('scan', { code: '4006381333931' }).ok.number === 'B-1001', 'stored GTIN');
   await tab('Details').click();
-  assert((await page.locator('[data-testid="gtin"]').innerText()) === '4006381333931', 'details');
+  await eventually(async () => (await page.locator('[data-testid="gtin"]').innerText()) === '4006381333931', 'details');
   await selectArticle('B-1002');
   await page.locator('.op-head-text').click();
   await scanner('4006381333931');
@@ -420,7 +429,7 @@ await check('suppliers: customer number, supplier article numbers and dated pric
   await page.selectOption('dialog[open] select[aria-label="Supplier"]', { label: 'Bossard' });
   await page.fill('dialog[open] input[aria-label="Supplier order number"]', 'BN 4711-8');
   await page.fill('dialog[open] input[aria-label="Price"]', '7.95');
-  assert((await page.locator('dialog[open] .ou-error-text').innerText()) === 'A price needs the date of the offer', 'date needed');
+  await eventually(async () => (await page.locator('dialog[open] .ou-error-text').innerText()) === 'A price needs the date of the offer', 'date needed');
   assert(await page.locator('dialog[open] button:has-text("Save")').isDisabled(), 'save disabled');
   await page.fill('dialog[open] input[aria-label="Price date"]', '2026-12-01');
   await page.click('dialog[open] button:has-text("Save")');

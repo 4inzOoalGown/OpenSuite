@@ -46,6 +46,15 @@ async function check(name, fn) {
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
+async function eventually(cond, msg, ms = 10000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await cond()) return;
+    if (Date.now() > end) return assert(false, typeof msg === 'function' ? await msg() : msg ?? 'condition not met');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-GB' });
 await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'http://localhost:5265' });
@@ -161,9 +170,9 @@ await check('documents: open, pre-translate, tag check, approve and export next 
   assert((await rows.nth(0).innerText()).includes('Einstellungen'), await rows.nth(0).innerText());
   assert((await rows.nth(1).innerText()).includes('Memory'), await rows.nth(1).innerText());
   await tid('seg-filter').selectOption('open');
-  assert((await rows.count()) === 1, 'one open segment');
+  await eventually(async () => (await rows.count()) === 1, 'one open segment');
   await rows.first().click();
-  assert((await tid('ed-source').innerText()).includes('⟦1⟧'), 'tag shown');
+  await eventually(async () => (await tid('ed-source').innerText()).includes('⟦1⟧'), 'tag shown');
   await tid('ed-target').fill('Führe aus, um zu bauen.');
   await tid('approve').click();
   await dialog('approve-anyway').waitFor();
@@ -188,7 +197,7 @@ await check('documents: export never replaces a file without confirmation', asyn
   const target = join(docs, 'guide.de.md');
   const before = statSync(target).mtimeMs;
   await tid('export').click();
-  assert((await dialog('export-doc').innerText()).includes('exists already'), 'exists warning');
+  await eventually(async () => (await dialog('export-doc').innerText()).includes('exists already'), 'exists warning');
   await tid('export-ok').click();
   await dialog('overwrite').waitFor();
   await dialog('overwrite').getByRole('button', { name: 'Cancel' }).click();
@@ -228,7 +237,7 @@ await check('engines: LibreTranslate refuses non-local addresses and works on lo
 await check('engines: a local command runs without a shell', async () => {
   await nav('engines').click();
   await page.locator('tr[data-engine="command"]').click();
-  assert((await tid('engine-state').innerText()).includes('Not configured'), await tid('engine-state').innerText());
+  await eventually(async () => (await tid('engine-state').innerText()).includes('Not configured'), async () => await tid('engine-state').innerText());
   await tid('cmd-program').fill(process.execPath);
   await tid('cmd-args').fill(`${join(here, 'fake-mt.mjs')}\n{src}\n{tgt}`);
   await tid('cmd-save').click();
@@ -372,7 +381,7 @@ await check('keyboard: Ctrl+number switches views and arrows move the segment se
   await page.locator('[data-testid="segments"] tbody tr').nth(2).waitFor();
   await page.locator('[data-testid="segments"] tbody tr').first().click();
   await page.keyboard.press('ArrowDown');
-  assert((await page.locator('[data-testid="segments"] tr[aria-selected="true"]').getAttribute('data-n')) === '2', 'moved to 2');
+  await eventually(async () => (await page.locator('[data-testid="segments"] tr[aria-selected="true"]').getAttribute('data-n')) === '2', 'moved to 2');
   await page.locator('[data-testid="segments"] tbody tr').first().click({ button: 'right' });
   await page.locator('.ot-menu').waitFor();
   assert((await page.locator('.ot-menu').innerText()).includes('Copy source to target'), 'context menu');

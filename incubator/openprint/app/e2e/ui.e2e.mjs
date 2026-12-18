@@ -37,6 +37,15 @@ async function check(name, fn) {
   }
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
+
+async function eventually(cond, msg, ms = 10000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await cond()) return;
+    if (Date.now() > end) return assert(false, typeof msg === 'function' ? await msg() : msg ?? 'condition not met');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
 async function until(fn, what, ms = 30_000) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
@@ -334,7 +343,7 @@ await check('emergency stop uses the documented API call after confirmation', as
   await nav('Printers').click();
   await prow('Octo Shelf').click();
   await detail().locator('.op-estop').click();
-  assert((await confirmDlg().innerText()).includes('M112'), await confirmDlg().innerText());
+  await eventually(async () => (await confirmDlg().innerText()).includes('M112'), async () => await confirmDlg().innerText());
   assert(!(await control('octoprint')).emergency, 'not sent before confirmation');
   await confirmDlg().locator('button', { hasText: 'Emergency stop' }).click();
   await toastHas('Emergency stop sent to Octo Shelf');

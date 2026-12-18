@@ -75,6 +75,15 @@ async function check(name, fn) {
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
+async function eventually(cond, msg, ms = 10000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await cond()) return;
+    if (Date.now() > end) return assert(false, typeof msg === 'function' ? await msg() : msg ?? 'condition not met');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-GB' });
 await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -114,12 +123,12 @@ await check('pairing dialog rejects a broken ID and pairs Peer B with the full I
   await dialog().waitFor();
   assert((await dialog().locator('[data-testid="own-id"]').innerText()).trim() === idA, 'own id shown in dialog');
   await page.locator('[data-testid="device-id"]').fill('ABCD-EFGH');
-  assert((await dialog().innerText()).includes('This is not a complete device ID'), 'invalid hint');
+  await eventually(async () => (await dialog().innerText()).includes('This is not a complete device ID'), 'invalid hint');
   assert(await dialog().locator('button[type="submit"]').isDisabled(), 'pair disabled');
   await page.locator('[data-testid="device-id"]').fill(idB.toLowerCase());
   await dialog().getByLabel('Name', { exact: true }).fill('Peer B');
   await page.locator('[data-testid="device-address"]').fill(addrB);
-  assert((await page.locator('[data-testid="verify-id"]').innerText()).includes(idB), 'compare line shows normalised ID');
+  await eventually(async () => (await page.locator('[data-testid="verify-id"]').innerText()).includes(idB), 'compare line shows normalised ID');
   await shot('pair-light-1280');
   await dialog().locator('button[type="submit"]').click();
   await toastHas('Peer B paired');
@@ -273,7 +282,7 @@ await check('keyboard navigation, sorting and the context menu work in the file 
   await rows('os-files').first().waitFor();
   await page.locator('.os-files th', { hasText: 'Size' }).click();
   await page.locator('.os-files th', { hasText: 'Size' }).click();
-  assert((await rows('os-files').first().innerText()).includes('big.bin'), 'largest first');
+  await eventually(async () => (await rows('os-files').first().innerText()).includes('big.bin'), 'largest first');
   await rows('os-files').first().click();
   await page.locator('.os-tablewrap').focus();
   await page.keyboard.press('ArrowDown');

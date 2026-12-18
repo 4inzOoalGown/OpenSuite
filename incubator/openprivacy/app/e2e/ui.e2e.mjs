@@ -39,6 +39,15 @@ async function check(name, fn) {
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
+async function eventually(cond, msg, ms = 10000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await cond()) return;
+    if (Date.now() > end) return assert(false, typeof msg === 'function' ? await msg() : msg ?? 'condition not met');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-GB', timezoneId: 'Europe/Zurich' });
 const page = await ctx.newPage();
@@ -117,9 +126,9 @@ await check('camera permissions show desktop apps with their last use', async ()
 
 await check('categories, search, state filter and keyboard navigation', async () => {
   await page.locator('.op-nav button[data-cat="permissions"]').click();
-  assert(await rows().count() === 3, 'three permission items');
+  await eventually(async () => await rows().count() === 3, 'three permission items');
   await page.keyboard.press('Control+0');
-  assert(await rows().count() === 14, 'all items again');
+  await eventually(async () => await rows().count() === 14, 'all items again');
   await page.keyboard.press('Control+8');
   assert(JSON.stringify(await rows().evaluateAll((r) => r.map((x) => x.dataset.id))) === JSON.stringify(['language_list', 'app_launches', 'online_speech']), 'general category');
   await page.keyboard.press('Control+0');
@@ -133,7 +142,7 @@ await check('categories, search, state filter and keyboard navigation', async ()
   await select('telemetry');
   await page.locator('.op-itemtable').focus();
   await page.keyboard.press('ArrowDown');
-  assert(await page.locator('.op-itemtable tr[aria-selected="true"]').getAttribute('data-id') === 'diagtrack', 'arrow down');
+  await eventually(async () => await page.locator('.op-itemtable tr[aria-selected="true"]').getAttribute('data-id') === 'diagtrack', 'arrow down');
 });
 
 await check('change controls exist only for supported per-user items and are disabled for fixture data', async () => {
@@ -165,9 +174,9 @@ await check('HTML and JSON reports are exported without overwriting', async () =
   await page.locator('[data-dialog="export"] footer .ou-primary').click();
   await menu('File', 'export-json');
   await page.locator('[data-dialog="export"] input[value="html"]').check();
-  assert((await page.locator('#exp-path').inputValue()).endsWith('.html'), 'extension follows the format');
+  await eventually(async () => (await page.locator('#exp-path').inputValue()).endsWith('.html'), 'extension follows the format');
   await page.locator('[data-dialog="export"] input[value="json"]').check();
-  assert((await page.locator('#exp-path').inputValue()).endsWith('.json'), 'extension follows the format');
+  await eventually(async () => (await page.locator('#exp-path').inputValue()).endsWith('.json'), 'extension follows the format');
   await page.locator('#exp-path').fill(written);
   await page.locator('[data-dialog="export"] footer .ou-primary').click();
   await page.locator('[data-dialog="export"] [role="alert"]').waitFor();

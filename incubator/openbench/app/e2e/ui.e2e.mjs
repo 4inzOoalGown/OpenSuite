@@ -32,6 +32,15 @@ async function check(name, fn) {
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
+async function eventually(cond, msg, ms = 10000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await cond()) return;
+    if (Date.now() > end) return assert(false, typeof msg === 'function' ? await msg() : msg ?? 'condition not met');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-GB', acceptDownloads: true });
 const page = await ctx.newPage();
@@ -60,7 +69,7 @@ await check('start screen lists 20 tests, storage needs a folder, inventory in t
   const sb = await page.locator('.ou-statusbar').innerText();
   assert(/threads/.test(sb) && sb.includes('Methodology 1.0') && sb.includes('CPU temp.:'), sb);
   await row('cpu.float.multi').click();
-  assert((await page.locator('.ob-note').innerText()).includes('f64 matrix multiply 512 × 512 (per thread)'), await page.locator('.ob-note').innerText());
+  await eventually(async () => (await page.locator('.ob-note').innerText()).includes('f64 matrix multiply 512 × 512 (per thread)'), async () => await page.locator('.ob-note').innerText());
 });
 
 await check('a device path is refused as storage folder', async () => {
@@ -85,7 +94,7 @@ await check('a normal folder shows drive and I/O mode and enables storage tests'
 
 await check('custom settings and test selection', async () => {
   await page.click('button:has-text("Customise these settings")');
-  assert(await page.locator('.ob-toolbar select').inputValue() === 'custom', 'custom profile');
+  await eventually(async () => await page.locator('.ob-toolbar select').inputValue() === 'custom', 'custom profile');
   await setNum('Repetitions', 2);
   await setNum('Memory buffer', 16);
   await setNum('Test file size', 16);
@@ -95,7 +104,7 @@ await check('custom settings and test selection', async () => {
   await setNum('Repetitions', 2);
   await page.click('button:has-text("None")');
   for (const id of RUN1) await tick(id).check();
-  assert((await page.locator('.ob-head').innerText()).includes('9 of 20 selected'), 'count');
+  await eventually(async () => (await page.locator('.ob-head').innerText()).includes('9 of 20 selected'), 'count');
   await input('Label').fill('first run');
 });
 
@@ -194,7 +203,7 @@ await check('history: search, context menu, compare two runs', async () => {
   await page.locator('.ob-history').waitFor();
   assert(await page.locator('.ob-history tbody tr').count() === 3, 'three runs');
   await page.fill('input[aria-label="Search runs"]', 'baseline');
-  assert(await page.locator('.ob-history tbody tr').count() === 1, 'search');
+  await eventually(async () => await page.locator('.ob-history tbody tr').count() === 1, 'search');
   await page.locator('.ob-history tbody tr').first().click({ button: 'right' });
   await page.locator('.ob-ctx [role="menuitem"]', { hasText: 'Use as base' }).click();
   await page.locator('.ob-compare').waitFor();

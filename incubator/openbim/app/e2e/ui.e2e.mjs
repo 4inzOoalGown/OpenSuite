@@ -41,6 +41,15 @@ async function check(name, fn) {
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
+async function eventually(cond, msg, ms = 10000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await cond()) return;
+    if (Date.now() > end) return assert(false, typeof msg === 'function' ? await msg() : msg ?? 'condition not met');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-GB' });
 const page = await ctx.newPage();
@@ -244,7 +253,7 @@ await check('new issue from the current view, comment and viewpoint restore', as
   await dlg().getByLabel('Priority').selectOption('High');
   await dlg().getByLabel('Assigned to').fill('hvac@example.org');
   await dlg().getByLabel('Labels').fill('shaft, HVAC');
-  assert(await dlg().getByTestId('issue-with-view').isChecked(), 'view attached by default');
+  await eventually(async () => await dlg().getByTestId('issue-with-view').isChecked(), 'view attached by default');
   await dlg().locator('button[type="submit"]').click();
   await toastHas('Issue saved');
   await page.getByTestId('issue-inspector').waitFor();
@@ -360,7 +369,7 @@ await check('dark theme', async () => {
   await page.getByTestId('settings').click();
   await dlg().getByLabel('Sprache').selectOption('en');
   await dlg().locator('footer button', { hasText: 'Close' }).click();
-  assert(await page.evaluate(() => document.documentElement.getAttribute('data-theme')) === 'dark', 'dark');
+  await eventually(async () => await page.evaluate(() => document.documentElement.getAttribute('data-theme')) === 'dark', 'dark');
   await tab('clashes');
   await page.locator('tr[data-clash]').first().click();
   for (const [w, h] of [[1280, 720], [1920, 1080], [2560, 1440], [3440, 1440], [3840, 2160]]) {

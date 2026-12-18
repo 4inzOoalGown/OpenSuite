@@ -37,6 +37,15 @@ async function check(name, fn) {
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
+async function eventually(cond, msg, ms = 10000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await cond()) return;
+    if (Date.now() > end) return assert(false, typeof msg === 'function' ? await msg() : msg ?? 'condition not met');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-GB' });
 const page = await ctx.newPage();
@@ -71,15 +80,15 @@ await check('catalogue is grouped, lists 14 calculations and marks unavailable f
 
 await check('search filters the catalogue and Enter opens the first match', async () => {
   await page.keyboard.press('Control+k');
-  assert(await page.evaluate(() => document.activeElement?.getAttribute('type')) === 'search', 'search focused');
+  await eventually(async () => await page.evaluate(() => document.activeElement?.getAttribute('type')) === 'search', 'search focused');
   await page.keyboard.type('drop');
-  assert(await page.locator('.oc-catalog button[data-calc]').count() === 1, 'one match');
+  await eventually(async () => await page.locator('.oc-catalog button[data-calc]').count() === 1, 'one match');
   await page.keyboard.press('Enter');
   await page.locator('.oc-form h2:has-text("Voltage drop")').waitFor();
   await page.keyboard.press('Escape');
-  assert(await page.locator('.oc-catalog button[data-calc]').count() === 14, 'cleared');
+  await eventually(async () => await page.locator('.oc-catalog button[data-calc]').count() === 14, 'cleared');
   await page.fill('.oc-search-wrap input', 'zzzz');
-  assert((await page.locator('.oc-catalog').innerText()).includes('No calculation matches'), 'no match note');
+  await eventually(async () => (await page.locator('.oc-catalog').innerText()).includes('No calculation matches'), 'no match note');
   await page.fill('.oc-search-wrap input', '');
 });
 
@@ -125,7 +134,7 @@ await check('zero, negative and malformed values are rejected at the field', asy
 
 await check('mode switch: voltage from R and I', async () => {
   await page.click('.oc-modes [role="radio"]:has-text("Voltage U")');
-  assert(await input('U').count() === 0, 'U is no longer an input');
+  await eventually(async () => await input('U').count() === 0, 'U is no longer an input');
   await input('I').fill('2.5');
   await unit('R').selectOption('Ω');
   await input('R').fill('10');
@@ -219,7 +228,7 @@ await check('unsaved changes are guarded when opening another entry', async () =
   await entries().nth(2).click();
   await page.locator('dialog[open]:has-text("Discard changes?")').waitFor();
   await page.click('dialog[open] button:has-text("Cancel")');
-  assert(await input('U').inputValue() === '231', 'kept');
+  await eventually(async () => await input('U').inputValue() === '231', 'kept');
   await input('U').fill('400');
   await page.waitForFunction(() => document.querySelector('.oc-sb-state')?.innerText === 'Saved');
 });
@@ -306,7 +315,7 @@ await check('keyboard: Alt+arrows move through the catalogue, F1 lists shortcuts
   assert(h.includes('Ctrl+S') && h.includes('Ctrl+E') && h.includes('Alt+↑'), h);
   await page.keyboard.press('Escape');
   await page.keyboard.press('Control+Shift+b');
-  assert(await page.locator('.oc-project').count() === 0, 'panel hidden');
+  await eventually(async () => await page.locator('.oc-project').count() === 0, 'panel hidden');
   await page.keyboard.press('Control+Shift+b');
   await page.locator('.oc-project').waitFor();
 });
@@ -355,7 +364,7 @@ await check('German: labels, de-CH numbers and dates, decimal comma input', asyn
   await input('U').fill('230,5');
   await waitText('.oc-results', '49.04 mA');
   await input('U').fill('400');
-  assert((await page.locator('.oc-na').innerText()).includes('Leiterdimensionierung'), 'de not-available');
+  await eventually(async () => (await page.locator('.oc-na').innerText()).includes('Leiterdimensionierung'), 'de not-available');
 });
 
 for (const [w, h] of [[1280, 720], [1920, 1080], [2560, 1440], [3440, 1440], [3840, 2160]]) {

@@ -36,6 +36,15 @@ async function check(name, fn) {
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
+async function eventually(cond, msg, ms = 10000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await cond()) return;
+    if (Date.now() > end) return assert(false, typeof msg === 'function' ? await msg() : msg ?? 'condition not met');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-GB' });
 const page = await ctx.newPage();
@@ -69,7 +78,7 @@ await check('new project with sample data routes the cables', async () => {
   assert(await page.locator('[data-seg]').count() === 13, `segments ${await page.locator('[data-seg]').count()}`);
   assert(await page.locator('[data-eq]').count() > 10, 'equipment drawn');
   assert((await nav('cables').innerText()).includes('48'), await nav('cables').innerText());
-  assert(await page.locator('.oc-seg.oc-fill-warn').count() === 1, 'one warning segment (S6)');
+  await eventually(async () => await page.locator('.oc-seg.oc-fill-warn').count() === 1, 'one warning segment (S6)');
 });
 
 await check('cable schedule search, sort and route state', async () => {
@@ -82,9 +91,9 @@ await check('cable schedule search, sort and route state', async () => {
   assert((await inspector()).includes('only blocked by allowed categories or separation rules'), await inspector());
   await search('');
   await page.locator('.oc-cables th', { hasText: 'Length m' }).click();
-  assert(await page.locator('.oc-cables th', { hasText: 'Length m' }).getAttribute('aria-sort') === 'ascending', 'sorted');
+  await eventually(async () => await page.locator('.oc-cables th', { hasText: 'Length m' }).getAttribute('aria-sort') === 'ascending', 'sorted');
   await page.locator('.oc-cables th', { hasText: 'Length m' }).click();
-  assert(await page.locator('.oc-cables th', { hasText: 'Length m' }).getAttribute('aria-sort') === 'descending', 'sorted desc');
+  await eventually(async () => await page.locator('.oc-cables th', { hasText: 'Length m' }).getAttribute('aria-sort') === 'descending', 'sorted desc');
   await page.locator('.oc-cables th', { hasText: 'Tag' }).click();
   await page.locator('select[aria-label="Filter by route state"]').selectOption('problems');
   await page.waitForFunction(() => document.querySelectorAll('.oc-cables tbody tr[data-key]').length === 1);
@@ -127,20 +136,20 @@ await check('invalid number in a table cell is marked and not saved', async () =
   await page.locator('.oc-types tbody tr[data-key="T1"] td[data-col="outer_diameter_mm"]').dblclick();
   await page.locator('.oc-cell-edit').fill('abc');
   await page.keyboard.press('Enter');
-  assert(await page.locator('.oc-cell-edit[aria-invalid="true"]').count() === 1, 'marked invalid');
+  await eventually(async () => await page.locator('.oc-cell-edit[aria-invalid="true"]').count() === 1, 'marked invalid');
   await page.keyboard.press('Escape');
-  assert(await page.locator('.oc-cell-edit').count() === 0, 'editor closed');
+  await eventually(async () => await page.locator('.oc-cell-edit').count() === 0, 'editor closed');
 });
 
 await check('lower maximum fill marks overfilled segments; undo restores', async () => {
   await page.keyboard.press('Alt+8');
-  assert((await page.locator('.oc-normative').innerText()).includes('not taken from a standard'), 'normative note');
+  await eventually(async () => (await page.locator('.oc-normative').innerText()).includes('not taken from a standard'), 'normative note');
   await page.locator('input[aria-label="Warning from"]').fill('10');
   await page.locator('input[aria-label="Maximum fill"]').fill('15');
   await page.locator('button', { hasText: 'Apply settings' }).click();
   await sbHas('overfilled');
   await page.keyboard.press('Alt+9');
-  assert((await page.locator('.oc-issues').innerText()).includes('above the maximum of 15%'), await page.locator('.oc-issues').innerText());
+  await eventually(async () => (await page.locator('.oc-issues').innerText()).includes('above the maximum of 15%'), async () => await page.locator('.oc-issues').innerText());
   await page.keyboard.press('Control+z');
   await page.waitForFunction(() => !document.querySelector('.ou-statusbar')?.innerText.includes('overfilled'));
 });

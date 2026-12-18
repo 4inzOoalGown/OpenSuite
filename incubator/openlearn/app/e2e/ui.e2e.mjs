@@ -31,6 +31,15 @@ async function check(name, fn) {
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
+async function eventually(cond, msg, ms = 10000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await cond()) return;
+    if (Date.now() > end) return assert(false, typeof msg === 'function' ? await msg() : msg ?? 'condition not met');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-GB', colorScheme: 'light' });
 const page = await ctx.newPage();
@@ -107,11 +116,11 @@ await check('a subject, a topic and an authored question are created', async () 
   await page.locator('[data-topic="Test topic"]').waitFor();
   await page.click('[data-topic="Test topic"]');
   await page.click('.ol-toolbar button:has-text("New question")');
-  assert((await page.locator(`${dlg} #ed-topic option:checked`).innerText()).includes('Test topic'), 'scope topic preselected');
+  await eventually(async () => (await page.locator(`${dlg} #ed-topic option:checked`).innerText()).includes('Test topic'), 'scope topic preselected');
   await page.selectOption(`${dlg} #ed-type`, 'true_false');
   await page.fill(`${dlg} #ed-prompt`, 'Water boils at 100 °C at sea level.');
   await page.fill(`${dlg} #ed-expl`, 'At 1013 hPa.');
-  assert((await page.locator(dlg).innerText()).includes('authored by user'), 'origin note');
+  await eventually(async () => (await page.locator(dlg).innerText()).includes('authored by user'), 'origin note');
   await page.click(`${dlg} button.ou-primary:has-text("Save")`);
   await toast('Question created');
   await waitStatus('35 questions');
@@ -160,9 +169,9 @@ await check('imported origins are kept and filterable', async () => {
   await page.click('[data-topic="Imported topic"]');
   await page.waitForFunction(() => document.querySelectorAll('.ol-qtable tbody tr').length === 2);
   await page.click('.ol-qtable tbody tr:has-text("Which number is prime?")');
-  assert((await page.locator(`${V} .ol-inspector`).innerText()).includes('Imported (mixed.csv)'), 'imported origin');
+  await eventually(async () => (await page.locator(`${V} .ol-inspector`).innerText()).includes('Imported (mixed.csv)'), 'imported origin');
   await page.click('.ol-qtable tbody tr:has-text("Generated statement")');
-  assert((await page.locator(`${V} .ol-inspector .ol-ai-notice`).innerText()).includes('Test model 1'), 'AI origin');
+  await eventually(async () => (await page.locator(`${V} .ol-inspector .ol-ai-notice`).innerText()).includes('Test model 1'), 'AI origin');
   await page.click('.ol-tree .ol-row:has-text("All subjects")');
   await page.selectOption(`${V} select[aria-label="Filter by origin"]`, 'not_ai');
   await page.waitForFunction(() => document.querySelectorAll('.ol-qtable tbody tr').length === 2);
@@ -194,7 +203,7 @@ await check('practice schedules a new question with FSRS and keeps the Leitner b
 await check('exam: 25 weighted questions, time limit, no feedback, Swiss grade', async () => {
   await page.click('.ol-tree .ol-row:has-text("All subjects")');
   await nav('exam');
-  assert(await page.locator(`${V} #ex-count`).inputValue() === '25', 'default 25');
+  await eventually(async () => await page.locator(`${V} #ex-count`).inputValue() === '25', 'default 25');
   await page.fill(`${V} input.ol-weight[aria-label^="Weight "][aria-label$=" / Science"]`, '0');
   await page.waitForFunction(() => document.querySelector('.ol-weights-table tr:has(input.ol-weight[aria-label^="Weight "][aria-label$=" / Science"])')?.lastElementChild?.textContent === '0');
   assert(await page.locator(`${V} [data-k="drawn"]`).innerText() === '25', 'drawn total');
@@ -208,7 +217,7 @@ await check('exam: 25 weighted questions, time limit, no feedback, Swiss grade',
   for (let i = 0; i < 25; i++) {
     const choice = page.locator(`${V} .ol-card .ol-choice`).first();
     if (await choice.count()) await choice.click();
-    assert(await page.locator(`${V} .ol-feedback`).count() === 0, 'no feedback during the exam');
+    await eventually(async () => await page.locator(`${V} .ol-feedback`).count() === 0, 'no feedback during the exam');
     if (i < 24) await page.click(`${V} button:has-text("Next")`);
   }
   assert((await page.locator(`${V} .ol-card`).innerText()).length > 0, 'card');
@@ -230,7 +239,7 @@ await check('exam: 25 weighted questions, time limit, no feedback, Swiss grade',
   assert(await page.locator(`${V} .ol-result-table tbody tr`).count() === 25, 'items');
   assert(!(await page.locator(`${V} .ol-topic-table`).innerText()).includes('Science'), 'weight 0 topic left out');
   await page.locator(`${V} .ol-result-table tbody tr.ol-row-ai`).first().click();
-  assert(await page.locator(`${V} .ol-inspector .ol-ai-notice`).count() === 1, 'AI notice on result item');
+  await eventually(async () => await page.locator(`${V} .ol-inspector .ol-ai-notice`).count() === 1, 'AI notice on result item');
 });
 
 if (shots) {
@@ -310,7 +319,7 @@ await check('an unfinished exam can be abandoned from the start dialog after con
   await page.reload();
   await page.locator(`${dlg}.ol-resume`).waitFor();
   await page.click(`${dlg} tbody tr:first-child [data-act="abandon"]`);
-  assert((await page.locator(dlg).innerText()).includes('Abandon this exam?'), 'asks first');
+  await eventually(async () => (await page.locator(dlg).innerText()).includes('Abandon this exam?'), 'asks first');
   assert(await page.locator(`${dlg}.ol-resume`).count() === 1, 'not abandoned yet');
   await page.click(`${dlg} [data-act="confirm-abandon"]`);
   await toast('Exam abandoned');

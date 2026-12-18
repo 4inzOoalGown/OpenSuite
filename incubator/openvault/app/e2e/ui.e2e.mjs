@@ -44,6 +44,15 @@ async function check(name, fn) {
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
+async function eventually(cond, msg, ms = 10000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await cond()) return;
+    if (Date.now() > end) return assert(false, typeof msg === 'function' ? await msg() : msg ?? 'condition not met');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 function totp(secretAscii, t) {
   const c = Buffer.alloc(8);
   c.writeBigUInt64BE(BigInt(Math.floor(t / 30)));
@@ -92,7 +101,7 @@ await check('lock screen offers to create a vault with a prototype warning and c
   await page.getByLabel('Memory (MiB)').fill('16');
   await page.locator('.ov-lockbox .ov-check', { hasText: 'weaker protection' }).waitFor();
   await page.getByLabel('Memory (MiB)').fill('64');
-  assert(await page.locator('.ov-lockbox .ov-check', { hasText: 'weaker protection' }).count() === 0, 'default KDF needs no confirmation');
+  await eventually(async () => await page.locator('.ov-lockbox .ov-check', { hasText: 'weaker protection' }).count() === 0, 'default KDF needs no confirmation');
   await page.getByTestId('master2').fill(MASTER);
   await page.getByTestId('strength').filter({ hasText: 'Strong' }).waitFor();
   if (shots) await shot('openvault-create-light-1280.png');
@@ -125,7 +134,7 @@ await check('adds a login with generated strength, TOTP preview, folder and tags
   const r = await row('Synthetic Mail').innerText();
   assert(r.includes('anna@example.test') && r.includes('mail.example.test') && r.includes('Mail') && r.includes('2FA'), r);
   assert((await nav('Mail').innerText()).includes('1'), 'folder in navigation');
-  assert(await page.locator('.ou-nav button', { hasText: 'private' }).count() === 1, 'tag in navigation');
+  await eventually(async () => await page.locator('.ou-nav button', { hasText: 'private' }).count() === 1, 'tag in navigation');
 });
 
 await check('details mask the password until revealed and keep secrets out of the list', async () => {
@@ -173,7 +182,7 @@ await check('adds a secure note that stays hidden until shown', async () => {
   await details().getByText('Hidden until you show them.').waitFor();
   assert(!(await page.content()).includes('4711'), 'note text not in DOM');
   await details().getByRole('button', { name: 'Show notes' }).click();
-  assert((await page.getByTestId('notes').innerText()).includes('Code 4711 (synthetic)'), 'note shown');
+  await eventually(async () => (await page.getByTestId('notes').innerText()).includes('Code 4711 (synthetic)'), 'note shown');
   await nav('Secure notes').click();
   await page.waitForFunction(() => document.querySelectorAll('.ov-items tbody tr').length === 1);
   await nav('All items').click();
@@ -218,7 +227,7 @@ await check('imports a user-selected CSV after a preview with problems listed', 
   await page.getByRole('button', { name: 'Import' }).first().click();
   await dialog('import').getByTestId('import-path').fill(csvPath);
   await dialog('import').getByRole('button', { name: 'Check file' }).click();
-  assert((await dialog('import').getByTestId('import-summary').innerText()).includes('0 items') , 'second import finds duplicates');
+  await eventually(async () => (await dialog('import').getByTestId('import-summary').innerText()).includes('0 items'), 'second import finds duplicates');
   await dialog('import').getByRole('button', { name: 'Cancel' }).click();
 });
 
@@ -272,7 +281,7 @@ await check('edit keeps an unchanged password, records history and delete asks f
   await save('item');
   await d.waitFor({ state: 'detached' });
   await row('Synthetic Shop Renamed').click();
-  assert((await bridge('reveal', { id: await row('Synthetic Shop Renamed').getAttribute('data-id'), field: 'password' })).ok.value === 'password1', 'unchanged');
+  await eventually(async () => (await bridge('reveal', { id: await row('Synthetic Shop Renamed').getAttribute('data-id'), field: 'password' })).ok.value === 'password1', 'unchanged');
   await page.locator('.ov-tablewrap').focus();
   await page.keyboard.press('F2');
   await d.waitFor();

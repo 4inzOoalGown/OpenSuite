@@ -38,6 +38,15 @@ async function check(name, fn) {
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
+async function eventually(cond, msg, ms = 10000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await cond()) return;
+    if (Date.now() > end) return assert(false, typeof msg === 'function' ? await msg() : msg ?? 'condition not met');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-GB' });
 const page = await ctx.newPage();
@@ -59,7 +68,7 @@ await check('library lists the synthetic store games and the status bar counts t
   const sb = await page.locator('.ou-statusbar').innerText();
   assert(sb.includes(`${expected} games`) && sb.includes('Test folder instead of this computer'), sb);
   assert((await nav('Steam').innerText()).includes(String(STEAM.length)), await nav('Steam').innerText());
-  assert(await row('Northwind Rally').locator('.ou-badge', { hasText: 'Not fully installed' }).count() === 1, 'not fully installed badge');
+  await eventually(async () => await row('Northwind Rally').locator('.ou-badge', { hasText: 'Not fully installed' }).count() === 1, 'not fully installed badge');
   assert((await row('Hollow Keep').innerText()).includes('20.0 GiB'), await row('Hollow Keep').innerText());
 });
 
@@ -76,7 +85,7 @@ await check('store detection lists searched paths, problems and stores not found
   if (linux) {
     assert(epic.includes('Not found'), epic);
     await page.locator('.ol-stores tr[data-store="epic"]').click();
-    assert((await details().innerText()).includes('no Linux version'), await details().innerText());
+    await eventually(async () => (await details().innerText()).includes('no Linux version'), async () => await details().innerText());
   }
   if (shots) await page.screenshot({ path: join(shots, 'openlauncher-stores-light-1280.png') });
 });
@@ -263,7 +272,7 @@ await check('extra store folders: relative paths are refused, an added folder is
   await row('Lone Lighthouse').waitFor();
   await nav('Store detection').click();
   await page.locator('.ol-stores tr[data-store="gog"]').click();
-  assert((await details().innerText()).includes('added by you'), await details().innerText());
+  await eventually(async () => (await details().innerText()).includes('added by you'), async () => await details().innerText());
   await nav('All games').click();
 });
 

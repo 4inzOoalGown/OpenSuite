@@ -50,6 +50,15 @@ async function check(name, fn) {
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
+async function eventually(cond, msg, ms = 10000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await cond()) return;
+    if (Date.now() > end) return assert(false, typeof msg === 'function' ? await msg() : msg ?? 'condition not met');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-GB' });
 await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'http://localhost:5198' });
@@ -170,7 +179,7 @@ await check('keyboard: arrows, End and Ctrl+C copy the path', async () => {
   await page.locator('.os-body').focus();
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
-  assert((await page.locator('.os-row[aria-selected=true] .os-name span').innerText()) === 'log-00002.txt', 'third row selected');
+  await eventually(async () => (await page.locator('.os-row[aria-selected=true] .os-name span').innerText()) === 'log-00002.txt', 'third row selected');
   await page.keyboard.press('End');
   await page.waitForFunction(() => document.querySelector('.os-row[aria-selected=true] .os-name span')?.textContent === 'log-04999.txt');
   await page.keyboard.press('Control+c');
@@ -194,7 +203,7 @@ await check('context menu with keyboard navigation', async () => {
   assert(await page.locator('.os-menu').count() === 0, 'menu closed');
   await page.locator('.os-body .os-row').first().click({ button: 'right' });
   await page.keyboard.press('Escape');
-  assert(await page.locator('.os-menu').count() === 0, 'escape closes');
+  await eventually(async () => await page.locator('.os-menu').count() === 0, 'escape closes');
 });
 
 await check('regular expression toggle and error', async () => {
