@@ -118,7 +118,7 @@ await check('settings switch to German and dark theme', async () => {
   await select('[data-testid="set-theme"]', 'dark');
   await waitFor("return document.querySelector('[role=\"tab\"][data-tab=\"analysis\"]')?.innerText.includes('Analyse')");
   await click('dialog[open] footer button');
-  assert(await s.exec("return document.documentElement.getAttribute('data-theme')") === 'dark', 'dark');
+  await waitFor("return document.documentElement.getAttribute('data-theme') === 'dark'", 10000);
 });
 
 await s.exec("document.querySelectorAll('.ou-toast button').forEach((b) => b.click()); return null");
