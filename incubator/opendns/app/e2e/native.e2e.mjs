@@ -113,6 +113,6 @@ await check('stop in the app closes the port', async () => {
 await s.close();
 driver.stop();
 upstream.close();
-if (!process.env.KEEP) rmSync(dir, { recursive: true, force: true });
+if (!process.env.KEEP) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
 
 process.exit(done() ? 0 : 1);

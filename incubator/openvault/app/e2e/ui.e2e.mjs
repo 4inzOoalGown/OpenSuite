@@ -402,5 +402,5 @@ await browser.close();
 await server.close();
 const { stop } = await import('./bridge.mjs');
 stop();
-if (!process.env.KEEP) rmSync(dir, { recursive: true, force: true });
+if (!process.env.KEEP) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
 process.exit(failures.length ? 1 : 0);

@@ -142,5 +142,5 @@ await check('coordination report is written as HTML, Markdown and JSON', async (
 
 await s.close();
 await driver.stop();
-rmSync(dir, { recursive: true, force: true });
+rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
 process.exit(done() ? 0 : 1);

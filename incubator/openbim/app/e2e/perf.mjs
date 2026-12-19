@@ -76,4 +76,4 @@ const result = await page.evaluate(async (n) => {
 console.log(JSON.stringify({ size: `${storeys}x${nx}x${ny}`, cli: bin, load, render: result, note: 'headless Chromium; render time = renderer.render + 1-pixel readPixels sync, measured with performance.now' }, null, 2));
 await browser.close();
 await server.close();
-rmSync(dir, { recursive: true, force: true });
+rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });

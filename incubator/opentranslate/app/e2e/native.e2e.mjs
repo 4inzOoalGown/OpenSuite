@@ -19,7 +19,7 @@ const data = join(dir, 'data');
 const fake = await startFake();
 
 const driver = await startDriver({ port: 4570, env: { OPENTRANSLATE_DATA: data, OPENTRANSLATE_NO_KEYCHAIN: '1', OPENTRANSLATE_TEST_CLOUD_BASE: fake.base } });
-process.on('exit', () => { driver.stop(); if (!process.env.KEEP) rmSync(dir, { recursive: true, force: true }); });
+process.on('exit', () => { driver.stop(); if (!process.env.KEEP) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); });
 const s = await openSession(driver, appBin);
 const waitFor = async (script, timeout = 30000) => {
   const end = Date.now() + timeout;
@@ -178,6 +178,6 @@ if (shots && process.platform === 'linux' && process.env.DISPLAY) screenGrab(joi
 await s.close();
 driver.stop();
 await fake.close();
-if (!process.env.KEEP) rmSync(dir, { recursive: true, force: true });
+if (!process.env.KEEP) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
 
 process.exit(done() ? 0 : 1);

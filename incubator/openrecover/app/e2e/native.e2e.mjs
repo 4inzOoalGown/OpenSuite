@@ -161,6 +161,6 @@ if (shots) await s.screenshot(join(shots, `openrecover-native-${process.platform
 if (shots && process.env.DISPLAY) screenGrab(join(shots, 'openrecover-native-linux-xvfb.png'));
 await s.close();
 driver.stop();
-if (!process.env.KEEP) rmSync(dir, { recursive: true, force: true });
+if (!process.env.KEEP) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
 
 process.exit(done() ? 0 : 1);

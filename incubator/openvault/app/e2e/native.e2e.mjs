@@ -129,6 +129,6 @@ await check('locks automatically after inactivity in the native app', async () =
 if (shots && os === 'linux' && process.env.DISPLAY) screenGrab(join(shots, 'openvault-native-linux-xvfb.png'));
 await s.close();
 driver.stop();
-if (!process.env.KEEP) rmSync(dir, { recursive: true, force: true });
+if (!process.env.KEEP) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
 
 process.exit(done() ? 0 : 1);

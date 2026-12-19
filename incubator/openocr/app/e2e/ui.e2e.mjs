@@ -39,7 +39,7 @@ const ipc = (cmd, args) => {
 const engine = ipc('engine', {});
 if (!engine.found) {
   console.log('SKIPPED browser e2e: Tesseract is not installed, the recognition flow cannot run');
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   process.exit(0);
 }
 const hasPdftotext = spawnSync('pdftotext', ['-v']).status === 0;
@@ -345,6 +345,6 @@ if (shots) {
 
 await browser.close();
 await server.close();
-if (!process.env.KEEP) rmSync(dir, { recursive: true, force: true });
+if (!process.env.KEEP) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
 console.log(`\n${passed} passed, ${failures.length} failed`);
 process.exit(failures.length ? 1 : 0);

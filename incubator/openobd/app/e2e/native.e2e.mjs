@@ -168,6 +168,6 @@ if (shots && process.platform === 'linux' && process.env.DISPLAY) screenGrab(joi
 await s.close();
 driver.stop();
 for (const p of sims) p.stdin.end();
-if (!process.env.KEEP) rmSync(dir, { recursive: true, force: true });
+if (!process.env.KEEP) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
 
 process.exit(done() ? 0 : 1);

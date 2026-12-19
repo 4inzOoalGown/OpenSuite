@@ -255,6 +255,6 @@ if (shots) await s.screenshot(join(shots, `openparts-native-${os}-webdriver.png`
 if (shots && process.platform === 'linux' && process.env.DISPLAY) screenGrab(join(shots, 'openparts-native-linux-xvfb.png'));
 await s.close();
 driver.stop();
-if (!process.env.KEEP) rmSync(dir, { recursive: true, force: true });
+if (!process.env.KEEP) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
 
 process.exit(done() ? 0 : 1);

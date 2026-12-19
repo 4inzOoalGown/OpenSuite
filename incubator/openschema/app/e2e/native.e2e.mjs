@@ -125,6 +125,6 @@ if (shots) await s.screenshot(join(shots, `openschema-native-${os}-webdriver.png
 if (shots && process.platform === 'linux' && process.env.DISPLAY) screenGrab(join(shots, 'openschema-native-linux-xvfb.png'));
 await s.close();
 driver.stop();
-if (!process.env.KEEP) rmSync(dir, { recursive: true, force: true });
+if (!process.env.KEEP) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
 
 process.exit(done() ? 0 : 1);

@@ -164,6 +164,6 @@ await s.close();
 driver.stop();
 peer.kill();
 await new Promise((r) => (peer.exitCode !== null ? r() : peer.once('exit', r)));
-if (!process.env.KEEP) rmSync(dir, { recursive: true, force: true });
+if (!process.env.KEEP) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
 
 process.exit(done() ? 0 : 1);

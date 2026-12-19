@@ -444,6 +444,6 @@ await check('no console errors', async () => {
 
 await browser.close();
 await server.close();
-rmSync(dir, { recursive: true, force: true });
+rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
 console.log(`\n${passed} passed, ${failures.length} failed${renderMs != null ? ` (100k render ${renderMs.toFixed(2)} ms)` : ''}`);
 process.exit(failures.length ? 1 : 0);

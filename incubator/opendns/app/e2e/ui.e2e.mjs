@@ -288,6 +288,6 @@ await server.close();
 serve.kill();
 upstream.close();
 await until(() => serve.exitCode !== null || serve.signalCode !== null, 10000, 'service exit');
-if (!process.env.KEEP) rmSync(dir, { recursive: true, force: true });
+if (!process.env.KEEP) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
 console.log(`\n${passed} passed, ${failures.length} failed`);
 process.exit(failures.length ? 1 : 0);

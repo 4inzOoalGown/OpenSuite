@@ -117,6 +117,6 @@ if (shots) await s.screenshot(join(shots, `opendriver-native-${platform}-webdriv
 if (shots && !win && process.env.DISPLAY) screenGrab(join(shots, 'opendriver-native-linux-xvfb.png'));
 await s.close();
 driver.stop();
-if (!process.env.KEEP) rmSync(dir, { recursive: true, force: true });
+if (!process.env.KEEP) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
 
 process.exit(done() ? 0 : 1);
