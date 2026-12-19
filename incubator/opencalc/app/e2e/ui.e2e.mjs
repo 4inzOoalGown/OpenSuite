@@ -330,7 +330,6 @@ await check('project and entries are restored after a reload', async () => {
 await check('project notes, rename and duplicate', async () => {
   await page.fill('.oc-pnotes textarea', 'Synthetic project notes');
   await page.locator('.oc-pnotes textarea').blur();
-  await page.waitForFunction(() => true);
   await page.click('button[aria-label="Rename project"]');
   await page.locator('dialog[open] input').fill('Workshop A');
   await page.click('dialog[open] button[type="submit"]');
@@ -387,6 +386,6 @@ await check('no console or page errors', async () => assert(errors.length === 0,
 
 await browser.close();
 await server.close();
-if (!process.env.KEEP) rmSync(dir, { recursive: true, force: true });
+if (!process.env.KEEP) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
 console.log(`\n${passed} passed, ${failures.length} failed`);
 process.exit(failures.length ? 1 : 0);

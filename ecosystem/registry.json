@@ -847,7 +847,9 @@
       ],
       "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652767075 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767075): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
       "tests": "CI run 48652767075 on 4425d15: Linux rust 65, vitest 16, browser e2e 27, native GUI 6; Windows runner rust 65, vitest 16, native GUI 6 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Session 5 Linux local: rust 65 (incl. 3 mock-runtime, not GUI tests), vitest 16, browser e2e 27 (2 runs), native GUI 6 (2 runs).",
-      "knownBugs": [],
+      "knownBugs": [
+        "Fixed 2026-12-19: saving the project notes and renaming the project at the same time could lose one of the two changes (the store read, changed and wrote the whole file without a lock) and an older reply could overwrite the newer name in the window; project writes are now serialised in the store and sent in order by the window; a test with 100 rounds of parallel rename and notes updates lost an update in the first round before the fix"
+      ],
       "securityIssues": [],
       "nextMilestone": "Review by a qualified person; decide how standards tables can be licensed",
       "existingSeed": "OpenSuite module 'Berechnungen' (src/modules/calc, NIN 2020 cable sizing, voltage drop, short circuit)",

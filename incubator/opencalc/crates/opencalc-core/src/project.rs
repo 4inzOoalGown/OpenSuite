@@ -140,6 +140,11 @@ pub struct Store {
     dir: PathBuf,
 }
 
+fn write_lock() -> std::sync::MutexGuard<'static, ()> {
+    static WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    WRITE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 impl Store {
     pub fn new(data: &Path) -> Store {
         Store {
@@ -221,6 +226,11 @@ impl Store {
     }
 
     pub fn create(&self, name: &str) -> Result<Project, String> {
+        let _write = write_lock();
+        self.create_unlocked(name)
+    }
+
+    fn create_unlocked(&self, name: &str) -> Result<Project, String> {
         let name = clean_name(name)?;
         let now = now_secs();
         let p = Project {
@@ -248,6 +258,7 @@ impl Store {
         name: Option<&str>,
         notes: Option<&str>,
     ) -> Result<Project, String> {
+        let _write = write_lock();
         let mut p = self.get(id)?;
         if let Some(n) = name {
             p.name = clean_name(n)?;
@@ -262,12 +273,13 @@ impl Store {
     }
 
     pub fn duplicate(&self, id: &str, name: Option<&str>) -> Result<Project, String> {
+        let _write = write_lock();
         let src = self.get(id)?;
         let name = match name {
             Some(n) => clean_name(n)?,
             None => clean_name(&format!("{} (2)", src.name)).unwrap_or(src.name.clone()),
         };
-        let mut p = self.create(&name)?;
+        let mut p = self.create_unlocked(&name)?;
         p.notes = src.notes.clone();
         let now = now_secs();
         p.entries = src
@@ -285,11 +297,13 @@ impl Store {
     }
 
     pub fn delete(&self, id: &str) -> Result<(), String> {
+        let _write = write_lock();
         let path = self.path(id)?;
         fs::remove_file(&path).map_err(|e| format!("cannot delete project {id}: {e}"))
     }
 
     pub fn save_entry(&self, pid: &str, input: EntryInput) -> Result<(Project, String), String> {
+        let _write = write_lock();
         let mut p = self.get(pid)?;
         let name = clean_name(&input.name)?;
         if calcs::find(&input.calc).is_none() {
@@ -344,6 +358,7 @@ impl Store {
         eid: &str,
         name: Option<&str>,
     ) -> Result<(Project, String), String> {
+        let _write = write_lock();
         let mut p = self.get(pid)?;
         let i = p
             .entries
@@ -373,6 +388,7 @@ impl Store {
     }
 
     pub fn delete_entry(&self, pid: &str, eid: &str) -> Result<Project, String> {
+        let _write = write_lock();
         let mut p = self.get(pid)?;
         let n = p.entries.len();
         p.entries.retain(|e| e.id != eid);

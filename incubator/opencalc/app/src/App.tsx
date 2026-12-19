@@ -137,6 +137,12 @@ export function App() {
   const [plist, setPlist] = useState<ProjectList>({ projects: [], broken: [] });
   const [project, setProject] = useState<Project | null>(null);
   const [pnotes, setPnotes] = useState('');
+  const projectOps = useRef<Promise<unknown>>(Promise.resolve());
+  const inOrder = <T,>(fn: () => Promise<T>): Promise<T> => {
+    const p = projectOps.current.then(fn, fn);
+    projectOps.current = p.catch(() => undefined);
+    return p;
+  };
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [confirm, setConfirm] = useState<ConfirmSpec | null>(null);
@@ -298,13 +304,13 @@ export function App() {
   const renameProject = () => {
     if (!project) return;
     setDialog({ kind: 'prompt', title: t('renameProject'), label: t('projectName'), value: project.name, action: t('ok'),
-      run: async (name) => { try { setProject(await api.updateProject(project.id, { name })); void refreshProjects(); } catch (e) { fail(e); } } });
+      run: async (name) => { try { setProject(await inOrder(() => api.updateProject(project.id, { name }))); void refreshProjects(); } catch (e) { fail(e); } } });
   };
 
   const duplicateProject = () => {
     if (!project) return;
     setDialog({ kind: 'prompt', title: t('duplicateProject'), label: t('projectName'), value: t('copyOf', { name: project.name }), action: t('duplicate'),
-      run: async (name) => { try { const p = await api.duplicateProject(project.id, name); await refreshProjects(); await loadProject(p.id); } catch (e) { fail(e); } } });
+      run: async (name) => { try { const p = await inOrder(() => api.duplicateProject(project.id, name)); await refreshProjects(); await loadProject(p.id); } catch (e) { fail(e); } } });
   };
 
   const deleteProject = () => {
@@ -322,7 +328,7 @@ export function App() {
 
   const saveProjectNotes = async () => {
     if (!project || pnotes === project.notes) return;
-    try { setProject(await api.updateProject(project.id, { notes: pnotes })); } catch (e) { fail(e); }
+    try { setProject(await inOrder(() => api.updateProject(project.id, { notes: pnotes }))); } catch (e) { fail(e); }
   };
 
   const step = (d: number) => {
