@@ -254,7 +254,7 @@ export function SettingsDialog({ t, tErr, lang, setLang, theme, setTheme, onClos
   const [caps, setCaps] = useState<Caps | null>(null);
   const [defs, setDefs] = useState<Limits | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  useEffect(() => { api.limits().then((r) => { setLim(r.limits); setCaps(r.caps); setDefs(r.defaults); }, (e) => setErr(tErr(e))); }, []);
+  useEffect(() => { api.limits().then((r) => { setLim((l) => l ?? r.limits); setCaps(r.caps); setDefs(r.defaults); }, (e) => setErr(tErr(e))); }, []);
   const set = (k: keyof Limits, v: string) => setLim((l) => (l ? { ...l, [k]: Math.round(Number(v)) } : l));
   const save = async () => {
     if (!lim) return;
