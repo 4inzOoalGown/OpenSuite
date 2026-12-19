@@ -455,7 +455,7 @@ await check('purchase order: lines, ordered, partial receipt, over-receipt only 
   await head.waitFor();
   po = await head.getAttribute('data-order-detail');
   assert(/^PO-\d{4}-0001$/.test(po), po);
-  assert((await head.locator('.op-dhead').innerText()).includes('Draft'), 'draft');
+  await eventually(async () => (await head.locator('.op-dhead').innerText()).includes('Draft'), 'draft');
   await page.click('.op-details button:has-text("Add line")');
   await dialog('line').waitFor();
   await page.fill('dialog[open] input[aria-label="Article number"]', 'B-1001');
@@ -471,7 +471,7 @@ await check('purchase order: lines, ordered, partial receipt, over-receipt only 
   await page.fill('dialog[open] input[aria-label="Unit price"]', '0.03');
   await page.click('dialog[open] footer button:has-text("Add line")');
   await page.locator('.op-lines tr[data-line="F-4003"]').waitFor();
-  assert((await page.locator('.op-details .op-props').innerText()).includes('CHF 85.50'), 'total 10 x 7.95 + 200 x 0.03');
+  await eventually(async () => (await page.locator('.op-details .op-props').innerText()).includes('CHF 85.50'), 'total 10 x 7.95 + 200 x 0.03');
   await page.click('.op-details button:has-text("Mark as ordered")');
   await toast(`${po} marked as ordered`).waitFor();
   await page.locator('.op-orders tr[data-order] [data-status="ordered"]').waitFor();
@@ -504,8 +504,7 @@ await check('purchase order: lines, ordered, partial receipt, over-receipt only 
   const d = ipc('order', { id: ipc('orders').ok.find((o) => o.number === po).id }).ok;
   assert(d.order.status === 'received' && d.lines[0].received === 12 && d.events.map((e) => e.kind).join() === 'created,ordered,received,received,over_confirmed', JSON.stringify(d.events));
   assert(ipc('scan', { code: 'B-1001' }).ok.on_order === 0, 'nothing on order');
-  const ev = await page.locator('.op-events').innerText();
-  assert(ev.includes('Over-receipt confirmed') && ev.includes('B-1001'), ev);
+  await eventually(async () => { const ev = await page.locator('.op-events').innerText(); return ev.includes('Over-receipt confirmed') && ev.includes('B-1001'); }, async () => await page.locator('.op-events').innerText());
   assert(ipc('verify').ok.ok === true, 'journal and order lines agree');
   if (shots) { await clearToasts(); await page.screenshot({ path: join(shots, 'openparts-orders-light-1280.png') }); }
 });

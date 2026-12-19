@@ -183,7 +183,7 @@ await check('cancel stops a long scan and leaves no partial file', async () => {
   assert(/MiB\/s|GiB\/s/.test(await page.locator('.or-ptext').innerText()), 'speed shown');
   await page.click('button:has-text("Cancel")');
   await page.locator('.ou-toast:has-text("Recovery cancelled")').waitFor({ timeout: 30000 });
-  assert((await page.locator('.ou-statusbar').innerText()).includes('Cancelled'), 'statusbar outcome');
+  await eventually(async () => (await page.locator('.ou-statusbar').innerText()).includes('Cancelled'), 'statusbar outcome');
   const runs = readdirSync(out);
   assert(runs.length === 3, runs.join());
   for (const r of runs) assert(!readdirSync(join(out, r)).some((n) => n.endsWith('.part')), `.part in ${r}`);
@@ -256,7 +256,7 @@ await check('file system view: recovery of the selected files writes the origina
   await eventually(async () => (await page.locator('button.or-recover').innerText()).includes('(6)'), 'six selected');
   await page.click('button.or-recover');
   await page.locator('.ou-toast:has-text("Files recovered")').waitFor({ timeout: 30000 });
-  assert(await page.locator('.or-fsrun-table tbody tr').count() === 6, 'run table');
+  await eventually(async () => await page.locator('.or-fsrun-table tbody tr').count() === 6, 'run table');
   const runs = readdirSync(fsOut);
   assert(runs.length === 1, runs.join());
   const m = JSON.parse(readFileSync(join(fsOut, runs[0], 'manifest.json'), 'utf8'));

@@ -249,13 +249,13 @@ await check('settings: retention, trust keys and threshold', async () => {
   assert(JSON.parse(readFileSync(join(dir, 'hub/config.json'), 'utf8')).keep_installers === 5, 'keep_installers stored');
   await page.setInputFiles('label:has-text("Add key") input[type=file]', fx.secondKeyFile);
   await page.locator(`.ou-toast:has-text("Key ${fx.secondKeyId} added")`).waitFor();
-  assert(await page.locator('.hub-keys tbody tr').count() === 2, 'two keys listed');
+  await eventually(async () => await page.locator('.hub-keys tbody tr').count() === 2, 'two keys listed');
   const opts = await page.locator('select[aria-label="Required signatures"] option').allInnerTexts();
   assert(opts.join() === '1 / 2,2 / 2', `threshold options ${opts}`);
   await page.locator(`.hub-keys tr:has-text("${fx.secondKeyId}") button`).click();
   await page.locator('dialog[open] button.ou-danger').click();
   await page.locator(`.ou-toast:has-text("Key ${fx.secondKeyId} removed")`).waitFor();
-  assert(await page.locator('.hub-keys tbody tr').count() === 1, 'one key left');
+  await eventually(async () => await page.locator('.hub-keys tbody tr').count() === 1, 'one key left');
   assert(await page.locator('.hub-keys button').isDisabled(), 'the last key cannot be removed');
   const proxy = page.locator('select[aria-label="Proxy"]');
   assert(await proxy.inputValue() === 'system', 'proxy defaults to system');
@@ -496,7 +496,7 @@ await check('installed files are checked against the integrity record', async ()
   await page.locator('.hub-details [role=tab]:has-text("Integrity")').click();
   await page.locator('.hub-details button:has-text("Check installed files")').click();
   await page.locator('.ou-toast:has-text("All installed files of Sample Notes match")').waitFor();
-  assert((await page.locator('.hub-files').innerText()).includes('files match their SHA-256 records'), await page.locator('.hub-files').innerText());
+  await eventually(async () => (await page.locator('.hub-files').innerText()).includes('files match their SHA-256 records'), async () => await page.locator('.hub-files').innerText());
   writeFileSync(join(hub2, 'apps/sample-notes/1.0.0/README.txt'), 'changed by the test');
   await page.locator('.hub-details button:has-text("Check installed files")').click();
   await page.locator('.ou-toast.ou-error:has-text("Installed files of Sample Notes differ")').waitFor();

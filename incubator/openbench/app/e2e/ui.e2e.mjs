@@ -117,7 +117,7 @@ await check('a run shows live progress, finishes and deletes its test file', asy
   await page.locator('.ob-tests .ou-badge', { hasText: 'Done' }).first().waitFor({ timeout: 30000 });
   if (shots) await page.screenshot({ path: join(shots, 'openbench-running-light-1280.png') });
   await toast('Benchmark finished').waitFor({ timeout: 120000 });
-  assert(await page.locator('.ob-results tr[data-id]').count() === 9, 'rows');
+  await eventually(async () => await page.locator('.ob-results tr[data-id]').count() === 9, 'rows');
   assert(diskFiles().length === 0, `left: ${diskFiles()}`);
   const runs = readdirSync(join(data, 'results'));
   assert(runs.length === 1, runs.join());

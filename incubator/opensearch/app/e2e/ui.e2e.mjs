@@ -200,7 +200,7 @@ await check('context menu with keyboard navigation', async () => {
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await page.locator('.ou-toast:has-text("Budget 2027.xlsx")').last().waitFor();
-  assert(await page.locator('.os-menu').count() === 0, 'menu closed');
+  await eventually(async () => await page.locator('.os-menu').count() === 0, 'menu closed');
   await page.locator('.os-body .os-row').first().click({ button: 'right' });
   await page.keyboard.press('Escape');
   await eventually(async () => await page.locator('.os-menu').count() === 0, 'escape closes');
