@@ -29,6 +29,13 @@ const waitFor = async (script, timeout = 30000) => {
     await new Promise((r) => setTimeout(r, 200));
   }
 };
+const waitForReload = async () => {
+  const end = Date.now() + 30000;
+  while (await s.exec('return window.__reloading === 1').catch(() => true)) {
+    if (Date.now() > end) throw new Error('timed out: page reload');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+};
 const waitFile = async (p, timeout = 20000) => {
   const end = Date.now() + timeout;
   while (!existsSync(p)) {
@@ -51,7 +58,8 @@ const submit = () => click('dialog[open] button[type="submit"]');
 
 await check('native window starts with Tauri IPC and an empty project', async () => {
   await s.find('.oc-toolbar', 30000);
-  await s.exec("localStorage.clear(); localStorage.setItem('opencable.lang', 'en'); location.reload(); return null");
+  await s.exec("window.__reloading = 1; localStorage.clear(); localStorage.setItem('opencable.lang', 'en'); setTimeout(() => location.reload(), 0); return null");
+  await waitForReload();
   await s.find('.ou-statusbar', 30000);
   await sbHas('0 cables, 0 routed');
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');

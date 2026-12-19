@@ -46,7 +46,7 @@ const click = (css) => s.exec(`const b = document.querySelector(${JSON.stringify
 
 await check('native window starts with Tauri IPC and labels fixture mode', async () => {
   await s.find('.oa-toolbar', 20000);
-  await s.exec("window.__reloading = 1; localStorage.clear(); localStorage.setItem('openaudit.lang', 'en'); localStorage.setItem('openaudit.theme', 'light'); location.reload(); return null");
+  await s.exec("window.__reloading = 1; localStorage.clear(); localStorage.setItem('openaudit.lang', 'en'); localStorage.setItem('openaudit.theme', 'light'); setTimeout(() => location.reload(), 0); return null");
   await waitForReload();
   await waitFor("return !!document.querySelector('[data-testid=\"fixture-banner\"]')");
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');

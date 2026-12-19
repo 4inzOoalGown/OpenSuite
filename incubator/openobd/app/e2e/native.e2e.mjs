@@ -72,7 +72,7 @@ async function disconnect() {
 
 await check('native window starts with Tauri IPC, disconnected, with the data folder in the status bar', async () => {
   await s.find('.ob-toolbar', 20000);
-  await s.exec("window.__reloading = 1; localStorage.clear(); localStorage.setItem('openobd.lang', 'en'); localStorage.setItem('openobd.theme', 'light'); location.reload(); return null");
+  await s.exec("window.__reloading = 1; localStorage.clear(); localStorage.setItem('openobd.lang', 'en'); localStorage.setItem('openobd.theme', 'light'); setTimeout(() => location.reload(), 0); return null");
   await waitForReload();
   await waitFor("return document.querySelector('[data-testid=\"statusbar\"]')?.innerText.includes('Not connected')");
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');

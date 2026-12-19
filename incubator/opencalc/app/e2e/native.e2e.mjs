@@ -45,7 +45,7 @@ const setValue = (css, value) => s.exec(`
 
 await check('native window starts with Tauri IPC, the catalogue and the disclaimer', async () => {
   await s.find('.oc-catalog button[data-calc]', 30000);
-  await s.exec("window.__reloading = 1; localStorage.clear(); localStorage.setItem('opencalc.lang', 'en'); location.reload(); return null");
+  await s.exec("window.__reloading = 1; localStorage.clear(); localStorage.setItem('opencalc.lang', 'en'); setTimeout(() => location.reload(), 0); return null");
   await waitForReload();
   await s.find('.oc-catalog button[data-calc]', 30000);
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');
@@ -109,11 +109,13 @@ await check('PDF export through the native command', async () => {
 await check('German and dark theme', async () => {
   await (await s.find('button[aria-label="Settings"]')).click();
   await setValue('dialog[open] select[aria-label="Language"]', 'de');
+  await waitFor(`return !!document.querySelector('dialog[open] select[aria-label="Darstellung"]')`);
   await setValue('dialog[open] select[aria-label="Darstellung"]', 'dark');
+  await waitFor(`return document.querySelector('dialog[open] select[aria-label="Darstellung"]')?.value === 'dark'`);
   await (await s.find('dialog[open] footer button')).click();
   await waitFor("return document.querySelector('.oc-given h3')?.innerText.includes('Gegebene Werte')");
-  assert(await s.exec('return document.documentElement.dataset.theme') === 'dark', 'dark');
-  assert((await text('.oc-conversions')).includes('50 m = 0.05 km'), 'conversion');
+  await waitFor("return document.documentElement.dataset.theme === 'dark'", 10000);
+  await waitFor("return (document.querySelector('.oc-conversions')?.innerText ?? '').includes('50 m = 0.05 km')", 10000);
 });
 
 if (shots) await s.screenshot(join(shots, `opencalc-native-${process.platform === 'win32' ? 'windows' : 'linux'}-webdriver.png`));

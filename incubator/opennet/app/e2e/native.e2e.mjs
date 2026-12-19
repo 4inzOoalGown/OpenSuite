@@ -33,6 +33,13 @@ const waitFor = async (script, timeout = 30000) => {
     await new Promise((r) => setTimeout(r, 200));
   }
 };
+const waitForReload = async () => {
+  const end = Date.now() + 30000;
+  while (await s.exec('return window.__reloading === 1').catch(() => true)) {
+    if (Date.now() > end) throw new Error('timed out: page reload');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+};
 const text = (css) => s.exec(`return document.querySelector(${JSON.stringify(css)})?.innerText ?? ''`);
 const setValue = (css, value) => s.exec(`const i = document.querySelector(${JSON.stringify(css)});
   const proto = i instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -45,7 +52,8 @@ const toastHas = (t) => waitFor(`return [...document.querySelectorAll('.ou-toast
 
 await check('native window starts with Tauri IPC, an unconfirmed scope and no probes sent', async () => {
   await s.find('.on-toolbar-main', 20000);
-  await s.exec("localStorage.clear(); localStorage.setItem('opennet.lang', 'en'); location.reload(); return null");
+  await s.exec("window.__reloading = 1; localStorage.clear(); localStorage.setItem('opennet.lang', 'en'); setTimeout(() => location.reload(), 0); return null");
+  await waitForReload();
   await waitFor("return document.readyState === 'complete' && !!document.querySelector('[data-sb=\"issued\"]')");
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');
   await waitFor("return !!document.querySelector('[data-banner=\"scope\"]')");

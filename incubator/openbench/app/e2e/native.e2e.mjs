@@ -51,7 +51,7 @@ const results = () => (existsSync(join(data, 'results')) ? readdirSync(join(data
 
 await check('native window starts with Tauri IPC, inventory and 20 tests', async () => {
   await s.find('.ob-tests', 20000);
-  await s.exec("window.__reloading = 1; localStorage.clear(); localStorage.setItem('openbench.lang', 'en'); location.reload(); return null");
+  await s.exec("window.__reloading = 1; localStorage.clear(); localStorage.setItem('openbench.lang', 'en'); setTimeout(() => location.reload(), 0); return null");
   await waitForReload();
   await s.find('.ob-tests tr[data-id]', 20000);
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');

@@ -40,6 +40,13 @@ const waitFor = async (script, timeout = 30000) => {
     await new Promise((r) => setTimeout(r, 200));
   }
 };
+const waitForReload = async () => {
+  const end = Date.now() + 30000;
+  while (await s.exec('return window.__reloading === 1').catch(() => true)) {
+    if (Date.now() > end) throw new Error('timed out: page reload');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+};
 const until = async (f, what, timeout = 30000) => {
   const end = Date.now() + timeout;
   while (!f()) {
@@ -68,7 +75,8 @@ const byName = (name) => ipc('photos', { filter: {} }).find((p) => p.name === na
 
 await check('native window starts with Tauri IPC and an empty catalogue in the test data folder', async () => {
   await s.find('.op-top', 20000);
-  await s.exec("localStorage.clear(); localStorage.setItem('openphoto.lang', 'en'); location.reload(); return null");
+  await s.exec("window.__reloading = 1; localStorage.clear(); localStorage.setItem('openphoto.lang', 'en'); setTimeout(() => location.reload(), 0); return null");
+  await waitForReload();
   await waitFor("return !!document.querySelector('.op-empty') && document.querySelector('.ou-statusbar')?.innerText.includes('Catalogue:')");
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');
   const sb = await text('.ou-statusbar');

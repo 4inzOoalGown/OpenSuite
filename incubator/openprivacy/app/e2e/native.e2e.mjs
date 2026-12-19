@@ -39,6 +39,13 @@ const waitFor = async (script, timeout = 30000) => {
     await sleep(200);
   }
 };
+const waitForReload = async () => {
+  const end = Date.now() + 30000;
+  while (await s.exec('return window.__reloading === 1').catch(() => true)) {
+    if (Date.now() > end) throw new Error('timed out: page reload');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+};
 const text = (css) => s.exec(`return document.querySelector(${JSON.stringify(css)})?.innerText ?? ''`);
 const rowCount = () => s.exec("return document.querySelectorAll('.op-itemtable tbody tr[data-id]').length");
 const menu = async (top, id) => {
@@ -49,7 +56,8 @@ const menu = async (top, id) => {
 
 await check('native window starts with Tauri IPC and the read-only statement', async () => {
   await s.find('.op-itemtable', 30000);
-  await s.exec("localStorage.clear(); location.reload(); return null");
+  await s.exec("window.__reloading = 1; localStorage.clear(); setTimeout(() => location.reload(), 0); return null");
+  await waitForReload();
   await sleep(500);
   await s.find('.op-itemtable tbody tr[data-id]', 30000);
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');

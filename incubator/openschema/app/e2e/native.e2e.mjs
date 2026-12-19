@@ -52,7 +52,7 @@ const pathDialog = async (kind, p) => {
 
 await check('native window starts with Tauri IPC and an empty project', async () => {
   await s.find('.os-toolbar', 30000);
-  await s.exec('window.__reloading = 1; localStorage.clear(); location.reload(); return null');
+  await s.exec('window.__reloading = 1; localStorage.clear(); setTimeout(() => location.reload(), 0); return null');
   await waitForReload();
   await statusHas('0 symbols · 0 wires', 60000);
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');

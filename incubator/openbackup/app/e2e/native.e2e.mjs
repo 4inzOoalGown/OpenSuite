@@ -78,7 +78,7 @@ const untilRuns = async (n) => {
 
 await check('native window starts with Tauri IPC and no profiles', async () => {
   await s.find('.ob-app', 20000);
-  await s.exec('window.__reloading = 1; localStorage.clear(); location.reload(); return null');
+  await s.exec('window.__reloading = 1; localStorage.clear(); setTimeout(() => location.reload(), 0); return null');
   await waitForReload();
   await s.find('#pf-name', 20000);
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');

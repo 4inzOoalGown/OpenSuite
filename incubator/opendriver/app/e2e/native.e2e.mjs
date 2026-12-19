@@ -31,6 +31,13 @@ const waitFor = async (script, timeout = 30000) => {
     await sleep(200);
   }
 };
+const waitForReload = async () => {
+  const end = Date.now() + 30000;
+  while (await s.exec('return window.__reloading === 1').catch(() => true)) {
+    if (Date.now() > end) throw new Error('timed out: page reload');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+};
 const text = (css) => s.exec(`return document.querySelector(${JSON.stringify(css)})?.innerText ?? ''`);
 const rowCount = () => s.exec("return document.querySelectorAll('.od-devtable tbody tr[data-id]').length");
 const clickRow = (name) => s.exec(`const r = [...document.querySelectorAll('.od-devtable tbody tr[data-id]')].find((x) => x.innerText.includes(${JSON.stringify(name)})); r.click(); return null`);
@@ -42,7 +49,8 @@ const menu = async (top, id) => {
 
 await check('native window starts with Tauri IPC and the read-only statement', async () => {
   await s.find('.ou-statusbar', 30000);
-  await s.exec("localStorage.clear(); location.reload(); return null");
+  await s.exec("window.__reloading = 1; localStorage.clear(); setTimeout(() => location.reload(), 0); return null");
+  await waitForReload();
   await sleep(500);
   await waitFor("const p = document.querySelector('[data-sb=\"platform\"]')?.innerText ?? ''; return document.querySelector('.ou-statusbar')?.innerText.includes(' devices') && !document.querySelector('.od-sb-spin') && !/: (none|keine)$/.test(p.trim())", 60000);
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');

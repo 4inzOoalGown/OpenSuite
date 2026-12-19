@@ -53,7 +53,7 @@ const search = async (q) => {
 
 await check('native window starts with Tauri IPC and an empty index in the given data folder', async () => {
   await s.find('.oi-toolbar', 20000);
-  await s.exec("window.__reloading = 1; localStorage.clear(); localStorage.setItem('openindex.lang', 'en'); location.reload(); return null");
+  await s.exec("window.__reloading = 1; localStorage.clear(); localStorage.setItem('openindex.lang', 'en'); setTimeout(() => location.reload(), 0); return null");
   await waitForReload();
   await waitFor("return document.querySelector('.ou-statusbar')?.innerText.includes('0 documents')", 60000);
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');

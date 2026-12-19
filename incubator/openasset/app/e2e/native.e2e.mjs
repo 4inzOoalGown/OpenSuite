@@ -32,6 +32,13 @@ const waitFor = async (script, timeout = 30000) => {
     await new Promise((r) => setTimeout(r, 200));
   }
 };
+const waitForReload = async () => {
+  const end = Date.now() + 30000;
+  while (await s.exec('return window.__reloading === 1').catch(() => true)) {
+    if (Date.now() > end) throw new Error('timed out: page reload');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+};
 const text = (css) => s.exec(`return document.querySelector(${JSON.stringify(css)})?.innerText ?? ''`);
 const setValue = (css, value) => s.exec(`const i = document.querySelector(${JSON.stringify(css)});
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(value)});
@@ -53,7 +60,8 @@ const navClick = (label) => s.exec(`const b = [...document.querySelectorAll('.ou
 
 await check('native window starts with Tauri IPC and an empty catalogue', async () => {
   await s.find('.oa-toolbar', 30000);
-  await s.exec("localStorage.clear(); localStorage.setItem('openasset.lang', 'en'); localStorage.setItem('openasset.theme', 'light'); location.reload(); return null");
+  await s.exec("window.__reloading = 1; localStorage.clear(); localStorage.setItem('openasset.lang', 'en'); localStorage.setItem('openasset.theme', 'light'); setTimeout(() => location.reload(), 0); return null");
+  await waitForReload();
   await waitFor("return !!document.querySelector('[data-testid=\"empty-libraries\"]')");
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');
   console.log(`     webview: ${await s.exec('return navigator.userAgent')}`);

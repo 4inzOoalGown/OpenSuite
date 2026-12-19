@@ -50,7 +50,7 @@ const click = (css) => s.exec(`const b = document.querySelector(${JSON.stringify
 
 await check('native main window starts with Tauri IPC and an empty history', async () => {
   await s.find('.of-toolbar', 20000);
-  await s.exec("window.__reloading = 1; localStorage.clear(); localStorage.setItem('openfps.lang', 'en'); localStorage.setItem('openfps.theme', 'light'); location.reload(); return null");
+  await s.exec("window.__reloading = 1; localStorage.clear(); localStorage.setItem('openfps.lang', 'en'); localStorage.setItem('openfps.theme', 'light'); setTimeout(() => location.reload(), 0); return null");
   await waitForReload();
   await waitFor("return document.querySelector('[data-testid=\"sb-sessions\"]')?.innerText.includes('0 sessions')");
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');

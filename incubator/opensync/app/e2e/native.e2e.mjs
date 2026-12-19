@@ -91,7 +91,7 @@ let idA = '';
 
 await check('native window starts the background service and listens on loopback', async () => {
   await s.find('.os-toolbar', 30000);
-  await s.exec("window.__reloading = 1; localStorage.clear(); localStorage.setItem('opensync.lang', 'en'); location.reload(); return null");
+  await s.exec("window.__reloading = 1; localStorage.clear(); localStorage.setItem('opensync.lang', 'en'); setTimeout(() => location.reload(), 0); return null");
   await waitForReload();
   await waitFor("return !!document.querySelector('[data-testid=\"me-id\"]')");
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');

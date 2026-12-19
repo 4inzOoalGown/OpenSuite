@@ -42,6 +42,13 @@ const waitFor = async (script, timeout = 30000) => {
     await sleep(200);
   }
 };
+const waitForReload = async () => {
+  const end = Date.now() + 30000;
+  while (await s.exec('return window.__reloading === 1').catch(() => true)) {
+    if (Date.now() > end) throw new Error('timed out: page reload');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+};
 const click = (css) => s.exec(`const e = document.querySelector(${JSON.stringify(css)}); if (!e) throw new Error('missing ${css.replace(/'/g, '')}'); e.click(); return null`);
 const text = (css) => s.exec(`return document.querySelector(${JSON.stringify(css)})?.innerText ?? ''`);
 const rowCount = () => s.exec("return document.querySelectorAll('.og-tablewrap table.og-table tbody tr[data-id]').length");
@@ -55,7 +62,8 @@ const menu = async (top, id) => {
 
 await check('native window starts with Tauri IPC and lists the seeded vehicles', async () => {
   await s.find('.og-nav button[data-vehicle]', 30000);
-  await s.exec("localStorage.clear(); location.reload(); return null");
+  await s.exec("window.__reloading = 1; localStorage.clear(); setTimeout(() => location.reload(), 0); return null");
+  await waitForReload();
   await sleep(500);
   await s.find('.og-nav button[data-vehicle]', 30000);
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');

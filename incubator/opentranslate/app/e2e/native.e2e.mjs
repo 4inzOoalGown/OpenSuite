@@ -53,7 +53,7 @@ const toast = (t) => waitFor(`return [...document.querySelectorAll('.ou-toast')]
 
 await check('native window starts with Tauri IPC and the offline engine', async () => {
   await s.find('.ot-toolbar', 20000);
-  await s.exec("window.__reloading = 1; localStorage.clear(); localStorage.setItem('opentranslate.lang', 'en'); location.reload(); return null");
+  await s.exec("window.__reloading = 1; localStorage.clear(); localStorage.setItem('opentranslate.lang', 'en'); setTimeout(() => location.reload(), 0); return null");
   await waitForReload();
   await waitFor(`return document.querySelector('[data-testid="sb-engine"]')?.innerText.includes('Built-in (offline)')`);
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');

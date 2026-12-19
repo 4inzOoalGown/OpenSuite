@@ -44,7 +44,7 @@ const waitForReload = async () => {
 
 await check('native window starts with Tauri IPC and the safety notes', async () => {
   await s.find('.or-tabs', 20000);
-  await s.exec('window.__reloading = 1; localStorage.clear(); location.reload(); return null');
+  await s.exec('window.__reloading = 1; localStorage.clear(); setTimeout(() => location.reload(), 0); return null');
   await waitForReload();
   await s.find('.or-intro', 20000);
   assert(await s.exec("return document.querySelector('.or-toolbar input').value") === '', 'fresh settings');

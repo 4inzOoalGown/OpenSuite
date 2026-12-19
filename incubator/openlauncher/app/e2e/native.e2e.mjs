@@ -51,7 +51,7 @@ const clickText = (css, label) => s.exec(`const b = [...document.querySelectorAl
 
 await check('native window starts with Tauri IPC and lists the synthetic store games', async () => {
   await s.find('.ol-toolbar', 20000);
-  await s.exec('window.__reloading = 1; localStorage.clear(); location.reload(); return null');
+  await s.exec('window.__reloading = 1; localStorage.clear(); setTimeout(() => location.reload(), 0); return null');
   await waitForReload();
   await waitFor(`return document.querySelectorAll('.ol-games tbody tr').length === ${expected}`);
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');

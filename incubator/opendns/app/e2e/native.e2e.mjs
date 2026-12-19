@@ -65,7 +65,7 @@ const answer = async (name) => (await query(PORT, name)).answers.join(',');
 
 await check('native window starts with Tauri IPC and the service stopped', async () => {
   await s.find('.od-toolbar', 20000);
-  await s.exec('window.__reloading = 1; localStorage.clear(); location.hash = "#overview"; location.reload(); return null');
+  await s.exec('window.__reloading = 1; localStorage.clear(); location.hash = "#overview"; setTimeout(() => location.reload(), 0); return null');
   await waitForReload();
   await waitFor("return document.querySelector('[data-testid=\"state\"]')?.innerText === 'Stopped'");
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');

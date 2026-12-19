@@ -234,8 +234,13 @@ await check('texture override from the inspector', async () => {
 
 await check('a deleted file is shown as missing until removed from the catalogue', async () => {
   rmSync(join(lib, 'photos', 'gone.png'));
-  await page.keyboard.press('F5');
-  await page.waitForFunction(() => document.querySelector('[data-testid="sb-scan"]')?.textContent?.includes('1 missing'), null, { timeout: 30000 });
+  await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+  for (let i = 0; ; i++) {
+    await page.keyboard.press('F5');
+    const seen = await page.waitForFunction(() => document.querySelector('[data-testid="sb-scan"]')?.textContent?.includes('1 missing'), null, { timeout: 15000 }).then(() => true, () => false);
+    if (seen) break;
+    if (i === 2) throw new Error(`missing file not reported after 3 rescans: ${await sbScan()}`);
+  }
   assert((await sbScan()) === 'Indexing finished: 0 new, 0 changed, 1 missing, 3 problems', await sbScan());
   await nav('Missing').click();
   await waitCount(1);

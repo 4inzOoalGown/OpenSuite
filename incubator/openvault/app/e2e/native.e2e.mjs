@@ -30,6 +30,13 @@ const waitFor = async (script, timeout = 30000) => {
     await pause(200);
   }
 };
+const waitForReload = async () => {
+  const end = Date.now() + 30000;
+  while (await s.exec('return window.__reloading === 1').catch(() => true)) {
+    if (Date.now() > end) throw new Error('timed out: page reload');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+};
 const text = (css) => s.exec(`return document.querySelector(${JSON.stringify(css)})?.innerText ?? ''`);
 const setValue = (css, value) => s.exec(`const i = document.querySelector(${JSON.stringify(css)});
   const proto = i instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -45,7 +52,8 @@ const ipc = async (cmd, args = {}) => {
 
 await check('native window starts with Tauri IPC and offers to create the vault at the given path', async () => {
   await s.find('.ov-lockbox', 20000);
-  await s.exec("localStorage.clear(); localStorage.setItem('openvault.lang', 'en'); location.reload(); return null");
+  await s.exec("window.__reloading = 1; localStorage.clear(); localStorage.setItem('openvault.lang', 'en'); setTimeout(() => location.reload(), 0); return null");
+  await waitForReload();
   await pause(500);
   await s.find('form[aria-label="Create vault"]', 20000);
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');

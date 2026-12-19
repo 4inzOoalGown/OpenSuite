@@ -69,7 +69,7 @@ const clickText = (css, label) => s.exec(`const b = [...document.querySelectorAl
 
 await check('native window starts with Tauri IPC, receiving off', async () => {
   await s.find('.ot-toolbar', 20000);
-  await s.exec("window.__reloading = 1; localStorage.clear(); localStorage.setItem('opentransfer.theme', 'light'); location.reload(); return null");
+  await s.exec("window.__reloading = 1; localStorage.clear(); localStorage.setItem('opentransfer.theme', 'light'); setTimeout(() => location.reload(), 0); return null");
   await waitForReload();
   await waitFor("return document.querySelector('.ou-statusbar')?.innerText.includes('Not receiving')");
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');
