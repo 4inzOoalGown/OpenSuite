@@ -86,8 +86,8 @@ await check('a normal folder shows drive and I/O mode and enables storage tests'
   await input('Folder').fill(disk);
   await input('Folder').blur();
   await page.locator('.ob-inspector .ob-props').first().waitFor();
-  const p = await page.locator('.ob-inspector .ob-props').first().innerText();
-  assert(p.includes('I/O mode') && (p.includes('Direct (') || p.includes('May include OS cache')) && p.includes('Free'), p);
+  let p;
+  await eventually(async () => { p = await page.locator('.ob-inspector .ob-props').first().innerText(); return p.includes('I/O mode') && (p.includes('Direct (') || p.includes('May include OS cache')) && p.includes('Free'); }, async () => p);
   assert(!(await tick('storage.seq_write').isDisabled()), 'enabled');
   assert(diskFiles().length === 0, 'probe file removed');
 });
@@ -142,8 +142,8 @@ await check('test inspector: repetitions, latency distribution and conditions', 
   assert(await page.locator('.ob-bars .ob-barrow').count() === 4, 'storage chart rows');
   await shot('openbench-results-light-1280.png');
   await page.click('button[role="tab"]:has-text("Conditions")');
-  const c = await insp.innerText();
-  assert(c.includes(first.system.cpu_model) && c.includes('Methodology') && c.includes('Temporary file') && c.includes('deleted'), c.slice(0, 300));
+  let c;
+  await eventually(async () => { c = await insp.innerText(); return c.includes(first.system.cpu_model) && c.includes('Methodology') && c.includes('Temporary file') && c.includes('deleted'); }, async () => c.slice(0, 300));
   assert(c.includes(first.thermal.available ? '°C' : 'Unavailable (no readable sensor)'), 'temperature');
   await insp.locator('input[aria-label="Run label"]').fill('baseline');
   await insp.locator('button:has-text("Save")').click();
@@ -193,8 +193,8 @@ await check('thermal safeguard stops a run when the (simulated) temperature is t
   delete process.env.OPENBENCH_FAKE_TEMP_C;
   assert((await page.locator('.ob-msg').first().innerText()).includes('97.0 °C'), 'message');
   await page.click('button[role="tab"]:has-text("Conditions")');
-  const c = await page.locator('.ob-inspector').innerText();
-  assert(c.includes('97.0 °C at start') && c.includes('limit exceeded'), c.slice(0, 400));
+  let c;
+  await eventually(async () => { c = await page.locator('.ob-inspector').innerText(); return c.includes('97.0 °C at start') && c.includes('limit exceeded'); }, async () => c.slice(0, 400));
   await page.click('button[role="tab"]:has-text("Test")');
 });
 
@@ -225,8 +225,8 @@ await check('history: search, context menu, compare two runs', async () => {
   assert(warn.some((w) => w.includes('Not all runs completed')), warn.join('|'));
   assert(await page.locator('.ob-bars .ob-bar-base').count() > 0, 'base bars');
   await page.locator('.ob-compare tbody tr', { hasText: 'Too few samples' }).first().click();
-  const insp = await page.locator('.ob-inspector').innerText();
-  assert(insp.includes('at least 3 samples') && insp.includes('95 % confidence interval of Δ') && insp.includes('Repetitions (spread within runs only)'), insp.replace(/\n/g, ' | ').slice(0, 900));
+  let insp;
+  await eventually(async () => { insp = await page.locator('.ob-inspector').innerText(); return insp.includes('at least 3 samples') && insp.includes('95 % confidence interval of Δ') && insp.includes('Repetitions (spread within runs only)'); }, async () => insp.replace(/\n/g, ' | ').slice(0, 900));
   await page.click('button[aria-label="Swap"]');
   await page.waitForTimeout(300);
 });
@@ -276,8 +276,8 @@ await check('run sets: comparison on the spread between runs (synthetic results)
   const rowText = await page.locator('.ob-compare tr[data-id="cpu.integer.single"]').innerText();
   assert(rowText.includes('(n 3)') && rowText.includes('…'), rowText);
   await page.click('.ob-compare tr[data-id="cpu.integer.single"]');
-  const insp = await page.locator('.ob-inspector').innerText();
-  assert(insp.includes('Run means (spread between runs)') && insp.includes('(3 runs)') && insp.includes('IQR'), insp.slice(0, 600));
+  let insp;
+  await eventually(async () => { insp = await page.locator('.ob-inspector').innerText(); return insp.includes('Run means (spread between runs)') && insp.includes('(3 runs)') && insp.includes('IQR'); }, async () => insp.slice(0, 600));
   await shot('openbench-compare-light-1280.png');
   await page.locator('.ob-chip[data-side="base"] button').first().click();
   await page.locator('.ob-basis-msg').waitFor();
@@ -291,8 +291,8 @@ await check('run sets: comparison on the spread between runs (synthetic results)
 await check('system view and methodology', async () => {
   await page.keyboard.press('Alt+5');
   await page.locator('.ob-sys-grid').waitFor();
-  const s = await page.locator('.ob-sys').innerText();
-  assert(s.includes(first.system.cpu_model) && s.includes('Logical threads') && s.includes(disk), s.slice(0, 200));
+  let s;
+  await eventually(async () => { s = await page.locator('.ob-sys').innerText(); return s.includes(first.system.cpu_model) && s.includes('Logical threads') && s.includes(disk); }, async () => s.slice(0, 200));
   assert(s.includes(first.system.cpu_temp_c != null ? '°C' : 'unavailable'), 'temperature line');
   await shot('openbench-system-light-1280.png');
   await page.keyboard.press('Alt+6');
@@ -313,8 +313,8 @@ await check('German, dark theme and Swiss number format', async () => {
   await page.locator('.ob-nav button', { hasText: 'Verlauf' }).click();
   await page.locator('.ob-history tbody tr', { hasText: 'baseline' }).dblclick();
   await page.locator('.ob-results').waitFor();
-  const head = await page.locator('.ob-results thead').innerText();
-  assert(head.includes('Mittelwert') && head.includes('Std.-Abw.'), head);
+  let head;
+  await eventually(async () => { head = await page.locator('.ob-results thead').innerText(); return head.includes('Mittelwert') && head.includes('Std.-Abw.'); }, async () => head);
   const body = await page.locator('.ob-results tbody').innerText();
   assert(/\d’\d{3}/.test(body), `Swiss grouping: ${body.slice(0, 200)}`);
   assert((await page.locator('.ob-head').innerText()).includes('Benutzerdefiniert · 2 Wiederholungen'), 'German run line');

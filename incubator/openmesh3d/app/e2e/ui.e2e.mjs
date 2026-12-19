@@ -154,8 +154,8 @@ await check('opens binary PLY and reports a broken file without closing the dial
   await waitMeshes(3);
   await openFile(files.broken);
   await dlg().locator('[role="alert"]').waitFor();
-  const msg = await dlg().locator('[role="alert"]').innerText();
-  assert(/PLY|Invalid|File/i.test(msg), msg);
+  let msg;
+  await eventually(async () => { msg = await dlg().locator('[role="alert"]').innerText(); return /PLY|Invalid|File/i.test(msg); }, async () => msg);
   await dlg().locator('footer button', { hasText: 'Cancel' }).click();
   await dlg().waitFor({ state: 'detached' });
 });
@@ -182,13 +182,13 @@ await check('distance and edge tools measure on the model', async () => {
   await page.getByTestId('tool-hint').getByText('second point').waitFor();
   await page.mouse.click(b.x, b.y);
   await page.locator('[data-testid="measures"] tr[data-kind="distance"]').waitFor();
-  const v = await page.locator('[data-testid="measures"] tr[data-kind="distance"]').innerText();
-  assert(/\d+\.\d+ mm/.test(v), v);
+  let v;
+  await eventually(async () => { v = await page.locator('[data-testid="measures"] tr[data-kind="distance"]').innerText(); return /\d+\.\d+ mm/.test(v); }, async () => v);
   await page.locator('[data-tool="edge"]').click();
   await page.mouse.click(a.x, a.y);
   await page.locator('[data-testid="measures"] tr[data-kind="edge"]').waitFor();
-  const e = await page.locator('[data-testid="measures"] tr[data-kind="edge"]').innerText();
-  assert(/(10\.00|14\.142) mm/.test(e), e);
+  let e;
+  await eventually(async () => { e = await page.locator('[data-testid="measures"] tr[data-kind="edge"]').innerText(); return /(10\.00|14\.142) mm/.test(e); }, async () => e);
   assert(await page.locator('.om-mlabel').count() >= 2, 'labels drawn');
   await shot('openmesh3d-measure-light-1280x720');
   await page.keyboard.press('Escape');

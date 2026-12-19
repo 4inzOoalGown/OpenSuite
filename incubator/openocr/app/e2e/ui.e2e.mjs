@@ -58,6 +58,15 @@ async function check(name, fn) {
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
+async function eventually(cond, msg, ms = 10000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await cond()) return;
+    if (Date.now() > end) return assert(false, typeof msg === 'function' ? await msg() : msg ?? 'condition not met');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-GB' });
 await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -104,8 +113,8 @@ async function exportAs(format, label) {
 
 await check('the status bar shows the detected Tesseract version and languages', async () => {
   await page.waitForFunction(() => document.querySelector('[data-testid="sb-engine"]')?.innerText.includes('Tesseract 5'));
-  const sb = await page.locator('[data-testid="sb-engine"]').innerText();
-  assert(sb.includes('eng') && sb.includes('deu') && !sb.includes('osd,'), sb);
+  let sb;
+  await eventually(async () => { sb = await page.locator('[data-testid="sb-engine"]').innerText(); return sb.includes('eng') && sb.includes('deu') && !sb.includes('osd,'); }, async () => sb);
   assert(await page.locator('[data-testid="engine-missing"]').count() === 0, 'engine banner shown although found');
 });
 
@@ -124,8 +133,8 @@ await check('recognising shows the text, page confidence and one box per word', 
   await tool('Recognise').click();
   await waitStatus('en-sans.png', 'done');
   await textPane().waitFor();
-  const text = await textPane().innerText();
-  assert(text.includes('Invoice 2026-0412') && text.includes('north gate'), text);
+  let text;
+  await eventually(async () => { text = await textPane().innerText(); return text.includes('Invoice 2026-0412') && text.includes('north gate'); }, async () => text);
   const stats = await page.locator('[data-testid="page-stats"]').innerText();
   assert(/Page confidence \d+\.\d/.test(stats) && /\d+ words/.test(stats), stats);
   const conf = Number(stats.match(/Page confidence (\d+\.\d)/)[1]);
@@ -201,8 +210,8 @@ await check('German documents are queued and recognised with the German model', 
   await waitStatus('de-scan.jpg', 'done');
   await row('de-scan.jpg').click();
   await page.waitForFunction(() => document.querySelector('[data-testid="text"]')?.innerText.includes('Gemeindesaal'), null, { timeout: 30_000 });
-  const t = await textPane().innerText();
-  assert(t.includes('Größere') && t.includes('3420.75'), t);
+  let t;
+  await eventually(async () => { t = await textPane().innerText(); return t.includes('Größere') && t.includes('3420.75'); }, async () => t);
 });
 
 await check('a rotated scan is turned upright by orientation detection', async () => {
@@ -211,8 +220,8 @@ await check('a rotated scan is turned upright by orientation detection', async (
   await waitStatus('en-rot90.png', 'done');
   await page.waitForFunction(() => document.querySelector('[data-testid="text"]')?.innerText.includes('north gate'), null, { timeout: 30_000 });
   await page.locator('.ou-tabs [role="tab"]', { hasText: 'Properties' }).click();
-  const props = await page.locator('.ou-props').innerText();
-  assert(/Rotation\s+270°/.test(props), props);
+  let props;
+  await eventually(async () => { props = await page.locator('.ou-props').innerText(); return /Rotation\s+270°/.test(props); }, async () => props);
   await page.locator('.ou-tabs [role="tab"]', { hasText: 'Text' }).click();
 });
 
@@ -227,8 +236,8 @@ await check('multi-page TIFF pages can be browsed after recognition', async () =
   await page.keyboard.press('PageDown');
   await page.waitForFunction(() => document.querySelector('[data-testid="page-no"]')?.innerText === 'Page 2 of 2');
   await page.waitForFunction((a) => { const t = document.querySelector('[data-testid="text"]')?.innerText; return t && t !== a; }, p1);
-  const p2 = await textPane().innerText();
-  assert(p1.includes('Invoice') && p2.includes('Protokoll'), `${p1.slice(0, 30)} | ${p2.slice(0, 30)}`);
+  let p2;
+  await eventually(async () => { p2 = await textPane().innerText(); return p1.includes('Invoice') && p2.includes('Protokoll'); }, async () => `${p1.slice(0, 30)} | ${p2.slice(0, 30)}`);
 });
 
 await check('a scanned PDF is recognised page by page', async () => {
@@ -258,8 +267,8 @@ await check('a missing engine is reported with install instructions and recognit
   await dlg.locator('button[type="submit"]').click();
   await dlg.waitFor({ state: 'detached' });
   await page.locator('[data-testid="engine-missing"]').waitFor();
-  const msg = await page.locator('[data-testid="engine-missing"]').innerText();
-  assert(msg.includes('Tesseract was not found') && msg.includes('does not exist'), msg);
+  let msg;
+  await eventually(async () => { msg = await page.locator('[data-testid="engine-missing"]').innerText(); return msg.includes('Tesseract was not found') && msg.includes('does not exist'); }, async () => msg);
   assert(await tool('Recognise').isDisabled(), 'recognise still enabled');
   assert((await page.locator('[data-testid="sb-engine"]').innerText()).includes('not found'), 'status bar');
   assert((await textPane().innerText()).includes('INVOICE'), 'earlier result no longer shown');
@@ -278,15 +287,15 @@ await check('German UI uses Swiss number and date formats', async () => {
   await dlg.locator('button[type="submit"]').click();
   await dlg.waitFor({ state: 'detached' });
   await page.waitForFunction(() => document.querySelector('.oc-toolbar button[aria-label="Erkennen"]'));
-  const stats = await page.locator('[data-testid="page-stats"]').innerText();
-  assert(/Seitenkonfidenz|Konfidenz/.test(stats) && /\d+\.\d/.test(stats), stats);
+  let stats;
+  await eventually(async () => { stats = await page.locator('[data-testid="page-stats"]').innerText(); return /Seitenkonfidenz|Konfidenz/.test(stats) && /\d+\.\d/.test(stats); }, async () => stats);
   await page.locator('.ou-tabs [role="tab"]', { hasText: 'Eigenschaften' }).click();
-  const props = await page.locator('.ou-props').innerText();
-  assert(/\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}/.test(props), props);
+  let props;
+  await eventually(async () => { props = await page.locator('.ou-props').innerText(); return /\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}/.test(props); }, async () => props);
   assert(props.includes('KiB'), props);
   await page.locator('.ou-tabs [role="tab"]', { hasText: 'Text' }).click();
-  const sb = await page.locator('.ou-statusbar').innerText();
-  assert(sb.includes('5 Dokumente'), sb);
+  let sb;
+  await eventually(async () => { sb = await page.locator('.ou-statusbar').innerText(); return sb.includes('5 Dokumente'); }, async () => sb);
   const labels = await page.locator('.oc-toolbar button, .ou-tabs [role="tab"], .oc-sidehead > span, .oc-head [role="radio"]').evaluateAll((els) => els.map((e) => (e.getAttribute('aria-label') ?? e.textContent ?? '').trim()));
   for (const en of ['Add documents', 'Recognise', 'Cancel', 'Export', 'Settings', 'Documents', 'Properties', 'Aligned', 'OCR input']) assert(!labels.includes(en), `untranslated: ${en} in ${labels.join('|')}`);
   await page.locator('.oc-toolbar button[aria-label="Einstellungen"]').click();

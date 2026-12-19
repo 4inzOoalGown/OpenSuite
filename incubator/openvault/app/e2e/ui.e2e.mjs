@@ -90,8 +90,8 @@ const save = (id) => dialog(id).locator('footer button[type="submit"]').click();
 
 await check('lock screen offers to create a vault with a prototype warning and checks the master password', async () => {
   await page.locator('form[aria-label="Create vault"]').waitFor();
-  const text = await page.locator('.ov-lockbox').innerText();
-  assert(text.includes('Unreviewed prototype') && text.includes('There is no recovery'), text);
+  let text;
+  await eventually(async () => { text = await page.locator('.ov-lockbox').innerText(); return text.includes('Unreviewed prototype') && text.includes('There is no recovery'); }, async () => text);
   assert((await page.getByTestId('vault-path').innerText()) === vault, 'vault path shown');
   await page.getByTestId('master').fill(MASTER);
   await page.getByTestId('master2').fill(MASTER + 'x');
@@ -107,8 +107,8 @@ await check('lock screen offers to create a vault with a prototype warning and c
   if (shots) await shot('openvault-create-light-1280.png');
   await page.locator('.ov-unlock').click();
   await page.locator('.ou-empty', { hasText: 'The vault is empty' }).waitFor({ timeout: 30000 });
-  const sb = await page.locator('.ou-statusbar').innerText();
-  assert(sb.includes('Unlocked') && sb.includes('0 items') && sb.includes('Argon2id 64 MiB, 3 passes'), sb);
+  let sb;
+  await eventually(async () => { sb = await page.locator('.ou-statusbar').innerText(); return sb.includes('Unlocked') && sb.includes('0 items') && sb.includes('Argon2id 64 MiB, 3 passes'); }, async () => sb);
   assert(existsSync(vault) && readFileSync(vault).subarray(0, 4).toString() === 'OVLT', 'vault file written');
 });
 
@@ -131,8 +131,8 @@ await check('adds a login with generated strength, TOTP preview, folder and tags
   await save('item');
   await d.waitFor({ state: 'detached' });
   await row('Synthetic Mail').waitFor();
-  const r = await row('Synthetic Mail').innerText();
-  assert(r.includes('anna@example.test') && r.includes('mail.example.test') && r.includes('Mail') && r.includes('2FA'), r);
+  let r;
+  await eventually(async () => { r = await row('Synthetic Mail').innerText(); return r.includes('anna@example.test') && r.includes('mail.example.test') && r.includes('Mail') && r.includes('2FA'); }, async () => r);
   assert((await nav('Mail').innerText()).includes('1'), 'folder in navigation');
   await eventually(async () => await page.locator('.ou-nav button', { hasText: 'private' }).count() === 1, 'tag in navigation');
 });
@@ -204,8 +204,8 @@ await check('generator makes passwords and passphrases of the requested size', a
   await page.getByLabel('Words (number)').fill('7');
   await page.getByLabel('Separator').fill('-');
   await page.waitForFunction(() => (document.querySelector('[data-testid="generated"]')?.textContent ?? '').split('-').length === 7);
-  const ent = await page.getByTestId('entropy').innerText();
-  assert(ent.includes('About 74 bits') && ent.includes('1,500'), ent);
+  let ent;
+  await eventually(async () => { ent = await page.getByTestId('entropy').innerText(); return ent.includes('About 74 bits') && ent.includes('1,500'); }, async () => ent);
   await page.getByRole('radio', { name: 'Characters' }).click();
 });
 
@@ -216,8 +216,8 @@ await check('imports a user-selected CSV after a preview with problems listed', 
   await d.waitFor();
   await d.getByTestId('import-path').fill(csvPath);
   await d.getByRole('button', { name: 'Check file' }).click();
-  const s = await d.getByTestId('import-summary').innerText();
-  assert(s.includes('Bitwarden CSV: 4 items (3 logins, 1 notes, 0 with TOTP)') && s.includes('2 rows with problems'), s);
+  let s;
+  await eventually(async () => { s = await d.getByTestId('import-summary').innerText(); return s.includes('Bitwarden CSV: 4 items (3 logins, 1 notes, 0 with TOTP)') && s.includes('2 rows with problems'); }, async () => s);
   assert(s.includes('No title, address or username') && s.includes('TOTP value not valid'), s);
   if (shots) await shot('openvault-import-light-1280.png');
   await d.getByRole('button', { name: 'Import 4 items' }).click();
@@ -335,11 +335,11 @@ await check('settings save locking options and German uses Swiss formats', async
   await d.getByLabel('Language').selectOption('de');
   await d.getByRole('button', { name: 'Schliessen' }).click();
   await nav('Alle Einträge').waitFor();
-  const sb = await page.locator('.ou-statusbar').innerText();
-  assert(sb.includes('Entsperrt') && sb.includes('5 Einträge') && sb.includes('Sperrt in'), sb);
+  let sb;
+  await eventually(async () => { sb = await page.locator('.ou-statusbar').innerText(); return sb.includes('Entsperrt') && sb.includes('5 Einträge') && sb.includes('Sperrt in'); }, async () => sb);
   await row('Synthetic Mail').click();
-  const props = await details().innerText();
-  assert(/\d\d\.\d\d\.\d{4}/.test(props) && props.includes('Erstellt'), props);
+  let props;
+  await eventually(async () => { props = await details().innerText(); return /\d\d\.\d\d\.\d{4}/.test(props) && props.includes('Erstellt'); }, async () => props);
   await nav('Generator').click();
   await page.getByRole('radio', { name: 'Passphrase' }).click();
   await page.getByTestId('entropy').filter({ hasText: '1’500' }).waitFor({ timeout: 15000 });

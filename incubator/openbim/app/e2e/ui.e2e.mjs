@@ -135,8 +135,8 @@ await check('storey tree selects a storey and an element shows its properties', 
   await wallGroup.locator('.ob-twisty').click();
   await treeRow('W-01 South', 'el').click();
   await page.getByTestId('element-inspector').waitFor();
-  const t = await insp().innerText();
-  assert(t.includes('IFCWALL') && t.includes('Pset_WallCommon') && t.includes('EI 30') && t.includes('Brick 200') && t.includes('R 45 dB') && t.includes('Qto_WallBaseQuantities'), t);
+  let t;
+  await eventually(async () => { t = await insp().innerText(); return t.includes('IFCWALL') && t.includes('Pset_WallCommon') && t.includes('EI 30') && t.includes('Brick 200') && t.includes('R 45 dB') && t.includes('Qto_WallBaseQuantities'); }, async () => t);
   assert(t.includes('House A') && t.includes('EG'), t);
   await shot('openbim-properties-light-1280');
 });
@@ -214,8 +214,8 @@ await check('clash test MEP against architecture and structure finds 5 hard clas
   await dlg().waitFor({ state: 'detached' });
   await page.getByTestId('run-clash').click();
   await page.waitForFunction(() => document.querySelectorAll('tr[data-clash]').length === 5, null, { timeout: 30000 });
-  const sum = await page.getByTestId('clash-summary').innerText();
-  assert(sum.includes('5 clashes') && sum.includes('1 inside openings ignored'), sum);
+  let sum;
+  await eventually(async () => { sum = await page.getByTestId('clash-summary').innerText(); return sum.includes('5 clashes') && sum.includes('1 inside openings ignored'); }, async () => sum);
   const last = project().clash_tests[0].last;
   assert(last.clashes.length === 5 && last.clashes.every((c) => c.kind === 'hard' && c.status === 'new'), JSON.stringify(last.clashes.map((c) => c.status)));
 });
@@ -307,8 +307,8 @@ await check('revision comparison by GlobalId lists added, removed and changed el
   await page.getByTestId('cmp-run').click();
   const s = page.getByTestId('cmp-summary');
   await s.waitFor();
-  const t = await s.innerText();
-  assert(t.includes('Added: 1') && t.includes('Removed: 1') && t.includes('Changed: 3') && t.includes('Unchanged: 8'), t);
+  let t;
+  await eventually(async () => { t = await s.innerText(); return t.includes('Added: 1') && t.includes('Removed: 1') && t.includes('Changed: 3') && t.includes('Unchanged: 8'); }, async () => t);
   const rows = await page.locator('table.ob-cmp tbody').innerText();
   assert(rows.includes('W-05 Partition') && rows.includes('F-01') && rows.includes('moved 0.500 m') && rows.includes('EI 30 → EI 60'), rows);
   await page.locator('.ob-tabbar label', { hasText: 'Colour in view' }).locator('input').check();

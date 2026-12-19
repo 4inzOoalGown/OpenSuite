@@ -120,8 +120,8 @@ await check('starts empty, shows the synthetic-source warning and the live view'
 
 await check('live telemetry shows CPU and RAM and gives a reason for every unavailable value', async () => {
   await page.waitForFunction(() => /%/.test(document.querySelector('tr[data-metric="cpu"] td.ou-num')?.textContent ?? ''), null, { timeout: 10_000 });
-  const ram = await page.locator('tr[data-metric="ram"] td.ou-num').innerText();
-  assert(/GiB|MiB/.test(ram), ram);
+  let ram;
+  await eventually(async () => { ram = await page.locator('tr[data-metric="ram"] td.ou-num').innerText(); return /GiB|MiB/.test(ram); }, async () => ram);
   for (const m of ['gpu_util', 'vram', 'cpu_temp', 'gpu_temp']) {
     const r = page.locator(`tr[data-metric="${m}"]`);
     const v = await r.locator('td.ou-num').innerText();
@@ -250,8 +250,8 @@ await check('records a timed synthetic benchmark and stores it with system info'
   await sbHas('4 sessions');
   await page.locator('[data-testid="last-saved"] button').click();
   await page.locator('.of-dhead', { hasText: 'Timed synthetic' }).waitFor();
-  const d = await details().innerText();
-  assert(d.includes('Synthetic data from the test source'), 'synthetic note');
+  let d;
+  await eventually(async () => { d = await details().innerText(); return d.includes('Synthetic data from the test source'); }, async () => 'synthetic note');
   assert(d.includes('this computer'), 'system origin');
   const frames = Number((await page.locator('.of-details-body .ou-props').first().innerText()).match(/Frames\s+([\d,]+)/)[1].replace(/,/g, ''));
   assert(frames > 150 && frames < 400, `frames ${frames}`);
@@ -282,8 +282,8 @@ await check('compares two runs with deltas and exports a Markdown and HTML repor
   const a = cliStats(PM2);
   const b = cliStats(BIG);
   await page.waitForFunction(([x, y]) => { const t = document.querySelector('[data-testid="deltas"] tr[data-delta="avg_fps"]')?.textContent ?? ''; return t.includes(x) && t.includes(y); }, [fmt1(a.avg_fps), fmt1(b.avg_fps)]);
-  const r = await page.locator('[data-testid="deltas"] tr[data-delta="avg_fps"]').innerText();
-  assert(r.includes(fmt1(a.avg_fps)) && r.includes(fmt1(b.avg_fps)) && r.includes(`+${fmt1(b.avg_fps - a.avg_fps)}`), r);
+  let r;
+  await eventually(async () => { r = await page.locator('[data-testid="deltas"] tr[data-delta="avg_fps"]').innerText(); return r.includes(fmt1(a.avg_fps)) && r.includes(fmt1(b.avg_fps)) && r.includes(`+${fmt1(b.avg_fps - a.avg_fps)}`); }, async () => r);
   assert(await page.locator('[data-testid="deltas"] tr[data-delta="avg_fps"] td.of-better').innerText() === fmt1(b.avg_fps), 'better marker');
   await shot('openfps-compare-light-1280');
   await page.keyboard.press('Control+e');
@@ -329,8 +329,8 @@ await check('frame source settings are validated, saved and kept after a reload'
   await page.locator('[data-testid="sources-save"]').click();
   await toastHas('Frame source settings saved');
   await pm.locator('h3', { hasText: process.platform === 'win32' ? 'File not found' : 'Windows only' }).waitFor();
-  const cmd = await page.locator('[data-testid="pm-command"]').innerText();
-  assert(cmd.includes('--output_stdout') && cmd.includes('--process_name Game.exe') && cmd.includes('--session_name OpenFPS'), cmd);
+  let cmd;
+  await eventually(async () => { cmd = await page.locator('[data-testid="pm-command"]').innerText(); return cmd.includes('--output_stdout') && cmd.includes('--process_name Game.exe') && cmd.includes('--session_name OpenFPS'); }, async () => cmd);
   if (process.platform === 'linux') {
     await page.locator('section[data-section="mangohud"] h3', { hasText: 'Ready' }).waitFor();
     assert((await page.locator('[data-testid="mh-latest"]').innerText()).includes('No log in this folder yet'), 'no log yet');
@@ -395,8 +395,8 @@ await check('German (Switzerland) translates the UI and uses Swiss number and da
   await nav('Leistungsverlauf').click();
   await row('Big synthetic').click();
   await page.locator('[data-testid="render-info"]', { hasText: '100’000 Frames' }).waitFor();
-  const r = await row('Big synthetic').innerText();
-  assert(/\d\d\.\d\d\.\d{4} \d\d:\d\d/.test(r), r);
+  let r;
+  await eventually(async () => { r = await row('Big synthetic').innerText(); return /\d\d\.\d\d\.\d{4} \d\d:\d\d/.test(r); }, async () => r);
   assert(/\d+\.\d/.test(await stat('avg_fps')), 'decimal point');
   await sbHas('Aufzeichnungen');
   const body = await page.locator('body').innerText();

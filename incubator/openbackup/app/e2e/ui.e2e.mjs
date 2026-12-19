@@ -38,6 +38,15 @@ async function check(name, fn) {
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
+async function eventually(cond, msg, ms = 10000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await cond()) return;
+    if (Date.now() > end) return assert(false, typeof msg === 'function' ? await msg() : msg ?? 'condition not met');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-GB' });
 const page = await ctx.newPage();
@@ -123,8 +132,8 @@ await check('snapshots list, details and full verification', async () => {
   const s = Object.fromEntries(r.stats.map((x) => [x.key, x.value]));
   assert(s.snapshots_verified === 2 && s.chunks_checked > 0 && s.chunks_damaged === 0, JSON.stringify(s));
   await page.waitForFunction(() => document.querySelectorAll('.ob-snaps .ou-badge.ou-ok').length === 2);
-  const insp = await page.locator('.ob-details').innerText();
-  assert(insp.includes('Unchanged files (not read)'), insp.slice(0, 200));
+  let insp;
+  await eventually(async () => { insp = await page.locator('.ob-details').innerText(); return insp.includes('Unchanged files (not read)'); }, async () => insp.slice(0, 200));
   await nav('Verification');
   await page.locator('.ob-history tbody tr').first().waitFor();
   assert((await page.locator('.ob-history tbody tr').first().innerText()).includes('Chunks re-read and re-hashed'), 'verify summary');
@@ -237,8 +246,8 @@ await check('cancel stops a long backup and leaves the repository valid', async 
   await page.click('button.ob-backup');
   try {
     await page.waitForFunction(() => Number(document.querySelector('.ob-bar')?.getAttribute('aria-valuenow')) >= 1, null, { timeout: 60000 });
-    const pt = await page.locator('.ob-ptext').textContent();
-    assert(pt.includes('of 24.0 GiB'), `progress text: ${pt}`);
+    let pt;
+    await eventually(async () => { pt = await page.locator('.ob-ptext').textContent(); return pt.includes('of 24.0 GiB'); }, async () => `progress text: ${pt}`);
   } finally {
     await page.click('button.ob-cancel');
   }
@@ -255,8 +264,8 @@ await check('repository overview shows format, encryption, deduplication and ver
   await nav('Repository');
   await page.locator('.ob-repo').waitFor();
   await page.waitForFunction(() => document.querySelector('.ob-repo').innerText.includes('× ('));
-  const t = await page.locator('.ob-repo').innerText();
-  assert(t.includes('XChaCha20-Poly1305') && t.includes('Argon2id') && t.includes('FastCDC 2020') && t.includes('BLAKE3 (keyed)'), t);
+  let t;
+  await eventually(async () => { t = await page.locator('.ob-repo').innerText(); return t.includes('XChaCha20-Poly1305') && t.includes('Argon2id') && t.includes('FastCDC 2020') && t.includes('BLAKE3 (keyed)'); }, async () => t);
   assert(/Last verified snapshot\s+[0-9a-f]{8}/.test(t), 'last verified');
 });
 
@@ -312,8 +321,8 @@ await check('schedule: custom interval and sampled verification are saved and th
   await nav('Schedule');
   const row = page.locator('.ob-schedule tbody tr', { hasText: 'Documents' }).filter({ hasText: 'Every 90 min' });
   await row.waitFor();
-  const text = await row.innerText();
-  assert(text.includes('Every 90 min') && text.includes('25 % sample') && /\d{2}\/\d{2}\/\d{4}/.test(text), text);
+  let text;
+  await eventually(async () => { text = await row.innerText(); return text.includes('Every 90 min') && text.includes('25 % sample') && /\d{2}\/\d{2}\/\d{4}/.test(text); }, async () => text);
   assert(text.includes('Password needed'), `encrypted repository needs a session unlock: ${text}`);
   await page.locator('.ou-statusbar', { hasText: 'Next scheduled run:' }).waitFor();
   const st = JSON.parse(readFileSync(join(data, 'schedule-state.json'), 'utf8'))[saved.id];
@@ -359,8 +368,8 @@ await check('locks: stale locks are listed and only removed after confirmation; 
   await page.click('button:has-text("Remove stale locks")');
   const dlg = page.locator('dialog[open]');
   await dlg.locator('tbody tr').nth(1).waitFor();
-  const dt = await dlg.innerText();
-  assert(dt.includes('old-laptop') && dt.includes('other-pc') && dt.includes('Last sign of life'), dt);
+  let dt;
+  await eventually(async () => { dt = await dlg.innerText(); return dt.includes('old-laptop') && dt.includes('other-pc') && dt.includes('Last sign of life'); }, async () => dt);
   if (shots) await page.screenshot({ path: join(shots, 'openbackup-locks-light-1280.png') });
   await dlg.locator('button:has-text("Cancel")').click();
   assert(existsSync(join(repo, 'locks', 'e2e-stale.json')), 'cancel keeps the lock');
@@ -387,8 +396,8 @@ await check('settings: German, dark theme, Swiss number and date formats', async
   assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'dark');
   await nav('Sicherungsstände');
   await page.locator('.ob-snaps tbody tr').first().waitFor();
-  const row = await page.locator('.ob-snaps tbody tr').first().innerText();
-  assert(/\d{2}\.\d{2}\.\d{4}/.test(row) && row.includes('1’206') && row.includes('Geprüft'), row);
+  let row;
+  await eventually(async () => { row = await page.locator('.ob-snaps tbody tr').first().innerText(); return /\d{2}\.\d{2}\.\d{4}/.test(row) && row.includes('1’206') && row.includes('Geprüft'); }, async () => row);
   const sb = await page.locator('.ou-statusbar').innerText();
   assert(sb.includes('verschlüsselt') && sb.includes('Bereit'), sb);
   await nav('Verlauf');

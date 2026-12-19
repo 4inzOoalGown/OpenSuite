@@ -109,8 +109,8 @@ await check('the corrected file imports all rows in one step', async () => {
   await page.fill('[data-testid="import-path"]', partsCsv(dir));
   await page.click('dialog[open] button:has-text("Check file")');
   await page.locator('.op-import-summary', { hasText: `Ready: ${PARTS.length} new, 0 updated, 23 with opening stock` }).waitFor();
-  const info = await page.locator('.op-import-summary').innerText();
-  assert(info.includes('New locations: CABINET-1, SHELF-A, SHELF-B, VAN') && info.includes('separator ;'), info);
+  let info;
+  await eventually(async () => { info = await page.locator('.op-import-summary').innerText(); return info.includes('New locations: CABINET-1, SHELF-A, SHELF-B, VAN') && info.includes('separator ;'); }, async () => info);
   await page.click(`dialog[open] footer button:has-text("Import ${PARTS.length} rows")`);
   await toast('Import finished').waitFor();
   await page.waitForFunction((n) => document.querySelectorAll('.op-articles tbody tr').length === n, PARTS.length);
@@ -167,8 +167,8 @@ await check('an issue beyond the stock is refused and books nothing', async () =
   await openMove('Issue');
   await page.fill('dialog[open] input[aria-label="Quantity"]', '13');
   await page.click('dialog[open] button:has-text("Book issue")');
-  const m = await page.locator('dialog[open] [role="alert"]').innerText();
-  assert(m.includes('Not enough stock of B-1002 at SHELF-A: 12 pcs available, 13 pcs requested'), m);
+  let m;
+  await eventually(async () => { m = await page.locator('dialog[open] [role="alert"]').innerText(); return m.includes('Not enough stock of B-1002 at SHELF-A: 12 pcs available, 13 pcs requested'); }, async () => m);
   assert(count('movements') === before && stockOf('B-1002') === 12, 'unchanged');
   await page.fill('dialog[open] input[aria-label="Quantity"]', '5');
   await page.fill('dialog[open] input[aria-label="Reference"]', 'Job 17 / BE 12345');
@@ -197,11 +197,11 @@ await check('transfer between locations and the per-location stock', async () =>
   await page.click('dialog[open] button:has-text("Book transfer")');
   await toast('2.5 pcs of B-1002 transferred.').waitFor();
   await tab('Stock').click();
-  const t = await page.locator('.op-stock').innerText();
-  assert(t.includes('SHELF-A') && t.includes('3.5 pcs') && t.includes('VAN') && t.includes('2.5 pcs') && t.includes('6 pcs'), t);
+  let t;
+  await eventually(async () => { t = await page.locator('.op-stock').innerText(); return t.includes('SHELF-A') && t.includes('3.5 pcs') && t.includes('VAN') && t.includes('2.5 pcs') && t.includes('6 pcs'); }, async () => t);
   await tab('History').click();
-  const h = await page.locator('.op-history tbody').innerText();
-  assert(h.includes('Transfer') && h.includes('SHELF-A → VAN') && h.includes('Stocktake') && h.includes('Delivery note 4711'), h);
+  let h;
+  await eventually(async () => { h = await page.locator('.op-history tbody').innerText(); return h.includes('Transfer') && h.includes('SHELF-A → VAN') && h.includes('Stocktake') && h.includes('Delivery note 4711'); }, async () => h);
   assert((await page.locator('.op-history tbody tr').count()) === 5, 'five movements');
   assert((await page.locator('.op-history tbody tr').first().innerText()).includes('±0'), 'transfer keeps the total');
 });
@@ -209,8 +209,8 @@ await check('transfer between locations and the per-location stock', async () =>
 await check('low-stock list and journal view', async () => {
   await nav('Below minimum').click();
   await page.waitForFunction(() => document.querySelector('.op-head-text span')?.textContent === '6 entries');
-  const t = await page.locator('.op-articles tbody').innerText();
-  assert(t.includes('M-6002') && !t.includes('B-1001'), t);
+  let t;
+  await eventually(async () => { t = await page.locator('.op-articles tbody').innerText(); return t.includes('M-6002') && !t.includes('B-1001'); }, async () => t);
   assert((await row('F-4002').innerText()).includes('15'), 'shortfall 50 - 35');
   await nav('Movements').click();
   await page.locator('.op-journal tbody tr').first().waitFor();
@@ -285,8 +285,8 @@ await check('Code128 label: bars in the SVG, barcode PNG, unavailable for a non-
   await clearToasts();
   await page.selectOption('select[aria-label="Codes on the label"]', 'qr_code128');
   await page.waitForFunction(() => document.querySelector('[data-code128]')?.getAttribute('data-code128') === '55');
-  const info = await page.locator('[data-code128]').innerText();
-  assert(info.includes('Code128-B with the article number B-1002: check value 55, 101 modules') && info.includes('Not verified with a real barcode scanner'), info);
+  let info;
+  await eventually(async () => { info = await page.locator('[data-code128]').innerText(); return info.includes('Code128-B with the article number B-1002: check value 55, 101 modules') && info.includes('Not verified with a real barcode scanner'); }, async () => info);
   const labels = join(out, 'labels');
   await page.click('button:has-text("Save SVG")');
   await page.click('button:has-text("Save barcode PNG")');
@@ -302,8 +302,8 @@ await check('Code128 label: bars in the SVG, barcode PNG, unavailable for a non-
   await selectArticle('ÖL-5W40');
   await tab('Label').click();
   await page.locator('[data-code128-error]').waitFor();
-  const msg = await page.locator('[data-code128-error]').innerText();
-  assert(msg === 'Code128 unavailable for this article: character Ö at position 1 is not printable ASCII (Code128-B). The label has the QR code only.', msg);
+  let msg;
+  await eventually(async () => { msg = await page.locator('[data-code128-error]').innerText(); return msg === 'Code128 unavailable for this article: character Ö at position 1 is not printable ASCII (Code128-B). The label has the QR code only.'; }, async () => msg);
   assert(!(await page.locator('button:has-text("Save barcode PNG")').count()), 'no barcode file without a barcode');
   await page.click('.op-label-bar button:has-text("Print")');
   await toast('Labels without Code128 (article number not printable ASCII), QR code only: 1').waitFor();
@@ -353,8 +353,8 @@ await check('backup is verified; restore replaces data only after confirmation',
   await page.click('dialog[open] button:has-text("Restore…")');
   await page.click('dialog[open] footer .ou-danger:has-text("Restore")');
   await page.locator('.ou-toast.ou-error').first().waitFor();
-  const e = await page.locator('.ou-toast.ou-error').first().innerText();
-  assert(/Integrity check failed|not a readable SQLite database/.test(e), e);
+  let e;
+  await eventually(async () => { e = await page.locator('.ou-toast.ou-error').first().innerText(); return /Integrity check failed|not a readable SQLite database/.test(e); }, async () => e);
   assert(count('articles') === 26, 'live data unchanged');
   await page.fill('[data-testid="restore-file"]', backupPath);
   await page.click('dialog[open][data-dialog="backup"] button:has-text("Restore…")');
@@ -435,8 +435,8 @@ await check('suppliers: customer number, supplier article numbers and dated pric
   await page.click('dialog[open] button:has-text("Save")');
   const r = page.locator('.op-supprices tr[data-supplier="Bossard"]');
   await r.waitFor();
-  const text = await r.innerText();
-  assert(text.includes('BN 4711-8') && text.includes('CHF 7.95') && text.includes('01/12/2026'), text);
+  let text;
+  await eventually(async () => { text = await r.innerText(); return text.includes('BN 4711-8') && text.includes('CHF 7.95') && text.includes('01/12/2026'); }, async () => text);
   const id = ipc('scan', { code: 'B-1001' }).ok.id;
   const sa = ipc('supplier_articles', { article_id: id }).ok.find((x) => x.supplier === 'Bossard');
   assert(sa.price === 7.95 && sa.price_date === '2026-12-01' && sa.currency === 'CHF' && !sa.main, JSON.stringify(sa));
@@ -526,8 +526,8 @@ await check('open orders count in the low-stock report; a cancelled order keeps 
   await page.click('.op-report-tabs [role="tab"]:has-text("Low stock")');
   const low = page.locator('.op-report[data-report="low"] tr[data-number="M-6002"]');
   await low.waitFor();
-  const lt = await low.innerText();
-  assert(lt.includes('5') && lt.includes('covered'), lt);
+  let lt;
+  await eventually(async () => { lt = await low.innerText(); return lt.includes('5') && lt.includes('covered'); }, async () => lt);
   await nav('Purchase orders').click();
   await page.locator(`.op-orders tr[data-order="${po2}"]`).click();
   await page.click('.op-details button:has-text("Cancel order")');
@@ -562,8 +562,8 @@ await check('reports: value by location and category, movements in a period, slo
   await page.selectOption('select[aria-label="Period…"]', 'month');
   const mv = ipc('report', { kind: 'movements', from_ms: Date.now() - 86_400_000, to_ms: Date.now() + 86_400_000 }).ok;
   await page.locator('.op-report-sub', { hasText: `${mv.count} movements from` }).waitFor();
-  const b1 = await page.locator('.op-report[data-report="movements"] tr[data-number="B-1001"]').innerText();
-  assert(b1.includes('24') && b1.includes('3'), `B-1001: opening stock 12 plus 4 and 8 received: ${b1}`);
+  let b1;
+  await eventually(async () => { b1 = await page.locator('.op-report[data-report="movements"] tr[data-number="B-1001"]').innerText(); return b1.includes('24') && b1.includes('3'); }, async () => `B-1001: opening stock 12 plus 4 and 8 received: ${b1}`);
   await page.fill('input[aria-label="From"]', '2020-01-01');
   await page.fill('input[aria-label="To"]', '2020-01-31');
   await page.locator('.ou-empty', { hasText: 'No movements in this period' }).waitFor();
@@ -713,14 +713,14 @@ await check('German and dark theme with Swiss number formats', async () => {
   assert((await page.locator('.op-articles thead').innerText()).includes('Bezeichnung'), 'German header');
   await row('C-2003').click();
   await tab('Details').click();
-  const props = await page.locator('.op-props').innerText();
-  assert(props.includes('640 pcs') && props.includes('Lagerwert') && props.includes('CHF 51.20'), props);
+  let props;
+  await eventually(async () => { props = await page.locator('.op-props').innerText(); return props.includes('640 pcs') && props.includes('Lagerwert') && props.includes('CHF 51.20'); }, async () => props);
   assert(/\d\d\.\d\d\.\d{4}/.test(props), 'de-CH date');
   await openMove('Ausgang');
   await page.fill('dialog[open] input[aria-label="Menge"]', '1000');
   await page.click('dialog[open] button:has-text("Ausgang buchen")');
-  const m = await page.locator('dialog[open] [role="alert"]').innerText();
-  assert(m.includes('Zu wenig Bestand von C-2003 an CABINET-1: 640 pcs verfügbar, 1’000 pcs verlangt'), m);
+  let m;
+  await eventually(async () => { m = await page.locator('dialog[open] [role="alert"]').innerText(); return m.includes('Zu wenig Bestand von C-2003 an CABINET-1: 640 pcs verfügbar, 1’000 pcs verlangt'); }, async () => m);
   await page.keyboard.press('Escape');
 });
 
@@ -767,8 +767,8 @@ await check('purchase orders, reports and label sheets in German fit at 960x640 
   if (shots) { await page.locator('.op-orders tr[data-order]').first().click(); await clearToasts(); await page.screenshot({ path: join(shots, 'openparts-orders-dark-3840.png') }); }
   await nav('Berichte').click();
   await page.locator('.op-report-tabs [role="tab"]', { hasText: 'Wert nach Lagerort' }).click();
-  const total = await page.locator('.op-report [data-total]').innerText();
-  assert(/CHF \d{1,3}(’\d{3})*\.\d\d · EUR 145\.80/.test(total), total);
+  let total;
+  await eventually(async () => { total = await page.locator('.op-report [data-total]').innerText(); return /CHF \d{1,3}(’\d{3})*\.\d\d · EUR 145\.80/.test(total); }, async () => total);
   await page.setViewportSize({ width: 1280, height: 720 });
   await nav('Artikel').click();
 });

@@ -50,6 +50,15 @@ async function check(name, fn) {
   }
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
+
+async function eventually(cond, msg, ms = 10000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await cond()) return;
+    if (Date.now() > end) return assert(false, typeof msg === 'function' ? await msg() : msg ?? 'condition not met');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
 const until = async (f, what, ms = 15000) => {
   const end = Date.now() + ms;
   for (;;) {
@@ -93,8 +102,8 @@ await check('import adds the synthetic folder by reference and reports unsupport
   await page.getByTestId('import-path').fill(photos);
   await dialog('import').getByRole('button', { name: 'Import' }).click();
   await dialog('import-result').waitFor();
-  const txt = await dialog('import-result').innerText();
-  assert(txt.includes(`${expectedPhotos} added`) && txt.includes('1 not supported') && txt.includes('1 failed') && txt.includes('broken.jpg'), txt);
+  let txt;
+  await eventually(async () => { txt = await dialog('import-result').innerText(); return txt.includes(`${expectedPhotos} added`) && txt.includes('1 not supported') && txt.includes('1 failed') && txt.includes('broken.jpg'); }, async () => txt);
   await closeReport();
   await until(async () => (await cells().count()) === expectedPhotos, 'grid shows the photos');
   assert((await page.locator('.ou-statusbar').innerText()).includes(`${expectedPhotos} photos in catalogue`), 'status bar');

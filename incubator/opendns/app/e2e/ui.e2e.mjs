@@ -57,6 +57,15 @@ async function check(name, fn) {
   try { await fn(); passed++; console.log(`ok   ${name}`); } catch (e) { failures.push(name); console.log(`FAIL ${name}\n     ${e.message.split('\n')[0]}`); }
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
+
+async function eventually(cond, msg, ms = 10000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await cond()) return;
+    if (Date.now() > end) return assert(false, typeof msg === 'function' ? await msg() : msg ?? 'condition not met');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
 const answer = async (name) => (await query(PORT, name)).answers.join(',');
 
 const browser = await chromium.launch();
@@ -75,8 +84,8 @@ const cfg = () => JSON.parse(cli('config'));
 
 await check('overview shows the running headless service and its exposure', async () => {
   await page.waitForFunction(() => document.querySelector('[data-testid="state"]')?.textContent === 'Running (opendns serve)');
-  const sb = await page.locator('.ou-statusbar').innerText();
-  assert(sb.includes(`127.0.0.1:${PORT}`) && sb.includes('Running (opendns serve)'), sb);
+  let sb;
+  await eventually(async () => { sb = await page.locator('.ou-statusbar').innerText(); return sb.includes(`127.0.0.1:${PORT}`) && sb.includes('Running (opendns serve)'); }, async () => sb);
   const ac = await page.locator('[data-testid="allowed-clients"]').innerText();
   assert(ac.includes('127.0.0.0/8') && ac.includes('this computer only'), ac);
   await page.waitForFunction(() => document.querySelector('.od-health')?.innerText.includes('Local test upstream'));
@@ -172,15 +181,15 @@ await check('filter lists show entries; suggestions carry licences and none is a
   await nav('lists').click();
   const r = page.locator('.od-lists tr[data-id="synthetic-ads"]');
   await r.waitFor();
-  const t = await r.innerText();
-  assert(t.includes('Synthetic ads') && t.includes('3') && t.includes('Active'), t);
+  let t;
+  await eventually(async () => { t = await r.innerText(); return t.includes('Synthetic ads') && t.includes('3') && t.includes('Active'); }, async () => t);
   await r.click();
   await page.waitForFunction(() => document.querySelector('form[data-form="list"]')?.innerText.includes('Last update'));
   await page.getByRole('button', { name: 'Suggested lists' }).first().click();
   const dlg = page.locator('dialog[data-dialog="presets"]');
   await dlg.waitFor();
-  const text = await dlg.innerText();
-  assert(text.includes('MIT') && text.includes('GPL-3.0') && text.includes('None is active by default'), text.slice(0, 300));
+  let text;
+  await eventually(async () => { text = await dlg.innerText(); return text.includes('MIT') && text.includes('GPL-3.0') && text.includes('None is active by default'); }, async () => text.slice(0, 300));
   if (shots) await page.screenshot({ path: join(shots, 'opendns-presets-light-1280.png') });
   await dlg.getByRole('button', { name: 'Close' }).click();
   assert(cfg().lists.length === 1, 'no list was added');
@@ -238,8 +247,8 @@ await check('German with Swiss formats and dark theme', async () => {
   await page.waitForFunction(() => document.querySelector('.ou-nav button[data-page="log"]')?.textContent.includes('Abfrageprotokoll'));
   await page.locator('.ou-nav button[data-page="log"]').click();
   await page.locator('.od-log tbody tr').first().click();
-  const d = await details().innerText();
-  assert(/\d\d\.\d\d\.\d{4}/.test(d), d);
+  let d;
+  await eventually(async () => { d = await details().innerText(); return /\d\d\.\d\d\.\d{4}/.test(d); }, async () => d);
   assert((await page.locator('.ou-statusbar').innerText()).includes('Abfragen'), 'status bar in German');
   if (shots) await page.screenshot({ path: join(shots, 'opendns-de-light-1280.png') });
   await page.locator('.ou-nav button[data-page="settings"]').click();

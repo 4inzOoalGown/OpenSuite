@@ -172,8 +172,8 @@ await check('health overview lists every drive with reported values only', async
   assert(r[3].includes('Fixture USB Flash') && r[3].includes('Unavailable'), r[3]);
   assert(!/score|health %/i.test(await page.locator('.od-overview').innerText()), 'no score');
   await rows.nth(4).click();
-  const src = await page.locator('.od-detail .od-sources').innerText();
-  assert(src.includes('smartctl') && src.includes('Access denied; needs administrator rights'), src);
+  let src;
+  await eventually(async () => { src = await page.locator('.od-detail .od-sources').innerText(); return src.includes('smartctl') && src.includes('Access denied; needs administrator rights'); }, async () => src);
   await page.locator('.od-tablewrap[tabindex="0"]').focus();
   await page.keyboard.press('ArrowUp');
   await eventually(async () => (await page.locator('.od-overview tbody tr[aria-selected="true"]').innerText()).includes('Fixture USB Flash'), 'arrow up');

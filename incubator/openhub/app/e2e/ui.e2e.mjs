@@ -70,8 +70,8 @@ await check('setup screen asks for a catalogue and a key', async () => {
 
 await check('library lists the verified catalogue', async () => {
   await page.waitForSelector('.hub-st-ok');
-  const n = await page.locator('.hub-table tbody tr').count();
-  assert(n === 5, `expected 5 apps, got ${n}`);
+  let n;
+  await eventually(async () => { n = await page.locator('.hub-table tbody tr').count(); return n === 5; }, async () => `expected 5 apps, got ${n}`);
   assert((await row('OpenVault').innerText()).includes('Experimental only'), 'experimental-only app is labelled on stable');
   assert(await row('OpenVault').locator('button').count() === 0, 'and cannot be installed on stable');
   assert((await page.locator('.ou-statusbar').innerText()).includes('sequence 1'), 'status shows sequence');
@@ -168,8 +168,8 @@ await check('keyboard: arrows move the selection, Ctrl+F focuses search', async 
   await page.locator('.hub-table tbody').focus();
   const before = await page.locator('tr[aria-selected=true] .hub-name').innerText();
   await page.keyboard.press('ArrowDown');
-  const after = await page.locator('tr[aria-selected=true] .hub-name').innerText();
-  assert(before !== after, 'selection moved');
+  let after;
+  await eventually(async () => { after = await page.locator('tr[aria-selected=true] .hub-name').innerText(); return before !== after; }, async () => 'selection moved');
   await page.keyboard.press('Control+f');
   await eventually(async () => await page.evaluate(() => document.activeElement?.getAttribute('aria-label')) === 'Search applications', 'search focused');
   await page.keyboard.type('calc');
@@ -180,8 +180,8 @@ await check('keyboard: arrows move the selection, Ctrl+F focuses search', async 
 await check('history records every action', async () => {
   await page.locator('nav button:has-text("History")').click();
   await page.waitForSelector('.ou-table tbody tr');
-  const n = await page.locator('.ou-table tbody tr').count();
-  assert(n === 6, `expected 6 history rows, got ${n}`);
+  let n;
+  await eventually(async () => { n = await page.locator('.ou-table tbody tr').count(); return n === 6; }, async () => `expected 6 history rows, got ${n}`);
 });
 
 await check('on this PC: only on Windows here; with test data it lists suite apps, refuses bad entries and starts nothing in the browser', async () => {
@@ -210,8 +210,8 @@ await check('on this PC: only on Windows here; with test data it lists suite app
     assert((await page.locator('nav button:has-text("On this PC") .ou-count').innerText()).trim() === '1', 'count in the navigation');
     await page.locator('[data-testid="local-skipped"] summary').click();
     await page.locator('[data-testid="local-skipped"] li').first().waitFor();
-    const skipped = await page.locator('[data-testid="local-skipped"]').innerText();
-    assert(skipped.includes('OpenNet') && skipped.includes('not directly in the install folder') && !skipped.includes('OpenHub'), skipped);
+    let skipped;
+    await eventually(async () => { skipped = await page.locator('[data-testid="local-skipped"]').innerText(); return skipped.includes('OpenNet') && skipped.includes('not directly in the install folder') && !skipped.includes('OpenHub'); }, async () => skipped);
     assert((await page.locator('.hub-local').innerText()).includes('not installed through OpenHub'), 'not-verified note');
     await page.locator('button[aria-label="Start OpenCalc"]').click();
     const refused = page.locator('.ou-toast.ou-error:has-text("only available in the desktop app")');
@@ -232,8 +232,8 @@ await check('on this PC: only on Windows here; with test data it lists suite app
 
 await check('ecosystem view shows the registry', async () => {
   await page.locator('nav button:has-text("Ecosystem")').click();
-  const n = await page.locator('.hub-eco-item').count();
-  assert(n === 65, `expected 65 projects, got ${n}`);
+  let n;
+  await eventually(async () => { n = await page.locator('.hub-eco-item').count(); return n === 65; }, async () => `expected 65 projects, got ${n}`);
   await page.locator('.hub-eco-item:has-text("OpenAIHub")').click();
   await eventually(async () => (await page.locator('.hub-eco-detail').innerText()).includes('trademark'), 'name check visible');
 });
@@ -344,8 +344,8 @@ await check('broken metadata is reported per source and the last verified state 
   assert(await page.locator('.hub-st-ok:has-text("TUF root 1")').count() === 1, 'last verified metadata still used');
   await page.locator('nav button:has-text("Settings")').click();
   await page.locator('.hub-sources tbody tr:has(.ou-badge.ou-error)').waitFor();
-  const src = await page.locator('.hub-sources tbody tr').innerText();
-  assert(src.includes('Error') && src.includes('timestamp'), src);
+  let src;
+  await eventually(async () => { src = await page.locator('.hub-sources tbody tr').innerText(); return src.includes('Error') && src.includes('timestamp'); }, async () => src);
   while (await page.locator('.ou-toast button').count()) await page.locator('.ou-toast button').first().click();
   const fit = await page.locator('.ou-settings').evaluate((e) => ({ s: e.scrollWidth, c: e.clientWidth }));
   assert(fit.s <= fit.c, `settings wider than the panel: ${JSON.stringify(fit)}`);
@@ -355,8 +355,8 @@ await check('broken metadata is reported per source and the last verified state 
   await page.click('button:has-text("Refresh")');
   await page.locator('.ou-toast:has-text("Catalogue refreshed")').waitFor();
   await page.locator('.hub-sources tbody tr:has-text("timestamp 2")').waitFor();
-  const ok = await page.locator('.hub-sources tbody tr').innerText();
-  assert(ok.includes('OK') && ok.includes('timestamp 2'), ok);
+  let ok;
+  await eventually(async () => { ok = await page.locator('.hub-sources tbody tr').innerText(); return ok.includes('OK') && ok.includes('timestamp 2'); }, async () => ok);
 });
 
 await check('trusting a root file explicitly shows its SHA-256 first', async () => {
@@ -613,8 +613,8 @@ await check('offline: the last verified catalogue stays usable and is labelled w
   await ctl.stop();
   await page.click('button:has-text("Refresh")');
   await page.locator('.hub-fresh-offline').waitFor({ timeout: 30000 });
-  const b = await page.locator('.hub-fresh-offline').innerText();
-  assert(b.startsWith('Offline: no source could be reached.') && b.includes('last verified') && b.includes('valid until'), b);
+  let b;
+  await eventually(async () => { b = await page.locator('.hub-fresh-offline').innerText(); return b.startsWith('Offline: no source could be reached.') && b.includes('last verified') && b.includes('valid until'); }, async () => b);
   assert((await page.locator('.hub-st-fresh').innerText()).startsWith('offline · verified'), await page.locator('.hub-st-fresh').innerText());
   assert(await page.locator('.hub-table tbody tr').count() === 5, 'catalogue still listed');
   assert(await row('Sample Viewer').locator('button:has-text("Install")').isEnabled(), 'unexpired metadata still allows installs');
@@ -636,8 +636,8 @@ await check('metadata that expires blocks installing and says why', async () => 
   while (Date.now() <= until.getTime() + 1000) await page.waitForTimeout(250);
   await page.reload();
   await page.locator('.hub-fresh-expired').waitFor({ timeout: 30000 });
-  const b = await page.locator('.hub-fresh-expired').innerText();
-  assert(b.includes('The update metadata expired on') && b.includes('Installing and updating are blocked') && b.includes('never installs from expired metadata'), b);
+  let b;
+  await eventually(async () => { b = await page.locator('.hub-fresh-expired').innerText(); return b.includes('The update metadata expired on') && b.includes('Installing and updating are blocked') && b.includes('never installs from expired metadata'); }, async () => b);
   assert((await page.locator('.hub-st-fresh').innerText()) === 'metadata expired', await page.locator('.hub-st-fresh').innerText());
   const names = await page.locator('.hub-table tbody .hub-name').allInnerTexts();
   assert(names.length === 1 && names[0] === 'Sample Tools', `only the installed app stays listed: ${names}`);

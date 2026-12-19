@@ -311,8 +311,8 @@ await check('keyboard: Alt+arrows move through the catalogue, F1 lists shortcuts
   await page.keyboard.press('Alt+ArrowUp');
   await page.locator('.oc-form h2:has-text("Frequency")').waitFor();
   await page.keyboard.press('F1');
-  const h = await page.locator('dialog[open].oc-help').innerText();
-  assert(h.includes('Ctrl+S') && h.includes('Ctrl+E') && h.includes('Alt+↑'), h);
+  let h;
+  await eventually(async () => { h = await page.locator('dialog[open].oc-help').innerText(); return h.includes('Ctrl+S') && h.includes('Ctrl+E') && h.includes('Alt+↑'); }, async () => h);
   await page.keyboard.press('Escape');
   await page.keyboard.press('Control+Shift+b');
   await eventually(async () => await page.locator('.oc-project').count() === 0, 'panel hidden');

@@ -92,8 +92,8 @@ await check('library filters by origin, type and search', async () => {
   await page.waitForFunction(() => document.querySelectorAll('.ol-qtable tbody tr').length === 34);
   await page.selectOption(`${V} select[aria-label="Filter by type"]`, 'numeric');
   await page.waitForFunction(() => document.querySelectorAll('.ol-qtable tbody tr').length < 34);
-  const n = await libRows().count();
-  assert(n > 0, 'numeric questions');
+  let n;
+  await eventually(async () => { n = await libRows().count(); return n > 0; }, async () => 'numeric questions');
   await page.selectOption(`${V} select[aria-label="Filter by type"]`, 'all');
   await page.fill(`${V} input[aria-label="Search"]`, 'resistor');
   await page.waitForFunction(() => { const r = document.querySelectorAll('.ol-qtable tbody tr'); return r.length > 0 && r.length < 34; });
@@ -125,8 +125,8 @@ await check('a subject, a topic and an authored question are created', async () 
   await toast('Question created');
   await waitStatus('35 questions');
   await page.waitForFunction(() => document.querySelectorAll('.ol-qtable tbody tr').length === 1);
-  const row = await libRows().first().innerText();
-  assert(row.includes('Water boils') && row.includes('Authored'), row);
+  let row;
+  await eventually(async () => { row = await libRows().first().innerText(); return row.includes('Water boils') && row.includes('Authored'); }, async () => row);
   assert(await page.locator('.ol-qtable tbody tr.ol-row-ai').count() === 0, 'not marked AI');
   assert(await page.locator(`${V} .ol-inspector .ol-ai-notice`).count() === 0, 'no AI notice');
 });
@@ -144,8 +144,8 @@ await check('import checks every row and writes nothing before confirmation', as
   await page.click('.ol-toolbar button:has-text("Import")');
   await page.setInputFiles(`${dlg} input[type="file"]`, { name: 'mixed.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
   await page.locator(`${dlg} .ol-import-summary`).waitFor();
-  const sum = await page.locator(`${dlg} .ol-import-summary`).innerText();
-  assert(sum.includes('2 valid') && sum.includes('2 with errors') && sum.includes('1 marked AI-generated'), sum);
+  let sum;
+  await eventually(async () => { sum = await page.locator(`${dlg} .ol-import-summary`).innerText(); return sum.includes('2 valid') && sum.includes('2 with errors') && sum.includes('1 marked AI-generated'); }, async () => sum);
   const rows = page.locator(`${dlg} .ol-import-rows tbody tr`);
   assert(await rows.count() === 4, `rows ${await rows.count()}`);
   assert((await rows.nth(1).innerText()).includes('correct choice 5 does not exist (there are 2 choices)'), await rows.nth(1).innerText());
@@ -192,8 +192,8 @@ await check('practice schedules a new question with FSRS and keeps the Leitner b
   assert((await page.locator(`${V} .ol-card`).innerText()).includes('Water boils'), 'question shown');
   await page.click(`${V} .ol-choice:has-text("True")`);
   await page.click(`${V} button:has-text("Check")`);
-  const fb = await page.locator(`${V} .ol-feedback`).innerText();
-  assert(fb.includes('Correct') && /Due again on \d\d\/\d\d\/\d{4} \(in \d+ days\)/.test(fb) && fb.includes('At 1013 hPa.'), fb);
+  let fb;
+  await eventually(async () => { fb = await page.locator(`${V} .ol-feedback`).innerText(); return fb.includes('Correct') && /Due again on \d\d\/\d\d\/\d{4} \(in \d+ days\)/.test(fb) && fb.includes('At 1013 hPa.'); }, async () => fb);
   await page.click(`${V} button:has-text("Show summary")`);
   await page.click(`${V} button:has-text("Done")`);
   await nav('library');
@@ -250,13 +250,13 @@ if (shots) {
 await check('history and statistics list the exam and weak topics', async () => {
   await nav('history');
   await page.waitForFunction(() => document.querySelectorAll('.ol-history-table tbody tr').length === 1);
-  const row = await page.locator('.ol-history-table tbody tr').innerText();
-  assert(row.includes('25'), row);
+  let row;
+  await eventually(async () => { row = await page.locator('.ol-history-table tbody tr').innerText(); return row.includes('25'); }, async () => row);
   assert((await page.locator(`${V} .ol-formula`).innerText()).includes('1 + 5 ×'), 'formula in history');
   await nav('stats');
   await page.waitForFunction(() => document.querySelectorAll('.ol-stats-table tbody tr').length === 7);
-  const t = await page.locator(`${V}`).innerText();
-  assert(t.includes('exams: 1'), t.slice(0, 200));
+  let t;
+  await eventually(async () => { t = await page.locator(`${V}`).innerText(); return t.includes('exams: 1'); }, async () => t.slice(0, 200));
   const weak = await page.locator(`${V} .ol-weaklist li`).count();
   const flagged = await page.locator(`${V} .ol-stats-table .ou-badge:has-text("Weak")`).count();
   assert(weak === flagged, `weak list ${weak} vs flagged ${flagged}`);
@@ -288,8 +288,8 @@ await check('exam answers are saved on every change and restored after a reload'
   assert((await page.locator(`${V} [data-save]`).innerText()).includes('All answers saved'), 'save status');
   await page.reload();
   await page.locator(`${dlg}.ol-resume`).waitFor();
-  const row = await page.locator(`${dlg} tbody tr`).first().innerText();
-  assert(row.includes('3 of 5 answered'), row);
+  let row;
+  await eventually(async () => { row = await page.locator(`${dlg} tbody tr`).first().innerText(); return row.includes('3 of 5 answered'); }, async () => row);
   if (shots) await page.screenshot({ path: join(shots, 'openlearn-resume-dialog.png') });
   await page.click(`${dlg} [data-act="resume"]`);
   await page.locator(`${V} .ol-qnav button`).nth(4).waitFor();
@@ -373,8 +373,8 @@ await check('a PDF is imported page by page and a question keeps its source refe
   assert((await page.locator('.ol-docs-table tbody tr').innerText()).includes('physics-notes'), 'title');
   await page.click(`${V} button[aria-label="Next page"]`);
   await page.locator(`${V} .ol-page-text[data-page="2"]`).waitFor();
-  const text = await page.locator(`${V} .ol-page-text`).innerText();
-  assert(text.includes('Electrical power is voltage times current.'), text);
+  let text;
+  await eventually(async () => { text = await page.locator(`${V} .ol-page-text`).innerText(); return text.includes('Electrical power is voltage times current.'); }, async () => text);
   assert(await page.locator(`${V} [data-act="create-from-selection"]`).isDisabled(), 'needs a selection');
   await page.evaluate(() => {
     const el = document.querySelector('.ol-view:not([hidden]) .ol-page-text');
@@ -401,8 +401,8 @@ await check('a PDF is imported page by page and a question keeps its source refe
   await page.fill(`${V} input[aria-label="Search"]`, 'electrical power computed');
   await page.waitForFunction(() => document.querySelectorAll('.ol-qtable tbody tr').length === 1);
   await page.click('.ol-qtable tbody tr');
-  const ref = await page.locator(`${V} .ol-inspector .ol-ref`).innerText();
-  assert(ref.includes('physics-notes, page 2'), ref);
+  let ref;
+  await eventually(async () => { ref = await page.locator(`${V} .ol-inspector .ol-ref`).innerText(); return ref.includes('physics-notes, page 2'); }, async () => ref);
   await page.fill(`${V} input[aria-label="Search"]`, '');
 });
 
@@ -420,8 +420,8 @@ await check('wrong answers are repeated in the mistake set until answered correc
   const choices = page.locator(`${V} .ol-card .ol-choice`);
   if (await choices.count()) await choices.first().click(); else await page.fill(`${V} .ol-card .ol-free input`, '0');
   await page.click(`${V} button:has-text("Check")`);
-  const fb = await page.locator(`${V} [data-k="streak"]`).innerText();
-  assert(/[01] of 2 correct answers in a row\./.test(fb), fb);
+  let fb;
+  await eventually(async () => { fb = await page.locator(`${V} [data-k="streak"]`).innerText(); return /[01] of 2 correct answers in a row\./.test(fb); }, async () => fb);
   assert(await page.locator(`${V} [data-k="fsrs"]`).count() === 0, 'schedule unchanged');
   await page.click(`${V} .ol-viewhead button:has-text("End session")`);
   await page.click(`${V} [data-mode="due"]`);
@@ -435,8 +435,8 @@ await check('statistics show attempts, trend, average time and topic details', a
   assert(await page.locator('.ol-stats-table svg.ol-trend').count() > 0, 'trend');
   assert(/Avg\. time: \d+\.\d s/.test(await page.locator(`${V} [data-k="avg-time"]`).innerText()), 'average time');
   await page.click('.ol-stats-table tbody tr:has-text("Test topic")');
-  const d = await page.locator(`${V} [data-k="topic-detail"]`).innerText();
-  assert(d.includes('Correct answers per week') && d.includes('Mean recall chance'), d);
+  let d;
+  await eventually(async () => { d = await page.locator(`${V} [data-k="topic-detail"]`).innerText(); return d.includes('Correct answers per week') && d.includes('Mean recall chance'); }, async () => d);
   if (shots) await page.screenshot({ path: join(shots, 'openlearn-stats.png') });
 });
 

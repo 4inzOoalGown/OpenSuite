@@ -65,8 +65,8 @@ const expected = STEAM.length + (linux ? 4 : process.platform === 'win32' ? 2 : 
 
 await check('library lists the synthetic store games and the status bar counts them', async () => {
   await page.waitForFunction((n) => document.querySelectorAll('.ol-games tbody tr').length === n, expected);
-  const sb = await page.locator('.ou-statusbar').innerText();
-  assert(sb.includes(`${expected} games`) && sb.includes('Test folder instead of this computer'), sb);
+  let sb;
+  await eventually(async () => { sb = await page.locator('.ou-statusbar').innerText(); return sb.includes(`${expected} games`) && sb.includes('Test folder instead of this computer'); }, async () => sb);
   assert((await nav('Steam').innerText()).includes(String(STEAM.length)), await nav('Steam').innerText());
   await eventually(async () => await row('Northwind Rally').locator('.ou-badge', { hasText: 'Not fully installed' }).count() === 1, 'not fully installed badge');
   assert((await row('Hollow Keep').innerText()).includes('20.0 GiB'), await row('Hollow Keep').innerText());
@@ -79,8 +79,8 @@ await check('store detection lists searched paths, problems and stores not found
   const steamRow = await page.locator('.ol-stores tr[data-store="steam"]').innerText();
   assert(steamRow.includes('Found') && steamRow.includes(String(STEAM.length)), steamRow);
   await page.locator('.ol-stores tr[data-store="steam"]').click();
-  const d = await details().innerText();
-  assert(d.includes('libraryfolders.vdf') && d.includes('appmanifest_99.acf') && d.includes('unterminated'), d);
+  let d;
+  await eventually(async () => { d = await details().innerText(); return d.includes('libraryfolders.vdf') && d.includes('appmanifest_99.acf') && d.includes('unterminated'); }, async () => d);
   const epic = await page.locator('.ol-stores tr[data-store="epic"]').innerText();
   if (linux) {
     assert(epic.includes('Not found'), epic);
@@ -98,8 +98,8 @@ await check('search, store filter and sorting', async () => {
   await page.selectOption('select[aria-label="Filter by store"]', 'steam');
   await page.waitForFunction((n) => document.querySelectorAll('.ol-games tbody tr').length === n, STEAM.length);
   await page.locator('.ol-games th', { hasText: 'Size' }).click();
-  const first = await rows().first().innerText();
-  assert(first.includes('Northwind Rally'), first);
+  let first;
+  await eventually(async () => { first = await rows().first().innerText(); return first.includes('Northwind Rally'); }, async () => first);
   await page.locator('.ol-games th', { hasText: 'Name' }).click();
   await page.selectOption('select[aria-label="Filter by store"]', '');
 });
@@ -107,8 +107,8 @@ await check('search, store filter and sorting', async () => {
 await check('details show install folder, store size, launch URL; size is computed on demand', async () => {
   await row('Pixel Harbor').click();
   await page.waitForFunction(() => document.querySelector('.ol-details-body .ol-dhead')?.innerText.includes('Pixel Harbor'));
-  const d = await details().innerText();
-  assert(d.includes('steam://rungameid/1122010') && d.includes('Pixel Harbor') && d.includes('1.2 GiB') && d.includes('not computed'), d);
+  let d;
+  await eventually(async () => { d = await details().innerText(); return d.includes('steam://rungameid/1122010') && d.includes('Pixel Harbor') && d.includes('1.2 GiB') && d.includes('not computed'); }, async () => d);
   await details().locator('button', { hasText: 'Compute' }).click();
   const g = STEAM.find((x) => x.name === 'Pixel Harbor');
   const want = `${fileBytes(g).toLocaleString('en-US')} B`;
@@ -170,8 +170,8 @@ await check('confirmed launch starts the program, waits for it and records the p
   assert(m.argv[0] === marker && m.argv[1] === '1200', JSON.stringify(m.argv));
   assert(resolve(m.cwd) === resolve(dir), m.cwd);
   await page.waitForFunction(() => document.querySelector('.ol-sessions tbody tr')?.innerText.includes('< 1 min'));
-  const d = await details().innerText();
-  assert(d.includes('You confirmed this command before') && /in 1 session(?!s)/.test(d), d);
+  let d;
+  await eventually(async () => { d = await details().innerText(); return d.includes('You confirmed this command before') && /in 1 session(?!s)/.test(d); }, async () => d);
   const r = await page.locator('.ol-games tr[aria-selected="true"]').innerText();
   assert(r.includes('< 1 min'), r);
 });
@@ -216,8 +216,8 @@ await check('a game that cannot start on this system explains why', async () => 
   if (!linux) return;
   await row('Ember Vale').click();
   await page.waitForFunction(() => document.querySelector('.ol-details-body .ol-dhead')?.innerText.includes('Ember Vale'));
-  const d = await details().innerText();
-  assert(d.includes('heroic://launch?appName=1400000001&runner=gog'), d);
+  let d;
+  await eventually(async () => { d = await details().innerText(); return d.includes('heroic://launch?appName=1400000001&runner=gog'); }, async () => d);
   await page.fill('input[aria-label="Search"]', 'moss');
   await row('Moss Garden').click();
   await page.waitForFunction(() => document.querySelector('[data-testid="command"]')?.innerText.includes('start.sh'));
@@ -238,8 +238,8 @@ await check('import checks the file first and merges favourites, tags and play h
   await page.fill('[data-testid="import-path"]', historyFile);
   await page.locator('dialog[open] button', { hasText: 'Check file' }).click();
   await page.waitForFunction(() => document.querySelector('[data-testid="import-summary"]')?.innerText.includes('Ready'));
-  const s = await page.locator('[data-testid="import-summary"]').innerText();
-  assert(s.includes('2 favourite/tag changes') && s.includes('9 new play records'), s);
+  let s;
+  await eventually(async () => { s = await page.locator('[data-testid="import-summary"]').innerText(); return s.includes('2 favourite/tag changes') && s.includes('9 new play records'); }, async () => s);
   await page.locator('dialog[open] footer .ou-primary').click();
   await toastHas('Import finished');
   await page.waitForFunction(() => [...document.querySelectorAll('.ol-games tbody tr')].some((r) => r.innerText.includes('Synthetic Test Game') && r.innerText.includes('5 h')));
@@ -281,12 +281,12 @@ await check('German with Swiss formats', async () => {
   await page.selectOption('dialog[open] select[aria-label="Language"]', 'de');
   await page.locator('dialog[open] footer button', { hasText: 'Schliessen' }).click();
   await page.waitForFunction(() => document.querySelector('.ou-statusbar')?.innerText.includes('Spiele'));
-  const r = await row('Synthetic Test Game').innerText();
-  assert(/\d\d\.\d\d\.\d{4}/.test(r), r);
+  let r;
+  await eventually(async () => { r = await row('Synthetic Test Game').innerText(); return /\d\d\.\d\d\.\d{4}/.test(r); }, async () => r);
   await row('Pixel Harbor').click();
   await page.waitForFunction(() => document.querySelector('.ol-size')?.innerText.includes('1’010 B'));
-  const d = await details().innerText();
-  assert(d.includes('Installationsordner') && d.includes('Grösse auf dem Datenträger'), d);
+  let d;
+  await eventually(async () => { d = await details().innerText(); return d.includes('Installationsordner') && d.includes('Grösse auf dem Datenträger'); }, async () => d);
   await page.evaluate(() => document.querySelectorAll('.ou-toast button').forEach((b) => b.click()));
   if (shots) await page.screenshot({ path: join(shots, 'openlauncher-de-light-1280.png') });
   await page.locator('.ol-toolbar button[aria-label="Einstellungen"]').click();
@@ -298,8 +298,8 @@ await check('keyboard: arrows move the selection, Ctrl+D toggles the favourite',
   await row('Hollow Keep').click();
   await page.locator('.ol-tablewrap').focus();
   await page.keyboard.press('ArrowDown');
-  const sel = await page.locator('.ol-games tr[aria-selected="true"]').innerText();
-  assert(!sel.includes('Hollow Keep'), sel);
+  let sel;
+  await eventually(async () => { sel = await page.locator('.ol-games tr[aria-selected="true"]').innerText(); return !sel.includes('Hollow Keep'); }, async () => sel);
   const before = await page.locator('.ol-games tr[aria-selected="true"] button.ol-fav').getAttribute('aria-pressed');
   await page.keyboard.press('Control+d');
   await page.waitForFunction((b) => document.querySelector('.ol-games tr[aria-selected="true"] button.ol-fav')?.getAttribute('aria-pressed') !== b, before);

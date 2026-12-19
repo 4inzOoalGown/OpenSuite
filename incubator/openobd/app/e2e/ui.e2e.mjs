@@ -140,8 +140,8 @@ await check('trouble codes: stored, pending and permanent with freeze frame and 
   assert((await text('.ob-banner')).includes('Clearing codes is turned off'), 'clear off banner');
   await page.locator('tr[data-code="P0133"]').click();
   await page.waitForSelector('[data-testid="freeze"]');
-  const d = await details().innerText();
-  assert(d.includes('Description not available') && d.includes('Fuel and air metering'), d);
+  let d;
+  await eventually(async () => { d = await details().innerText(); return d.includes('Description not available') && d.includes('Fuel and air metering'); }, async () => d);
   const ff = await text('[data-testid="freeze"]');
   assert(ff.includes('Engine speed') && ff.includes('2,140 rpm'), ff);
   await sel('Type').selectOption('pending');
@@ -173,8 +173,8 @@ await check('live data polls the selected PIDs and estimates fuel consumption fr
   const rpm = Number((await text('tr[data-ch="0C"] .ob-value')).replace(/,/g, ''));
   assert(rpm > 500 && rpm < 7000, `rpm ${rpm}`);
   await page.locator('tr[data-ch="fuel_lph"]').click();
-  const d = await details().innerText();
-  assert(d.includes('Estimate from mass air flow (MAF)') && d.includes('density 745 g/L') && d.includes('not a measured fuel flow'), d);
+  let d;
+  await eventually(async () => { d = await details().innerText(); return d.includes('Estimate from mass air flow (MAF)') && d.includes('density 745 g/L') && d.includes('not a measured fuel flow'); }, async () => d);
   await page.locator('tr[data-ch="0C"]').click();
   await eventually(async () => (await details().innerText()).includes('(256 A + B) / 4'), async () => await details().innerText());
   assert(/Live: \d+ ms/.test(await sb()), await sb());
@@ -229,8 +229,8 @@ await check('report: create with notes, export HTML, Markdown, JSON and the Open
   await page.locator('dialog[data-dialog="report"] button[type="submit"]').click();
   await toastHas('Report created');
   await page.waitForSelector('[data-testid="report-details"] table');
-  const d = await details().innerText();
-  assert(d.includes('P0133') && d.includes('Synthetic e2e note') && d.includes('Engine speed'), d);
+  let d;
+  await eventually(async () => { d = await details().innerText(); return d.includes('P0133') && d.includes('Synthetic e2e note') && d.includes('Engine speed'); }, async () => d);
   await page.locator('[data-testid="report-details"] button', { hasText: 'Export' }).click();
   await page.locator('input[data-format="garage"]').check();
   await page.locator('dialog[data-dialog="export"] button[type="submit"]').click();

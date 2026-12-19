@@ -113,8 +113,8 @@ await check('translate: the built-in engine uses the term and marks the rest unt
   await tid('source-text').fill('Settings\n\nOpen the door.');
   await page.keyboard.press('Control+Enter');
   await page.locator('[data-testid="segments"] tbody tr').nth(1).waitFor();
-  const res = await tid('result').innerText();
-  assert(res.includes('Einstellungen') && res.includes('Open the door.'), res);
+  let res;
+  await eventually(async () => { res = await tid('result').innerText(); return res.includes('Einstellungen') && res.includes('Open the door.'); }, async () => res);
   assert((await page.locator('.ot-tx-out .ot-untr-part').innerText()) === 'Open the door.', 'untranslated marked');
   await toastHas('1 segment stays untranslated');
   assert((await sb()).includes('2 segments, 1 translated, 0 approved'), await sb());
@@ -288,8 +288,8 @@ await check('documents: sending a document online needs a confirmation with its 
   const before = fake.log.length;
   await tid('pretranslate').click();
   await dialog('cloud-confirm').waitFor();
-  const txt = await dialog('cloud-confirm').innerText();
-  assert(txt.includes('short.md') && txt.includes('127.0.0.1'), txt);
+  let txt;
+  await eventually(async () => { txt = await dialog('cloud-confirm').innerText(); return txt.includes('short.md') && txt.includes('127.0.0.1'); }, async () => txt);
   await dialog('cloud-confirm').getByRole('button', { name: 'Cancel' }).click();
   assert(fake.log.length === before, 'nothing sent after cancel');
   await tid('engine').selectOption('builtin');
@@ -306,8 +306,8 @@ await check('batch: translates files into the output folder and reports unsuppor
   await tid('batch-out').fill(out);
   await tid('batch-run').click();
   await page.locator('[data-testid="batch-results"] tbody tr').nth(2).waitFor();
-  const t = await tid('batch-results').innerText();
-  assert(t.includes('Files of type .rtf are not supported'), t);
+  let t;
+  await eventually(async () => { t = await tid('batch-results').innerText(); return t.includes('Files of type .rtf are not supported'); }, async () => t);
   assert(readdirSync(out).sort().join(',') === 'app.de.po,short.de.md', readdirSync(out).join(','));
   const po = readFileSync(join(out, 'app.de.po'), 'utf8');
   assert(po.includes('msgid "Settings"\nmsgstr "Einstellungen"') && po.includes('msgstr "Öffne die Tür."'), po);

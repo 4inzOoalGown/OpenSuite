@@ -29,6 +29,15 @@ async function check(name, fn) {
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
+async function eventually(cond, msg, ms = 10000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await cond()) return;
+    if (Date.now() > end) return assert(false, typeof msg === 'function' ? await msg() : msg ?? 'condition not met');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-GB' });
 const page = await ctx.newPage();
@@ -174,8 +183,8 @@ await check('reports list wires, terminals, cables, material and potentials from
   for (const [tab, min, text] of [['wires', 29, 'L1'], ['terminals', 3, 'X1'], ['cables', 3, 'BN'], ['bom', 4, 'GENERIC-'], ['nets', 17, 'N1']]) {
     await page.locator(`[data-tab="${tab}"]`).click();
     await page.locator(`[data-testid="report-${tab}"]`).waitFor();
-    const n = await page.locator(`[data-testid="report-${tab}"] tbody tr`).count();
-    assert(n >= min, `${tab}: ${n} rows`);
+    let n;
+    await eventually(async () => { n = await page.locator(`[data-testid="report-${tab}"] tbody tr`).count(); return n >= min; }, async () => `${tab}: ${n} rows`);
     assert((await page.locator(`[data-testid="report-${tab}"]`).innerText()).includes(text), `${tab} has ${text}`);
   }
 });

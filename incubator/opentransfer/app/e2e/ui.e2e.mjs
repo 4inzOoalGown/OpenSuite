@@ -129,8 +129,8 @@ await check('pairing: browser shows a code, the CLI peer enters it, both confirm
   await peerPairing('paired');
   await dialog('pair').locator('footer button', { hasText: 'Close' }).click();
   await nav('Paired devices').click();
-  const r = await page.locator(`.ot-peers tbody tr[data-fp="${peerFp}"]`).innerText();
-  assert(r.includes('Test Laptop') && r.includes(pp.sas) && r.includes(`127.0.0.1:${PEER_PORT}`), r);
+  let r;
+  await eventually(async () => { r = await page.locator(`.ot-peers tbody tr[data-fp="${peerFp}"]`).innerText(); return r.includes('Test Laptop') && r.includes(pp.sas) && r.includes(`127.0.0.1:${PEER_PORT}`); }, async () => r);
   const pPeers = await peer.call('peers');
   assert(pPeers.length === 1 && pPeers[0].name === 'Workstation' && pPeers[0].address === `127.0.0.1:${UI_PORT}`, JSON.stringify(pPeers));
 });
@@ -167,8 +167,8 @@ await check('incoming transfer needs approval and is written only after acceptin
   assert(await page.locator('.ot-receive').getAttribute('aria-pressed') === 'true', 'receive pressed');
   const r = await peer.call('send', { fingerprint: (await peer.call('peers'))[0].fingerprint, paths: [join(src, 'measurements.bin'), join(src, 'Holiday 2026')] });
   await dialog('offer').waitFor();
-  const o = await dialog('offer').innerText();
-  assert(o.includes('Test Laptop wants to send files') && o.includes('files: 3 · folders: 2') && o.includes('3.2 MiB') && o.includes(uiDown), o);
+  let o;
+  await eventually(async () => { o = await dialog('offer').innerText(); return o.includes('Test Laptop wants to send files') && o.includes('files: 3 · folders: 2') && o.includes('3.2 MiB') && o.includes(uiDown); }, async () => o);
   assert(o.includes('Holiday 2026/day 2/track.bin'), o);
   assert(listFiles(uiDown).length === 0, 'written before accepting');
   inId = (await until('offer in state', async () => (await page.evaluate(() => fetch('/__bridge/call', { method: 'POST', body: JSON.stringify({ cmd: 'state', args: {} }) }).then((x) => x.json()))).ok.offers[0])).id;
@@ -229,8 +229,8 @@ await check('settings are validated and receiving can be switched off', async ()
   await dialog('settings').locator('input[aria-label="Download folder"]').fill('downloads');
   await dialog('settings').locator('footer .ou-primary').click();
   await dialog('settings').locator('[role="alert"]').first().waitFor();
-  const t1 = await dialog('settings').innerText();
-  assert(t1.includes('Device name is required'), t1);
+  let t1;
+  await eventually(async () => { t1 = await dialog('settings').innerText(); return t1.includes('Device name is required'); }, async () => t1);
   await dialog('settings').locator('input[aria-label="Device name"]').fill('Workstation');
   await dialog('settings').locator('footer .ou-primary').click();
   await dialog('settings').locator('[role="alert"]', { hasText: 'Not an absolute path' }).waitFor();
@@ -268,8 +268,8 @@ await check('German with Swiss formats', async () => {
   await nav('Alle Übertragungen').click();
   await page.waitForFunction(() => document.querySelector('.ou-statusbar')?.innerText.includes('Gerätesuche aus'));
   await row(inId).click();
-  const r = await row(inId).innerText();
-  assert(r.includes('Empfangen') && r.includes('Abgeschlossen') && r.includes('3.2 MiB') && r.includes('+1 weitere'), r);
+  let r;
+  await eventually(async () => { r = await row(inId).innerText(); return r.includes('Empfangen') && r.includes('Abgeschlossen') && r.includes('3.2 MiB') && r.includes('+1 weitere'); }, async () => r);
   const d = await details().innerText();
   assert(d.includes('Von Test Laptop') && d.includes('Prüfsumme (BLAKE3)') && d.includes('Verifiziert') && /\d\d\.\d\d\.\d{4}, \d\d:\d\d/.test(d), d);
   await closeToasts();

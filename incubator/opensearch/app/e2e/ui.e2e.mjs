@@ -108,8 +108,8 @@ await check('adding a folder indexes it', async () => {
   await page.fill('input[aria-label="Folder path"]', tree);
   await page.locator('.os-add button:has-text("Add")').first().click();
   await page.locator('.ou-toast:has-text("Index updated")').waitFor({ timeout: 30000 });
-  const meta = await page.locator('.os-root-meta').first().innerText();
-  assert(meta.includes('5,008'), meta);
+  let meta;
+  await eventually(async () => { meta = await page.locator('.os-root-meta').first().innerText(); return meta.includes('5,008'); }, async () => meta);
   await waitCount(TOTAL);
 });
 
@@ -323,8 +323,8 @@ await check('content search shows a snippet and works with content:', async () =
   await search('steering');
   await waitCount(1);
   await page.locator('.os-head [role=columnheader]:has-text("Match")').waitFor();
-  const snip = await page.locator('.os-body .os-row .os-snippet').first().innerText();
-  assert(/steering committee/i.test(snip), snip);
+  let snip;
+  await eventually(async () => { snip = await page.locator('.os-body .os-row .os-snippet').first().innerText(); return /steering committee/i.test(snip); }, async () => snip);
   assert(await page.locator('.os-body .os-row .os-snippet mark').first().innerText() === 'steering', 'match is marked');
   await page.locator('.os-body .os-row').first().click();
   await page.locator('.os-detail:has-text("notes.md") mark:has-text("steering")').waitFor();

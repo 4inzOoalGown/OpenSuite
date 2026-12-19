@@ -67,8 +67,8 @@ await page.goto('http://localhost:5206/');
 
 await check('Linux shows the Windows-only notice, the read-only statement and labelled Linux items', async () => {
   await page.locator('[data-banner="notice"]').waitFor();
-  const notice = await page.locator('[data-banner="notice"]').innerText();
-  assert(notice.includes('Windows-only inventory; on Linux these checks are not available'), notice);
+  let notice;
+  await eventually(async () => { notice = await page.locator('[data-banner="notice"]').innerText(); return notice.includes('Windows-only inventory; on Linux these checks are not available'); }, async () => notice);
   const ro = await page.locator('[data-banner="read-only"]').innerText();
   assert(ro.includes('changes nothing') && ro.includes('never touches antivirus, firewall, Windows Update'), ro);
   assert(await rows().count() === 2, `rows ${await rows().count()}`);
@@ -76,8 +76,8 @@ await check('Linux shows the Windows-only notice, the read-only statement and la
   assert(t.includes('Autostart entries (Linux, XDG)') && t.includes('Linux') && t.includes('fixture-browser.desktop'), t);
   await select('lx_autostart');
   await entryRows().first().waitFor();
-  const e = await page.locator('.op-entrytable').innerText();
-  assert(e.includes('Fixture Sync') && e.includes('/opt/fixture/sync --tray') && e.includes('Fixture Updater') && e.includes('Disabled'), e);
+  let e;
+  await eventually(async () => { e = await page.locator('.op-entrytable').innerText(); return e.includes('Fixture Sync') && e.includes('/opt/fixture/sync --tray') && e.includes('Fixture Updater') && e.includes('Disabled'); }, async () => e);
   const sb = await page.locator('.ou-statusbar').innerText();
   assert(sb.includes('Platform: Linux') && sb.includes('Data: this computer'), sb);
   if (shots) await page.screenshot({ path: join(shots, 'openprivacy-browser-linux-light-1280.png') });
@@ -86,11 +86,11 @@ await check('Linux shows the Windows-only notice, the read-only statement and la
 await check('the synthetic Windows example is clearly labelled as fixture data', async () => {
   await page.locator('[data-act="show-example"]').click();
   await page.locator('[data-banner="fixture"]').waitFor();
-  const b = await page.locator('[data-banner="fixture"]').innerText();
-  assert(b.includes('Fixture') && b.includes('synthetic Windows 11 example') && b.includes('not read from a real computer'), b);
+  let b;
+  await eventually(async () => { b = await page.locator('[data-banner="fixture"]').innerText(); return b.includes('Fixture') && b.includes('synthetic Windows 11 example') && b.includes('not read from a real computer'); }, async () => b);
   await page.waitForFunction(() => document.querySelectorAll('.op-itemtable tbody tr[data-id]').length === 14);
-  const sb = await page.locator('.ou-statusbar').innerText();
-  assert(sb.includes('Platform: Windows') && sb.includes('fixture (synthetic)'), sb);
+  let sb;
+  await eventually(async () => { sb = await page.locator('.ou-statusbar').innerText(); return sb.includes('Platform: Windows') && sb.includes('fixture (synthetic)'); }, async () => sb);
   assert(await page.locator('[data-banner="notice"]').count() === 0, 'no Linux notice for the Windows example');
 });
 
@@ -108,8 +108,8 @@ await check('each item shows where it was read, the raw value, the meaning and h
 await check('startup entries list Run keys, StartupApproved state and the Startup folder', async () => {
   await select('startup');
   await page.waitForFunction(() => document.querySelectorAll('.op-entrytable tbody tr[data-id]').length === 6);
-  const e = await page.locator('.op-entrytable').innerText();
-  assert(e.includes('ExampleChat') && e.includes('Disabled') && e.includes('Example Notes.lnk') && e.includes('Runs once at the next sign-in'), e);
+  let e;
+  await eventually(async () => { e = await page.locator('.op-entrytable').innerText(); return e.includes('ExampleChat') && e.includes('Disabled') && e.includes('Example Notes.lnk') && e.includes('Runs once at the next sign-in'); }, async () => e);
   await page.locator('.op-entryfilter').fill('updater');
   await page.waitForFunction(() => document.querySelectorAll('.op-entrytable tbody tr[data-id]').length === 1);
   await page.locator('.op-entryfilter').fill('');
@@ -120,8 +120,8 @@ await check('startup entries list Run keys, StartupApproved state and the Startu
 await check('camera permissions show desktop apps with their last use', async () => {
   await select('webcam');
   await entryRows().first().waitFor();
-  const e = await page.locator('.op-entrytable').innerText();
-  assert(e.includes('C:\\Program Files\\Example Meet\\meet.exe') && e.includes('No end time recorded') && e.includes('02/12/2026 08:45'), e);
+  let e;
+  await eventually(async () => { e = await page.locator('.op-entrytable').innerText(); return e.includes('C:\\Program Files\\Example Meet\\meet.exe') && e.includes('No end time recorded') && e.includes('02/12/2026 08:45'); }, async () => e);
 });
 
 await check('categories, search, state filter and keyboard navigation', async () => {
@@ -266,8 +266,8 @@ await check('fake-registry mode: the simulated Windows registry is labelled and 
   await page.locator('.op-data select').selectOption('live');
   await page.locator('[data-banner="notice"]', { hasText: 'Test mode: simulated Windows registry' }).waitFor();
   await page.waitForFunction(() => document.querySelectorAll('.op-itemtable tbody tr[data-id]').length === 14);
-  const sb = await page.locator('.ou-statusbar').innerText();
-  assert(sb.includes('simulated registry (test mode)') && sb.includes('Journal: 0'), sb);
+  let sb;
+  await eventually(async () => { sb = await page.locator('.ou-statusbar').innerText(); return sb.includes('simulated registry (test mode)') && sb.includes('Journal: 0'); }, async () => sb);
   assert(await page.locator('[data-act="row-change"]:not([disabled])').count() === 3, 'three enabled change buttons');
   assert(await page.locator('[data-act="show-example"]').count() === 0, 'no example button in test mode');
 });
@@ -287,8 +287,8 @@ await check('plan, explicit approval, apply, verify: the simulated registry and 
   await dlg.locator('[data-act="approve-check"]').check();
   await dlg.locator('[data-act="apply"]').click();
   await dlg.locator('[data-result="applied"]').waitFor();
-  const msg = await dlg.locator('[data-result]').innerText();
-  assert(msg.includes('Changed and verified by reading back'), msg);
+  let msg;
+  await eventually(async () => { msg = await dlg.locator('[data-result]').innerText(); return msg.includes('Changed and verified by reading back'); }, async () => msg);
   assert(JSON.stringify(fakeVal(K.adv, 'Start_TrackProgs')) === JSON.stringify(dw(0)), 'registry value written');
   const e = journal()[0];
   assert(e.state === 'applied' && e.verified === true && e.original.existed && e.original.data === '01000000' && e.written.data === '00000000', JSON.stringify(e));
@@ -341,8 +341,8 @@ await check('apply on an absent value, then restore deletes it again', async () 
   assert(first.endsWith('language_list'), first);
   await jd.locator(`.op-jtable tr[data-id="${first}"]`).click();
   await jd.locator('[data-act="restore"]').click();
-  const step = await jd.locator('[data-restore="delete"]').innerText();
-  assert(step.includes('Delete the value HKCU\\Control Panel\\International\\User Profile\\HttpAcceptLanguageOptOut'), step);
+  let step;
+  await eventually(async () => { step = await jd.locator('[data-restore="delete"]').innerText(); return step.includes('Delete the value HKCU\\Control Panel\\International\\User Profile\\HttpAcceptLanguageOptOut'); }, async () => step);
   if (shots) await page.screenshot({ path: join(shots, 'openprivacy-browser-journal-light-1280.png') });
   await jd.locator('[data-act="restore-confirm"]').click();
   await jd.locator('[data-result="restored"]').waitFor();
@@ -381,8 +381,8 @@ await check('a failed verification is reported and not claimed as success', asyn
   await dlg.locator('[data-act="approve-check"]').check();
   await dlg.locator('[data-act="apply"]').click();
   await dlg.locator('[data-result="verify_failed"]').waitFor();
-  const m = await dlg.locator('[data-result]').innerText();
-  assert(m.includes('Verification failed') && !m.includes('Changed and verified'), m);
+  let m;
+  await eventually(async () => { m = await dlg.locator('[data-result]').innerText(); return m.includes('Verification failed') && !m.includes('Changed and verified'); }, async () => m);
   assert(journal()[journal().length - 1].state === 'verify_failed', 'journal state');
   await closeDialog('change');
   editFake((v) => { v.corrupt_writes = false; });

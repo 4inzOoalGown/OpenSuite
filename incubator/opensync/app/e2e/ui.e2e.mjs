@@ -171,8 +171,8 @@ await check('transfer log shows the session with bytes, rate and per-folder repo
   const r = await rows('os-log').first().innerText();
   assert(r.includes('Peer B') && r.includes('Outgoing') && r.includes('OK'), JSON.stringify(r));
   await rows('os-log').first().click();
-  const d = await details().innerText();
-  assert(d.includes('Sent') && /2\.\d+ MiB/.test(d) && d.includes('Docs'), JSON.stringify(d));
+  let d;
+  await eventually(async () => { d = await details().innerText(); return d.includes('Sent') && /2\.\d+ MiB/.test(d) && d.includes('Docs'); }, async () => JSON.stringify(d));
   await shot('log-light-1280');
 });
 
@@ -224,8 +224,8 @@ await check('mass deletion on Peer B pauses the folder; keeping the files restor
   await page.locator('.ou-tabs button', { hasText: 'Files' }).click();
   await syncNow();
   await page.locator('[data-testid="guard-banner"]').waitFor({ timeout: 30000 });
-  const b = await page.locator('[data-testid="guard-banner"]').innerText();
-  assert(b.includes('Peer B would delete 20 of 23 files here') && b.includes('Nothing was deleted'), b);
+  let b;
+  await eventually(async () => { b = await page.locator('[data-testid="guard-banner"]').innerText(); return b.includes('Peer B would delete 20 of 23 files here') && b.includes('Nothing was deleted'); }, async () => b);
   assert((await page.locator('[data-testid="folder-state"]').innerText()) === 'Deletions held back', 'state');
   assert(readdirSync(join(docsA, 'bulk')).length === 20, 'files still here');
   await shot('guard-light-1280');
@@ -286,8 +286,8 @@ await check('keyboard navigation, sorting and the context menu work in the file 
   await rows('os-files').first().click();
   await page.locator('.os-tablewrap').focus();
   await page.keyboard.press('ArrowDown');
-  const sel = await page.locator('.os-files tr[aria-selected="true"]').innerText();
-  assert(!sel.includes('big.bin'), sel);
+  let sel;
+  await eventually(async () => { sel = await page.locator('.os-files tr[aria-selected="true"]').innerText(); return !sel.includes('big.bin'); }, async () => sel);
   assert((await details().innerText()).includes('Blocks'), 'file details');
   await rows('os-files').first().click({ button: 'right' });
   await page.locator('.os-menu button', { hasText: 'Copy path' }).click();

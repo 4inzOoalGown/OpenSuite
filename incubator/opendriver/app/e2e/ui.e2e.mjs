@@ -70,8 +70,8 @@ await page.goto('http://localhost:5207/');
 if (linux) {
   await check('Linux: devices from a synthetic sysfs tree with bound drivers, modules and the read-only statement', async () => {
     await page.locator('[data-banner="fixture"]').waitFor();
-    const ro = await page.locator('[data-banner="read-only"]').innerText();
-    assert(ro.includes('does not install, update, replace or download drivers'), ro);
+    let ro;
+    await eventually(async () => { ro = await page.locator('[data-banner="read-only"]').innerText(); return ro.includes('does not install, update, replace or download drivers'); }, async () => ro);
     const fx = await page.locator('[data-banner="fixture"]').innerText();
     assert(fx.includes('sysfs tree at') && fx.includes('opendriver-e2e-'), fx);
     await count('.od-devtable tbody tr[data-id]', 18);
@@ -226,8 +226,8 @@ await check('German texts and de-CH formats', async () => {
   await page.locator('.od-nav button[data-view="problem"]').click();
   await row('Realtek PCIe GbE').click();
   await page.waitForFunction(() => document.querySelector('.od-insp')?.textContent.includes('Das Gerät kann nicht gestartet werden.'));
-  const r = await row('Realtek PCIe GbE').innerText();
-  assert(r.includes('14.10.2022') && r.includes('Problem'), r);
+  let r;
+  await eventually(async () => { r = await row('Realtek PCIe GbE').innerText(); return r.includes('14.10.2022') && r.includes('Problem'); }, async () => r);
   const i = await insp();
   assert(i.includes('Code 10: Das Gerät kann nicht gestartet werden.') && i.includes('Treiberanbieter') && i.includes('INF-Datei'), i);
   const sb = await page.locator('.ou-statusbar').innerText();

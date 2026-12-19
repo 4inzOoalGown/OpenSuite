@@ -247,8 +247,8 @@ await check('safe G-code is queued with slicer metadata', async () => {
     await page.waitForFunction(() => !document.querySelector('dialog[data-dialog="job"]'));
   }
   await page.waitForFunction(() => document.querySelectorAll('.op-queue tbody tr').length === 2);
-  const r = await page.locator('.op-queue tbody tr', { hasText: 'cube.gcode' }).innerText();
-  assert(r.includes('1 h 02 min') && r.includes('9.6 g') && r.includes('PLA'), r);
+  let r;
+  await eventually(async () => { r = await page.locator('.op-queue tbody tr', { hasText: 'cube.gcode' }).innerText(); return r.includes('1 h 02 min') && r.includes('9.6 g') && r.includes('PLA'); }, async () => r);
   await page.locator('.op-queue tbody tr', { hasText: 'bracket.gcode' }).click();
   await detail().locator('button[aria-label="Move up"]').click();
   await page.waitForFunction(() => document.querySelector('.op-queue tbody tr')?.innerText.includes('bracket.gcode'));
@@ -274,11 +274,11 @@ await check('a print starts only after the bed-clear confirmation and finishes i
   await toastHas('Voron Bench: print finished');
   await nav('History').click();
   await page.waitForFunction(() => document.querySelector('.op-history tbody tr')?.innerText.includes('Finished'));
-  const h = await page.locator('.op-history tbody tr').first().innerText();
-  assert(h.includes('cube.gcode') && h.includes('Voron Bench') && h.includes('OpenPrint'), h);
+  let h;
+  await eventually(async () => { h = await page.locator('.op-history tbody tr').first().innerText(); return h.includes('cube.gcode') && h.includes('Voron Bench') && h.includes('OpenPrint'); }, async () => h);
   await nav('Filament').click();
-  const rem = await page.locator('.op-spools [data-testid="remaining"]').innerText();
-  assert(!rem.startsWith('1.00 kg /'), `spool deducted: ${rem}`);
+  let rem;
+  await eventually(async () => { rem = await page.locator('.op-spools [data-testid="remaining"]').innerText(); return !rem.startsWith('1.00 kg /'); }, async () => `spool deducted: ${rem}`);
   await nav('Notifications').click();
   await page.waitForFunction(() => document.querySelectorAll('.op-events tbody tr').length === 2);
   await page.locator('.op-head .ou-btn', { hasText: 'Mark all read' }).click();
@@ -399,8 +399,8 @@ await check('German with de-CH number formats', async () => {
   await waitText('.ou-statusbar', '3 Drucker');
   await nav('Filament').click();
   await page.locator('.op-spools tbody tr').first().waitFor();
-  const r = await page.locator('.op-spools tbody tr').first().innerText();
-  assert(/\d\.\d g|kg/.test(r) && r.includes('1.75 mm'), r);
+  let r;
+  await eventually(async () => { r = await page.locator('.op-spools tbody tr').first().innerText(); return /\d\.\d g|kg/.test(r) && r.includes('1.75 mm'); }, async () => r);
   await nav('Wartung').click();
   await page.waitForFunction(() => /\d{2}\.\d{2}\.\d{4}/.test(document.querySelector('.op-tasks')?.innerText ?? ''));
   await nav('Drucker').click();

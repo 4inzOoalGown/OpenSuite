@@ -61,6 +61,15 @@ async function check(name, fn) {
   step = ''; try { await fn(); passed++; console.log(`ok   ${name}`); } catch (e) { failures.push(name); console.log(`FAIL ${name}${step ? ` (at: ${step})` : ''}\n     ${e.message.split('\n')[0]}`); const shown = await page.locator('.ou-toast, dialog[open], .ou-statusbar').allInnerTexts().catch(() => []); if (shown.length) console.log(`     shown: ${shown.join(' | ').replace(/\s+/g, ' ').slice(0, 600)}`); }
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
+
+async function eventually(cond, msg, ms = 10000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await cond()) return;
+    if (Date.now() > end) return assert(false, typeof msg === 'function' ? await msg() : msg ?? 'condition not met');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
 const exact = (k, v, c) => (typeof v === 'number' && /^-?\d+$/.test(c?.source ?? '') ? JSON.rawJSON(c.source) : v);
 const editJson = (path, edit) => {
   const before = readFileSync(path, 'utf8');
@@ -176,8 +185,8 @@ await check('confirmation warns about documents and cancel changes nothing', asy
   await page.click('.ou-toolbar button:has-text("Move to quarantine")');
   const dlg = page.locator('dialog[open].oc-confirm');
   await dlg.waitFor();
-  const text = await dlg.innerText();
-  assert(text.includes('Selected: 6 items') && text.includes('media or keys: 1') && text.includes('Nothing is deleted'), text);
+  let text;
+  await eventually(async () => { text = await dlg.innerText(); return text.includes('Selected: 6 items') && text.includes('media or keys: 1') && text.includes('Nothing is deleted'); }, async () => text);
   assert(text.includes('does not free space yet'), 'space note');
   await dlg.locator('button:has-text("Cancel")').click();
   assert(existsSync(join(home, 'Downloads/setup-a.exe')) && existsSync(join(temp, 'old.log')), 'nothing moved');
@@ -279,8 +288,8 @@ await check('an interrupted restore is offered on start, resumed or undone', asy
     await page.reload();
     const banner = page.locator('.oc-interrupted');
     await banner.waitFor();
-    const text = await banner.innerText();
-    assert(text.includes('A restore was interrupted') && text.includes('1 are still in the quarantine'), text);
+    let text;
+    await eventually(async () => { text = await banner.innerText(); return text.includes('A restore was interrupted') && text.includes('1 are still in the quarantine'); }, async () => text);
     if (shots && action === 'Resume restore') await page.screenshot({ path: join(shots, 'openclean-interrupted-light-1280.png') });
     await banner.locator(`button:has-text("${action}")`).click();
     await banner.waitFor({ state: 'detached' });
@@ -320,8 +329,8 @@ await check('items on a network file system need an explicit confirmation', asyn
   await conf.locator('button.ou-primary').click();
   step = "page.locator('.ou-toast').waitFor()";
   await page.locator('.ou-toast').first().waitFor();
-  const result = await page.locator('.ou-toast').first().innerText();
-  assert(result.includes('quarantine: 1 (') && !existsSync(invoice), `not moved after the confirmation: ${result}`);
+  let result;
+  await eventually(async () => { result = await page.locator('.ou-toast').first().innerText(); return result.includes('quarantine: 1 (') && !existsSync(invoice); }, async () => `not moved after the confirmation: ${result}`);
   await clearToasts();
   await view('Quarantine');
   await page.click('.oc-batches button:has-text("Restore")');
@@ -352,8 +361,8 @@ await check('a quarantine limit is saved, shown before a move and blocks a move 
   await page.click('.ou-toolbar button:has-text("Move to quarantine")');
   const conf = page.locator('dialog[open].oc-confirm');
   await conf.waitFor();
-  const text = await conf.innerText();
-  assert(text.includes('Quarantine after this move: 300.0 MB') && text.includes('more than the quarantine limit of 1.0 MB'), text);
+  let text;
+  await eventually(async () => { text = await conf.innerText(); return text.includes('Quarantine after this move: 300.0 MB') && text.includes('more than the quarantine limit of 1.0 MB'); }, async () => text);
   assert(await conf.locator('button.ou-primary').isDisabled(), 'move above the limit allowed');
   if (shots) await page.screenshot({ path: join(shots, 'openclean-limit-light-1280.png') });
   await conf.locator('button:has-text("Cancel")').click();

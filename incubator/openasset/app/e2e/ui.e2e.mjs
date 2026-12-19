@@ -114,8 +114,8 @@ await check('image inspector shows metadata, preview zooms', async () => {
   await page.waitForFunction(() => document.querySelector('[data-testid="inspector"] .oa-imgbox img')?.complete);
   const z0 = await page.getByTestId('zoom').innerText();
   await insp().locator('button[aria-label="Zoom in"]').click();
-  const z1 = await page.getByTestId('zoom').innerText();
-  assert(parseInt(z1) > parseInt(z0), `${z0} -> ${z1}`);
+  let z1;
+  await eventually(async () => { z1 = await page.getByTestId('zoom').innerText(); return parseInt(z1) > parseInt(z0); }, async () => `${z0} -> ${z1}`);
   await insp().locator('button', { hasText: '100 %' }).click();
   await eventually(async () => (await page.getByTestId('zoom').innerText()) === '100 %', 'zoom 100');
 });
@@ -214,8 +214,8 @@ await check('duplicate group opens and verifies the full content hash', async ()
   await page.locator('.oa-dups tbody tr').click();
   await waitCount(2);
   await page.getByTestId('verify').click();
-  const v = await page.getByTestId('verify-result').innerText();
-  assert(v.startsWith('All 2 files are identical'), v);
+  let v;
+  await eventually(async () => { v = await page.getByTestId('verify-result').innerText(); return v.startsWith('All 2 files are identical'); }, async () => v);
   if (shots) {
     await select('harbour copy.png');
     await page.screenshot({ path: join(shots, 'openasset-duplicates-light-1280.png') });
@@ -268,8 +268,8 @@ await check('list view, German formats and settings', async () => {
   await page.getByTestId('cache-mb').fill('64');
   await page.locator('dialog[data-dialog="settings"] button[type="submit"]').click();
   await page.locator('.ou-toast', { hasText: 'Einstellungen gespeichert' }).waitFor();
-  const row = await page.locator('.oa-list tbody tr', { hasText: 'panorama.png' }).innerText();
-  assert(row.includes('1’200 × 16') && /\d\d\.\d\d\.\d{4}/.test(row), row);
+  let row;
+  await eventually(async () => { row = await page.locator('.oa-list tbody tr', { hasText: 'panorama.png' }).innerText(); return row.includes('1’200 × 16') && /\d\d\.\d\d\.\d{4}/.test(row); }, async () => row);
   assert((await page.getByTestId('sb-count').innerText()).includes(`${SUPPORTED - 1} Assets`), await page.getByTestId('sb-count').innerText());
   assert((await sbScan()).startsWith('Indexierung abgeschlossen'), await sbScan());
   if (shots) await page.screenshot({ path: join(shots, 'openasset-de-list-light-1280.png') });

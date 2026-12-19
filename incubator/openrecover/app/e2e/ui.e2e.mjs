@@ -70,8 +70,8 @@ const setPath = async (label, value) => { await field(label).fill(value); await 
 
 await check('start screen explains the safety model and Start is disabled', async () => {
   await page.locator('.or-intro').waitFor();
-  const s = await page.locator('.or-safety').innerText();
-  assert(s.includes('only read') && s.includes('Make an image first') && s.includes('never overwritten'), s);
+  let s;
+  await eventually(async () => { s = await page.locator('.or-safety').innerText(); return s.includes('only read') && s.includes('Make an image first') && s.includes('never overwritten'); }, async () => s);
   assert(await page.locator('button:has-text("Start")').isDisabled(), 'start disabled');
   assert((await page.locator('.or-kinds input:checked').count()) === 7, 'all types checked');
 });
@@ -87,8 +87,8 @@ await check('image and output folder are validated', async () => {
   await setPath('Image', fx.path);
   await setPath('Output', out);
   await page.waitForFunction(() => !document.querySelector('.or-msg'));
-  const sb = await page.locator('.ou-statusbar').innerText();
-  assert(sb.includes(`Image: ${fx.path}`) && sb.includes('MiB') && sb.includes(`Output: ${out}`) && sb.includes('free'), sb);
+  let sb;
+  await eventually(async () => { sb = await page.locator('.ou-statusbar').innerText(); return sb.includes(`Image: ${fx.path}`) && sb.includes('MiB') && sb.includes(`Output: ${out}`) && sb.includes('free'); }, async () => sb);
   assert(!(await page.locator('button:has-text("Start")').isDisabled()), 'start enabled');
 });
 
@@ -139,8 +139,8 @@ const thumbWidth = () => page.locator('.or-thumb img').evaluate((i) => (i.comple
 await check('details: hex preview from the image and thumbnails from the recovered files', async () => {
   await pick('PNG');
   await page.locator('.or-hex div').first().waitFor();
-  const hex = await page.locator('.or-hex').innerText();
-  assert(hex.includes('89 50 4e 47 0d 0a 1a 0a') && hex.includes('.PNG'), hex.slice(0, 120));
+  let hex;
+  await eventually(async () => { hex = await page.locator('.or-hex').innerText(); return hex.includes('89 50 4e 47 0d 0a 1a 0a') && hex.includes('.PNG'); }, async () => hex.slice(0, 120));
   assert((await page.locator('.or-hex div').count()) === 32, `rows ${await page.locator('.or-hex div').count()}`);
   await page.waitForFunction(() => document.querySelector('.or-thumb img')?.naturalWidth > 0);
   assert(await thumbWidth() === 96, 'png thumbnail');
@@ -213,14 +213,14 @@ mkdirSync(fsOut);
 
 await check('file system view: intro, partitions of a GPT image and deleted NTFS files', async () => {
   await page.click('[role="tab"]:has-text("File system")');
-  const intro = await page.locator('.or-intro').innerText();
-  assert(intro.includes('Recover deleted files through the file system') && intro.includes('TRIM'), intro);
+  let intro;
+  await eventually(async () => { intro = await page.locator('.or-intro').innerText(); return intro.includes('Recover deleted files through the file system') && intro.includes('TRIM'); }, async () => intro);
   await setPath('Image', ntfsImg);
   await setPath('Output', fsOut);
   await page.click('button.or-analyse');
   await page.locator('.or-fs-table').waitFor({ timeout: 30000 });
-  const parts = await page.locator('.or-parts').innerText();
-  assert(parts.includes('Partition table: GPT') && parts.includes('#1 NTFS · OR-NTFS') && parts.includes('#2 FAT16 · EFI') && parts.includes('6 deleted'), parts);
+  let parts;
+  await eventually(async () => { parts = await page.locator('.or-parts').innerText(); return parts.includes('Partition table: GPT') && parts.includes('#1 NTFS · OR-NTFS') && parts.includes('#2 FAT16 · EFI') && parts.includes('6 deleted'); }, async () => parts);
   assert(await fsRows().count() === 6, `rows ${await fsRows().count()}`);
   const head = await page.locator('.or-head').innerText();
   assert(head.includes('6 of 8 entries'), head);
@@ -236,8 +236,8 @@ await check('file system view: details with data runs, timestamps and hex of a f
   assert(row.includes('frag.txt') && row.includes('High') && row.includes('Not allocated') && row.includes('2 runs'), row);
   await fsRows().first().click();
   await page.waitForFunction(() => document.querySelector('.or-hex')?.innerText.includes('6e 66 72 61 67'));
-  const props = await page.locator('.or-props').innerText();
-  assert(props.includes('MFT record 70') && props.includes('/frag.txt') && props.includes('File system metadata (NTFS)') && props.includes('No cluster is in use'), props);
+  let props;
+  await eventually(async () => { props = await page.locator('.or-props').innerText(); return props.includes('MFT record 70') && props.includes('/frag.txt') && props.includes('File system metadata (NTFS)') && props.includes('No cluster is in use'); }, async () => props);
   assert(/\d\d\/\d\d\/20\d\d/.test(props), `timestamps: ${props}`);
   assert(await page.locator('.or-runs-table tbody tr').count() === 2, 'two runs');
   await page.fill('input[aria-label="Search name or path"]', '');
@@ -277,11 +277,11 @@ await check('file system view: MBR with FAT32 and a logical FAT16 partition', as
   await setPath('Image', fatImg);
   await page.click('button.or-analyse');
   await page.waitForFunction(() => document.querySelector('.or-parts')?.innerText.includes('OR-FAT32'), null, { timeout: 30000 });
-  const parts = await page.locator('.or-parts').innerText();
-  assert(parts.includes('Partition table: MBR') && parts.includes('#5 FAT16 · OR-FAT16'), parts);
+  let parts;
+  await eventually(async () => { parts = await page.locator('.or-parts').innerText(); return parts.includes('Partition table: MBR') && parts.includes('#5 FAT16 · OR-FAT16'); }, async () => parts);
   await fsRows().filter({ hasText: 'Résumé final 2026.txt' }).click();
-  const d = await page.locator('.or-details').innerText();
-  assert(d.includes('assumed to be contiguous') && d.includes('local time of the device') && d.includes('Medium'), d);
+  let d;
+  await eventually(async () => { d = await page.locator('.or-details').innerText(); return d.includes('assumed to be contiguous') && d.includes('local time of the device') && d.includes('Medium'); }, async () => d);
   await fsRows().filter({ hasText: '_rag.txt' }).click();
   await eventually(async () => (await page.locator('.or-props').innerText()).includes('4 of 12 clusters are now in use'), 'partial overwrite');
   await page.locator('.or-parts button:not(.or-fsrun)', { hasText: '#5' }).click();
@@ -316,8 +316,8 @@ await check('exFAT: deleted files, a lost cluster chain and integrity levels aft
   await eventually(async () => (await page.locator('.or-details').innerText()).includes('cluster chain was cleared on delete'), 'chain lost note');
   await page.fill('input[aria-label="Search name or path"]', 'Résumé');
   await fsRows().first().click();
-  const d = await page.locator('.or-props').innerText();
-  assert(d.includes('Directory entry set at 0x') && d.includes('File system metadata (exFAT)') && d.includes('Deleted'), d);
+  let d;
+  await eventually(async () => { d = await page.locator('.or-props').innerText(); return d.includes('Directory entry set at 0x') && d.includes('File system metadata (exFAT)') && d.includes('Deleted'); }, async () => d);
   await page.fill('input[aria-label="Search name or path"]', '');
   await page.locator('input[aria-label="Select all shown files"]').check();
   await eventually(async () => (await page.locator('button.or-recover').innerText()).includes('(6)'), 'six selectable');
@@ -345,8 +345,8 @@ await check('mixed MBR: exFAT, ext4 with live files and a partition beyond the i
   await setPath('Image', mixedImg);
   await page.click('button.or-analyse');
   await page.waitForFunction(() => document.querySelector('.or-parts')?.innerText.includes('OR-EXT4'), null, { timeout: 30000 });
-  const parts = await page.locator('.or-parts').innerText();
-  assert(parts.includes('#1 exFAT · OR-MIXED') && parts.includes('#5 ext2/3/4 · OR-EXT4') && parts.includes('partition 3 extends 3145728 bytes beyond the end of the image'), parts);
+  let parts;
+  await eventually(async () => { parts = await page.locator('.or-parts').innerText(); return parts.includes('#1 exFAT · OR-MIXED') && parts.includes('#5 ext2/3/4 · OR-EXT4') && parts.includes('partition 3 extends 3145728 bytes beyond the end of the image'); }, async () => parts);
   await page.locator('.or-parts button:not(.or-fsrun)', { hasText: '#5' }).click();
   await eventually(async () => await fsRows().count() === 3, async () => `deleted rows ${await fsRows().count()}`);
   const live = page.locator('.or-live');
@@ -361,8 +361,8 @@ await check('mixed MBR: exFAT, ext4 with live files and a partition beyond the i
   await eventually(async () => (await page.locator('.or-details').innerText()).includes('the inode now belongs to another file'), 'inode reused note');
   assert((await fsRows().filter({ hasText: 'inode 18' }).innerText()).includes('?'), 'orphan without folder');
   await fsRows().filter({ hasText: 'sparse.bin' }).click();
-  const d = await page.locator('.or-props').innerText();
-  assert(d.includes('Inode') && d.includes('Metadata at 0x') && d.includes('ext2/3/4'), d);
+  let d;
+  await eventually(async () => { d = await page.locator('.or-props').innerText(); return d.includes('Inode') && d.includes('Metadata at 0x') && d.includes('ext2/3/4'); }, async () => d);
   assert(await page.locator('.or-runs-table tbody tr').count() > 1, 'extent runs');
   await fsRows().filter({ hasText: 'sparse.bin' }).locator('input').check();
   await page.click('button.or-recover');
@@ -497,8 +497,8 @@ await check('file system view in German at every size', async () => {
   await page.locator('.or-fs-table').waitFor({ timeout: 30000 });
   await fsRows().filter({ hasText: 'frag.txt' }).click();
   await page.waitForFunction(() => document.querySelector('.or-hex')?.innerText.includes('6e 66'));
-  const t = await page.locator('.or-main').innerText();
-  assert(t.includes('Gelöschte Dateien') && t.includes('Sicherheit') && t.includes('Nicht belegt'), t.slice(0, 200));
+  let t;
+  await eventually(async () => { t = await page.locator('.or-main').innerText(); return t.includes('Gelöschte Dateien') && t.includes('Sicherheit') && t.includes('Nicht belegt'); }, async () => t.slice(0, 200));
   assert((await page.locator('.or-props').innerText()).includes('MFT-Eintrag 70'), 'German details');
   for (const [w, h] of [[1280, 720], [1920, 1080], [2560, 1440], [3440, 1440], [3840, 2160]]) {
     await page.setViewportSize({ width: w, height: h });
@@ -516,8 +516,8 @@ await check('file system view in German at every size', async () => {
 
 await check('imaging view in German at every size', async () => {
   await page.click('[role="tab"]:has-text("Abbild erstellen")');
-  const t = await page.locator('.ou-workspace').innerText();
-  assert(t.includes('Physischer Datenträger') && t.includes('Deaktiviert') && t.includes('TRIM') && t.includes('verschlüsselte Daten'), t.slice(0, 300));
+  let t;
+  await eventually(async () => { t = await page.locator('.ou-workspace').innerText(); return t.includes('Physischer Datenträger') && t.includes('Deaktiviert') && t.includes('TRIM') && t.includes('verschlüsselte Daten'); }, async () => t.slice(0, 300));
   for (const [w, h] of [[1280, 720], [1920, 1080], [2560, 1440], [3440, 1440], [3840, 2160]]) {
     await page.setViewportSize({ width: w, height: h });
     await page.waitForTimeout(200);

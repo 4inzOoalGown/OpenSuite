@@ -218,8 +218,8 @@ await check('queries the local fake DNS server and shows answers and NXDOMAIN', 
   await page.locator('.on-toolbar input.on-server').fill(`127.0.0.1:${dnsPort}`);
   await page.locator('.on-toolbar button[type="submit"]').click();
   await page.locator('[data-result="dns"]').waitFor();
-  const r = await page.locator('[data-result="dns"]').innerText();
-  assert(r.includes('NOERROR') && r.includes('10.0.0.7') && r.includes('1 answer'), r.replace(/\n/g, ' | '));
+  let r;
+  await eventually(async () => { r = await page.locator('[data-result="dns"]').innerText(); return r.includes('NOERROR') && r.includes('10.0.0.7') && r.includes('1 answer'); }, async () => r.replace(/\n/g, ' | '));
   await page.locator('.on-toolbar input.on-addr').fill('nx.opennet.test');
   await page.locator('.on-toolbar button[type="submit"]').click();
   await page.locator('[data-rcode="NXDOMAIN"]').waitFor();
@@ -327,8 +327,8 @@ await check('switches to German with Swiss formats and back', async () => {
   await nav('targets').click();
   await page.locator('.on-targets tbody tr').first().click();
   await page.waitForFunction(() => document.querySelector('.on-details')?.innerText.includes('Verfügbarkeit 24 h'));
-  const d2 = await details().innerText();
-  assert(/\d\d\.\d\d\.\d{4}/.test(d2), d2);
+  let d2;
+  await eventually(async () => { d2 = await details().innerText(); return /\d\d\.\d\d\.\d{4}/.test(d2); }, async () => d2);
   assert((await sb()).includes('Bereich bestätigt'), await sb());
   if (shots) {
     await page.locator('.ou-toast button').evaluateAll((bs) => bs.forEach((b) => b.click()));
