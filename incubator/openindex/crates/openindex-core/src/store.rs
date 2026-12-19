@@ -42,11 +42,46 @@ pub fn path(data: &Path) -> PathBuf {
     data.join(FILE)
 }
 
+static SETUP: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn locked(e: &rusqlite::Error) -> bool {
+    matches!(e, rusqlite::Error::SqliteFailure(f, _) if matches!(f.code, rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked))
+}
+
 pub fn open(data: &Path) -> Result<Connection> {
-    std::fs::create_dir_all(data).map_err(|e| Error::io(data, &e))?;
+    let _setup = SETUP.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tries = 0;
+    loop {
+        match open_once(data) {
+            Err(OpenError::Sql(e)) if locked(&e) && tries < 50 => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(OpenError::Sql(e)) => return Err(e.into()),
+            Err(OpenError::Other(e)) => return Err(e),
+            Ok(c) => return Ok(c),
+        }
+    }
+}
+
+enum OpenError {
+    Sql(rusqlite::Error),
+    Other(Error),
+}
+
+impl From<rusqlite::Error> for OpenError {
+    fn from(e: rusqlite::Error) -> Self {
+        OpenError::Sql(e)
+    }
+}
+
+fn open_once(data: &Path) -> std::result::Result<Connection, OpenError> {
+    std::fs::create_dir_all(data).map_err(|e| OpenError::Other(Error::io(data, &e)))?;
     let p = path(data);
     let c = Connection::open(&p).map_err(|e| {
-        Error::new("db", format!("{}: {e}", p.display())).with("path", p.display().to_string())
+        OpenError::Other(
+            Error::new("db", format!("{}: {e}", p.display())).with("path", p.display().to_string()),
+        )
     })?;
     c.busy_timeout(Duration::from_secs(30))?;
     c.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;")?;
@@ -63,10 +98,10 @@ pub fn open(data: &Path) -> Result<Connection> {
         })?;
     if let Some(v) = v {
         if v.parse::<i64>().unwrap_or(i64::MAX) > SCHEMA {
-            return Err(
+            return Err(OpenError::Other(
                 Error::new("index_newer", "the index was written by a newer OpenIndex")
                     .with("path", p.display().to_string()),
-            );
+            ));
         }
     }
     c.execute_batch(DDL)?;

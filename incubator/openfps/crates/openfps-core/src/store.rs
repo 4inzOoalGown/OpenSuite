@@ -124,6 +124,21 @@ fn json<T: Serialize>(v: &T) -> String {
 
 impl Store {
     pub fn open(dir: &Path) -> Result<Store> {
+        static SETUP: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _setup = SETUP.lock().unwrap_or_else(|e| e.into_inner());
+        let mut tries = 0;
+        loop {
+            match Self::open_unlocked(dir) {
+                Err(e) if tries < 50 && format!("{e:?}").contains("database is locked") => {
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                r => return r,
+            }
+        }
+    }
+
+    fn open_unlocked(dir: &Path) -> Result<Store> {
         std::fs::create_dir_all(dir).map_err(|e| Error::io(dir, &e))?;
         let path = dir.join(DB_FILE);
         let conn = Connection::open(&path)?;

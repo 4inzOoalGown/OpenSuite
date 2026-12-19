@@ -573,7 +573,8 @@
         "Synthetic fixtures are small (about 90x60), so native screenshots show an upscaled preview",
         "Intermittent test failures on 2026-12-10: the browser check for the opened photo routed a URL the bridge never uses, so it depended on timing (fixed: it now holds the real request); the browser keyboard rating/label/flag check timed out once in 4 runs and the native GUI test failed once in 9 runs on 'rating stored' (cause not found)",
         "Fixed 2026-12-10: a long catalogue path in the status bar widened the whole window grid, so Import, Export and Settings were pushed out of the window (seen on the Windows runner); the grid column is now limited and a browser check fakes a long path at 1024 px",
-        "Fixed 2026-12-18: the browser search check waited for one result and then read it at once, so a result still on screen from an earlier query could fail it (once in the full regression); it now waits until the only result is warm-cast.tif"
+        "Fixed 2026-12-18: the browser search check waited for one result and then read it at once, so a result still on screen from an earlier query could fail it (once in the full regression); it now waits until the only result is warm-cast.tif",
+        "Fixed 2026-12-19: parallel first openings of a new database (the UI asks several things at once at start) could fail with 'database is locked'; database setup is now serialised in the process and retried when locked; a stress test (200 rounds of 4 parallel openings) failed before the fix and passes after it"
       ],
       "securityIssues": [],
       "nextMilestone": "Licence decision for the RAW decoder (rawler LGPL-2.1, statically linked, optional); Windows CI; tests with real camera files",
@@ -1071,7 +1072,8 @@
       "tests": "CI run 48652766771 on 4425d15: Linux rust 59, vitest 11, browser e2e 13, native GUI 4; Windows runner rust 59, vitest 11, native GUI 4 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 59 (unit 27, integration 26, CLI 4, mock-runtime 2 - not GUI tests), vitest 11, browser e2e 13, native GUI 4",
       "knownBugs": [
         "Config changes from another process take up to 2 s; cached answers can be served meanwhile",
-        "Query log shows the group id, not its name"
+        "Query log shows the group id, not its name",
+        "Fixed 2026-12-19: parallel first openings of a new database (the UI asks several things at once at start) could fail with 'database is locked'; database setup is now serialised in the process and retried when locked; a stress test (200 rounds of 4 parallel openings) failed before the fix and passes after it"
       ],
       "securityIssues": [
         "No post-quantum key exchange (rustls ring provider)",
@@ -1252,7 +1254,8 @@
       "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766648 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766648): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
       "tests": "CI run 48652766648 on 4425d15: Linux rust 53, vitest 13, browser e2e 11, native GUI 3; Windows runner rust 51, vitest 13, native GUI 3 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 25 (incl. 2 mock-runtime, not GUI tests), fault injection 6, vitest 13, browser e2e 11, native GUI 3",
       "knownBugs": [
-        "Fixed 2026-12-19: when the receiver rejected a damaged chunk and stopped the data stream, the sender could record the transfer as 'interrupted' (resumable network error) instead of failed, depending on which message arrived first (seen once on the Windows runner); the sender now waits up to 2 s for the receiver's verdict"
+        "Fixed 2026-12-19: when the receiver rejected a damaged chunk and stopped the data stream, the sender could record the transfer as 'interrupted' (resumable network error) instead of failed, depending on which message arrived first (seen once on the Windows runner); the sender now waits up to 2 s for the receiver's verdict",
+        "Fixed 2026-12-19: parallel first openings of a new database (the UI asks several things at once at start) could fail with 'database is locked'; database setup is now serialised in the process and retried when locked; a stress test (200 rounds of 4 parallel openings) failed before the fix and passes after it"
       ],
       "securityIssues": [
         "Device key protected only by file permissions; database not encrypted",
@@ -1517,7 +1520,8 @@
       "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766670 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766670): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
       "tests": "CI run 48652766670 on 4425d15: Linux rust 64, vitest 15, browser e2e 19, native GUI 6; Windows runner rust 62, vitest 15, native GUI 6 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 60 (incl. 4 mock-runtime, not GUI tests), vitest 15, browser e2e 19, native GUI 6; synthetic frame data only",
       "knownBugs": [
-        "Always-on-top of the overlay not verifiable under Xvfb"
+        "Always-on-top of the overlay not verifiable under Xvfb",
+        "Fixed 2026-12-19: parallel first openings of a new database (the UI asks several things at once at start) could fail with 'database is locked'; database setup is now serialised in the process and retried when locked; a stress test (200 rounds of 4 parallel openings) failed before the fix and passes after it"
       ],
       "securityIssues": [],
       "nextMilestone": "Windows CI run; test with PresentMon and a real game on Windows hardware",
@@ -1691,7 +1695,8 @@
       "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766690 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766690): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
       "tests": "CI run 48652766690 on 4425d15: Linux rust 30, vitest 19, browser e2e 15, native GUI 7; Windows runner rust 29, vitest 19, native GUI 7 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 30 (incl. 1 mock-runtime, not a GUI test), vitest 19, browser e2e 15, native GUI 7",
       "knownBugs": [
-        "Files up to 256 MiB are read into memory; 4 workers can reach about 1 GiB on very large files"
+        "Files up to 256 MiB are read into memory; 4 workers can reach about 1 GiB on very large files",
+        "Fixed 2026-12-19: parallel first openings of a new database (the UI asks several things at once at start) could fail with 'database is locked'; database setup is now serialised in the process and retried when locked; a stress test (200 rounds of 4 parallel openings) failed before the fix and passes after it"
       ],
       "securityIssues": [],
       "nextMilestone": "Windows CI run; XMP sidecars; rename tracking",
@@ -1865,7 +1870,8 @@
       "tests": "CI run 48652766719 on 4425d15: Linux rust 48, vitest 12, browser e2e 17, native GUI 6; Windows runner rust 48, vitest 12, native GUI 6 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 48 (incl. 3 mock-runtime, not GUI tests; 8 real-Tesseract integration tests), vitest 12, browser e2e 17, native GUI 6. Accuracy on 11 generated fixtures (not real scans): CER 0-0.0057 except noisy page 0.0397",
       "knownBugs": [
         "Recognising again discards corrections (the app warns first)",
-        "Searchable PDF stores a re-encoded JPEG of the aligned image"
+        "Searchable PDF stores a re-encoded JPEG of the aligned image",
+        "Fixed 2026-12-19: parallel first openings of a new database (the UI asks several things at once at start) could fail with 'database is locked'; database setup is now serialised in the process and retried when locked; a stress test (200 rounds of 4 parallel openings) failed before the fix and passes after it"
       ],
       "securityIssues": [],
       "nextMilestone": "Windows CI run with Tesseract; real scan test set; vector PDF rendering",
@@ -1911,7 +1917,8 @@
       "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766699 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766699): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
       "tests": "CI run 48652766699 on 4425d15: Linux rust 46, vitest 24, browser e2e 24, native GUI 7; Windows runner rust 46, vitest 24, native GUI 7 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local (session 5): rust 37 (incl. 2 Tauri mock-runtime, not GUI tests) plus 9 fault-injection kill/resume tests, vitest 24, browser e2e 24 (2 consecutive runs), native GUI 7 (3 consecutive runs by the lead, 8 by the agent). Windows: CI pending",
       "knownBugs": [
-        "The answer-field input loss fixed in this session was measured with programmatic WebDriver input only, not with real keystrokes"
+        "The answer-field input loss fixed in this session was measured with programmatic WebDriver input only, not with real keystrokes",
+        "Fixed 2026-12-19: parallel first openings of a new database (the UI asks several things at once at start) could fail with 'database is locked'; database setup is now serialised in the process and retried when locked; a stress test (200 rounds of 4 parallel openings) failed before the fix and passes after it"
       ],
       "securityIssues": [
         "PDF text extraction (pdf-extract/lopdf) runs on user-chosen files inside catch_unwind; a stack overflow from a crafted PDF would still end the process (not fuzzed)"
@@ -1961,7 +1968,8 @@
       "knownBugs": [
         "The online document confirmation counts characters that are later answered from the translation memory and not sent",
         "Copy result includes untranslated segments in the source language",
-        "Fuzzy matching only considers the 5,000 most recently used memory entries per language pair"
+        "Fuzzy matching only considers the 5,000 most recently used memory entries per language pair",
+        "Fixed 2026-12-19: parallel first openings of a new database (the UI asks several things at once at start) could fail with 'database is locked'; database setup is now serialised in the process and retried when locked; a stress test (200 rounds of 4 parallel openings) failed before the fix and passes after it"
       ],
       "securityIssues": [],
       "nextMilestone": "Windows CI; owner decision on the licence and on a local machine-translation engine; tests with a real local LibreTranslate",
@@ -2043,7 +2051,8 @@
         "XLSX dates appear as serial numbers",
         "Folder overlap check is case-sensitive (matters on Windows)",
         "Unchanged files are not re-read after an extractor upgrade",
-        "Date filter inputs follow the web view's date format, not the app language"
+        "Date filter inputs follow the web view's date format, not the app language",
+        "Fixed 2026-12-19: parallel first openings of a new database (the UI asks several things at once at start) could fail with 'database is locked'; database setup is now serialised in the process and retried when locked; a stress test (200 rounds of 4 parallel openings) failed before the fix and passes after it"
       ],
       "securityIssues": [],
       "nextMilestone": "Windows CI run; folder overlap check case-insensitive on Windows; evaluate an offline neural embedding model",
@@ -2090,7 +2099,8 @@
       "tests": "CI run 48652766601 on 4425d15: Linux rust 43, vitest 11, browser e2e 15, native GUI 6; Windows runner rust 42, vitest 11, native GUI 5 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 43 (incl. 2 mock-runtime, not GUI tests), vitest 11, browser e2e 15, native GUI 6; simulator only (written by the same developer), no real adapter",
       "knownBugs": [
         "Details-pane width remembered from the first window size",
-        "Intermittent 2026-12-18: the native serial (pseudo-terminal) check timed out once on the Linux runner waiting for ISO 9141; not reproduced in 18 local runs (8 under CPU load); cause not found; the test now prints the UI state on timeout"
+        "Intermittent 2026-12-18: the native serial (pseudo-terminal) check timed out once on the Linux runner waiting for ISO 9141; not reproduced in 18 local runs (8 under CPU load); cause not found; the test now prints the UI state on timeout",
+        "Fixed 2026-12-19: parallel first openings of a new database (the UI asks several things at once at start) could fail with 'database is locked' or 'table already exists'; database setup is now serialised in the process and retried when locked; a stress test (200 rounds of 4 parallel openings) failed before the fix and passes after it"
       ],
       "securityIssues": [],
       "nextMilestone": "Test with a real ELM327 adapter on a vehicle; Windows CI run",
@@ -2186,7 +2196,8 @@
       "knownBugs": [
         "OctoPrint reports Ready after a cancel; the history entry records the cancel from OpenPrint's own action",
         "Maintenance 'Last done' shows the counter start date for tasks never done",
-        "Files already on the printer are not read and therefore not checked (a warning is shown)"
+        "Files already on the printer are not read and therefore not checked (a warning is shown)",
+        "Fixed 2026-12-19: parallel first openings of a new database (the UI asks several things at once at start) could fail with 'database is locked'; database setup is now serialised in the process and retried when locked; a stress test (200 rounds of 4 parallel openings) failed before the fix and passes after it"
       ],
       "securityIssues": [],
       "nextMilestone": "Test against a real Klipper/Moonraker and an OctoPrint instance; Windows CI run",

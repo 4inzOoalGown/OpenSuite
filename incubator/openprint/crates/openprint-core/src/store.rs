@@ -46,6 +46,21 @@ CREATE TABLE IF NOT EXISTS pstate (
 "#;
 
 pub fn open(data: &Path) -> Result<Connection> {
+    static SETUP: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _setup = SETUP.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tries = 0;
+    loop {
+        match open_unlocked(data) {
+            Err(e) if tries < 50 && format!("{e:?}").contains("database is locked") => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            r => return r,
+        }
+    }
+}
+
+fn open_unlocked(data: &Path) -> Result<Connection> {
     std::fs::create_dir_all(data).map_err(|e| Error::io(data, &e))?;
     let p = data.join(DB_FILE);
     let c = Connection::open(&p)?;

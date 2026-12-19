@@ -123,6 +123,21 @@ pub struct ReportInfo {
 
 impl Store {
     pub fn open(path: &Path) -> Result<Store> {
+        static SETUP: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _setup = SETUP.lock().unwrap_or_else(|e| e.into_inner());
+        let mut tries = 0;
+        loop {
+            match Self::open_unlocked(path) {
+                Err(e) if tries < 50 && format!("{e:?}").contains("database is locked") => {
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                r => return r,
+            }
+        }
+    }
+
+    fn open_unlocked(path: &Path) -> Result<Store> {
         if let Some(d) = path.parent() {
             std::fs::create_dir_all(d).map_err(|e| Error::io(d, &e))?;
         }
