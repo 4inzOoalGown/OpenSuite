@@ -197,8 +197,14 @@ await check('develop renders, a slider edit is stored in history and undo restor
   await until(async () => (await img.getAttribute('src')) !== src0, 'preview re-rendered');
   assert((await page.getByTestId('sb-render').innerText()).match(/Preview \d+ × \d+ in [\d,]+ ms/), 'render time in status bar');
   await blur();
+  await until(() => page.evaluate(() => !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName ?? '') || document.activeElement?.type === 'range'), 'focus left the text fields');
   await page.keyboard.press('Control+z');
-  await until(() => ipc('photo', { id }).edit.exposure === 0 && ipc('photo', { id }).pos === 0, 'undo');
+  try {
+    await until(() => ipc('photo', { id }).edit.exposure === 0 && ipc('photo', { id }).pos === 0, 'undo');
+  } catch (e) {
+    const p = ipc('photo', { id });
+    throw new Error(`${e.message}; exposure ${p.edit.exposure}, pos ${p.pos}, history ${p.history?.length}; focus ${await page.evaluate(() => document.activeElement?.tagName + ' ' + (document.activeElement?.getAttribute('aria-label') ?? ''))}; toasts ${await page.locator('.ou-toast').allInnerTexts()}`);
+  }
   await page.keyboard.press('Control+y');
   await until(() => ipc('photo', { id }).edit.exposure === 1, 'redo');
 });
