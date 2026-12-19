@@ -2102,7 +2102,8 @@
       "knownBugs": [
         "Details-pane width remembered from the first window size",
         "Intermittent 2026-12-18: the native serial (pseudo-terminal) check timed out once on the Linux runner waiting for ISO 9141; not reproduced in 18 local runs (8 under CPU load); cause not found; the test now prints the UI state on timeout",
-        "Fixed 2026-12-19: parallel first openings of a new database (the UI asks several things at once at start) could fail with 'database is locked' or 'table already exists'; database setup is now serialised in the process and retried when locked; a stress test (200 rounds of 4 parallel openings) failed before the fix and passes after it"
+        "Fixed 2026-12-19: parallel first openings of a new database (the UI asks several things at once at start) could fail with 'database is locked' or 'table already exists'; database setup is now serialised in the process and retried when locked; a stress test (200 rounds of 4 parallel openings) failed before the fix and passes after it",
+        "Fixed 2026-12-19 (cause of the intermittent serial check): the connection form updated its fields from a possibly outdated copy of the form, so two quick changes could drop the serial port (the check then showed 'Serial port is required'); all fields now update the current form"
       ],
       "securityIssues": [],
       "nextMilestone": "Test with a real ELM327 adapter on a vehicle; Windows CI run",

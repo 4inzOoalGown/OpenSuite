@@ -436,7 +436,7 @@ export function App() {
           <section className="ob-section" aria-label={t('view.connection')}>
             <div className="ob-form">
               <Field label={t('field.kind')} wide>
-                <select className="ou-select" aria-label={t('field.kind')} value={form.kind} disabled={connected} onChange={(e) => setForm({ ...form, kind: e.target.value as SourceKind })}>
+                <select className="ou-select" aria-label={t('field.kind')} value={form.kind} disabled={connected} onChange={(e) => { const v = e.target.value as SourceKind; setForm((f) => ({ ...f, kind: v })); }}>
                   <option value="simulator">{t('kind.simulator')}</option>
                   <option value="serial">{t('kind.serial')}</option>
                   <option value="tcp">{t('kind.tcp')}</option>
@@ -445,13 +445,13 @@ export function App() {
               {form.kind === 'simulator' && (
                 <>
                   <Field label={t('field.scenario')} wide>
-                    <select className="ou-select" aria-label={t('field.scenario')} value={form.scenario} disabled={connected} onChange={(e) => setForm({ ...form, scenario: e.target.value })}>
+                    <select className="ou-select" aria-label={t('field.scenario')} value={form.scenario} disabled={connected} onChange={(e) => { const v = e.target.value; setForm((f) => ({ ...f, scenario: v })); }}>
                       {(info?.scenarios ?? ['can11', 'can29', 'iso9141', 'no_vehicle']).map((s) => <option key={s} value={s}>{tk(`scenario.${s}`, s)}</option>)}
                     </select>
                   </Field>
                   <div className="ou-setting ob-wide">
                     <div>{t('field.engine')}<p>{t('engineHint')}</p></div>
-                    <input type="checkbox" className="ou-switch" aria-label={t('field.engine')} checked={form.engine} disabled={connected} onChange={(e) => setForm({ ...form, engine: e.target.checked })} />
+                    <input type="checkbox" className="ou-switch" aria-label={t('field.engine')} checked={form.engine} disabled={connected} onChange={(e) => { const v = e.target.checked; setForm((f) => ({ ...f, engine: v })); }} />
                   </div>
                 </>
               )}
@@ -460,13 +460,13 @@ export function App() {
                   <Field label={t('field.port')} hint={ports && !ports.length ? t('noPorts') : t('portsFound', { n: ports?.length ?? 0 })}>
                     <div className="ob-path">
                       <input className="ou-input ou-mono" list="ob-ports" aria-label={t('field.port')} placeholder={t('portPlaceholder')} value={form.port} disabled={connected} spellCheck={false}
-                        onChange={(e) => setForm({ ...form, port: e.target.value })} />
+                        onChange={(e) => { const v = e.target.value; setForm((f) => ({ ...f, port: v })); }} />
                       <button type="button" className="ou-icon-btn" aria-label={t('refreshPorts')} title={t('refreshPorts')} disabled={connected} onClick={() => void loadPorts()}><Icon name="refresh" /></button>
                     </div>
                     <datalist id="ob-ports">{(ports ?? []).map((p) => <option key={p.name} value={p.name}>{p.detail ?? p.kind}</option>)}</datalist>
                   </Field>
                   <Field label={t('field.baud')} hint={t('baudHint')}>
-                    <select className="ou-select" aria-label={t('field.baud')} value={form.baud} disabled={connected} onChange={(e) => setForm({ ...form, baud: Number(e.target.value) })}>
+                    <select className="ou-select" aria-label={t('field.baud')} value={form.baud} disabled={connected} onChange={(e) => { const v = Number(e.target.value); setForm((f) => ({ ...f, baud: v })); }}>
                       {BAUDS.map((b) => <option key={b} value={b}>{num(b)}</option>)}
                     </select>
                   </Field>
@@ -475,11 +475,11 @@ export function App() {
               )}
               {form.kind === 'tcp' && (
                 <Field label={t('field.address')} hint={t('addressHint')} wide>
-                  <input className="ou-input ou-mono" aria-label={t('field.address')} value={form.address} disabled={connected} spellCheck={false} onChange={(e) => setForm({ ...form, address: e.target.value })} />
+                  <input className="ou-input ou-mono" aria-label={t('field.address')} value={form.address} disabled={connected} spellCheck={false} onChange={(e) => { const v = e.target.value; setForm((f) => ({ ...f, address: v })); }} />
                 </Field>
               )}
               <Field label={t('field.protocol')} wide>
-                <select className="ou-select" aria-label={t('field.protocol')} value={form.protocol} disabled={connected} onChange={(e) => setForm({ ...form, protocol: Number(e.target.value) })}>
+                <select className="ou-select" aria-label={t('field.protocol')} value={form.protocol} disabled={connected} onChange={(e) => { const v = Number(e.target.value); setForm((f) => ({ ...f, protocol: v })); }}>
                   <option value={0}>{t('protocol.auto')}</option>
                   {(info?.protocols ?? []).map((p) => <option key={p.id} value={p.id}>{p.id} · {p.name}</option>)}
                 </select>

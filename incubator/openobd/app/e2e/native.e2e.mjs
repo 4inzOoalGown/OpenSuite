@@ -153,6 +153,7 @@ if (cliBin && os === 'linux') {
     await disconnect();
     await setValue('select[aria-label="Connection"]', 'serial');
     await setValue('input[aria-label="Serial port"]', pty);
+    await waitFor(`return document.querySelector('input[aria-label="Serial port"]')?.value === ${JSON.stringify(pty)} && document.querySelector('select[aria-label="Connection"]')?.value === 'serial'`, 5000);
     await click('[data-testid="connect"]');
     await waitFor("return document.querySelector('[data-testid=\"protocol\"]')?.innerText.includes('9141')", 30000);
     const t = await sb();
