@@ -1251,7 +1251,9 @@
       ],
       "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766648 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766648): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
       "tests": "CI run 48652766648 on 4425d15: Linux rust 53, vitest 13, browser e2e 11, native GUI 3; Windows runner rust 51, vitest 13, native GUI 3 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 25 (incl. 2 mock-runtime, not GUI tests), fault injection 6, vitest 13, browser e2e 11, native GUI 3",
-      "knownBugs": [],
+      "knownBugs": [
+        "Fixed 2026-12-19: when the receiver rejected a damaged chunk and stopped the data stream, the sender could record the transfer as 'interrupted' (resumable network error) instead of failed, depending on which message arrived first (seen once on the Windows runner); the sender now waits up to 2 s for the receiver's verdict"
+      ],
       "securityIssues": [
         "Device key protected only by file permissions; database not encrypted",
         "No post-quantum key exchange"

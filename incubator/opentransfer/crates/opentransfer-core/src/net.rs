@@ -1214,7 +1214,11 @@ impl Node {
             self.persist(live);
             let _ = self.db.touch_peer(&live.rec().peer_fp);
             tokio::select! {
-                r = self.send_files(conn, live, src, &files, &offsets) => r?,
+                r = self.send_files(conn, live, src, &files, &offsets) => {
+                    if let Err(e) = r {
+                        return Err(peer_verdict(live, &mut crx, e).await);
+                    }
+                }
                 _ = cancel.cancelled() => return Err(Error::new("cancelled", "cancelled")),
                 m = crx.recv() => {
                     return match m {
@@ -2088,4 +2092,36 @@ pub fn local_addresses() -> Vec<IpAddr> {
     v.sort();
     v.dedup();
     v
+}
+
+async fn peer_verdict(live: &Live, crx: &mut mpsc::Receiver<Result<Msg>>, e: Error) -> Error {
+    if e.code != "network" {
+        return e;
+    }
+    let rejected = |live: &Live| live.rec().files.iter().any(|f| f.status == "mismatch");
+    let damaged = || {
+        Error::new(
+            "checksum_mismatch",
+            "the receiver found a damaged chunk and stopped the transfer",
+        )
+    };
+    let until = tokio::time::Instant::now() + Duration::from_secs(2);
+    loop {
+        if rejected(live) {
+            return damaged();
+        }
+        match tokio::time::timeout_at(until, crx.recv()).await {
+            Ok(Some(Ok(Msg::Cancel { reason }))) => {
+                return Error::new("cancelled_by_peer", "cancelled by the other device")
+                    .with("reason", reason)
+            }
+            Ok(Some(Ok(_))) => continue,
+            Ok(Some(Err(_))) | Ok(None) | Err(_) => break,
+        }
+    }
+    if rejected(live) {
+        damaged()
+    } else {
+        e
+    }
 }
