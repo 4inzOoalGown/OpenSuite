@@ -7,7 +7,11 @@ fn parallel_first_opens_of_a_new_database_do_not_fail_with_database_locked() {
         let hs: Vec<_> = (0..4)
             .map(|_| {
                 let d = d.clone();
-                std::thread::spawn(move || openparts_core::db::open(&d).map(|_| ()).map_err(|e| format!("{e:?}")))
+                std::thread::spawn(move || {
+                    openparts_core::db::open(&d)
+                        .map(|_| ())
+                        .map_err(|e| format!("{e:?}"))
+                })
             })
             .collect();
         for h in hs {
@@ -16,5 +20,10 @@ fn parallel_first_opens_of_a_new_database_do_not_fail_with_database_locked() {
             }
         }
     }
-    assert!(errs.is_empty(), "{} errors, first: {:?}", errs.len(), errs.first());
+    assert!(
+        errs.is_empty(),
+        "{} errors, first: {:?}",
+        errs.len(),
+        errs.first()
+    );
 }
