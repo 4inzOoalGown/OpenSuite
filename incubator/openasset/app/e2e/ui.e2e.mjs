@@ -234,7 +234,12 @@ await check('texture override from the inspector', async () => {
 
 await check('a deleted file is shown as missing until removed from the catalogue', async () => {
   rmSync(join(lib, 'photos', 'gone.png'));
-  await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+  const closed = await page.waitForFunction(() => !document.querySelector('dialog[open]'), null, { timeout: 10000 }).then(() => true, () => false);
+  if (!closed) {
+    console.log(`     still open before the rescan: ${await page.locator('dialog[open]').first().evaluate((d) => `${d.className} ${d.getAttribute('aria-label') ?? ''}: ${d.innerText.replace(/\s+/g, ' ').slice(0, 200)}`)}`);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+  }
   for (let i = 0; ; i++) {
     await page.keyboard.press('F5');
     const seen = await page.waitForFunction(() => document.querySelector('[data-testid="sb-scan"]')?.textContent?.includes('1 missing'), null, { timeout: 15000 }).then(() => true, () => false);

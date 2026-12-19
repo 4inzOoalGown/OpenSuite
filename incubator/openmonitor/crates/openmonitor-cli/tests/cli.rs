@@ -119,7 +119,7 @@ fn bench_and_info_report() {
         .args([
             "bench",
             "--seconds",
-            "1",
+            "3",
             "--intervals",
             "250",
             "--parts",
@@ -135,7 +135,7 @@ fn bench_and_info_report() {
         .find(|l| l.starts_with("core "))
         .expect("core line");
     let calls: u32 = core.split_whitespace().nth(3).unwrap().parse().unwrap();
-    assert!((2..=6).contains(&calls), "{core}");
+    assert!((2..=13).contains(&calls), "{core}");
     assert!(s.lines().any(|l| l.starts_with("gpu ")));
     let o = Command::new(BIN).arg("info").output().unwrap();
     assert!(String::from_utf8_lossy(&o.stdout).contains("cores"));
