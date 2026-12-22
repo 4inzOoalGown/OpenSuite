@@ -354,7 +354,7 @@ await check('coding values: read a BMW twice, compare, export and never write', 
     await closeToasts();
     if (!i) { await connectSim('bmw_e70', false); }
   }
-  assert(await page.locator('[data-testid="coding-table"] tbody tr').count() === 2, 'two readings');
+  await eventually(async () => await page.locator('[data-testid="coding-table"] tbody tr').count() === 2, 'two readings');
   await page.locator('.ob-unit[data-unit="72"] summary').click();
   assert((await text('.ob-unit[data-unit="72"]')).includes('72 73 70 71'), await text('.ob-unit[data-unit="72"]'));
   await sel('Compare with').selectOption({ index: 1 });
