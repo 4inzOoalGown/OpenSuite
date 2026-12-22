@@ -1,0 +1,32 @@
+source 21400d2, native debug builds (tauri build --debug --no-bundle), Linux WebKitGTK under Xvfb 3900x2200, 2026-12-09
+platform linux, scale 1
+ok   opendisk 1280x720 viewport 1280x720 dpr 1
+ok   opendisk 1920x1080 viewport 1920x1080 dpr 1
+ok   opendisk 2560x1440 viewport 2560x1440 dpr 1
+ok   opendisk 3440x1440 viewport 3440x1440 dpr 1
+ok   opendisk 3840x2160 viewport 3840x2160 dpr 1
+ok   openmonitor 1280x720 viewport 1280x720 dpr 1
+ok   openmonitor 1920x1080 viewport 1920x1080 dpr 1
+ok   openmonitor 2560x1440 viewport 2560x1440 dpr 1
+ok   openmonitor 3440x1440 viewport 3440x1440 dpr 1
+ok   openmonitor 3840x2160 viewport 3840x2160 dpr 1
+ok   opensearch 1280x720 viewport 1280x720 dpr 1
+ok   opensearch 1920x1080 viewport 1920x1080 dpr 1
+ok   opensearch 2560x1440 viewport 2560x1440 dpr 1
+ok   opensearch 3440x1440 viewport 3440x1440 dpr 1
+ok   opensearch 3840x2160 viewport 3840x2160 dpr 1
+ok   openrecover 1280x720 viewport 1280x720 dpr 1
+ok   openrecover 1920x1080 viewport 1920x1080 dpr 1
+ok   openrecover 2560x1440 viewport 2560x1440 dpr 1
+ok   openrecover 3440x1440 viewport 3440x1440 dpr 1
+ok   openrecover 3840x2160 viewport 3840x2160 dpr 1
+ok   openhub 1280x720 viewport 1280x720 dpr 1
+ok   openhub 1920x1080 viewport 1920x1080 dpr 1
+ok   openhub 2560x1440 viewport 2560x1440 dpr 1
+ok   openhub 3440x1440 viewport 3440x1440 dpr 1
+ok   openhub 3840x2160 viewport 3840x2160 dpr 1
+ok   openclean 1280x720 viewport 1280x720 dpr 1
+ok   openclean 1920x1080 viewport 1920x1080 dpr 1
+ok   openclean 2560x1440 viewport 2560x1440 dpr 1
+ok   openclean 3440x1440 viewport 3440x1440 dpr 1
+ok   openclean 3840x2160 viewport 3840x2160 dpr 1

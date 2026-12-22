@@ -1,0 +1,5 @@
+target/
+node_modules/
+dist/
+!openui/dist/
+**/src-tauri/gen/

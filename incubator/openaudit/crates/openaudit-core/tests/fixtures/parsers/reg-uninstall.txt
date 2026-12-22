@@ -1,0 +1,9 @@
+
+HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\FixtureApp
+    DisplayName    REG_SZ    Fixture App With  Two Spaces
+    DisplayVersion    REG_SZ    1.2.3
+    EstimatedSize    REG_DWORD    0x1f4
+    (Default)    REG_SZ    
+
+HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Empty
+

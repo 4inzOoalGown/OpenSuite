@@ -1,0 +1,36 @@
+[workspace]
+resolver = "2"
+members = ["crates/openprint-core", "crates/openprint-cli", "crates/openprint-fake", "app/src-tauri"]
+default-members = ["crates/openprint-core", "crates/openprint-cli", "crates/openprint-fake"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+rust-version = "1.89"
+
+[workspace.dependencies]
+openprint-core = { path = "crates/openprint-core" }
+openprint-fake = { path = "crates/openprint-fake" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+clap = { version = "4", features = ["derive", "env"] }
+anyhow = "1"
+tempfile = "3"
+rusqlite = { version = "0.43", features = ["bundled"] }
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "platform-verifier"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+percent-encoding = "2"
+sha2 = "0.10"
+base64 = "0.22"
+digest_auth = "0.3"
+md-5 = "0.10"
+mdns-sd = { version = "0.22", default-features = false }
+keyring = "3"
+tiny_http = "0.12"
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

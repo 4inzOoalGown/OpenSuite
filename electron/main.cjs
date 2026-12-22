@@ -13,6 +13,8 @@ const DIST = path.join(ROOT, 'dist');
 const PROGRAMS_DIR = path.join(ROOT, 'programs');
 const DEV = process.argv.includes('--dev');
 const SELFTEST = process.argv.includes('--selftest');
+// 3D auch ohne Grafiktreiber
+app.commandLine.appendSwitch('enable-unsafe-swiftshader');
 const REPORT = process.argv.includes('--report');
 
 // ---------- Portabel: Daten neben der exe ----------
@@ -68,6 +70,9 @@ if (luxInfo && fs.existsSync(path.join(PROGRAMS_DIR, 'lux', 'app', 'index.html')
   require(path.join(PROGRAMS_DIR, 'lux', 'electron', 'ipc.cjs'))({ test: SELFTEST, libPath: path.join(app.getPath('userData'), 'Lichtplaner', 'leuchtenbibliothek.json') });
 }
 
+// Open-Apps (alle in OpenApps.exe)
+const openApps = require('./apps.cjs')({ app, onChange: () => notify() });
+
 let launcher = null;
 const running = new Map(); // id → BrowserWindow
 
@@ -82,10 +87,11 @@ function harden(w) {
   });
 }
 
-const programList = () => Object.entries(PROGRAMS).map(([id, p]) => ({ id, title: p.title, version: p.version || null, running: running.has(id) }));
+const programList = () => [...Object.entries(PROGRAMS).map(([id, p]) => ({ id, title: p.title, version: p.version || null, running: running.has(id) })), ...openApps.list()];
 const notify = () => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('programs-changed', programList()); };
 
-function launch(id) {
+function launch(id, theme) {
+  if (openApps.has(id)) return openApps.launch(id, theme);
   const p = PROGRAMS[id];
   if (!p) throw new Error(`Unbekanntes Programm: ${id}`);
   const open = running.get(id);
@@ -117,7 +123,7 @@ function createLauncher() {
   if (SELFTEST) require('./selftest.cjs')(launcher, { launch, running });
   // nach dem Neustart als Administrator direkt das Programm öffnen
   const openArg = process.argv.find((a) => a.startsWith('--open='));
-  if (openArg && PROGRAMS[openArg.slice(7)]) launcher.webContents.once('did-finish-load', () => launch(openArg.slice(7)));
+  if (openArg && (PROGRAMS[openArg.slice(7)] || openApps.has(openArg.slice(7)))) launcher.webContents.once('did-finish-load', () => launch(openArg.slice(7)));
 }
 
 if (!DEV && !SELFTEST && !REPORT && !process.argv.includes('--no-lock') && !app.requestSingleInstanceLock()) app.quit();
@@ -160,7 +166,7 @@ require('./storage.cjs')(ipcMain, { BrowserWindow, dialog, shell });
 
 // ---------- Launcher ----------
 ipcMain.handle('programs', () => programList());
-ipcMain.handle('launch', (_e, id) => { const r = launch(String(id)); return { id: r.id, already: r.already }; });
+ipcMain.handle('launch', (_e, id, theme) => { const r = launch(String(id), theme); return { id: r.id, already: r.already }; });
 ipcMain.handle('show-launcher', () => { if (!launcher) createLauncher(); else { if (launcher.isMinimized()) launcher.restore(); launcher.focus(); } });
 // Ordner neben dem OpenSuite-Ordner (auf dem Stick meist das Laufwerk selbst)
 const stickDir = () => (app.isPackaged ? path.dirname(path.dirname(process.execPath)) : null);

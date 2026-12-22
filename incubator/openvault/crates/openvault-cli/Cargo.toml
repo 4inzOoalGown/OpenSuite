@@ -1,0 +1,22 @@
+[package]
+name = "openvault-cli"
+description = "Command line interface for OpenVault"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "openvault"
+path = "src/main.rs"
+
+[dependencies]
+openvault-core.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
+rpassword.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+serde_json.workspace = true

@@ -1,0 +1,29 @@
+[package]
+name = "opentransfer-core"
+description = "Private local-network file transfer between paired devices for OpenTransfer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+fault-injection = []
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+quinn.workspace = true
+rustls.workspace = true
+rcgen.workspace = true
+x509-parser.workspace = true
+blake3.workspace = true
+rusqlite.workspace = true
+mdns-sd.workspace = true
+if-addrs.workspace = true
+fs4.workspace = true
+qrcode.workspace = true
+data-encoding.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

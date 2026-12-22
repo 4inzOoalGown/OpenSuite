@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenUI – Component reference</title>
+<link rel="stylesheet" href="../dist/openui.css">
+<style>
+html, body { height: 100%; margin: 0; }
+.doc-section { padding: 16px 20px 28px; display: none; }
+.doc-section.on { display: block; }
+.doc-section h2 { margin: 0 0 2px; font: 600 var(--ou-fs-heading)/1.2 var(--ou-font-display); }
+.doc-section > p.lead { margin: 0 0 14px; color: var(--ou-text-2); max-width: 80ch; }
+.demo { border: 1px solid var(--ou-line); border-radius: var(--ou-radius-lg); margin: 0 0 16px; background: var(--ou-surface); overflow: hidden; }
+.demo > .stage { padding: 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.demo > .stage.col { flex-direction: column; align-items: stretch; }
+.demo > .stage.flush { padding: 0; display: block; }
+.demo > pre { margin: 0; padding: 10px 14px; border-top: 1px solid var(--ou-line); background: var(--ou-surface-2); font: var(--ou-fs-sm)/1.5 var(--ou-font-mono); color: var(--ou-text-2); overflow: auto; white-space: pre; }
+.demo > h3 { margin: 0; padding: 8px 14px; font-size: var(--ou-fs-sm); font-weight: 600; border-bottom: 1px solid var(--ou-line); background: var(--ou-surface-2); color: var(--ou-text-2); }
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0; }
+.sw { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--ou-line); border-right: 1px solid var(--ou-line); font-size: var(--ou-fs-sm); }
+.sw i { width: 22px; height: 22px; border-radius: var(--ou-radius-sm); border: 1px solid var(--ou-line-strong); flex: none; }
+.sw code { font: var(--ou-fs-xs) var(--ou-font-mono); color: var(--ou-text-3); display: block; }
+.mini-app { height: 300px; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; border-top: 0; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; font-size: var(--ou-fs-sm); }
+.kv dt { color: var(--ou-text-3); } .kv dd { margin: 0; }
+#nav-filter { margin: 8px 8px 2px; width: calc(100% - 16px); }
+.legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: var(--ou-fs-sm); color: var(--ou-text-2); padding: 0 16px 12px; }
+.legend span { display: inline-flex; gap: 6px; align-items: center; }
+.legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3.5 3.5"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 16 16"><path d="M13 9.5A5.5 5.5 0 0 1 6.5 3a5.5 5.5 0 1 0 6.5 6.5Z"/></symbol>
+  <symbol id="i-file" viewBox="0 0 16 16"><path d="M4 1.5h5l3.5 3.5v9.5h-8.5z"/><path d="M9 1.5V5h3.5"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 16 16"><path d="M1.5 3.5h4.5l1.5 1.5h7v8.5h-13z"/></symbol>
+  <symbol id="i-save" viewBox="0 0 16 16"><path d="M2.5 2.5h9l2 2v9h-11z"/><path d="M5 2.5v3.5h5V2.5M5 13.5V9.5h6v4"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 16 16"><path d="M4.5 6.5h6a3 3 0 0 1 0 6H7"/><path d="M6.5 4 4 6.5 6.5 9"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 16 16"><path d="M11.5 6.5h-6a3 3 0 0 0 0 6H9"/><path d="M9.5 4 12 6.5 9.5 9"/></symbol>
+  <symbol id="i-line" viewBox="0 0 16 16"><path d="M3 13 13 3"/><circle cx="3" cy="13" r="1"/><circle cx="13" cy="3" r="1"/></symbol>
+  <symbol id="i-rect" viewBox="0 0 16 16"><rect x="2.5" y="4" width="11" height="8"/></symbol>
+  <symbol id="i-circle" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/></symbol>
+  <symbol id="i-snap" viewBox="0 0 16 16"><path d="M8 2v3M8 11v3M2 8h3M11 8h3"/><circle cx="8" cy="8" r="1.5"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 16 16"><path d="M2 5.5h12M2 10.5h12M5.5 2v12M10.5 2v12"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 12 12"><path d="m4.5 2.5 3.5 3.5-3.5 3.5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+  <symbol id="i-more" viewBox="0 0 16 16"><circle cx="3.5" cy="8" r=".6"/><circle cx="8" cy="8" r=".6"/><circle cx="12.5" cy="8" r=".6"/></symbol>
+  <symbol id="i-min" viewBox="0 0 16 16"><path d="M3.5 8h9"/></symbol>
+  <symbol id="i-max" viewBox="0 0 16 16"><rect x="3.5" y="3.5" width="9" height="9"/></symbol>
+  <symbol id="i-x" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 16 16"><path d="M8 2 1.5 5.5 8 9l6.5-3.5z"/><path d="m1.5 8.5 6.5 3.5 6.5-3.5"/></symbol>
+  <symbol id="i-logo" viewBox="0 0 18 18"><rect x="1.5" y="1.5" width="15" height="15" rx="3" fill="var(--ou-accent)" stroke="none"/><path d="M5.5 9a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0" stroke="var(--ou-accent-text)" stroke-width="1.8" fill="none"/></symbol>
+</svg>
+
+<div class="ou-app" id="app">
+  <div class="ou-titlebar">
+    <svg class="ou-app-icon"><use href="#i-logo"/></svg>
+    <span class="ou-title">OpenUI</span>
+    <span class="ou-subtitle">Component reference · 0.1.0</span>
+    <span class="ou-grow"></span>
+    <div class="ou-window-controls" aria-hidden="true">
+      <button tabindex="-1"><svg class="ou-icon"><use href="#i-min"/></svg></button>
+      <button tabindex="-1"><svg class="ou-icon"><use href="#i-max"/></svg></button>
+      <button tabindex="-1" class="ou-close"><svg class="ou-icon"><use href="#i-x"/></svg></button>
+    </div>
+  </div>
+  <nav class="ou-menubar" id="menubar" aria-label="Main menu">
+    <button data-menu="file">File</button>
+    <button data-menu="view">View</button>
+    <button data-menu="help">Help</button>
+  </nav>
+  <div class="ou-toolbar" role="toolbar" aria-label="Reference toolbar">
+    <div class="ou-search" style="width:240px">
+      <svg class="ou-icon"><use href="#i-search"/></svg>
+      <input class="ou-input" id="search" placeholder="Find component" aria-label="Find component">
+      <kbd>Ctrl+K</kbd>
+    </div>
+    <span class="ou-sep"></span>
+    <button class="ou-icon-btn" id="btn-light" title="Light theme" aria-pressed="false"><svg><use href="#i-sun"/></svg></button>
+    <button class="ou-icon-btn" id="btn-dark" title="Dark theme" aria-pressed="false"><svg><use href="#i-moon"/></svg></button>
+    <span class="ou-sep"></span>
+    <label class="ou-check"><input type="checkbox" class="ou-switch" id="dense"> Dense rows</label>
+    <span class="ou-grow"></span>
+    <button class="ou-btn" id="btn-reset">Reset tokens</button>
+  </div>
+  <div class="ou-workspace" id="ws">
+    <aside class="ou-panel ou-side" id="left" style="flex:0 0 220px">
+      <div class="ou-panel-head">Components<span class="ou-grow"></span><span class="ou-muted" id="nav-count"></span></div>
+      <div class="ou-panel-body"><nav class="ou-nav" id="nav" aria-label="Components"></nav></div>
+    </aside>
+    <div class="ou-splitter" id="split-left" aria-label="Resize component list"></div>
+    <main class="ou-panel" style="flex:1" id="main"></main>
+    <div class="ou-splitter" id="split-right" aria-label="Resize token inspector"></div>
+    <aside class="ou-panel ou-side" id="right" style="flex:0 0 280px">
+      <div class="ou-panel-head">Token inspector</div>
+      <div class="ou-panel-body">
+        <div class="ou-props" id="inspector">
+          <div class="ou-group">Colour</div>
+          <label for="t-accent">accent</label><div class="ou-val"><input class="ou-input" type="color" id="t-accent" data-token="accent"></div>
+          <label for="t-focus">focus</label><div class="ou-val"><input class="ou-input" type="color" id="t-focus" data-token="focus"></div>
+          <div class="ou-group">Metrics</div>
+          <label for="t-text">fs</label><div class="ou-val"><input class="ou-input" type="number" id="t-text" data-token="fs" data-unit="px" min="11" max="16"><span class="ou-unit">px</span></div>
+          <label for="t-row">row</label><div class="ou-val"><input class="ou-input" type="number" id="t-row" data-token="row" data-unit="px" min="20" max="40"><span class="ou-unit">px</span></div>
+          <label for="t-control">control</label><div class="ou-val"><input class="ou-input" type="number" id="t-control" data-token="control" data-unit="px" min="20" max="40"><span class="ou-unit">px</span></div>
+          <label for="t-radius">radius-md</label><div class="ou-val"><input class="ou-input" type="number" id="t-radius" data-token="radius-md" data-unit="px" min="0" max="12"><span class="ou-unit">px</span></div>
+          <div class="ou-group">Theme</div>
+          <label for="t-theme">mode</label><div class="ou-val"><select class="ou-select" id="t-theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+  <footer class="ou-statusbar">
+    <span id="st-section">–</span>
+    <span class="ou-grow"></span>
+    <span id="st-theme"></span>
+    <span id="st-contrast"></span>
+  </footer>
+</div>
+<div class="ou-toasts" id="toasts" aria-live="polite"></div>
+
+<dialog class="ou-dialog" id="dlg-delete" aria-labelledby="dlg-delete-title">
+  <header id="dlg-delete-title">Delete 3 backup sets?</header>
+  <div class="ou-dialog-body">
+    <p style="margin:0">The sets from 12 Nov, 19 Nov and 26 Nov will be removed from the repository. The newest verified set is kept.</p>
+    <div class="ou-field"><label for="confirm-text">Type <b>delete</b> to confirm</label><input class="ou-input" id="confirm-text" autocomplete="off"></div>
+  </div>
+  <footer><button class="ou-btn" value="cancel" id="dlg-cancel">Cancel</button><button class="ou-btn ou-primary" id="dlg-ok" disabled>Delete</button></footer>
+</dialog>
+
+<template id="sections">
+<section data-id="colours" data-title="Colour tokens">
+  <h2>Colour tokens</h2>
+  <p class="lead">Neutral graphite surfaces, one accent for actions, semantic colours for state. Category colours mark ecosystem areas in OpenHub. All text pairs are checked against WCAG AA at build time.</p>
+  <div class="demo"><h3>Surfaces and text</h3><div class="swatches" data-swatches="bg surface surface-2 surface-3 chrome line line-strong text text-2 text-3"></div></div>
+  <div class="demo"><h3>Accent and state</h3><div class="swatches" data-swatches="accent accent-hover accent-soft focus selection ok warn error info"></div></div>
+  <div class="demo"><h3>Ecosystem categories</h3><div class="swatches" data-swatches="cat-system cat-security cat-engineering cat-network cat-professional cat-gaming cat-ai cat-automotive cat-infrastructure"></div></div>
+</section>
+<section data-id="buttons" data-title="Buttons">
+  <h2>Buttons</h2>
+  <p class="lead">One primary action per view. Icon buttons need a tooltip and an accessible name. Toggle buttons use <code>aria-pressed</code>.</p>
+  <div class="demo"><div class="stage">
+    <button class="ou-btn ou-primary">Install</button>
+    <button class="ou-btn">Cancel</button>
+    <button class="ou-btn"><svg><use href="#i-plus"/></svg>New project</button>
+    <button class="ou-btn ou-ghost">Details</button>
+    <button class="ou-btn ou-danger">Uninstall</button>
+    <button class="ou-btn" disabled>Disabled</button>
+    <span class="ou-sep"></span>
+    <button class="ou-icon-btn" title="Snap (F3)" aria-label="Snap" aria-pressed="true" data-toggle><svg><use href="#i-snap"/></svg></button>
+    <button class="ou-icon-btn" title="Grid (F7)" aria-label="Grid" aria-pressed="false" data-toggle><svg><use href="#i-grid"/></svg></button>
+    <button class="ou-icon-btn" title="More" aria-label="More"><svg><use href="#i-more"/></svg></button>
+  </div>
+  <pre>&lt;button class="ou-btn ou-primary"&gt;Install&lt;/button&gt;
+&lt;button class="ou-icon-btn" aria-label="Snap" aria-pressed="true"&gt;&lt;svg&gt;…&lt;/svg&gt;&lt;/button&gt;</pre></div>
+</section>
+<section data-id="inputs" data-title="Inputs">
+  <h2>Inputs</h2>
+  <p class="lead">Labels sit above fields. Units are shown next to numeric values. Errors are stated in text, not by colour alone.</p>
+  <div class="demo"><div class="stage" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px;align-items:start">
+    <div class="ou-field"><label for="i1">Project number</label><input class="ou-input" id="i1" value="2026-114"></div>
+    <div class="ou-field"><label for="i2">Cable length</label><input class="ou-input" id="i2" value="-4" aria-invalid="true" aria-describedby="i2e"><span class="ou-error-text" id="i2e">Length must be greater than 0 m.</span></div>
+    <div class="ou-field"><label for="i3">Release channel</label><select class="ou-select" id="i3"><option>Stable</option><option>Experimental</option></select></div>
+    <div class="ou-field"><label for="i4">Notes</label><textarea class="ou-textarea" id="i4" rows="2">Main distribution, ground floor</textarea></div>
+    <div class="ou-field"><span class="ou-label">Options</span><label class="ou-check"><input type="checkbox" checked> Verify checksums</label><label class="ou-check"><input type="checkbox" class="ou-switch" checked> Start with Windows</label></div>
+    <div class="ou-field"><label for="i5">Search</label><div class="ou-search"><svg class="ou-icon"><use href="#i-search"/></svg><input class="ou-input" id="i5" placeholder="Name, path or *.dwg"></div><span class="ou-hint">Supports wildcards and regex with <span class="ou-mono">re:</span></span></div>
+  </div></div>
+</section>
+<section data-id="toolbar" data-title="Toolbar and panels">
+  <h2>Toolbar and panels</h2>
+  <p class="lead">A compact frame for drawing applications: tools on the left, view toggles on the right, drawing space takes the rest. Drag the splitter or focus it and use the arrow keys.</p>
+  <div class="demo"><div class="stage flush">
+    <div class="mini-app">
+      <div class="ou-toolbar" role="toolbar" aria-label="Drawing tools">
+        <button class="ou-icon-btn" aria-label="Save" title="Save (Ctrl+S)"><svg><use href="#i-save"/></svg></button>
+        <button class="ou-icon-btn" aria-label="Undo" title="Undo (Ctrl+Z)"><svg><use href="#i-undo"/></svg></button>
+        <button class="ou-icon-btn" aria-label="Redo" title="Redo (Ctrl+Y)"><svg><use href="#i-redo"/></svg></button>
+        <span class="ou-sep"></span>
+        <button class="ou-icon-btn" aria-label="Line" aria-pressed="true" data-tool><svg><use href="#i-line"/></svg></button>
+        <button class="ou-icon-btn" aria-label="Rectangle" aria-pressed="false" data-tool><svg><use href="#i-rect"/></svg></button>
+        <button class="ou-icon-btn" aria-label="Circle" aria-pressed="false" data-tool><svg><use href="#i-circle"/></svg></button>
+        <span class="ou-grow"></span>
+        <button class="ou-icon-btn" aria-label="Layers" title="Layers"><svg><use href="#i-layers"/></svg></button>
+      </div>
+      <div class="ou-workspace">
+        <div class="ou-panel" style="flex:1;background:var(--ou-bg)">
+          <svg viewBox="0 0 400 200" style="width:100%;height:100%" aria-label="Drawing canvas example">
+            <defs><pattern id="g" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="var(--ou-line)" stroke-width=".5"/></pattern></defs>
+            <rect width="400" height="200" fill="url(#g)"/>
+            <rect x="60" y="40" width="200" height="120" fill="none" stroke="var(--ou-text)" stroke-width="1.5"/>
+            <path d="M60 175h200" stroke="var(--ou-text-3)" stroke-width=".8"/><text x="160" y="190" text-anchor="middle" font-size="10" fill="var(--ou-text-2)">6.00 m</text>
+            <circle cx="160" cy="100" r="5" fill="none" stroke="var(--ou-accent)" stroke-width="1.5"/>
+          </svg>
+        </div>
+        <div class="ou-splitter" id="demo-split"></div>
+        <div class="ou-panel" id="demo-props" style="flex:0 0 200px">
+          <div class="ou-panel-head">Properties</div>
+          <div class="ou-props">
+            <div class="ou-group">Luminaire</div>
+            <span class="ou-key">Type</span><div class="ou-val">LED panel 625</div>
+            <label for="p1">Height</label><div class="ou-val"><input class="ou-input" id="p1" value="2.80"><span class="ou-unit">m</span></div>
+            <label for="p2">Flux</label><div class="ou-val"><input class="ou-input" id="p2" value="3600"><span class="ou-unit">lm</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="ou-statusbar"><span>X 4.200 m</span><span>Y 1.850 m</span><span class="ou-grow"></span><span>1:50</span></div>
+    </div>
+  </div></div>
+</section>
+<section data-id="menus" data-title="Menus">
+  <h2>Menus</h2>
+  <p class="lead">The menu bar of this window is live: open it with a click or focus it and press Arrow Down. Arrow keys move between items and menus, Escape closes.</p>
+  <div class="demo"><div class="stage"><div class="ou-menu" role="menu" style="position:static;box-shadow:none">
+    <button role="menuitem">Open…<kbd>Ctrl+O</kbd></button>
+    <button role="menuitem">Save<kbd>Ctrl+S</kbd></button>
+    <button role="menuitem" aria-disabled="true">Export to DWG</button>
+    <hr>
+    <button role="menuitem">Settings<kbd>Ctrl+,</kbd></button>
+  </div></div></div>
+</section>
+<section data-id="tabs" data-title="Tabs">
+  <h2>Tabs</h2>
+  <p class="lead">Arrow keys switch tabs (roving focus), Home and End jump to the first and last tab.</p>
+  <div class="demo"><div class="stage flush">
+    <div class="ou-tabs" role="tablist" id="demo-tabs">
+      <button role="tab" aria-selected="true" aria-controls="tp1" id="tb1">Overview</button>
+      <button role="tab" aria-selected="false" aria-controls="tp2" id="tb2">Release notes</button>
+      <button role="tab" aria-selected="false" aria-controls="tp3" id="tb3">History</button>
+    </div>
+    <div role="tabpanel" id="tp1" aria-labelledby="tb1" style="padding:14px"><dl class="kv"><dt>Version</dt><dd>0.4.2</dd><dt>Channel</dt><dd>Stable</dd><dt>Size</dt><dd>18.4 MB</dd></dl></div>
+    <div role="tabpanel" id="tp2" aria-labelledby="tb2" style="padding:14px" hidden>Faster indexing of network shares. Fix: regex search ignored case flag.</div>
+    <div role="tabpanel" id="tp3" aria-labelledby="tb3" style="padding:14px" hidden>Installed 0.4.1 on 2 Dec, updated to 0.4.2 on 8 Dec.</div>
+  </div></div>
+</section>
+<section data-id="tree" data-title="Tree view">
+  <h2>Tree view</h2>
+  <p class="lead">Follows the WAI-ARIA tree pattern: Up/Down move, Right opens or moves into a node, Left closes or moves to the parent, Enter toggles.</p>
+  <div class="demo"><div class="stage col">
+    <ul class="ou-tree" role="tree" aria-label="Project" id="demo-tree">
+      <li role="treeitem" aria-expanded="true" aria-selected="true"><div class="ou-row"><svg class="ou-twisty"><use href="#i-chev"/></svg><svg class="ou-icon"><use href="#i-folder"/></svg>Building A</div>
+        <ul role="group">
+          <li role="treeitem" aria-expanded="true" aria-selected="false"><div class="ou-row"><svg class="ou-twisty"><use href="#i-chev"/></svg><svg class="ou-icon"><use href="#i-folder"/></svg>Ground floor</div>
+            <ul role="group">
+              <li role="treeitem" aria-selected="false"><div class="ou-row"><span class="ou-twisty"></span><svg class="ou-icon"><use href="#i-file"/></svg>Distribution UV-EG</div></li>
+              <li role="treeitem" aria-selected="false"><div class="ou-row"><span class="ou-twisty"></span><svg class="ou-icon"><use href="#i-file"/></svg>Lighting plan</div></li>
+            </ul>
+          </li>
+          <li role="treeitem" aria-expanded="false" aria-selected="false"><div class="ou-row"><svg class="ou-twisty"><use href="#i-chev"/></svg><svg class="ou-icon"><use href="#i-folder"/></svg>First floor</div>
+            <ul role="group"><li role="treeitem" aria-selected="false"><div class="ou-row"><span class="ou-twisty"></span><svg class="ou-icon"><use href="#i-file"/></svg>Distribution UV-1OG</div></li></ul>
+          </li>
+        </ul>
+      </li>
+    </ul>
+  </div></div>
+</section>
+<section data-id="table" data-title="Data table">
+  <h2>Data table</h2>
+  <p class="lead">Sticky header, tabular numbers, numeric columns right-aligned. Click a header (or focus it and press Enter) to sort.</p>
+  <div class="demo"><div class="stage flush" style="max-height:260px;overflow:auto">
+    <table class="ou-table" id="demo-table">
+      <thead><tr><th data-key="name" scope="col">Application</th><th data-key="cat" scope="col">Category</th><th data-key="ver" scope="col">Version</th><th data-key="size" scope="col" class="ou-num">Size (MB)</th><th data-key="state" scope="col">State</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div><pre>Example rows only. Real catalogue data comes from signed OpenHub manifests.</pre></div>
+</section>
+<section data-id="props" data-title="Property inspector">
+  <h2>Property inspector</h2>
+  <p class="lead">Two columns, grouped, values editable in place with units. The token inspector on the right of this window is the live example: changes apply to the whole page.</p>
+</section>
+<section data-id="dialogs" data-title="Dialogs">
+  <h2>Dialogs</h2>
+  <p class="lead">Destructive actions name exactly what will happen and require a typed confirmation when they cannot be undone. Uses the native <code>&lt;dialog&gt;</code> element (focus trap and Escape for free).</p>
+  <div class="demo"><div class="stage"><button class="ou-btn ou-danger" id="open-dlg">Delete backup sets…</button></div></div>
+</section>
+<section data-id="notify" data-title="Notifications">
+  <h2>Notifications</h2>
+  <p class="lead">Toasts for completed background work, inline messages for state that the user must see while working.</p>
+  <div class="demo"><div class="stage">
+    <button class="ou-btn" data-toast="ok">Success toast</button>
+    <button class="ou-btn" data-toast="warn">Warning toast</button>
+    <button class="ou-btn" data-toast="error">Error toast</button>
+  </div><div class="stage col">
+    <div class="ou-inline-msg ou-warn"><span class="ou-dot ou-warn" style="margin-top:5px"></span><div><b>SSD with TRIM enabled.</b> Deleted files on this drive are usually erased by the controller and cannot be recovered.</div></div>
+    <div class="ou-inline-msg ou-error"><span class="ou-dot ou-error" style="margin-top:5px"></span><div><b>Signature check failed.</b> The update manifest was not signed with a trusted key. Nothing was installed.</div></div>
+  </div></div>
+</section>
+<section data-id="progress" data-title="Progress">
+  <h2>Progress</h2>
+  <p class="lead">Determinate bars when the total is known, indeterminate otherwise. Always pair with text.</p>
+  <div class="demo"><div class="stage col" style="gap:12px;max-width:420px">
+    <div><div style="display:flex;justify-content:space-between;font-size:12px"><span>Downloading OpenSearch 0.4.2</span><span id="pg-txt">0 %</span></div><div class="ou-progress" role="progressbar" aria-label="Download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="pg" style="width:0%"></span></div></div>
+    <div><div style="font-size:12px">Verifying signature…</div><div class="ou-progress ou-indeterminate"><span></span></div></div>
+    <div style="display:flex;gap:8px;align-items:center"><span class="ou-spinner"></span><span>Indexing C:\ (412 318 files)</span></div>
+  </div></div>
+</section>
+<section data-id="charts" data-title="Charts">
+  <h2>Charts</h2>
+  <p class="lead">Thin lines, light grid, axis labels in secondary text. Values in examples are illustrative.</p>
+  <div class="demo"><div class="stage col">
+    <svg class="ou-chart" viewBox="0 0 520 160" id="demo-chart" role="img" aria-label="Example line chart"></svg>
+  </div></div>
+</section>
+<section data-id="settings" data-title="Settings panel">
+  <h2>Settings panel</h2>
+  <p class="lead">One setting per row: label and explanation left, control right. Sections, no cards.</p>
+  <div class="demo"><div class="stage col"><div class="ou-settings">
+    <section style="padding-top:0"><h3>Updates</h3>
+      <div class="ou-setting"><div>Check for updates<p>Reads signed manifests from GitHub Releases. Nothing is installed without confirmation.</p></div><input type="checkbox" class="ou-switch" checked aria-label="Check for updates"></div>
+      <div class="ou-setting"><div>Release channel<p>Experimental builds are signed but less tested.</p></div><select class="ou-select" aria-label="Release channel"><option>Stable</option><option>Experimental</option></select></div>
+    </section>
+    <section><h3>Language and region</h3>
+      <div class="ou-setting"><div>Language</div><select class="ou-select" aria-label="Language"><option>Deutsch (Schweiz)</option><option>English</option></select></div>
+      <div class="ou-setting"><div>Number format<p>Example: 1’234.50</p></div><select class="ou-select" aria-label="Number format"><option>Swiss (1’234.50)</option><option>German (1.234,50)</option><option>English (1,234.50)</option></select></div>
+    </section>
+  </div></div></div>
+</section>
+<section data-id="shortcuts" data-title="Keyboard shortcuts">
+  <h2>Keyboard shortcuts</h2>
+  <p class="lead">Registered with <code>shortcuts()</code>. Plain-key shortcuts are ignored while typing in a field.</p>
+  <div class="demo"><div class="stage flush"><table class="ou-table ou-dense"><thead><tr><th>Action</th><th>Shortcut</th></tr></thead><tbody>
+    <tr><td>Find component</td><td><kbd>Ctrl+K</kbd></td></tr>
+    <tr><td>Toggle light and dark</td><td><kbd>Ctrl+Shift+L</kbd></td></tr>
+    <tr><td>Next / previous component</td><td><kbd>Alt+ArrowDown</kbd> <kbd>Alt+ArrowUp</kbd></td></tr>
+    <tr><td>Open menu bar</td><td><kbd>F10</kbd></td></tr>
+  </tbody></table></div></div>
+</section>
+<section data-id="empty" data-title="Empty state">
+  <h2>Empty state</h2>
+  <p class="lead">Say what is missing and offer the one action that fixes it.</p>
+  <div class="demo"><div class="stage flush" style="height:180px"><div class="ou-empty"><b>No drives selected</b><span>Choose a drive or a disk image to start a read-only scan.</span><button class="ou-btn ou-primary">Select source…</button></div></div></div>
+</section>
+</template>
+
+<script type="module">
+import { setTheme, currentTheme, splitter, tabs, tree, sortableTable, menubar, toast, shortcuts } from '../js/openui.js';
+
+const $ = (s, r = document) => r.querySelector(s);
+const main = $('#main');
+const nav = $('#nav');
+const toasts = $('#toasts');
+const tpl = $('#sections').content;
+const sections = [...tpl.children].filter((s) => s.tagName === 'SECTION').map((s) => s.cloneNode(true));
+for (const s of sections) { s.className = 'doc-section'; main.append(s); }
+main.classList.add('ou-panel-body');
+main.style.overflow = 'auto';
+
+const css = () => getComputedStyle(document.documentElement);
+function drawSwatches() {
+  for (const box of document.querySelectorAll('[data-swatches]')) {
+    box.replaceChildren(...box.dataset.swatches.split(' ').map((k) => {
+      const d = document.createElement('div');
+      d.className = 'sw';
+      d.innerHTML = `<i style="background:var(--ou-${k})"></i><span>${k}<code>${css().getPropertyValue(`--ou-${k}`).trim()}</code></span>`;
+      return d;
+    }));
+  }
+}
+
+let current = 0;
+function show(i) {
+  current = (i + sections.length) % sections.length;
+  sections.forEach((s, j) => s.classList.toggle('on', j === current));
+  for (const a of nav.querySelectorAll('button')) a.toggleAttribute('aria-current', Number(a.dataset.i) === current);
+  nav.querySelector('[aria-current]')?.setAttribute('aria-current', 'page');
+  $('#st-section').textContent = sections[current].dataset.title;
+  main.scrollTop = 0;
+  history.replaceState(null, '', `#${sections[current].dataset.id}`);
+}
+function buildNav(filter = '') {
+  const f = filter.trim().toLowerCase();
+  const items = sections.map((s, i) => [s, i]).filter(([s]) => !f || s.dataset.title.toLowerCase().includes(f) || s.textContent.toLowerCase().includes(f));
+  nav.replaceChildren(...items.map(([s, i]) => {
+    const b = document.createElement('button');
+    b.textContent = s.dataset.title;
+    b.dataset.i = i;
+    b.addEventListener('click', () => show(i));
+    return b;
+  }));
+  $('#nav-count').textContent = `${items.length}/${sections.length}`;
+  show(items.length ? (items.some(([, i]) => i === current) ? current : items[0][1]) : current);
+}
+$('#search').addEventListener('input', (e) => buildNav(e.target.value));
+$('#search').addEventListener('keydown', (e) => { if (e.key === 'Enter') nav.querySelector('button')?.click(); });
+
+function syncTheme() {
+  const t = currentTheme();
+  $('#btn-light').setAttribute('aria-pressed', String(t === 'light'));
+  $('#btn-dark').setAttribute('aria-pressed', String(t === 'dark'));
+  $('#st-theme').textContent = `Theme: ${t}`;
+  $('#t-theme').value = document.documentElement.getAttribute('data-theme') ?? 'system';
+  drawSwatches();
+  readInspector();
+  drawChart();
+}
+$('#btn-light').addEventListener('click', () => { setTheme('light'); syncTheme(); });
+$('#btn-dark').addEventListener('click', () => { setTheme('dark'); syncTheme(); });
+$('#t-theme').addEventListener('change', (e) => { setTheme(e.target.value); syncTheme(); });
+$('#dense').addEventListener('change', (e) => {
+  const r = document.documentElement.style;
+  if (e.target.checked) { r.setProperty('--ou-row', '24px'); r.setProperty('--ou-control', '24px'); }
+  else { r.removeProperty('--ou-row'); r.removeProperty('--ou-control'); }
+  readInspector();
+});
+
+function readInspector() {
+  for (const el of document.querySelectorAll('#inspector [data-token]')) {
+    const v = css().getPropertyValue(`--ou-${el.dataset.token}`).trim();
+    el.value = el.dataset.unit ? parseFloat(v) : v;
+  }
+}
+for (const el of document.querySelectorAll('#inspector [data-token]')) {
+  el.addEventListener('input', () => {
+    if (el.dataset.unit && !el.checkValidity()) return;
+    document.documentElement.style.setProperty(`--ou-${el.dataset.token}`, el.value + (el.dataset.unit ?? ''));
+    if (el.dataset.token === 'accent') drawSwatches();
+  });
+}
+$('#btn-reset').addEventListener('click', () => { document.documentElement.removeAttribute('style'); $('#dense').checked = false; syncTheme(); toast(toasts, { title: 'Tokens reset', kind: 'ok', timeout: 2500 }); });
+
+splitter($('#split-left'), $('#left'), { min: 160, max: 360 });
+splitter($('#split-right'), $('#right'), { min: 220, max: 420, side: 'after' });
+splitter($('#demo-split'), $('#demo-props'), { min: 150, max: 320, side: 'after' });
+tabs($('#demo-tabs'));
+tree($('#demo-tree'));
+
+for (const group of [document.querySelectorAll('[data-tool]')]) {
+  for (const b of group) b.addEventListener('click', () => group.forEach((x) => x.setAttribute('aria-pressed', String(x === b))));
+}
+for (const b of document.querySelectorAll('[data-toggle]')) b.addEventListener('click', () => b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true')));
+
+const rows = [
+  { name: 'OpenSearch', cat: 'System', ver: '0.4.2', size: 18.4, state: 'Installed' },
+  { name: 'OpenCalc', cat: 'Engineering', ver: '0.2.0', size: 6.1, state: 'Update available' },
+  { name: 'OpenVault', cat: 'Security', ver: '0.1.0', size: 11.8, state: 'Not installed' },
+  { name: 'OpenMesh', cat: 'Network', ver: '0.1.0', size: 24.9, state: 'Installed' },
+  { name: 'OpenLux', cat: 'Engineering', ver: '0.6.0', size: 96.2, state: 'Installed' },
+  { name: 'OpenDisk', cat: 'System', ver: '0.1.0', size: 9.3, state: 'Not installed' },
+];
+let selRow = null;
+sortableTable($('#demo-table'), rows, (r) => {
+  const tr = document.createElement('tr');
+  const badge = r.state === 'Installed' ? 'ou-ok' : r.state === 'Update available' ? 'ou-info' : '';
+  tr.innerHTML = `<td>${r.name}</td><td>${r.cat}</td><td>${r.ver}</td><td class="ou-num">${r.size.toFixed(1)}</td><td><span class="ou-badge ${badge}">${r.state}</span></td>`;
+  tr.setAttribute('aria-selected', String(selRow === r.name));
+  tr.addEventListener('click', () => { selRow = r.name; for (const x of tr.parentElement.children) x.setAttribute('aria-selected', String(x === tr)); });
+  return tr;
+});
+
+const dlg = $('#dlg-delete');
+$('#open-dlg').addEventListener('click', () => { $('#confirm-text').value = ''; $('#dlg-ok').disabled = true; dlg.showModal(); $('#confirm-text').focus(); });
+$('#confirm-text').addEventListener('input', (e) => { $('#dlg-ok').disabled = e.target.value !== 'delete'; });
+$('#dlg-cancel').addEventListener('click', () => dlg.close());
+$('#dlg-ok').addEventListener('click', () => { dlg.close(); toast(toasts, { title: 'Example only', text: 'Nothing was deleted, this is the component reference.', kind: 'info' }); });
+
+const msgs = { ok: ['Backup verified', '1 284 files, checksums match.'], warn: ['Drive almost full', 'D:\\ has 4.1 GB free.'], error: ['Update refused', 'SHA-256 of the download did not match the manifest.'] };
+for (const b of document.querySelectorAll('[data-toast]')) b.addEventListener('click', () => { const [t, x] = msgs[b.dataset.toast]; toast(toasts, { title: t, text: x, kind: b.dataset.toast }); });
+
+let pg = 0;
+setInterval(() => { pg = (pg + 7) % 107; const v = Math.min(pg, 100); $('#pg').style.width = `${v}%`; $('#pg-txt').textContent = `${v} %`; $('#pg').parentElement.setAttribute('aria-valuenow', v); }, 400);
+
+function drawChart() {
+  const svg = $('#demo-chart');
+  const W = 520, H = 160, L = 34, B = 20, T = 8, R = 8;
+  const pts = Array.from({ length: 48 }, (_, i) => 42 + 14 * Math.sin(i / 5) + 6 * Math.sin(i * 1.7));
+  const x = (i) => L + (i / (pts.length - 1)) * (W - L - R);
+  const y = (v) => T + (1 - (v - 20) / 60) * (H - T - B);
+  let g = '<g class="ou-grid">';
+  let a = '<g class="ou-axis">';
+  for (const v of [20, 40, 60, 80]) { g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/>`; a += `<text x="${L - 6}" y="${y(v) + 3}" text-anchor="end">${v} °C</text>`; }
+  for (const i of [0, 12, 24, 36, 47]) a += `<text x="${x(i)}" y="${H - 5}" text-anchor="middle">${i - 47} min</text>`;
+  const line = pts.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('');
+  svg.innerHTML = `${g}</g>${a}</g><path class="ou-area" d="${line}L${x(pts.length - 1)} ${y(20)}L${x(0)} ${y(20)}Z" opacity=".6"/><path class="ou-series" d="${line}"/>`;
+}
+
+const mb = menubar($('#menubar'), {
+  file: [{ label: 'Export tokens as JSON', shortcut: 'Ctrl+E', run: exportTokens }, { label: 'Print', shortcut: 'Ctrl+P', run: () => print() }, '-', { label: 'Close', disabled: true }],
+  view: [{ label: 'Light theme', run: () => { setTheme('light'); syncTheme(); } }, { label: 'Dark theme', run: () => { setTheme('dark'); syncTheme(); } }, { label: 'Follow system', run: () => { setTheme('system'); syncTheme(); } }, '-', { label: 'Next component', shortcut: 'Alt+ArrowDown', run: () => show(current + 1) }],
+  help: [{ label: 'About OpenUI', run: () => toast(toasts, { title: 'OpenUI 0.1.0', text: 'Design tokens and components for the Open ecosystem. MIT licence.' }) }],
+});
+function exportTokens() {
+  const out = {};
+  for (const el of document.querySelectorAll('#inspector [data-token]')) out[el.dataset.token] = css().getPropertyValue(`--ou-${el.dataset.token}`).trim();
+  const blob = new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' });
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'openui-overrides.json' });
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+shortcuts({
+  'Ctrl+K': () => $('#search').focus(),
+  'Ctrl+E': exportTokens,
+  'Ctrl+Shift+L': () => { setTheme(currentTheme() === 'dark' ? 'light' : 'dark'); syncTheme(); },
+  'Alt+ArrowDown': () => show(current + 1),
+  'Alt+ArrowUp': () => show(current - 1),
+  F10: () => $('#menubar button').focus(),
+});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncTheme);
+
+addEventListener('hashchange', () => { const i = sections.findIndex((s) => `#${s.dataset.id}` === location.hash); if (i >= 0 && i !== current) show(i); });
+const start = sections.findIndex((s) => `#${s.dataset.id}` === location.hash);
+current = start >= 0 ? start : 0;
+buildNav();
+syncTheme();
+$('#st-contrast').textContent = 'WCAG AA checked at build';
+</script>
+</body>
+</html>

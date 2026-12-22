@@ -1,0 +1,23 @@
+image	partition	path	size	sha256	state
+mbr-fat.img	1	/small.txt	280	117e2281be7c70b8e597234bf14637570869d0542881db0dd286fc57615dd0f9	intact
+mbr-fat.img	1	/Docs/contig.txt	21600	5e0b3944d228c12a9f6fd139a2770e2cd49097ff62d0beeef7b51f837c2f27cc	intact
+mbr-fat.img	1	/Docs/Résumé final 2026.txt	5040	9182d3b88c42d8b817dc3cb2271f81a09745585d20b5db92ab94388872cfc7df	intact
+mbr-fat.img	1	/Old/Sub/inold.txt	2450	2b618b626eb2e6dbd522d98e97d52e69bfe69a487a84b445624ea1588edd9859	intact
+mbr-fat.img	1	/frag.txt	6120	311573d17e2027e29fd7f95b05715ae8634236d4ac303a53c84d0463fe46047c	fragmented
+mbr-fat.img	1	/victim.txt	7920	1eb580e22b07aa27cec34f6c02817ec39dc404fd35b994f61c65c4b47dc33361	overwritten
+mbr-fat.img	1	/keep.txt	3060	1da9581ee9f0c28badf109b824328f13618181c9c45b3952559ae84391a6854a	live
+mbr-fat.img	1	/New/newfile.txt	8140	127221509e7406201a777ce795763aec16794685afc41056b67af26a2404ad1c	live
+mbr-fat.img	5	/notes.txt	1750	8fefeedf0e8c4d957159c152e35867f2f556d77651c835341f42e266b4bcb872	intact
+mbr-fat.img	5	/Bericht März.txt	11100	c31da46335efd21c8daf9d4f1d2a218fd7b210f93879a2c446fae105964e16c3	intact
+mbr-fat.img	5	/live16.txt	1440	f20b4455b23a43b7b5a0d7dcc43313f02f6d32e1b056f8a4fcb9639150f34f2e	live
+gpt-ntfs.img	1	/tiny.txt	136	e2d6c6418cf9ce736b6085742e2f4c8573ae30435387c044901b8769d2103f94	intact
+gpt-ntfs.img	1	/Docs/contig.bin	66600	9c373cc22343c892383a8524068bc406348018431533797820fe219ed1cd1261	intact
+gpt-ntfs.img	1	/frag.txt	38500	fb14b35223cedb70262620579f9f2dff4efc6f67f8b22cc33a9e569078027343	intact
+gpt-ntfs.img	1	/Docs/Résumé final 2026.txt	11100	aa32ece5fd400ac2b19f3e9363534966e963b493c64f281a9caca1148b5d0a0d	intact
+gpt-ntfs.img	1	/Old/Sub/inold.txt	7200	ba51b0fc4792834f57ba51034742ac000351f412e411e71307b048a56d3e39e8	intact
+gpt-ntfs.img	1	/victim.txt	66600	6b0e723526574568f6f430f401bdbc0835d76707f962d08bf95cb0c42e4a9fab	overwritten
+gpt-ntfs.img	1	/keep.txt	3500	a9feee11a79b651a2b2507c0e0889cbf5ade82ab211b130a540e470a67938217	live
+gpt-ntfs.img	1	/spacer.txt	18000	a53c59f2f6f9eb5690300ecef1ad14081a0bcf2952aec4c869fed64fb0db77f6	live
+ntfs-whole.img	1	/many.txt	544000	07fbf9f45a2bd7ce62aec942c7ce4c7ce35bcde0ab55786bcacf1bfc3325d9e0	intact
+floppy-fat12.img	1	/Holiday photo list.txt	14000	bbe6c8faa899df8c171f7294b110671a9b0908748f905471615b5327c1d4c644	intact
+floppy-fat12.img	1	/README.TXT	720	83846c674eb62022e29495ad78a488c03c80033bf5c65a672e1f2769b9320dfb	live

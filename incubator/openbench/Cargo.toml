@@ -1,0 +1,45 @@
+[workspace]
+resolver = "2"
+members = ["crates/openbench-core", "crates/openbench-cli", "app/src-tauri"]
+default-members = ["crates/openbench-core", "crates/openbench-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+rust-version = "1.89"
+
+[workspace.dependencies]
+openbench-core = { path = "crates/openbench-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+blake3 = { version = "1.8", default-features = false, features = ["std"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+sysinfo = { version = "0.37", default-features = false, features = ["system", "disk", "component"] }
+fs4 = "0.13"
+libc = "0.2"
+clap = { version = "4", features = ["derive", "env"] }
+anyhow = "1"
+ctrlc = "3"
+tempfile = "3"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[profile.dev.package.openbench-core]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.blake3]
+opt-level = 3
+
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+
+[profile.dev.package.flate2]
+opt-level = 3

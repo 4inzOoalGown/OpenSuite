@@ -161,7 +161,14 @@ export function useViewer(opts: { zUp?: boolean; background?: number } = {}) {
   const [v, setV] = useState<Viewer3D | null>(null);
   useEffect(() => {
     if (!ref.current) return;
-    const viewer = new Viewer3D(ref.current, opts);
+    let viewer: Viewer3D;
+    try { viewer = new Viewer3D(ref.current, opts); } catch {
+      const p = document.createElement('p');
+      p.className = 'empty';
+      p.textContent = '3D-Ansicht nicht verfügbar: Die Grafikkarte oder der Treiber unterstützt kein WebGL. Alles andere funktioniert.';
+      ref.current.replaceChildren(p);
+      return;
+    }
     setV(viewer);
     (window as any).__viewer = viewer; // für die automatischen Prüfungen
     return () => viewer.dispose();

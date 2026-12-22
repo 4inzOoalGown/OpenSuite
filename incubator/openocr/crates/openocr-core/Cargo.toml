@@ -1,0 +1,27 @@
+[package]
+name = "openocr-core"
+description = "Local document recognition with Tesseract: import, preprocessing, OCR results, exports and history for OpenOCR"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+rusqlite.workspace = true
+image.workspace = true
+imageproc.workspace = true
+tiff.workspace = true
+lopdf.workspace = true
+pdf-writer.workspace = true
+quick-xml.workspace = true
+flate2.workspace = true
+base64.workspace = true
+tempfile.workspace = true
+
+[dev-dependencies]
+ab_glyph.workspace = true
+imageproc = { workspace = true, features = ["text"] }
+
+[[example]]
+name = "make_fixtures"

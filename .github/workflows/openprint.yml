@@ -1,0 +1,24 @@
+name: OpenPrint
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['incubator/openprint/**', 'incubator/openui/**', '.github/workflows/openprint.yml', '.github/workflows/incubator-app.yml', '.github/scripts/**']
+  pull_request:
+    paths: ['incubator/openprint/**', 'incubator/openui/**', '.github/workflows/openprint.yml', '.github/workflows/incubator-app.yml', '.github/scripts/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openprint-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: openprint
+      native: true
+      cli_smoke: cargo run --locked -q -p openprint-cli -- --help

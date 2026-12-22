@@ -1,0 +1,23 @@
+image	partition	path	size	sha256	state
+exfat.img	1	/small.txt	288	dd09d0b1e3273885cee1bae610d08c2b5a0c67283e89c07e24e45c2edcc83e14	intact
+exfat.img	1	/Docs/contig.txt	33300	1a3a2e8cbf5d777153d97de1f81995d188d8118ef1d785b12dcdbb2685864e7d	intact
+exfat.img	1	/Docs/Résumé final 2026.txt	7400	2f1de0abb5e57f541aa0b0479861870872002fa9cddd860460df49d90f388806	intact
+exfat.img	1	/Old/Sub/inold.txt	5400	373bcdcb8509adbc0fa81bcc0bc57db70c11b7ad5ca2db7aa1f03f713b3ded16	intact
+exfat.img	1	/A rather long file name for the exFAT tests.txt	1750	1028dff6873685923b7ab5378fda33be16d1493c79eb6e349cc1b88093e36502	intact
+exfat.img	1	/frag.txt	14000	6fa9e7c9f6d9ea3d43c5f75140c06d0a8b39bf6c608bd01412b07c2548430fff	chain_lost
+exfat.img	1	/victim.txt	11100	a8c40b45420b134c14e185cd716d01d658804b7afbdfde21407ff4a8bc18d90d	overwritten
+exfat.img	1	/keep.txt	3500	889fb566c98811ddf34136fedbf9918c64db5254b2854041440e0755ca6b3a52	live
+exfat.img	1	/New/newfile.txt	12160	7c46b9b121a5f06caffe17ae4e4d2852aded9697c71bb02af8a1e37400dcc19a	live
+exfat.img	1	/blocker.txt	2280	e877b7373b88974d5708f4faadfd6e5f246b62234865fc3df142fdc4dd3f4cb5	live
+mbr-mixed.img	1	/photo.txt	4320	a9fd90050a7657be0c1c999d9e059e92851e81edc842312f216c1822a42308eb	intact
+mbr-mixed.img	1	/live.txt	1050	52b7d9ca5b43153e0ffe4e16b9f47e59b722d85d23fdf694992e856dde4c05a3	live
+mbr-mixed.img	5	/keep.txt	1400	483b89d5f17b90fd1d0ce6e3da1ea87906a56770dd08330f1eac207bf2a45ea1	live
+mbr-mixed.img	5	/Docs/report.txt	11100	37bf425642ded37e1dbc0faf1322a9537121c69dff39c56186a95c428997e1e7	live
+mbr-mixed.img	5	/Docs/sub/deep.txt	700	5f6a0097fe379823e4cede928163b3f9b98974f31b527d60d814edd438da8b71	live
+mbr-mixed.img	5	/after.txt	1140	3c6923431a9c8b47c73aee151f7721d0a9cb60fed08ef45411dad216dbf80cae	live
+mbr-mixed.img	5	/gone.txt	7000	38158431be7f99123d53ff8426ad713b383b34c061db9e2ac4e73a849dbff020	wiped
+mbr-mixed.img	5	/Old/inold.txt	2160	3ff8c2d5faa5ea8fbacd866e93ddb0f315c873f658e6bb9d57e71e02753f5276	wiped
+mbr-mixed.img	5	/kept-extents.txt	17500	34f3502896998b567e5926bde34d6e8a8bd3adffab940fbd6555b86dbaea058f	orphan
+mbr-mixed.img	5	/sparse.bin	43008	4b98c6cf0e55ac029e73a752c3f3c8fcd1241b30ee6f629d32f98247f1a822da	intact
+ntfs-attrlist.img	1	/linked.txt	1258000	ce06a957cf97988106839c7af1de0e4c42c07c7050d0d7f3bb2c66f4bd1bef6e	attrlist
+ntfs-attrlist.img	1	/live.txt	700	4d1b5669f7df675558cd81d490f8ee455d71570ee7e8b49ed436e94ebec88072	live

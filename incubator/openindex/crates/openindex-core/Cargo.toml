@@ -1,0 +1,26 @@
+[package]
+name = "openindex-core"
+description = "Local document index: extraction, full-text and similarity search, citations for OpenIndex"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+rusqlite.workspace = true
+lopdf.workspace = true
+zip.workspace = true
+quick-xml.workspace = true
+globset.workspace = true
+walkdir.workspace = true
+blake3.workspace = true
+sha2.workspace = true
+rust-stemmers.workspace = true
+ureq.workspace = true
+rustls.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+zip.workspace = true
+lopdf.workspace = true

@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+members = ["crates/openobd-core", "crates/openobd-cli", "app/src-tauri"]
+default-members = ["crates/openobd-core", "crates/openobd-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+rust-version = "1.89"
+
+[workspace.dependencies]
+openobd-core = { path = "crates/openobd-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.43", features = ["bundled"] }
+serialport = { version = "4", default-features = false }
+libc = "0.2"
+clap = { version = "4", features = ["derive", "env"] }
+anyhow = "1"
+tempfile = "3"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

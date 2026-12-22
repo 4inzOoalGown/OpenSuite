@@ -1,0 +1,6 @@
+
+HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System
+    EnableLUA    REG_DWORD    0x1
+    ConsentPromptBehaviorAdmin    REG_DWORD    0x0
+    PromptOnSecureDesktop    REG_DWORD    0x1
+

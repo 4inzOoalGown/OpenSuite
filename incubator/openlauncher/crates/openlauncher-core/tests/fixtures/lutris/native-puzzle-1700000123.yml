@@ -1,0 +1,4 @@
+# SYNTHETIC FIXTURE: native Linux game
+game:
+  exe: /opt/native-puzzle/puzzle.sh
+linux: {}

@@ -1,0 +1,31 @@
+[workspace]
+resolver = "2"
+members = ["crates/opennet-core", "crates/opennet-cli", "app/src-tauri"]
+default-members = ["crates/opennet-core", "crates/opennet-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+rust-version = "1.89"
+
+[workspace.dependencies]
+opennet-core = { path = "crates/opennet-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+clap = { version = "4", features = ["derive", "env"] }
+anyhow = "1"
+tempfile = "3"
+rusqlite = { version = "0.43", features = ["bundled"] }
+ipnet = "2"
+socket2 = { version = "0.6", features = ["all"] }
+libc = "0.2"
+netdev = { version = "0.48", default-features = false, features = ["gateway"] }
+hickory-proto = { version = "0.26", default-features = false, features = ["std"] }
+snmp2 = { version = "0.5", default-features = false, features = ["crypto-rust", "heap_buffers"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

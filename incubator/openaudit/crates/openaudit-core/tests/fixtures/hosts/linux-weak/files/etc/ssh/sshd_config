@@ -1,0 +1,8 @@
+# synthetic sshd_config
+Include /etc/ssh/sshd_config.d/*.conf
+PermitRootLogin yes
+X11Forwarding yes
+PasswordAuthentication no
+Match User backup
+    PermitRootLogin no
+    PasswordAuthentication no

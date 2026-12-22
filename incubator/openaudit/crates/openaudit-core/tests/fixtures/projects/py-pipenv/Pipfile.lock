@@ -1,0 +1,16 @@
+{
+ "_meta": {},
+ "default": {
+  "fixture-yaml": {
+   "version": "==6.0"
+  }
+ },
+ "develop": {
+  "fixture-lint": {
+   "version": "==1.0.0"
+  },
+  "fixture-git": {
+   "git": "https://example.invalid/x"
+  }
+ }
+}

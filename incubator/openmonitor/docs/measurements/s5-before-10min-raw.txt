@@ -1,0 +1,66 @@
+openmonitor measure, 2026-12-10T21:34:08.701Z
+app /tmp/claude-0/s/799118540260/scratchpad/om-s5/openmonitor-app-before, 42.8 MB, built 2026-12-10T20:24:36.609Z
+system: Intel(R) Xeon(R) Processor @ 2.30GHz × 4, 16.9 GB RAM, Linux version 6.18.44-fc-v1478, Ubuntu 24.04.5 LTS
+WebKitGTK 2.52.6-0ubuntu0.24.04.2; Xvfb :63 1920x1080x24, no window manager, software rendering; driven through tauri-driver/WebKitWebDriver on port 4630
+marks 1, 5, 10 min after the UI was ready; CPU is utime+stime from /proc/<pid>/stat at 100 Hz, in % of one core; RSS from /proc/<pid>/status, PSS from /proc/<pid>/smaps_rollup
+
+scenario: overview view, load average before start 0.72 1.18 1.02
+  startup: process start → toolbar rendered 1.38 s, → first sample shown 2.91 s (polled every 50 ms through WebDriver)
+  at start  (206 DOM elements, 0 process rows rendered, visibility visible)
+      13147 app      RSS   172.3 MB  PSS   109.6 MB  anon RSS    37.9 MB  file RSS   130.4 MB  peak RSS   174.8 MB  CPU       –
+      13161 network  RSS    47.5 MB  PSS    20.4 MB  anon RSS     7.4 MB  file RSS    40.1 MB  peak RSS    47.5 MB  CPU       –
+      13169 web      RSS   174.2 MB  PSS   113.6 MB  anon RSS    37.7 MB  file RSS   136.6 MB  peak RSS   177.7 MB  CPU       –
+    total            RSS   394.0 MB  PSS   243.6 MB  anon RSS    83.0 MB  file RSS   307.1 MB
+  after 1 min  (211 DOM elements, 0 process rows rendered, visibility visible)
+      13147 app      RSS   176.4 MB  PSS   111.7 MB  anon RSS    38.1 MB  file RSS   130.4 MB  peak RSS   180.1 MB  CPU   1.13 %
+      13161 network  RSS    47.7 MB  PSS    20.5 MB  anon RSS     7.4 MB  file RSS    40.3 MB  peak RSS    47.7 MB  CPU   0.03 %
+      13169 web      RSS   187.4 MB  PSS   126.7 MB  anon RSS    48.7 MB  file RSS   138.8 MB  peak RSS   192.6 MB  CPU   2.45 %
+    total            RSS   411.5 MB  PSS   258.8 MB  anon RSS    94.2 MB  file RSS   309.4 MB  CPU 3.62 % of one core over 60 s
+  after 5 min  (211 DOM elements, 0 process rows rendered, visibility visible)
+      13147 app      RSS   177.0 MB  PSS   113.4 MB  anon RSS    38.7 MB  file RSS   130.5 MB  peak RSS   180.6 MB  CPU   0.95 %
+      13161 network  RSS    47.7 MB  PSS    21.1 MB  anon RSS     7.5 MB  file RSS    40.3 MB  peak RSS    47.7 MB  CPU   0.03 %
+      13169 web      RSS   189.1 MB  PSS   129.5 MB  anon RSS    50.4 MB  file RSS   138.8 MB  peak RSS   211.0 MB  CPU   2.08 %
+    total            RSS   413.8 MB  PSS   264.0 MB  anon RSS    96.5 MB  file RSS   309.5 MB  CPU 3.05 % of one core over 240 s
+  after 10 min  (211 DOM elements, 0 process rows rendered, visibility visible)
+      13147 app      RSS   177.7 MB  PSS   114.0 MB  anon RSS    39.4 MB  file RSS   130.5 MB  peak RSS   181.2 MB  CPU   0.99 %
+      13161 network  RSS    47.7 MB  PSS    21.0 MB  anon RSS     7.5 MB  file RSS    40.3 MB  peak RSS    47.7 MB  CPU   0.02 %
+      13169 web      RSS   207.4 MB  PSS   147.7 MB  anon RSS    68.6 MB  file RSS   138.8 MB  peak RSS   219.4 MB  CPU   2.00 %
+    total            RSS   432.7 MB  PSS   282.7 MB  anon RSS   115.4 MB  file RSS   309.5 MB  CPU 3.01 % of one core over 300 s
+  growth start → 10 min: web RSS 3.32 MB/min, web PSS 3.42 MB/min, total RSS 3.87 MB/min, total PSS 3.92 MB/min
+  window hidden (unmapped through Xlib) for 120 s  (211 DOM elements, 0 process rows rendered, visibility hidden)
+      13147 app      RSS   173.9 MB  PSS   110.2 MB  anon RSS    35.4 MB  file RSS   130.6 MB  peak RSS   181.2 MB  CPU   0.07 %
+      13161 network  RSS    47.7 MB  PSS    21.1 MB  anon RSS     7.5 MB  file RSS    40.3 MB  peak RSS    47.7 MB  CPU   0.00 %
+      13169 web      RSS   191.8 MB  PSS   132.1 MB  anon RSS    53.0 MB  file RSS   138.8 MB  peak RSS   219.4 MB  CPU   0.06 %
+    total            RSS   413.3 MB  PSS   263.4 MB  anon RSS    95.9 MB  file RSS   309.7 MB  CPU 0.12 % of one core over 120 s
+
+scenario: processes view, load average before start 0.61 1.03 0.94
+  startup: process start → toolbar rendered 1.42 s, → first sample shown 2.96 s (polled every 50 ms through WebDriver)
+  process view showing rows 4.01 s after process start
+  at start  (353 DOM elements, 28 process rows rendered, visibility visible)
+      29435 app      RSS   176.9 MB  PSS   113.1 MB  anon RSS    38.6 MB  file RSS   130.5 MB  peak RSS   180.2 MB  CPU       –
+      29449 network  RSS    47.4 MB  PSS    21.0 MB  anon RSS     7.4 MB  file RSS    40.0 MB  peak RSS    47.4 MB  CPU       –
+      29460 web      RSS   182.7 MB  PSS   123.0 MB  anon RSS    43.1 MB  file RSS   139.6 MB  peak RSS   185.8 MB  CPU       –
+    total            RSS   407.0 MB  PSS   257.0 MB  anon RSS    89.1 MB  file RSS   310.1 MB
+  after 1 min  (347 DOM elements, 28 process rows rendered, visibility visible)
+      29435 app      RSS   177.1 MB  PSS   113.2 MB  anon RSS    38.7 MB  file RSS   130.6 MB  peak RSS   180.7 MB  CPU   1.83 %
+      29449 network  RSS    47.6 MB  PSS    21.0 MB  anon RSS     7.4 MB  file RSS    40.1 MB  peak RSS    47.6 MB  CPU   0.05 %
+      29460 web      RSS   203.5 MB  PSS   143.7 MB  anon RSS    61.8 MB  file RSS   141.7 MB  peak RSS   217.0 MB  CPU   3.80 %
+    total            RSS   428.2 MB  PSS   277.9 MB  anon RSS   108.0 MB  file RSS   312.4 MB  CPU 5.68 % of one core over 60 s
+  after 5 min  (363 DOM elements, 30 process rows rendered, visibility visible)
+      29435 app      RSS   178.4 MB  PSS   114.6 MB  anon RSS    40.1 MB  file RSS   130.6 MB  peak RSS   182.0 MB  CPU   1.59 %
+      29449 network  RSS    47.6 MB  PSS    21.0 MB  anon RSS     7.5 MB  file RSS    40.1 MB  peak RSS    47.6 MB  CPU   0.05 %
+      29460 web      RSS   269.3 MB  PSS   209.5 MB  anon RSS   127.6 MB  file RSS   141.7 MB  peak RSS   294.2 MB  CPU   2.93 %
+    total            RSS   495.4 MB  PSS   345.1 MB  anon RSS   175.1 MB  file RSS   312.4 MB  CPU 4.57 % of one core over 240 s
+  after 10 min  (363 DOM elements, 30 process rows rendered, visibility visible)
+      29435 app      RSS   179.5 MB  PSS   115.6 MB  anon RSS    41.1 MB  file RSS   130.6 MB  peak RSS   183.2 MB  CPU   1.78 %
+      29449 network  RSS    47.6 MB  PSS    21.0 MB  anon RSS     7.5 MB  file RSS    40.1 MB  peak RSS    47.6 MB  CPU   0.06 %
+      29460 web      RSS   260.7 MB  PSS   200.8 MB  anon RSS   119.0 MB  file RSS   141.7 MB  peak RSS   313.0 MB  CPU   2.84 %
+    total            RSS   487.8 MB  PSS   337.4 MB  anon RSS   167.5 MB  file RSS   312.4 MB  CPU 4.67 % of one core over 300 s
+  growth start → 10 min: web RSS 7.80 MB/min, web PSS 7.79 MB/min, total RSS 8.07 MB/min, total PSS 8.04 MB/min
+  window hidden (unmapped through Xlib) for 120 s  (363 DOM elements, 30 process rows rendered, visibility hidden)
+      29435 app      RSS   175.7 MB  PSS   111.8 MB  anon RSS    37.2 MB  file RSS   130.7 MB  peak RSS   183.2 MB  CPU   0.06 %
+      29449 network  RSS    47.6 MB  PSS    21.0 MB  anon RSS     7.5 MB  file RSS    40.1 MB  peak RSS    47.6 MB  CPU   0.00 %
+      29460 web      RSS   258.8 MB  PSS   198.9 MB  anon RSS   117.1 MB  file RSS   141.7 MB  peak RSS   313.0 MB  CPU   0.04 %
+    total            RSS   482.1 MB  PSS   331.7 MB  anon RSS   161.7 MB  file RSS   312.6 MB  CPU 0.10 % of one core over 120 s
+
+json [{"view":"overview","startup_s":2.91,"rendered_s":1.381,"results":[{"label":"at start","wall":0,"cpu":null,"procs":[{"pid":13147,"role":"app","rss":176412,"pss":112231,"anon":38852,"file":133556,"hwm":179044},{"pid":13161,"role":"network","rss":48652,"pss":20901,"anon":7616,"file":41036,"hwm":48652},{"pid":13169,"role":"web","rss":178392,"pss":116292,"anon":38560,"file":139832,"hwm":181916}]},{"label":"after 1 min","wall":60.01,"cpu":3.616063989335111,"procs":[{"pid":13147,"role":"app","rss":180584,"pss":114360,"anon":39024,"file":133556,"hwm":184420},{"pid":13161,"role":"network","rss":48840,"pss":20943,"anon":7620,"file":41220,"hwm":48840},{"pid":13169,"role":"web","rss":191940,"pss":129751,"anon":49840,"file":142100,"hwm":197244}]},{"label":"after 5 min","wall":240,"cpu":3.0500000000000003,"procs":[{"pid":13147,"role":"app","rss":181208,"pss":116081,"anon":39584,"file":133620,"hwm":184932},{"pid":13161,"role":"network","rss":48852,"pss":21561,"anon":7632,"file":41220,"hwm":48852},{"pid":13169,"role":"web","rss":193680,"pss":132653,"anon":51580,"file":142100,"hwm":216032}]},{"label":"after 10 min","wall":300.004,"cpu":3.006626578312289,"procs":[{"pid":13147,"role":"app","rss":181924,"pss":116733,"anon":40304,"file":133616,"hwm":185572},{"pid":13161,"role":"network","rss":48852,"pss":21518,"anon":7632,"file":41220,"hwm":48852},{"pid":13169,"role":"web","rss":212348,"pss":151274,"anon":70252,"file":142096,"hwm":224636}]},{"label":"window hidden (unmapped through Xlib) for 120 s","wall":120.111,"cpu":0.12488448185428479,"procs":[{"pid":13147,"role":"app","rss":178048,"pss":112884,"anon":36272,"file":133772,"hwm":185572},{"pid":13161,"role":"network","rss":48852,"pss":21556,"anon":7632,"file":41220,"hwm":48852},{"pid":13169,"role":"web","rss":196368,"pss":135304,"anon":54272,"file":142096,"hwm":224636}]}]},{"view":"processes","startup_s":2.956,"rendered_s":1.416,"results":[{"label":"at start","wall":0,"cpu":null,"procs":[{"pid":29435,"role":"app","rss":181144,"pss":115827,"anon":39500,"file":133640,"hwm":184532},{"pid":29449,"role":"network","rss":48548,"pss":21464,"anon":7624,"file":40924,"hwm":48548},{"pid":29460,"role":"web","rss":187120,"pss":125914,"anon":44120,"file":143000,"hwm":190288}]},{"label":"after 1 min","wall":60.01,"cpu":5.682386268955174,"procs":[{"pid":29435,"role":"app","rss":181320,"pss":115945,"anon":39612,"file":133704,"hwm":185084},{"pid":29449,"role":"network","rss":48736,"pss":21507,"anon":7628,"file":41108,"hwm":48736},{"pid":29460,"role":"web","rss":208408,"pss":147108,"anon":63304,"file":145104,"hwm":222172}]},{"label":"after 5 min","wall":240.002,"cpu":4.5749618753177055,"procs":[{"pid":29435,"role":"app","rss":182720,"pss":117345,"anon":41012,"file":133704,"hwm":186364},{"pid":29449,"role":"network","rss":48740,"pss":21511,"anon":7632,"file":41108,"hwm":48740},{"pid":29460,"role":"web","rss":275788,"pss":214488,"anon":130684,"file":145104,"hwm":301228}]},{"label":"after 10 min","wall":300,"cpu":4.673333333333333,"procs":[{"pid":29435,"role":"app","rss":183768,"pss":118387,"anon":42060,"file":133704,"hwm":187644},{"pid":29449,"role":"network","rss":48744,"pss":21509,"anon":7636,"file":41108,"hwm":48744},{"pid":29460,"role":"web","rss":266956,"pss":205650,"anon":121852,"file":145104,"hwm":320524}]},{"label":"window hidden (unmapped through Xlib) for 120 s","wall":120.112,"cpu":0.09990675369654989,"procs":[{"pid":29435,"role":"app","rss":179908,"pss":114495,"anon":38044,"file":133860,"hwm":187644},{"pid":29449,"role":"network","rss":48744,"pss":21509,"anon":7636,"file":41108,"hwm":48744},{"pid":29460,"role":"web","rss":264988,"pss":203650,"anon":119884,"file":145104,"hwm":320524}]}]}]

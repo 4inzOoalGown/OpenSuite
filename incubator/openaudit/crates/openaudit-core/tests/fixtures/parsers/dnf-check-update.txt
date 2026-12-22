@@ -1,0 +1,6 @@
+
+fixture-kernel.x86_64          6.8.9-300.fc40          updates
+fixture-openssl-libs.x86_64    1:3.2.2-3.fc40          updates
+Obsoleting Packages
+fixture-old.noarch  1.0-1.fc40  updates
+    fixture-old.noarch 0.9-1.fc40 @anaconda

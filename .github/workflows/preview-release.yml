@@ -1,0 +1,137 @@
+name: Preview builds
+
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['ecosystem/releases/preview.txt']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: preview-release
+  cancel-in-progress: false
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    outputs:
+      apps: ${{ steps.list.outputs.apps }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: list
+        run: |
+          apps=$(grep -vE '^\s*(#|$)' ecosystem/releases/preview.txt | awk '{printf "%s{\"app\":\"%s\",\"run\":\"%s\"}", (NR>1?",":""), $1, $2}')
+          echo "apps=[$apps]" >> "$GITHUB_OUTPUT"
+          echo "[$apps]"
+
+  app:
+    needs: list
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.list.outputs.apps) }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Collect the unsigned build of ${{ matrix.app }} from CI run ${{ matrix.run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUT: ${{ runner.temp }}/preview
+        run: |
+          bash ecosystem/tools/prerelease.sh "${{ matrix.app }}" "${{ matrix.run }}"
+          cat "$OUT"/*/notes.md
+      - uses: actions/upload-artifact@v5
+        with:
+          name: ${{ matrix.app }}-unsigned-preview
+          path: ${{ runner.temp }}/preview
+          retention-days: 90
+
+  combined:
+    needs: app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: '*-unsigned-preview'
+          merge-multiple: true
+          path: preview
+      - run: |
+          cd preview
+          find . -mindepth 2 -type f ! -name '*.png' ! -name notes.md ! -name SHA256SUMS.txt ! -name TAG | sort | xargs sha256sum > /tmp/sums
+          mv /tmp/sums SHA256SUMS-all.txt
+          cat SHA256SUMS-all.txt
+          cp ../ecosystem/releases/windows/* ../ecosystem/WINDOWS-MANUAL-TEST.md .
+      - uses: actions/upload-artifact@v5
+        with:
+          name: unsigned-preview-builds
+          path: preview
+          retention-days: 90
+
+  package-check:
+    needs: combined
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build the OpenHub command line (to check "On this PC" against the really installed apps)
+        working-directory: incubator/openhub
+        run: cargo build --locked -p openhub-cli
+      - uses: actions/download-artifact@v5
+        with:
+          name: unsigned-preview-builds
+          path: package
+      - name: Install every app with the package script, check it, uninstall with the package script
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-Location package
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\Install-OpenApps.ps1 -List
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\Install-OpenApps.ps1 -Yes
+          if ($LASTEXITCODE -ne 0) { throw "install script exited with $LASTEXITCODE" }
+          $names = Get-ChildItem -Directory | ForEach-Object { Get-ChildItem $_.FullName -Filter '*_x64-setup.exe' } | ForEach-Object { $_.Name.Split('_')[0] }
+          $menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"
+          $missing = foreach ($n in $names) {
+            $exe = Get-ChildItem (Join-Path $env:LOCALAPPDATA $n) -Filter *.exe -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch '^uninstall' }
+            $lnk = Get-ChildItem $menu -Recurse -Filter "$n.lnk" -ErrorAction SilentlyContinue
+            if (-not $exe -or -not $lnk) { $n }
+          }
+          Write-Output "installed and in the start menu: $($names.Count - @($missing).Count) of $($names.Count)"
+          if ($missing) { throw "missing after install: $($missing -join ', ')" }
+          $PSNativeCommandArgumentPassing = 'Standard'
+          $hub = Join-Path $env:GITHUB_WORKSPACE 'incubator\openhub\target\debug\openhub.exe'
+          $hubRoot = Join-Path $env:RUNNER_TEMP 'hub-root'
+          $local = (& $hub --root $hubRoot ipc local_apps '{}' | ConvertFrom-Json).ok
+          $found = @($local.apps | ForEach-Object { $_.name })
+          Write-Output "OpenHub 'On this PC' lists $($found.Count) apps: $($found -join ', ')"
+          if ($local.skipped) { Write-Output "skipped: $(($local.skipped | ForEach-Object { "$($_.name): $($_.reason)" }) -join '; ')" }
+          $expected = @($names | Where-Object { $_ -ne 'OpenHub' })
+          $notFound = @($expected | Where-Object { $_ -notin $found })
+          if (-not $local.supported -or $local.test_data -or $notFound.Count -or $local.skipped) { throw "OpenHub did not list every installed app; missing: $($notFound -join ', ')" }
+          $out = Join-Path $env:RUNNER_TEMP 'launch.json'
+          $hp = Start-Process $hub -ArgumentList @('--root', $hubRoot, 'ipc', 'launch_local', '"{\"name\":\"OpenCalc\"}"') -RedirectStandardOutput $out -NoNewWindow -PassThru
+          if (-not $hp.WaitForExit(60000)) { Stop-Process -Id $hp.Id; throw 'openhub launch_local did not return within 60 s' }
+          $started = Get-Content $out -Raw | ConvertFrom-Json
+          if (-not $started.ok) { throw "OpenHub could not start OpenCalc: $($started | ConvertTo-Json -Compress)" }
+          Write-Output "OpenHub started OpenCalc: $($started.ok.path), process $($started.ok.pid), running $($started.ok.running)"
+          if (-not $started.ok.running) { throw 'OpenCalc ended right away' }
+          Start-Sleep -Seconds 3
+          $p = Get-Process -Id $started.ok.pid -ErrorAction SilentlyContinue
+          if (-not $p -or $p.MainWindowHandle -eq 0) { throw 'OpenCalc has no window after being started by OpenHub' }
+          Write-Output "OpenCalc window: '$($p.MainWindowTitle)'"
+          Stop-Process -Id $started.ok.pid
+          Start-Sleep -Seconds 2
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\Uninstall-OpenApps.ps1 -Yes
+          if ($LASTEXITCODE -ne 0) { throw "uninstall script exited with $LASTEXITCODE" }
+          $left = foreach ($n in $names) {
+            if (Get-ChildItem (Join-Path $env:LOCALAPPDATA $n) -Filter *.exe -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch '^uninstall' }) { $n }
+            elseif (Get-ChildItem $menu -Recurse -Filter "$n.lnk" -ErrorAction SilentlyContinue) { "$n (start menu)" }
+          }
+          if ($left) { throw "left after uninstall: $($left -join ', ')" }
+          Write-Output "uninstalled: $($names.Count) of $($names.Count), no program or start menu entry left"

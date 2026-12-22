@@ -110,6 +110,8 @@ Say "Bitte den Stick nicht abziehen."
 Say ""
 Say "Warte, bis OpenSuite geschlossen ist ..."
 $until = (Get-Date).AddMinutes(10)
+$apps = Join-Path $Dst 'resources\openapps\OpenApps.exe'
+function OpenApps { Get-Process OpenApps -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $apps } }
 function Running { ($AppPid -and (Get-Process -Id $AppPid -ErrorAction SilentlyContinue)) -or (Get-Process OpenSuite -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }) }
 while ((Running) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 500 }
 if (Running) {
@@ -117,6 +119,10 @@ if (Running) {
   if (-not $Quiet) { Start-Sleep 8 }
   exit 1
 }
+OpenApps | ForEach-Object { $_.CloseMainWindow() | Out-Null }
+$wait = (Get-Date).AddSeconds(20)
+while ((OpenApps) -and (Get-Date) -lt $wait) { Start-Sleep -Milliseconds 500 }
+OpenApps | Stop-Process -Force
 Start-Sleep -Milliseconds 800
 Say "Kopiere neue Dateien ..."
 $log = Join-Path $Work 'kopieren.log'

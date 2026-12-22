@@ -1,0 +1,50 @@
+{
+ "blockdevices": [
+  {
+   "name": "sda",
+   "type": "disk",
+   "fstype": null,
+   "mountpoints": [
+    null
+   ],
+   "children": [
+    {
+     "name": "sda1",
+     "type": "part",
+     "fstype": "vfat",
+     "mountpoints": [
+      "/boot/efi"
+     ]
+    },
+    {
+     "name": "sda3",
+     "type": "part",
+     "fstype": "crypto_LUKS",
+     "mountpoints": [
+      null
+     ],
+     "children": [
+      {
+       "name": "luks-root",
+       "type": "crypt",
+       "fstype": "LVM2_member",
+       "mountpoints": [
+        null
+       ],
+       "children": [
+        {
+         "name": "vg-root",
+         "type": "lvm",
+         "fstype": "ext4",
+         "mountpoints": [
+          "/"
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

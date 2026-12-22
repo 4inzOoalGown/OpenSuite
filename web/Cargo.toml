@@ -1,0 +1,21 @@
+[package]
+name = "opensuite-web"
+description = "App-Kerne für Browser und Handy (wasm32-wasip1)"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[workspace]
+
+[dependencies]
+serde_json = "1"
+opengarage-core = { path = "../incubator/opengarage/crates/opengarage-core" }
+openparts-core = { path = "../incubator/openparts/crates/openparts-core" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

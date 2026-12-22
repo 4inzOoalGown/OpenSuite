@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+members = ["crates/openbim-core", "crates/openbim-cli", "app/src-tauri"]
+default-members = ["crates/openbim-core", "crates/openbim-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+rust-version = "1.89"
+
+[workspace.dependencies]
+openbim-core = { path = "crates/openbim-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+quick-xml = "0.42"
+base64 = "0.22"
+clap = { version = "4", features = ["derive", "env"] }
+anyhow = "1"
+tempfile = "3"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

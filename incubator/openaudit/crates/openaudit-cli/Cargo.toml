@@ -1,0 +1,20 @@
+[package]
+name = "openaudit-cli"
+description = "Command line interface for OpenAudit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "openaudit"
+path = "src/main.rs"
+
+[dependencies]
+openaudit-core.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+serde_json.workspace = true

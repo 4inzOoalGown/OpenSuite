@@ -1,0 +1,65 @@
+[package]
+name = "openapps"
+build = "build.rs"
+description = "Alle Open-Apps in einem Programm"
+version = "0.9.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[[bin]]
+name = "OpenApps"
+path = "src/main.rs"
+
+[workspace]
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[dependencies]
+tauri = { version = "2", features = [] }
+openasset-app = { path = "../incubator/openasset/app/src-tauri" }
+openaudit-app = { path = "../incubator/openaudit/app/src-tauri" }
+openbackup-app = { path = "../incubator/openbackup/app/src-tauri" }
+openbench-app = { path = "../incubator/openbench/app/src-tauri" }
+openbim-app = { path = "../incubator/openbim/app/src-tauri" }
+opencable-app = { path = "../incubator/opencable/app/src-tauri" }
+opencalc-app = { path = "../incubator/opencalc/app/src-tauri" }
+openclean-app = { path = "../incubator/openclean/app/src-tauri" }
+opendisk-app = { path = "../incubator/opendisk/app/src-tauri" }
+opendns-app = { path = "../incubator/opendns/app/src-tauri" }
+opendriver-app = { path = "../incubator/opendriver/app/src-tauri" }
+openfps-app = { path = "../incubator/openfps/app/src-tauri" }
+opengarage-app = { path = "../incubator/opengarage/app/src-tauri" }
+openindex-app = { path = "../incubator/openindex/app/src-tauri" }
+openlauncher-app = { path = "../incubator/openlauncher/app/src-tauri" }
+openlearn-app = { path = "../incubator/openlearn/app/src-tauri" }
+openmesh3d-app = { path = "../incubator/openmesh3d/app/src-tauri" }
+openmonitor-app = { path = "../incubator/openmonitor/app/src-tauri" }
+opennet-app = { path = "../incubator/opennet/app/src-tauri" }
+openobd-app = { path = "../incubator/openobd/app/src-tauri" }
+openocr-app = { path = "../incubator/openocr/app/src-tauri" }
+openparts-app = { path = "../incubator/openparts/app/src-tauri" }
+openphoto-app = { path = "../incubator/openphoto/app/src-tauri" }
+openprint-app = { path = "../incubator/openprint/app/src-tauri" }
+openprivacy-app = { path = "../incubator/openprivacy/app/src-tauri" }
+openrecover-app = { path = "../incubator/openrecover/app/src-tauri" }
+openschema-app = { path = "../incubator/openschema/app/src-tauri" }
+opensearch-app = { path = "../incubator/opensearch/app/src-tauri" }
+opensync-app = { path = "../incubator/opensync/app/src-tauri" }
+opentransfer-app = { path = "../incubator/opentransfer/app/src-tauri" }
+opentranslate-app = { path = "../incubator/opentranslate/app/src-tauri" }
+openvault-app = { path = "../incubator/openvault/app/src-tauri" }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[profile.dev]
+debug = false
+incremental = false

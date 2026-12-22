@@ -1,0 +1,1900 @@
+{
+ "format": "openaudit-baseline",
+ "version": 1,
+ "id": "builtin-default",
+ "name": "OpenAudit default review",
+ "description": {
+  "en": "Own rules of OpenAudit for a defensive configuration review. Not a copy of, and no claim of compliance with, any published benchmark.",
+  "de": "Eigene Regeln von OpenAudit für eine defensive Konfigurationsprüfung. Keine Kopie einer veröffentlichten Richtlinie und keine Aussage über deren Einhaltung."
+ },
+ "rules": [
+  {
+   "id": "OA-L-001",
+   "check": "linux.os.release",
+   "op": "info",
+   "severity": "info",
+   "exposure": "local",
+   "rationale": {
+    "en": "Shows which distribution and release were audited; support periods are not checked.",
+    "de": "Zeigt, welche Distribution und Version geprüft wurde; Supportzeiträume werden nicht geprüft."
+   },
+   "references": []
+  },
+  {
+   "id": "OA-L-002",
+   "check": "linux.os.kernel",
+   "op": "info",
+   "severity": "info",
+   "exposure": "local",
+   "rationale": {
+    "en": "Shows the running kernel. A newer kernel installed by an update only runs after a restart.",
+    "de": "Zeigt den laufenden Kernel. Ein per Update installierter neuerer Kernel läuft erst nach einem Neustart."
+   },
+   "references": []
+  },
+  {
+   "id": "OA-L-003",
+   "check": "linux.updates.security_pending",
+   "op": "lte",
+   "expected": 0,
+   "severity": "high",
+   "exposure": "local",
+   "rationale": {
+    "en": "Security updates fix known vulnerabilities; until they are installed the system stays exposed to them.",
+    "de": "Sicherheits-Updates beheben bekannte Schwachstellen; bis zur Installation bleibt das System dafür angreifbar."
+   },
+   "remediation": {
+    "text": {
+     "en": "Install the pending updates with the package manager.",
+     "de": "Installieren Sie die ausstehenden Updates mit dem Paketmanager."
+    },
+    "command": "sudo apt update && sudo apt upgrade",
+    "risk": {
+     "en": "Updated services restart; a kernel or library update may need a reboot. Rarely an update changes behaviour.",
+     "de": "Aktualisierte Dienste starten neu; Kernel- oder Bibliotheks-Updates können einen Neustart erfordern. Selten ändert ein Update das Verhalten."
+    }
+   },
+   "references": [
+    "CIS Benchmarks for Linux distributions (topic only, no text copied)",
+    "BSI IT-Grundschutz module SYS.1.3 Server unter Linux und Unix (by name)"
+   ]
+  },
+  {
+   "id": "OA-L-004",
+   "check": "linux.updates.pending",
+   "op": "lte",
+   "expected": 0,
+   "severity": "low",
+   "exposure": "local",
+   "rationale": {
+    "en": "Non-security updates also contain bug fixes; a long backlog makes later security updates harder.",
+    "de": "Auch Updates ohne Sicherheitsbezug enthalten Fehlerkorrekturen; ein grosser Rückstand erschwert spätere Sicherheits-Updates."
+   },
+   "remediation": {
+    "text": {
+     "en": "Install pending updates during a maintenance window.",
+     "de": "Installieren Sie ausstehende Updates in einem Wartungsfenster."
+    },
+    "command": "sudo apt update && sudo apt upgrade",
+    "risk": {
+     "en": "Services restart during the upgrade; test important applications afterwards.",
+     "de": "Dienste starten während der Aktualisierung neu; prüfen Sie wichtige Anwendungen danach."
+    }
+   },
+   "references": [
+    "BSI IT-Grundschutz module SYS.1.3 Server unter Linux und Unix (by name)"
+   ]
+  },
+  {
+   "id": "OA-L-005",
+   "check": "linux.updates.cache_age",
+   "op": "max_age_days",
+   "expected": 7,
+   "severity": "low",
+   "exposure": "local",
+   "rationale": {
+    "en": "Pending update counts are only as current as the downloaded package lists. Old lists hide new updates.",
+    "de": "Die Zahl ausstehender Updates ist nur so aktuell wie die heruntergeladenen Paketlisten. Alte Listen verbergen neue Updates."
+   },
+   "remediation": {
+    "text": {
+     "en": "Refresh the package lists regularly (automatically or by hand).",
+     "de": "Aktualisieren Sie die Paketlisten regelmässig (automatisch oder von Hand)."
+    },
+    "command": "sudo apt update",
+    "risk": {
+     "en": "None; only the package lists are downloaded.",
+     "de": "Keines; es werden nur die Paketlisten heruntergeladen."
+    }
+   },
+   "references": [
+    "BSI IT-Grundschutz module SYS.1.3 Server unter Linux und Unix (by name)"
+   ]
+  },
+  {
+   "id": "OA-L-006",
+   "check": "linux.updates.last_install",
+   "op": "max_age_days",
+   "expected": 30,
+   "severity": "medium",
+   "exposure": "local",
+   "rationale": {
+    "en": "No installed update for a long time usually means the system is not maintained.",
+    "de": "Wenn lange kein Update installiert wurde, wird das System meist nicht gepflegt."
+   },
+   "remediation": {
+    "text": {
+     "en": "Check why no updates were installed and set up a regular update routine.",
+     "de": "Prüfen Sie, warum keine Updates installiert wurden, und richten Sie eine regelmässige Update-Routine ein."
+    },
+    "command": "sudo apt update && sudo apt upgrade",
+    "risk": {
+     "en": "As for installing updates.",
+     "de": "Wie bei der Installation von Updates."
+    }
+   },
+   "references": [
+    "BSI IT-Grundschutz module SYS.1.3 Server unter Linux und Unix (by name)"
+   ]
+  },
+  {
+   "id": "OA-L-007",
+   "check": "linux.updates.reboot_required",
+   "op": "eq",
+   "expected": false,
+   "severity": "medium",
+   "exposure": "local",
+   "rationale": {
+    "en": "Updated kernels and libraries are only used after a restart; until then the old vulnerable code keeps running.",
+    "de": "Aktualisierte Kernel und Bibliotheken werden erst nach einem Neustart verwendet; bis dahin läuft der alte, verwundbare Code weiter."
+   },
+   "remediation": {
+    "text": {
+     "en": "Restart the computer at a suitable time.",
+     "de": "Starten Sie den Computer zu einem geeigneten Zeitpunkt neu."
+    },
+    "command": "sudo systemctl reboot",
+    "risk": {
+     "en": "Running programs and connections are interrupted.",
+     "de": "Laufende Programme und Verbindungen werden unterbrochen."
+    }
+   },
+   "references": [
+    "BSI IT-Grundschutz module SYS.1.3 Server unter Linux und Unix (by name)"
+   ]
+  },
+  {
+   "id": "OA-L-008",
+   "check": "linux.updates.automatic",
+   "op": "eq",
+   "expected": true,
+   "severity": "medium",
+   "exposure": "local",
+   "rationale": {
+    "en": "Automatic security updates shorten the time a known vulnerability stays open.",
+    "de": "Automatische Sicherheits-Updates verkürzen die Zeit, in der eine bekannte Schwachstelle offen bleibt."
+   },
+   "remediation": {
+    "text": {
+     "en": "Install and enable unattended-upgrades (Debian/Ubuntu) or dnf-automatic (Fedora/RHEL).",
+     "de": "Installieren und aktivieren Sie unattended-upgrades (Debian/Ubuntu) oder dnf-automatic (Fedora/RHEL)."
+    },
+    "command": "sudo apt install unattended-upgrades && sudo dpkg-reconfigure -plow unattended-upgrades",
+    "path": "/etc/apt/apt.conf.d/20auto-upgrades",
+    "risk": {
+     "en": "Updates are installed without asking; services may restart unattended.",
+     "de": "Updates werden ohne Rückfrage installiert; Dienste können unbeaufsichtigt neu starten."
+    }
+   },
+   "references": [
+    "CIS Benchmarks for Linux distributions (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-L-009",
+   "check": "linux.firewall.active",
+   "op": "eq",
+   "expected": true,
+   "severity": "high",
+   "exposure": "network",
+   "rationale": {
+    "en": "A host firewall limits which services can be reached from the network, including ones started by mistake.",
+    "de": "Eine Host-Firewall begrenzt, welche Dienste aus dem Netzwerk erreichbar sind, auch versehentlich gestartete."
+   },
+   "remediation": {
+    "text": {
+     "en": "Enable a host firewall. With ufw: allow the services you need first (for example SSH), then enable it.",
+     "de": "Aktivieren Sie eine Host-Firewall. Mit ufw: zuerst benötigte Dienste erlauben (zum Beispiel SSH), dann aktivieren."
+    },
+    "command": "sudo ufw allow OpenSSH && sudo ufw enable",
+    "risk": {
+     "en": "Incoming connections that are not allowed are blocked; a remote session can be cut off if SSH is not allowed first.",
+     "de": "Nicht erlaubte eingehende Verbindungen werden blockiert; eine Fernsitzung kann abbrechen, wenn SSH nicht zuerst erlaubt wird."
+    }
+   },
+   "references": [
+    "CIS Benchmarks for Linux distributions (topic only, no text copied)",
+    "BSI IT-Grundschutz module SYS.1.3 Server unter Linux und Unix (by name)"
+   ]
+  },
+  {
+   "id": "OA-L-010",
+   "check": "linux.firewall.input_policy",
+   "op": "in",
+   "expected": [
+    "drop",
+    "reject",
+    "deny"
+   ],
+   "severity": "medium",
+   "exposure": "network",
+   "rationale": {
+    "en": "A default deny policy for incoming traffic means only explicitly allowed services are reachable.",
+    "de": "Eine Standardregel 'verweigern' für eingehenden Verkehr bedeutet, dass nur ausdrücklich erlaubte Dienste erreichbar sind."
+   },
+   "remediation": {
+    "text": {
+     "en": "Set the default incoming policy to deny and allow needed services explicitly.",
+     "de": "Setzen Sie die Standardregel für eingehenden Verkehr auf 'verweigern' und erlauben Sie benötigte Dienste ausdrücklich."
+    },
+    "command": "sudo ufw default deny incoming",
+    "risk": {
+     "en": "Services that were reachable without a rule become unreachable.",
+     "de": "Dienste, die ohne Regel erreichbar waren, sind danach nicht mehr erreichbar."
+    }
+   },
+   "references": [
+    "CIS Benchmarks for Linux distributions (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-L-011",
+   "check": "linux.encryption.root",
+   "op": "eq",
+   "expected": true,
+   "severity": "medium",
+   "exposure": "physical",
+   "rationale": {
+    "en": "Without disk encryption anyone with the disk (lost laptop, discarded drive) can read all data.",
+    "de": "Ohne Datenträgerverschlüsselung kann jeder mit Zugriff auf den Datenträger (verlorener Laptop, entsorgte Festplatte) alle Daten lesen."
+   },
+   "remediation": {
+    "text": {
+     "en": "Use full disk encryption (LUKS). Existing systems normally need a reinstall or a careful offline conversion with a verified backup.",
+     "de": "Verwenden Sie eine vollständige Datenträgerverschlüsselung (LUKS). Bestehende Systeme brauchen meist eine Neuinstallation oder eine sorgfältige Offline-Umwandlung mit geprüfter Sicherung."
+    },
+    "risk": {
+     "en": "High: converting an existing disk can lose data without a backup; a lost passphrase makes the data unreadable.",
+     "de": "Hoch: die Umwandlung einer bestehenden Festplatte kann ohne Sicherung Daten verlieren; ein vergessenes Passwort macht die Daten unlesbar."
+    }
+   },
+   "references": [
+    "BSI IT-Grundschutz module SYS.1.3 Server unter Linux und Unix (by name)"
+   ]
+  },
+  {
+   "id": "OA-L-012",
+   "check": "linux.ssh.permit_root_login",
+   "op": "in",
+   "expected": [
+    "no",
+    "prohibit-password",
+    "without-password",
+    "forced-commands-only"
+   ],
+   "severity": "high",
+   "exposure": "network",
+   "port": 22,
+   "rationale": {
+    "en": "Password logins as root over SSH are a common target of guessing attacks and leave no trace of the real person.",
+    "de": "Passwort-Anmeldungen als root über SSH sind ein häufiges Ziel von Rateangriffen und verschleiern, wer sich angemeldet hat."
+   },
+   "remediation": {
+    "text": {
+     "en": "Set 'PermitRootLogin no' (or 'prohibit-password') and reload the SSH server.",
+     "de": "Setzen Sie 'PermitRootLogin no' (oder 'prohibit-password') und laden Sie den SSH-Server neu."
+    },
+    "command": "sudo sshd -t && sudo systemctl reload ssh",
+    "path": "/etc/ssh/sshd_config.d/ (or /etc/ssh/sshd_config)",
+    "risk": {
+     "en": "Root can no longer log in this way; make sure another account with sudo can log in first.",
+     "de": "root kann sich so nicht mehr anmelden; stellen Sie vorher sicher, dass sich ein anderes Konto mit sudo anmelden kann."
+    }
+   },
+   "references": [
+    "OpenSSH sshd_config(5) manual page",
+    "CIS Benchmarks for Linux distributions (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-L-013",
+   "check": "linux.ssh.password_authentication",
+   "op": "eq",
+   "expected": "no",
+   "severity": "medium",
+   "exposure": "network",
+   "port": 22,
+   "rationale": {
+    "en": "Key-based logins resist password guessing; password logins can be brute-forced.",
+    "de": "Schlüsselbasierte Anmeldungen widerstehen dem Erraten von Passwörtern; Passwort-Anmeldungen können durchprobiert werden."
+   },
+   "remediation": {
+    "text": {
+     "en": "Set up SSH keys for all users, then set 'PasswordAuthentication no' and reload the SSH server.",
+     "de": "Richten Sie SSH-Schlüssel für alle Benutzer ein, setzen Sie dann 'PasswordAuthentication no' und laden Sie den SSH-Server neu."
+    },
+    "command": "sudo sshd -t && sudo systemctl reload ssh",
+    "path": "/etc/ssh/sshd_config.d/",
+    "risk": {
+     "en": "Users without a key are locked out of SSH.",
+     "de": "Benutzer ohne Schlüssel können sich nicht mehr per SSH anmelden."
+    }
+   },
+   "references": [
+    "OpenSSH sshd_config(5) manual page"
+   ]
+  },
+  {
+   "id": "OA-L-014",
+   "check": "linux.ssh.permit_empty_passwords",
+   "op": "eq",
+   "expected": "no",
+   "severity": "critical",
+   "exposure": "network",
+   "port": 22,
+   "rationale": {
+    "en": "Accounts with empty passwords could log in over the network without any secret.",
+    "de": "Konten mit leerem Passwort könnten sich ohne Geheimnis über das Netzwerk anmelden."
+   },
+   "remediation": {
+    "text": {
+     "en": "Set 'PermitEmptyPasswords no' and reload the SSH server.",
+     "de": "Setzen Sie 'PermitEmptyPasswords no' und laden Sie den SSH-Server neu."
+    },
+    "command": "sudo sshd -t && sudo systemctl reload ssh",
+    "path": "/etc/ssh/sshd_config.d/",
+    "risk": {
+     "en": "None for accounts that have a password.",
+     "de": "Keines für Konten mit Passwort."
+    }
+   },
+   "references": [
+    "OpenSSH sshd_config(5) manual page",
+    "CIS Benchmarks for Linux distributions (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-L-015",
+   "check": "linux.ssh.x11_forwarding",
+   "op": "eq",
+   "expected": "no",
+   "severity": "low",
+   "exposure": "network",
+   "port": 22,
+   "rationale": {
+    "en": "X11 forwarding lets a remote server interact with the local display; it is rarely needed on servers.",
+    "de": "X11-Weiterleitung erlaubt einem entfernten Server Zugriff auf die lokale Anzeige; auf Servern wird sie selten gebraucht."
+   },
+   "remediation": {
+    "text": {
+     "en": "Set 'X11Forwarding no' unless graphical programs are run over SSH.",
+     "de": "Setzen Sie 'X11Forwarding no', ausser grafische Programme werden über SSH genutzt."
+    },
+    "command": "sudo sshd -t && sudo systemctl reload ssh",
+    "path": "/etc/ssh/sshd_config.d/",
+    "risk": {
+     "en": "Graphical programs can no longer be forwarded over SSH.",
+     "de": "Grafische Programme lassen sich nicht mehr über SSH weiterleiten."
+    }
+   },
+   "references": [
+    "OpenSSH sshd_config(5) manual page"
+   ]
+  },
+  {
+   "id": "OA-L-016",
+   "check": "linux.ssh.max_auth_tries",
+   "op": "lte",
+   "expected": 4,
+   "severity": "low",
+   "exposure": "network",
+   "port": 22,
+   "rationale": {
+    "en": "Fewer attempts per connection slow down password guessing.",
+    "de": "Weniger Versuche pro Verbindung verlangsamen das Erraten von Passwörtern."
+   },
+   "remediation": {
+    "text": {
+     "en": "Set 'MaxAuthTries 4' (or lower).",
+     "de": "Setzen Sie 'MaxAuthTries 4' (oder tiefer)."
+    },
+    "command": "sudo sshd -t && sudo systemctl reload ssh",
+    "path": "/etc/ssh/sshd_config.d/",
+    "risk": {
+     "en": "Users with many keys in their agent may need to pick a key explicitly.",
+     "de": "Benutzer mit vielen Schlüsseln im Agent müssen eventuell einen Schlüssel ausdrücklich wählen."
+    }
+   },
+   "references": [
+    "OpenSSH sshd_config(5) manual page"
+   ]
+  },
+  {
+   "id": "OA-L-017",
+   "check": "linux.net.listeners",
+   "op": "info",
+   "severity": "info",
+   "exposure": "network",
+   "rationale": {
+    "en": "Lists services that accept connections from other computers. Each one should be needed.",
+    "de": "Listet Dienste, die Verbindungen von anderen Computern annehmen. Jeder davon sollte benötigt werden."
+   },
+   "references": []
+  },
+  {
+   "id": "OA-L-018",
+   "check": "linux.sudo.nopasswd",
+   "op": "empty",
+   "severity": "medium",
+   "exposure": "local",
+   "rationale": {
+    "en": "sudo rules without a password let any program running as that user become root silently.",
+    "de": "sudo-Regeln ohne Passwort erlauben jedem Programm, das als dieser Benutzer läuft, unbemerkt root zu werden."
+   },
+   "remediation": {
+    "text": {
+     "en": "Remove NOPASSWD from rules that do not need it; edit only with visudo.",
+     "de": "Entfernen Sie NOPASSWD aus Regeln, die es nicht brauchen; bearbeiten Sie nur mit visudo."
+    },
+    "command": "sudo visudo",
+    "path": "/etc/sudoers, /etc/sudoers.d/",
+    "risk": {
+     "en": "Automated jobs that rely on password-less sudo stop working.",
+     "de": "Automatisierte Abläufe, die sudo ohne Passwort verwenden, funktionieren nicht mehr."
+    }
+   },
+   "references": [
+    "CIS Benchmarks for Linux distributions (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-L-019",
+   "check": "linux.accounts.uid0",
+   "op": "subset_of",
+   "expected": [
+    "root"
+   ],
+   "severity": "critical",
+   "exposure": "local",
+   "rationale": {
+    "en": "Every account with user ID 0 has full root rights; extra ones are often a sign of compromise or misconfiguration.",
+    "de": "Jedes Konto mit Benutzer-ID 0 hat volle root-Rechte; zusätzliche sind oft ein Zeichen für Kompromittierung oder Fehlkonfiguration."
+   },
+   "remediation": {
+    "text": {
+     "en": "Find out why the account exists. Remove it or give it a normal user ID.",
+     "de": "Klären Sie, warum das Konto existiert. Entfernen Sie es oder geben Sie ihm eine normale Benutzer-ID."
+    },
+    "path": "/etc/passwd",
+    "risk": {
+     "en": "Files owned by that account and scripts using it must be adjusted.",
+     "de": "Dateien dieses Kontos und Skripte, die es verwenden, müssen angepasst werden."
+    }
+   },
+   "references": [
+    "CIS Benchmarks for Linux distributions (topic only, no text copied)",
+    "BSI IT-Grundschutz module SYS.1.3 Server unter Linux und Unix (by name)"
+   ]
+  },
+  {
+   "id": "OA-L-020",
+   "check": "linux.accounts.empty_password_field",
+   "op": "empty",
+   "severity": "critical",
+   "exposure": "local",
+   "rationale": {
+    "en": "An empty password field in /etc/passwd means the account can log in without a password.",
+    "de": "Ein leeres Passwortfeld in /etc/passwd bedeutet, dass sich das Konto ohne Passwort anmelden kann."
+   },
+   "remediation": {
+    "text": {
+     "en": "Lock the account or set a password.",
+     "de": "Sperren Sie das Konto oder setzen Sie ein Passwort."
+    },
+    "command": "sudo passwd -l <account>",
+    "path": "/etc/passwd",
+    "risk": {
+     "en": "The account can no longer log in until a password is set.",
+     "de": "Das Konto kann sich erst wieder anmelden, wenn ein Passwort gesetzt ist."
+    }
+   },
+   "references": [
+    "CIS Benchmarks for Linux distributions (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-L-021",
+   "check": "linux.accounts.interactive",
+   "op": "info",
+   "severity": "info",
+   "exposure": "local",
+   "rationale": {
+    "en": "Lists accounts that can log in interactively. Unused ones should be locked.",
+    "de": "Listet Konten, die sich interaktiv anmelden können. Unbenutzte sollten gesperrt werden."
+   },
+   "references": []
+  },
+  {
+   "id": "OA-L-022",
+   "check": "linux.policy.pass_max_days",
+   "op": "lte",
+   "expected": 365,
+   "severity": "low",
+   "exposure": "local",
+   "rationale": {
+    "en": "An upper limit stops a leaked password from staying valid forever. Very short limits are not recommended either, because they lead to weak passwords.",
+    "de": "Eine Obergrenze verhindert, dass ein bekannt gewordenes Passwort ewig gültig bleibt. Sehr kurze Fristen sind ebenfalls nicht empfohlen, weil sie zu schwachen Passwörtern führen."
+   },
+   "remediation": {
+    "text": {
+     "en": "Set PASS_MAX_DAYS to 365 or less for new accounts; existing accounts need chage.",
+     "de": "Setzen Sie PASS_MAX_DAYS für neue Konten auf 365 oder weniger; bestehende Konten brauchen chage."
+    },
+    "command": "sudo chage --maxdays 365 <account>",
+    "path": "/etc/login.defs",
+    "risk": {
+     "en": "Users are asked to change their password once the limit is reached.",
+     "de": "Benutzer werden nach Ablauf der Frist zur Passwortänderung aufgefordert."
+    }
+   },
+   "references": [
+    "NIST SP 800-63B (password guidance, by name)"
+   ]
+  },
+  {
+   "id": "OA-L-023",
+   "check": "linux.policy.pass_min_days",
+   "op": "info",
+   "severity": "info",
+   "exposure": "local",
+   "rationale": {
+    "en": "Shown for completeness; a minimum age mainly stops immediate password reuse.",
+    "de": "Zur Vollständigkeit angezeigt; ein Mindestalter verhindert vor allem die sofortige Wiederverwendung."
+   },
+   "references": []
+  },
+  {
+   "id": "OA-L-024",
+   "check": "linux.policy.pass_warn_age",
+   "op": "gte",
+   "expected": 7,
+   "severity": "low",
+   "exposure": "local",
+   "rationale": {
+    "en": "Users need warning before a password expires so they are not locked out.",
+    "de": "Benutzer brauchen eine Vorwarnung vor dem Passwortablauf, damit sie nicht ausgesperrt werden."
+   },
+   "remediation": {
+    "text": {
+     "en": "Set PASS_WARN_AGE to 7 or more.",
+     "de": "Setzen Sie PASS_WARN_AGE auf 7 oder mehr."
+    },
+    "path": "/etc/login.defs",
+    "risk": {
+     "en": "None.",
+     "de": "Keines."
+    }
+   },
+   "references": []
+  },
+  {
+   "id": "OA-L-025",
+   "check": "linux.policy.encrypt_method",
+   "op": "in",
+   "expected": [
+    "SHA512",
+    "YESCRYPT"
+   ],
+   "severity": "medium",
+   "exposure": "local",
+   "rationale": {
+    "en": "Weak password hashing (MD5, DES) makes stolen password hashes easy to crack.",
+    "de": "Schwache Passwort-Hashes (MD5, DES) machen gestohlene Hashes leicht knackbar."
+   },
+   "remediation": {
+    "text": {
+     "en": "Set ENCRYPT_METHOD YESCRYPT (or SHA512). Existing passwords are re-hashed only when they are changed.",
+     "de": "Setzen Sie ENCRYPT_METHOD YESCRYPT (oder SHA512). Bestehende Passwörter werden erst bei einer Änderung neu gehasht."
+    },
+    "path": "/etc/login.defs",
+    "risk": {
+     "en": "None for existing logins.",
+     "de": "Keines für bestehende Anmeldungen."
+    }
+   },
+   "references": [
+    "CIS Benchmarks for Linux distributions (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-L-026",
+   "check": "linux.policy.umask",
+   "op": "in",
+   "expected": [
+    "022",
+    "027",
+    "077",
+    "0022",
+    "0027",
+    "0077"
+   ],
+   "severity": "low",
+   "exposure": "local",
+   "rationale": {
+    "en": "A permissive default umask creates files that other users can write.",
+    "de": "Eine freizügige Standard-umask erzeugt Dateien, die andere Benutzer beschreiben können."
+   },
+   "remediation": {
+    "text": {
+     "en": "Set UMASK 027 (or 022).",
+     "de": "Setzen Sie UMASK 027 (oder 022)."
+    },
+    "path": "/etc/login.defs",
+    "risk": {
+     "en": "With 027 other users can no longer read new files of the account.",
+     "de": "Mit 027 können andere Benutzer neue Dateien des Kontos nicht mehr lesen."
+    }
+   },
+   "references": [
+    "CIS Benchmarks for Linux distributions (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-L-027",
+   "check": "linux.perm.world_writable",
+   "op": "empty",
+   "severity": "high",
+   "exposure": "local",
+   "rationale": {
+    "en": "Files in system folders that everyone can write let any local user change programs or configuration.",
+    "de": "Dateien in Systemordnern, die alle beschreiben können, erlauben jedem lokalen Benutzer, Programme oder Konfiguration zu ändern."
+   },
+   "remediation": {
+    "text": {
+     "en": "Remove the write permission for others on each listed path after checking why it was set.",
+     "de": "Entfernen Sie nach einer Prüfung der Ursache das Schreibrecht für andere bei jedem aufgeführten Pfad."
+    },
+    "command": "sudo chmod o-w <path>",
+    "risk": {
+     "en": "A program that relies on the permission may fail.",
+     "de": "Ein Programm, das auf dieses Recht angewiesen ist, kann fehlschlagen."
+    }
+   },
+   "references": [
+    "CIS Benchmarks for Linux distributions (topic only, no text copied)",
+    "BSI IT-Grundschutz module SYS.1.3 Server unter Linux und Unix (by name)"
+   ]
+  },
+  {
+   "id": "OA-L-028",
+   "check": "linux.perm.suid",
+   "op": "subset_of",
+   "expected": [
+    "/usr/bin/su",
+    "/usr/bin/sudo",
+    "/usr/bin/passwd",
+    "/usr/bin/chsh",
+    "/usr/bin/chfn",
+    "/usr/bin/gpasswd",
+    "/usr/bin/newgrp",
+    "/usr/bin/mount",
+    "/usr/bin/umount",
+    "/usr/bin/pkexec",
+    "/usr/bin/fusermount",
+    "/usr/bin/fusermount3",
+    "/usr/bin/crontab",
+    "/usr/bin/at",
+    "/usr/bin/newuidmap",
+    "/usr/bin/newgidmap",
+    "/usr/bin/sudoedit",
+    "/usr/lib/openssh/ssh-keysign",
+    "/usr/libexec/openssh/ssh-keysign",
+    "/usr/lib/dbus-1.0/dbus-daemon-launch-helper",
+    "/usr/libexec/dbus-daemon-launch-helper",
+    "/usr/lib/policykit-1/polkit-agent-helper-1",
+    "/usr/lib/polkit-1/polkit-agent-helper-1",
+    "/usr/libexec/polkit-agent-helper-1",
+    "/usr/sbin/unix_chkpwd",
+    "/usr/sbin/pam_timestamp_check",
+    "/usr/lib/xorg/Xorg.wrap",
+    "/usr/sbin/pppd",
+    "/usr/lib/snapd/snap-confine",
+    "/usr/bin/vmware-user-suid-wrapper",
+    "/usr/lib/chromium/chrome-sandbox",
+    "/opt/google/chrome/chrome-sandbox"
+   ],
+   "severity": "medium",
+   "exposure": "local",
+   "rationale": {
+    "en": "SUID programs run with the owner's rights (usually root). Programs that are not on the expected list widen the local attack surface or may have been planted.",
+    "de": "SUID-Programme laufen mit den Rechten des Besitzers (meist root). Programme, die nicht auf der erwarteten Liste stehen, vergrössern die lokale Angriffsfläche oder wurden eventuell eingeschleust."
+   },
+   "remediation": {
+    "text": {
+     "en": "Check each unexpected program: which package installed it (dpkg -S <path>) and whether it needs SUID. Remove the bit only if it is not needed, or add the path to your own baseline.",
+     "de": "Prüfen Sie jedes unerwartete Programm: welches Paket es installiert hat (dpkg -S <Pfad>) und ob es SUID braucht. Entfernen Sie das Bit nur, wenn es nicht gebraucht wird, oder nehmen Sie den Pfad in Ihre eigene Baseline auf."
+    },
+    "command": "sudo chmod u-s <path>",
+    "risk": {
+     "en": "The program may stop working for normal users.",
+     "de": "Das Programm funktioniert eventuell für normale Benutzer nicht mehr."
+    }
+   },
+   "references": [
+    "CIS Benchmarks for Linux distributions (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-L-029",
+   "check": "linux.perm.passwd_mode",
+   "op": "mode_max",
+   "expected": "0644",
+   "severity": "high",
+   "exposure": "local",
+   "rationale": {
+    "en": "/etc/passwd must not be writable (or, for secrets, readable) by other users.",
+    "de": "/etc/passwd darf für andere Benutzer nicht beschreibbar (bei Geheimnissen nicht lesbar) sein."
+   },
+   "remediation": {
+    "text": {
+     "en": "Restore the permissions to 0644 (or stricter) and check the owner is root.",
+     "de": "Stellen Sie die Berechtigungen auf 0644 (oder strenger) zurück und prüfen Sie, dass root der Besitzer ist."
+    },
+    "command": "sudo chmod 0644 /etc/passwd",
+    "path": "/etc/passwd",
+    "risk": {
+     "en": "None when the owner is correct.",
+     "de": "Keines, wenn der Besitzer stimmt."
+    }
+   },
+   "references": [
+    "CIS Benchmarks for Linux distributions (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-L-030",
+   "check": "linux.perm.shadow_mode",
+   "op": "mode_max",
+   "expected": "0640",
+   "severity": "critical",
+   "exposure": "local",
+   "rationale": {
+    "en": "/etc/shadow must not be writable (or, for secrets, readable) by other users.",
+    "de": "/etc/shadow darf für andere Benutzer nicht beschreibbar (bei Geheimnissen nicht lesbar) sein."
+   },
+   "remediation": {
+    "text": {
+     "en": "Restore the permissions to 0640 (or stricter) and check the owner is root.",
+     "de": "Stellen Sie die Berechtigungen auf 0640 (oder strenger) zurück und prüfen Sie, dass root der Besitzer ist."
+    },
+    "command": "sudo chmod 0640 /etc/shadow",
+    "path": "/etc/shadow",
+    "risk": {
+     "en": "None when the owner is correct.",
+     "de": "Keines, wenn der Besitzer stimmt."
+    }
+   },
+   "references": [
+    "CIS Benchmarks for Linux distributions (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-L-031",
+   "check": "linux.perm.sudoers_mode",
+   "op": "mode_max",
+   "expected": "0440",
+   "severity": "high",
+   "exposure": "local",
+   "rationale": {
+    "en": "/etc/sudoers must not be writable (or, for secrets, readable) by other users.",
+    "de": "/etc/sudoers darf für andere Benutzer nicht beschreibbar (bei Geheimnissen nicht lesbar) sein."
+   },
+   "remediation": {
+    "text": {
+     "en": "Restore the permissions to 0440 (or stricter) and check the owner is root.",
+     "de": "Stellen Sie die Berechtigungen auf 0440 (oder strenger) zurück und prüfen Sie, dass root der Besitzer ist."
+    },
+    "command": "sudo chmod 0440 /etc/sudoers",
+    "path": "/etc/sudoers",
+    "risk": {
+     "en": "None when the owner is correct.",
+     "de": "Keines, wenn der Besitzer stimmt."
+    }
+   },
+   "references": [
+    "CIS Benchmarks for Linux distributions (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-L-032",
+   "check": "linux.perm.sshd_config_mode",
+   "op": "mode_max",
+   "expected": "0644",
+   "severity": "medium",
+   "exposure": "local",
+   "rationale": {
+    "en": "/etc/ssh/sshd_config must not be writable (or, for secrets, readable) by other users.",
+    "de": "/etc/ssh/sshd_config darf für andere Benutzer nicht beschreibbar (bei Geheimnissen nicht lesbar) sein."
+   },
+   "remediation": {
+    "text": {
+     "en": "Restore the permissions to 0644 (or stricter) and check the owner is root.",
+     "de": "Stellen Sie die Berechtigungen auf 0644 (oder strenger) zurück und prüfen Sie, dass root der Besitzer ist."
+    },
+    "command": "sudo chmod 0644 /etc/ssh/sshd_config",
+    "path": "/etc/ssh/sshd_config",
+    "risk": {
+     "en": "None when the owner is correct.",
+     "de": "Keines, wenn der Besitzer stimmt."
+    }
+   },
+   "references": [
+    "CIS Benchmarks for Linux distributions (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-L-033",
+   "check": "linux.perm.crontab_mode",
+   "op": "mode_max",
+   "expected": "0644",
+   "severity": "medium",
+   "exposure": "local",
+   "rationale": {
+    "en": "/etc/crontab must not be writable (or, for secrets, readable) by other users.",
+    "de": "/etc/crontab darf für andere Benutzer nicht beschreibbar (bei Geheimnissen nicht lesbar) sein."
+   },
+   "remediation": {
+    "text": {
+     "en": "Restore the permissions to 0644 (or stricter) and check the owner is root.",
+     "de": "Stellen Sie die Berechtigungen auf 0644 (oder strenger) zurück und prüfen Sie, dass root der Besitzer ist."
+    },
+    "command": "sudo chmod 0644 /etc/crontab",
+    "path": "/etc/crontab",
+    "risk": {
+     "en": "None when the owner is correct.",
+     "de": "Keines, wenn der Besitzer stimmt."
+    }
+   },
+   "references": [
+    "CIS Benchmarks for Linux distributions (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-L-034",
+   "check": "linux.kernel.aslr",
+   "op": "eq",
+   "expected": 2,
+   "severity": "medium",
+   "exposure": "local",
+   "rationale": {
+    "en": "Full address space randomisation makes memory corruption bugs much harder to exploit.",
+    "de": "Vollständige Adressraum-Randomisierung erschwert das Ausnutzen von Speicherfehlern erheblich."
+   },
+   "remediation": {
+    "text": {
+     "en": "Set 'kernel.randomize_va_space = 2' in a file in /etc/sysctl.d/ and load it.",
+     "de": "Setzen Sie 'kernel.randomize_va_space = 2' in einer Datei in /etc/sysctl.d/ und laden Sie sie."
+    },
+    "command": "sudo sysctl --system",
+    "path": "/etc/sysctl.d/90-openaudit-review.conf",
+    "risk": {
+     "en": "Very old programs that expect fixed addresses may fail.",
+     "de": "Sehr alte Programme, die feste Adressen erwarten, können fehlschlagen."
+    }
+   },
+   "references": [
+    "CIS Benchmarks for Linux distributions (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-L-035",
+   "check": "linux.kernel.kptr_restrict",
+   "op": "gte",
+   "expected": 1,
+   "severity": "low",
+   "exposure": "local",
+   "rationale": {
+    "en": "Hiding kernel addresses from normal users makes kernel exploits harder.",
+    "de": "Das Verbergen von Kernel-Adressen vor normalen Benutzern erschwert Kernel-Exploits."
+   },
+   "remediation": {
+    "text": {
+     "en": "Set 'kernel.kptr_restrict = 1' in a file in /etc/sysctl.d/ and load it.",
+     "de": "Setzen Sie 'kernel.kptr_restrict = 1' in einer Datei in /etc/sysctl.d/ und laden Sie sie."
+    },
+    "command": "sudo sysctl --system",
+    "path": "/etc/sysctl.d/90-openaudit-review.conf",
+    "risk": {
+     "en": "Some profiling tools need root to show kernel symbols.",
+     "de": "Manche Profiling-Werkzeuge brauchen dann root für Kernel-Symbole."
+    }
+   },
+   "references": [
+    "CIS Benchmarks for Linux distributions (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-L-036",
+   "check": "linux.kernel.dmesg_restrict",
+   "op": "eq",
+   "expected": 1,
+   "severity": "low",
+   "exposure": "local",
+   "rationale": {
+    "en": "The kernel log can reveal addresses and hardware details useful to an attacker.",
+    "de": "Das Kernel-Log kann Adressen und Hardwaredetails zeigen, die einem Angreifer nützen."
+   },
+   "remediation": {
+    "text": {
+     "en": "Set 'kernel.dmesg_restrict = 1' in a file in /etc/sysctl.d/ and load it.",
+     "de": "Setzen Sie 'kernel.dmesg_restrict = 1' in einer Datei in /etc/sysctl.d/ und laden Sie sie."
+    },
+    "command": "sudo sysctl --system",
+    "path": "/etc/sysctl.d/90-openaudit-review.conf",
+    "risk": {
+     "en": "Normal users can no longer read dmesg.",
+     "de": "Normale Benutzer können dmesg nicht mehr lesen."
+    }
+   },
+   "references": [
+    "CIS Benchmarks for Linux distributions (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-L-037",
+   "check": "linux.kernel.protected_symlinks",
+   "op": "eq",
+   "expected": 1,
+   "severity": "medium",
+   "exposure": "local",
+   "rationale": {
+    "en": "Prevents a classic attack where a symlink in a shared folder (/tmp) tricks a privileged program.",
+    "de": "Verhindert einen klassischen Angriff, bei dem ein Symlink in einem gemeinsamen Ordner (/tmp) ein privilegiertes Programm täuscht."
+   },
+   "remediation": {
+    "text": {
+     "en": "Set 'fs.protected_symlinks = 1' in a file in /etc/sysctl.d/ and load it.",
+     "de": "Setzen Sie 'fs.protected_symlinks = 1' in einer Datei in /etc/sysctl.d/ und laden Sie sie."
+    },
+    "command": "sudo sysctl --system",
+    "path": "/etc/sysctl.d/90-openaudit-review.conf",
+    "risk": {
+     "en": "None for normal use.",
+     "de": "Keines im normalen Gebrauch."
+    }
+   },
+   "references": [
+    "CIS Benchmarks for Linux distributions (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-L-038",
+   "check": "linux.kernel.protected_hardlinks",
+   "op": "eq",
+   "expected": 1,
+   "severity": "medium",
+   "exposure": "local",
+   "rationale": {
+    "en": "Prevents users from creating hard links to files they do not own.",
+    "de": "Verhindert, dass Benutzer harte Links auf fremde Dateien anlegen."
+   },
+   "remediation": {
+    "text": {
+     "en": "Set 'fs.protected_hardlinks = 1' in a file in /etc/sysctl.d/ and load it.",
+     "de": "Setzen Sie 'fs.protected_hardlinks = 1' in einer Datei in /etc/sysctl.d/ und laden Sie sie."
+    },
+    "command": "sudo sysctl --system",
+    "path": "/etc/sysctl.d/90-openaudit-review.conf",
+    "risk": {
+     "en": "None for normal use.",
+     "de": "Keines im normalen Gebrauch."
+    }
+   },
+   "references": [
+    "CIS Benchmarks for Linux distributions (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-L-039",
+   "check": "linux.kernel.ip_forward",
+   "op": "eq",
+   "expected": 0,
+   "severity": "low",
+   "exposure": "network",
+   "rationale": {
+    "en": "A computer that is not a router should not forward packets between networks.",
+    "de": "Ein Computer, der kein Router ist, sollte keine Pakete zwischen Netzen weiterleiten."
+   },
+   "remediation": {
+    "text": {
+     "en": "Set 'net.ipv4.ip_forward = 0' in a file in /etc/sysctl.d/ and load it.",
+     "de": "Setzen Sie 'net.ipv4.ip_forward = 0' in einer Datei in /etc/sysctl.d/ und laden Sie sie."
+    },
+    "command": "sudo sysctl --system",
+    "path": "/etc/sysctl.d/90-openaudit-review.conf",
+    "risk": {
+     "en": "Breaks container, VM and VPN gateway networking that relies on forwarding; keep it on for such hosts and accept the finding in your own baseline.",
+     "de": "Bricht Container-, VM- und VPN-Netzwerke, die Weiterleitung brauchen; lassen Sie es auf solchen Hosts an und passen Sie Ihre eigene Baseline an."
+    }
+   },
+   "references": [
+    "CIS Benchmarks for Linux distributions (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-L-040",
+   "check": "linux.kernel.accept_redirects",
+   "op": "eq",
+   "expected": 0,
+   "severity": "low",
+   "exposure": "network",
+   "rationale": {
+    "en": "ICMP redirects can be used to reroute traffic of this computer.",
+    "de": "ICMP-Redirects können verwendet werden, um den Verkehr dieses Computers umzuleiten."
+   },
+   "remediation": {
+    "text": {
+     "en": "Set 'net.ipv4.conf.all.accept_redirects = 0' in a file in /etc/sysctl.d/ and load it.",
+     "de": "Setzen Sie 'net.ipv4.conf.all.accept_redirects = 0' in einer Datei in /etc/sysctl.d/ und laden Sie sie."
+    },
+    "command": "sudo sysctl --system",
+    "path": "/etc/sysctl.d/90-openaudit-review.conf",
+    "risk": {
+     "en": "None for hosts with a static gateway.",
+     "de": "Keines für Hosts mit festem Gateway."
+    }
+   },
+   "references": [
+    "CIS Benchmarks for Linux distributions (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-L-041",
+   "check": "linux.kernel.syncookies",
+   "op": "eq",
+   "expected": 1,
+   "severity": "low",
+   "exposure": "network",
+   "rationale": {
+    "en": "SYN cookies keep the computer reachable during SYN flood attacks.",
+    "de": "SYN-Cookies halten den Computer bei SYN-Flood-Angriffen erreichbar."
+   },
+   "remediation": {
+    "text": {
+     "en": "Set 'net.ipv4.tcp_syncookies = 1' in a file in /etc/sysctl.d/ and load it.",
+     "de": "Setzen Sie 'net.ipv4.tcp_syncookies = 1' in einer Datei in /etc/sysctl.d/ und laden Sie sie."
+    },
+    "command": "sudo sysctl --system",
+    "path": "/etc/sysctl.d/90-openaudit-review.conf",
+    "risk": {
+     "en": "None.",
+     "de": "Keines."
+    }
+   },
+   "references": [
+    "CIS Benchmarks for Linux distributions (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-L-042",
+   "check": "linux.mac.enabled",
+   "op": "not_in",
+   "expected": [
+    "none",
+    "selinux-permissive"
+   ],
+   "severity": "medium",
+   "exposure": "local",
+   "rationale": {
+    "en": "AppArmor or SELinux confine services so that a compromised service can do less damage.",
+    "de": "AppArmor oder SELinux schränken Dienste ein, sodass ein kompromittierter Dienst weniger Schaden anrichten kann."
+   },
+   "remediation": {
+    "text": {
+     "en": "Enable the mandatory access control system of your distribution (AppArmor on Debian/Ubuntu/SUSE, SELinux enforcing on Fedora/RHEL).",
+     "de": "Aktivieren Sie das Mandatory-Access-Control-System Ihrer Distribution (AppArmor bei Debian/Ubuntu/SUSE, SELinux im Modus enforcing bei Fedora/RHEL)."
+    },
+    "path": "/etc/default/grub (kernel parameters), /etc/selinux/config",
+    "risk": {
+     "en": "Services without a fitting profile may be blocked; test before enforcing.",
+     "de": "Dienste ohne passendes Profil können blockiert werden; vor dem Erzwingen testen."
+    }
+   },
+   "references": [
+    "CIS Benchmarks for Linux distributions (topic only, no text copied)",
+    "BSI IT-Grundschutz module SYS.1.3 Server unter Linux und Unix (by name)"
+   ]
+  },
+  {
+   "id": "OA-L-043",
+   "check": "linux.boot.secure_boot",
+   "op": "eq",
+   "expected": true,
+   "severity": "medium",
+   "exposure": "physical",
+   "rationale": {
+    "en": "Secure Boot stops unsigned boot loaders and kernels, which protects against boot-level malware.",
+    "de": "Secure Boot verhindert nicht signierte Bootloader und Kernel und schützt so vor Schadsoftware auf Boot-Ebene."
+   },
+   "remediation": {
+    "text": {
+     "en": "Enable Secure Boot in the UEFI firmware settings (the distribution must support it).",
+     "de": "Aktivieren Sie Secure Boot in den UEFI-Firmware-Einstellungen (die Distribution muss es unterstützen)."
+    },
+    "path": "UEFI firmware settings",
+    "risk": {
+     "en": "Unsigned kernel modules (for example some graphics drivers) no longer load unless they are signed.",
+     "de": "Nicht signierte Kernelmodule (zum Beispiel manche Grafiktreiber) laden dann nur noch signiert."
+    }
+   },
+   "references": [
+    "BSI IT-Grundschutz module SYS.1.3 Server unter Linux und Unix (by name)"
+   ]
+  },
+  {
+   "id": "OA-L-044",
+   "check": "linux.software.packages",
+   "op": "info",
+   "severity": "info",
+   "exposure": "local",
+   "rationale": {
+    "en": "Number of installed packages; the list is in the software inventory.",
+    "de": "Anzahl installierter Pakete; die Liste steht im Software-Inventar."
+   },
+   "references": []
+  },
+  {
+   "id": "OA-W-001",
+   "check": "windows.os.version",
+   "op": "info",
+   "severity": "info",
+   "exposure": "local",
+   "rationale": {
+    "en": "Shows which Windows edition and build were audited; support periods are not checked.",
+    "de": "Zeigt, welche Windows-Edition und welcher Build geprüft wurden; Supportzeiträume werden nicht geprüft."
+   },
+   "references": []
+  },
+  {
+   "id": "OA-W-002",
+   "check": "windows.updates.last_install",
+   "op": "max_age_days",
+   "expected": 45,
+   "severity": "high",
+   "exposure": "local",
+   "rationale": {
+    "en": "Windows updates are released monthly; no update for longer means known vulnerabilities stay open.",
+    "de": "Windows-Updates erscheinen monatlich; länger ohne Update bedeutet, dass bekannte Schwachstellen offen bleiben."
+   },
+   "remediation": {
+    "text": {
+     "en": "Open Windows Update and install all available updates.",
+     "de": "Öffnen Sie Windows Update und installieren Sie alle verfügbaren Updates."
+    },
+    "command": "start ms-settings:windowsupdate",
+    "path": "Settings > Windows Update",
+    "risk": {
+     "en": "A restart is usually needed.",
+     "de": "Meist ist ein Neustart nötig."
+    }
+   },
+   "references": [
+    "Microsoft Security Baselines (by name)"
+   ]
+  },
+  {
+   "id": "OA-W-003",
+   "check": "windows.updates.reboot_pending",
+   "op": "eq",
+   "expected": false,
+   "severity": "medium",
+   "exposure": "local",
+   "rationale": {
+    "en": "Installed updates take effect only after the pending restart.",
+    "de": "Installierte Updates wirken erst nach dem ausstehenden Neustart."
+   },
+   "remediation": {
+    "text": {
+     "en": "Restart the computer at a suitable time.",
+     "de": "Starten Sie den Computer zu einem geeigneten Zeitpunkt neu."
+    },
+    "command": "shutdown /r /t 0",
+    "risk": {
+     "en": "Open programs are closed.",
+     "de": "Offene Programme werden geschlossen."
+    }
+   },
+   "references": [
+    "Microsoft Security Baselines (by name)"
+   ]
+  },
+  {
+   "id": "OA-W-004",
+   "check": "windows.firewall.domain.enabled",
+   "op": "eq",
+   "expected": true,
+   "severity": "high",
+   "exposure": "network",
+   "rationale": {
+    "en": "The Windows Firewall domain profile filters incoming connections on networks of that type.",
+    "de": "Das Domänenprofil der Windows-Firewall filtert eingehende Verbindungen in Netzen dieses Typs."
+   },
+   "remediation": {
+    "text": {
+     "en": "Turn the firewall on for the domain profile.",
+     "de": "Schalten Sie die Firewall für das Domänenprofil ein."
+    },
+    "command": "netsh advfirewall set domainprofile state on",
+    "path": "Windows Security > Firewall & network protection",
+    "risk": {
+     "en": "Programs that accept incoming connections without a firewall rule become unreachable.",
+     "de": "Programme, die ohne Firewall-Regel eingehende Verbindungen annehmen, sind danach nicht mehr erreichbar."
+    }
+   },
+   "references": [
+    "Microsoft Security Baselines (by name)",
+    "CIS Benchmarks for Microsoft Windows (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-W-007",
+   "check": "windows.firewall.domain.inbound",
+   "op": "eq",
+   "expected": "Block",
+   "severity": "medium",
+   "exposure": "network",
+   "rationale": {
+    "en": "Blocking unsolicited incoming connections by default means only allowed programs can be reached.",
+    "de": "Unaufgeforderte eingehende Verbindungen standardmässig zu blockieren bedeutet, dass nur erlaubte Programme erreichbar sind."
+   },
+   "remediation": {
+    "text": {
+     "en": "Set the default inbound action of the domain profile to Block.",
+     "de": "Setzen Sie die Standardaktion eingehend für das Domänenprofil auf Blockieren."
+    },
+    "command": "netsh advfirewall set domainprofile firewallpolicy blockinbound,allowoutbound",
+    "path": "Windows Defender Firewall with Advanced Security > Properties",
+    "risk": {
+     "en": "Inbound connections without an allow rule are blocked.",
+     "de": "Eingehende Verbindungen ohne Erlauben-Regel werden blockiert."
+    }
+   },
+   "references": [
+    "Microsoft Security Baselines (by name)",
+    "CIS Benchmarks for Microsoft Windows (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-W-005",
+   "check": "windows.firewall.private.enabled",
+   "op": "eq",
+   "expected": true,
+   "severity": "high",
+   "exposure": "network",
+   "rationale": {
+    "en": "The Windows Firewall private profile filters incoming connections on networks of that type.",
+    "de": "Das privates Profil der Windows-Firewall filtert eingehende Verbindungen in Netzen dieses Typs."
+   },
+   "remediation": {
+    "text": {
+     "en": "Turn the firewall on for the private profile.",
+     "de": "Schalten Sie die Firewall für das privates Profil ein."
+    },
+    "command": "netsh advfirewall set privateprofile state on",
+    "path": "Windows Security > Firewall & network protection",
+    "risk": {
+     "en": "Programs that accept incoming connections without a firewall rule become unreachable.",
+     "de": "Programme, die ohne Firewall-Regel eingehende Verbindungen annehmen, sind danach nicht mehr erreichbar."
+    }
+   },
+   "references": [
+    "Microsoft Security Baselines (by name)",
+    "CIS Benchmarks for Microsoft Windows (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-W-008",
+   "check": "windows.firewall.private.inbound",
+   "op": "eq",
+   "expected": "Block",
+   "severity": "medium",
+   "exposure": "network",
+   "rationale": {
+    "en": "Blocking unsolicited incoming connections by default means only allowed programs can be reached.",
+    "de": "Unaufgeforderte eingehende Verbindungen standardmässig zu blockieren bedeutet, dass nur erlaubte Programme erreichbar sind."
+   },
+   "remediation": {
+    "text": {
+     "en": "Set the default inbound action of the private profile to Block.",
+     "de": "Setzen Sie die Standardaktion eingehend für das privates Profil auf Blockieren."
+    },
+    "command": "netsh advfirewall set privateprofile firewallpolicy blockinbound,allowoutbound",
+    "path": "Windows Defender Firewall with Advanced Security > Properties",
+    "risk": {
+     "en": "Inbound connections without an allow rule are blocked.",
+     "de": "Eingehende Verbindungen ohne Erlauben-Regel werden blockiert."
+    }
+   },
+   "references": [
+    "Microsoft Security Baselines (by name)",
+    "CIS Benchmarks for Microsoft Windows (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-W-006",
+   "check": "windows.firewall.public.enabled",
+   "op": "eq",
+   "expected": true,
+   "severity": "high",
+   "exposure": "network",
+   "rationale": {
+    "en": "The Windows Firewall public profile filters incoming connections on networks of that type.",
+    "de": "Das öffentliches Profil der Windows-Firewall filtert eingehende Verbindungen in Netzen dieses Typs."
+   },
+   "remediation": {
+    "text": {
+     "en": "Turn the firewall on for the public profile.",
+     "de": "Schalten Sie die Firewall für das öffentliches Profil ein."
+    },
+    "command": "netsh advfirewall set publicprofile state on",
+    "path": "Windows Security > Firewall & network protection",
+    "risk": {
+     "en": "Programs that accept incoming connections without a firewall rule become unreachable.",
+     "de": "Programme, die ohne Firewall-Regel eingehende Verbindungen annehmen, sind danach nicht mehr erreichbar."
+    }
+   },
+   "references": [
+    "Microsoft Security Baselines (by name)",
+    "CIS Benchmarks for Microsoft Windows (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-W-009",
+   "check": "windows.firewall.public.inbound",
+   "op": "eq",
+   "expected": "Block",
+   "severity": "medium",
+   "exposure": "network",
+   "rationale": {
+    "en": "Blocking unsolicited incoming connections by default means only allowed programs can be reached.",
+    "de": "Unaufgeforderte eingehende Verbindungen standardmässig zu blockieren bedeutet, dass nur erlaubte Programme erreichbar sind."
+   },
+   "remediation": {
+    "text": {
+     "en": "Set the default inbound action of the public profile to Block.",
+     "de": "Setzen Sie die Standardaktion eingehend für das öffentliches Profil auf Blockieren."
+    },
+    "command": "netsh advfirewall set publicprofile firewallpolicy blockinbound,allowoutbound",
+    "path": "Windows Defender Firewall with Advanced Security > Properties",
+    "risk": {
+     "en": "Inbound connections without an allow rule are blocked.",
+     "de": "Eingehende Verbindungen ohne Erlauben-Regel werden blockiert."
+    }
+   },
+   "references": [
+    "Microsoft Security Baselines (by name)",
+    "CIS Benchmarks for Microsoft Windows (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-W-010",
+   "check": "windows.defender.realtime",
+   "op": "eq",
+   "expected": true,
+   "severity": "high",
+   "exposure": "local",
+   "rationale": {
+    "en": "Real-time protection scans files when they are opened; without it (and without another antivirus) malware runs unchecked.",
+    "de": "Der Echtzeitschutz prüft Dateien beim Öffnen; ohne ihn (und ohne anderes Antivirenprogramm) läuft Schadsoftware ungeprüft."
+   },
+   "remediation": {
+    "text": {
+     "en": "Turn real-time protection on, or make sure another antivirus product is active.",
+     "de": "Schalten Sie den Echtzeitschutz ein oder stellen Sie sicher, dass ein anderes Antivirenprogramm aktiv ist."
+    },
+    "command": "start windowsdefender://threat",
+    "path": "Windows Security > Virus & threat protection",
+    "risk": {
+     "en": "None; a little CPU time is used when files are opened.",
+     "de": "Keines; beim Öffnen von Dateien wird etwas Rechenzeit verwendet."
+    }
+   },
+   "references": [
+    "Microsoft Security Baselines (by name)"
+   ]
+  },
+  {
+   "id": "OA-W-011",
+   "check": "windows.defender.signatures",
+   "op": "max_age_days",
+   "expected": 7,
+   "severity": "medium",
+   "exposure": "local",
+   "rationale": {
+    "en": "Old malware signatures miss new threats.",
+    "de": "Alte Virensignaturen erkennen neue Bedrohungen nicht."
+   },
+   "remediation": {
+    "text": {
+     "en": "Update the signatures in Windows Security or through Windows Update.",
+     "de": "Aktualisieren Sie die Signaturen in Windows-Sicherheit oder über Windows Update."
+    },
+    "command": "\"%ProgramFiles%\\Windows Defender\\MpCmdRun.exe\" -SignatureUpdate",
+    "path": "Windows Security > Virus & threat protection > Protection updates",
+    "risk": {
+     "en": "None.",
+     "de": "Keines."
+    }
+   },
+   "references": [
+    "Microsoft Security Baselines (by name)"
+   ]
+  },
+  {
+   "id": "OA-W-012",
+   "check": "windows.bitlocker.system",
+   "op": "eq",
+   "expected": "on",
+   "severity": "medium",
+   "exposure": "physical",
+   "rationale": {
+    "en": "Without drive encryption a lost or stolen device exposes all data.",
+    "de": "Ohne Laufwerksverschlüsselung gibt ein verlorenes oder gestohlenes Gerät alle Daten preis."
+   },
+   "remediation": {
+    "text": {
+     "en": "Turn on BitLocker (or device encryption) for the system drive and store the recovery key safely.",
+     "de": "Schalten Sie BitLocker (oder die Geräteverschlüsselung) für das Systemlaufwerk ein und bewahren Sie den Wiederherstellungsschlüssel sicher auf."
+    },
+    "command": "manage-bde -status",
+    "path": "Control Panel > BitLocker Drive Encryption",
+    "risk": {
+     "en": "Without the recovery key the data is lost if the TPM or firmware changes.",
+     "de": "Ohne Wiederherstellungsschlüssel sind die Daten verloren, wenn sich TPM oder Firmware ändern."
+    }
+   },
+   "references": [
+    "Microsoft Security Baselines (by name)",
+    "CIS Benchmarks for Microsoft Windows (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-W-013",
+   "check": "windows.uac.enabled",
+   "op": "eq",
+   "expected": 1,
+   "severity": "high",
+   "exposure": "local",
+   "rationale": {
+    "en": "User Account Control separates administrator rights from everyday use.",
+    "de": "Die Benutzerkontensteuerung trennt Administratorrechte von der täglichen Arbeit."
+   },
+   "remediation": {
+    "text": {
+     "en": "Set EnableLUA to 1 and restart.",
+     "de": "Setzen Sie EnableLUA auf 1 und starten Sie neu."
+    },
+    "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System\\EnableLUA",
+    "risk": {
+     "en": "Programs that relied on running elevated without a prompt will ask for consent.",
+     "de": "Programme, die ohne Abfrage erhöht liefen, fragen nun nach Zustimmung."
+    }
+   },
+   "references": [
+    "Microsoft Security Baselines (by name)",
+    "CIS Benchmarks for Microsoft Windows (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-W-014",
+   "check": "windows.uac.consent_admin",
+   "op": "ne",
+   "expected": 0,
+   "severity": "medium",
+   "exposure": "local",
+   "rationale": {
+    "en": "Value 0 elevates administrators silently, so malware started by an admin gets full rights without a prompt.",
+    "de": "Der Wert 0 erhöht Administratoren ohne Abfrage, sodass von einem Administrator gestartete Schadsoftware ohne Rückfrage volle Rechte erhält."
+   },
+   "remediation": {
+    "text": {
+     "en": "Set the UAC slider to at least the default level.",
+     "de": "Stellen Sie den UAC-Regler mindestens auf die Standardstufe."
+    },
+    "command": "UserAccountControlSettings.exe",
+    "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System\\ConsentPromptBehaviorAdmin",
+    "risk": {
+     "en": "Administrators see a prompt before elevation.",
+     "de": "Administratoren sehen vor der Erhöhung eine Abfrage."
+    }
+   },
+   "references": [
+    "Microsoft Security Baselines (by name)"
+   ]
+  },
+  {
+   "id": "OA-W-015",
+   "check": "windows.uac.secure_desktop",
+   "op": "eq",
+   "expected": 1,
+   "severity": "low",
+   "exposure": "local",
+   "rationale": {
+    "en": "The secure desktop prevents other programs from clicking the UAC prompt.",
+    "de": "Der sichere Desktop verhindert, dass andere Programme die UAC-Abfrage anklicken."
+   },
+   "remediation": {
+    "text": {
+     "en": "Set the UAC slider to the default level (which dims the desktop).",
+     "de": "Stellen Sie den UAC-Regler auf die Standardstufe (der Desktop wird abgedunkelt)."
+    },
+    "command": "UserAccountControlSettings.exe",
+    "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System\\PromptOnSecureDesktop",
+    "risk": {
+     "en": "None.",
+     "de": "Keines."
+    }
+   },
+   "references": [
+    "Microsoft Security Baselines (by name)"
+   ]
+  },
+  {
+   "id": "OA-W-016",
+   "check": "windows.smb1.server",
+   "op": "eq",
+   "expected": false,
+   "severity": "high",
+   "exposure": "network",
+   "port": 445,
+   "rationale": {
+    "en": "SMB 1.0 is an obsolete file sharing protocol that was used by widespread worms.",
+    "de": "SMB 1.0 ist ein veraltetes Dateifreigabe-Protokoll, das von verbreiteten Würmern ausgenutzt wurde."
+   },
+   "remediation": {
+    "text": {
+     "en": "Disable the SMB 1.0 server protocol (run in an administrator PowerShell).",
+     "de": "Deaktivieren Sie das SMB-1.0-Serverprotokoll (in einer Administrator-PowerShell)."
+    },
+    "command": "Set-SmbServerConfiguration -EnableSMB1Protocol $false",
+    "path": "Windows Features > SMB 1.0/CIFS File Sharing Support",
+    "risk": {
+     "en": "Very old devices (for example old NAS or printers) can no longer connect.",
+     "de": "Sehr alte Geräte (zum Beispiel alte NAS oder Drucker) können sich nicht mehr verbinden."
+    }
+   },
+   "references": [
+    "Microsoft Security Baselines (by name)",
+    "CIS Benchmarks for Microsoft Windows (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-W-017",
+   "check": "windows.rdp.enabled",
+   "op": "info",
+   "severity": "info",
+   "exposure": "network",
+   "port": 3389,
+   "rationale": {
+    "en": "Shows whether Remote Desktop connections are allowed.",
+    "de": "Zeigt, ob Remotedesktop-Verbindungen erlaubt sind."
+   },
+   "references": []
+  },
+  {
+   "id": "OA-W-018",
+   "check": "windows.rdp.nla",
+   "op": "eq",
+   "expected": 1,
+   "severity": "high",
+   "exposure": "network",
+   "port": 3389,
+   "rationale": {
+    "en": "Network Level Authentication requires a login before a Remote Desktop session is created, which reduces attack surface.",
+    "de": "Die Authentifizierung auf Netzwerkebene verlangt eine Anmeldung, bevor eine Remotedesktop-Sitzung entsteht, und verkleinert so die Angriffsfläche."
+   },
+   "remediation": {
+    "text": {
+     "en": "Require Network Level Authentication for Remote Desktop.",
+     "de": "Verlangen Sie für Remotedesktop die Authentifizierung auf Netzwerkebene."
+    },
+    "path": "Settings > System > Remote Desktop > Advanced settings",
+    "risk": {
+     "en": "Very old Remote Desktop clients can no longer connect.",
+     "de": "Sehr alte Remotedesktop-Clients können sich nicht mehr verbinden."
+    }
+   },
+   "references": [
+    "Microsoft Security Baselines (by name)",
+    "CIS Benchmarks for Microsoft Windows (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-W-019",
+   "check": "windows.accounts.guest_enabled",
+   "op": "eq",
+   "expected": false,
+   "severity": "medium",
+   "exposure": "local",
+   "rationale": {
+    "en": "The Guest account allows access without a personal account.",
+    "de": "Das Gastkonto erlaubt Zugriff ohne persönliches Konto."
+   },
+   "remediation": {
+    "text": {
+     "en": "Disable the Guest account.",
+     "de": "Deaktivieren Sie das Gastkonto."
+    },
+    "command": "net user Guest /active:no",
+    "path": "Computer Management > Local Users and Groups",
+    "risk": {
+     "en": "Nobody can log in as Guest anymore.",
+     "de": "Niemand kann sich mehr als Gast anmelden."
+    }
+   },
+   "references": [
+    "Microsoft Security Baselines (by name)",
+    "CIS Benchmarks for Microsoft Windows (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-W-020",
+   "check": "windows.accounts.admin_enabled",
+   "op": "eq",
+   "expected": false,
+   "severity": "low",
+   "exposure": "local",
+   "rationale": {
+    "en": "The built-in Administrator account has a well-known name and is not covered by UAC prompts.",
+    "de": "Das integrierte Administratorkonto hat einen bekannten Namen und unterliegt keinen UAC-Abfragen."
+   },
+   "remediation": {
+    "text": {
+     "en": "Use personal administrator accounts and disable the built-in one.",
+     "de": "Verwenden Sie persönliche Administratorkonten und deaktivieren Sie das integrierte Konto."
+    },
+    "command": "net user Administrator /active:no",
+    "path": "Computer Management > Local Users and Groups",
+    "risk": {
+     "en": "Make sure another administrator account works first.",
+     "de": "Stellen Sie vorher sicher, dass ein anderes Administratorkonto funktioniert."
+    }
+   },
+   "references": [
+    "CIS Benchmarks for Microsoft Windows (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-W-021",
+   "check": "windows.accounts.no_password_required",
+   "op": "empty",
+   "severity": "high",
+   "exposure": "local",
+   "rationale": {
+    "en": "Enabled accounts that do not require a password may have an empty password.",
+    "de": "Aktivierte Konten ohne Passwortpflicht haben eventuell ein leeres Passwort."
+   },
+   "remediation": {
+    "text": {
+     "en": "Require a password for each listed account and set one.",
+     "de": "Verlangen Sie für jedes aufgeführte Konto ein Passwort und setzen Sie eines."
+    },
+    "command": "net user <account> /passwordreq:yes",
+    "path": "Computer Management > Local Users and Groups",
+    "risk": {
+     "en": "The user must enter a password at the next login.",
+     "de": "Der Benutzer muss bei der nächsten Anmeldung ein Passwort eingeben."
+    }
+   },
+   "references": [
+    "CIS Benchmarks for Microsoft Windows (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-W-022",
+   "check": "windows.accounts.local",
+   "op": "info",
+   "severity": "info",
+   "exposure": "local",
+   "rationale": {
+    "en": "Lists enabled local accounts and their last logon; unused ones should be disabled.",
+    "de": "Listet aktivierte lokale Konten und ihre letzte Anmeldung; unbenutzte sollten deaktiviert werden."
+   },
+   "references": []
+  },
+  {
+   "id": "OA-W-023",
+   "check": "windows.policy.min_password_length",
+   "op": "gte",
+   "expected": 12,
+   "severity": "medium",
+   "exposure": "local",
+   "rationale": {
+    "en": "Longer passwords are much harder to guess.",
+    "de": "Längere Passwörter sind viel schwerer zu erraten."
+   },
+   "remediation": {
+    "text": {
+     "en": "Set a minimum password length of 12 or more (local security policy).",
+     "de": "Setzen Sie eine minimale Passwortlänge von 12 oder mehr (lokale Sicherheitsrichtlinie)."
+    },
+    "command": "net accounts /minpwlen:12",
+    "path": "secpol.msc > Account Policies > Password Policy",
+    "risk": {
+     "en": "Users must choose a longer password at the next change.",
+     "de": "Benutzer müssen bei der nächsten Änderung ein längeres Passwort wählen."
+    }
+   },
+   "references": [
+    "NIST SP 800-63B (password guidance, by name)",
+    "CIS Benchmarks for Microsoft Windows (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-W-024",
+   "check": "windows.policy.lockout_threshold",
+   "op": "range",
+   "expected": [
+    1,
+    10
+   ],
+   "severity": "medium",
+   "exposure": "local",
+   "rationale": {
+    "en": "Locking an account after repeated failures stops password guessing; 0 disables the lockout.",
+    "de": "Eine Kontosperre nach wiederholten Fehlversuchen stoppt das Erraten von Passwörtern; 0 schaltet die Sperre ab."
+   },
+   "remediation": {
+    "text": {
+     "en": "Set an account lockout threshold between 1 and 10 attempts.",
+     "de": "Setzen Sie eine Kontosperrungsschwelle zwischen 1 und 10 Versuchen."
+    },
+    "command": "net accounts /lockoutthreshold:10",
+    "path": "secpol.msc > Account Policies > Account Lockout Policy",
+    "risk": {
+     "en": "Users who mistype often may be locked out for the lockout duration.",
+     "de": "Benutzer, die sich oft vertippen, können für die Sperrdauer ausgesperrt werden."
+    }
+   },
+   "references": [
+    "CIS Benchmarks for Microsoft Windows (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-W-025",
+   "check": "windows.policy.max_password_age",
+   "op": "info",
+   "severity": "info",
+   "exposure": "local",
+   "rationale": {
+    "en": "Shown for completeness; forced regular password changes are no longer generally recommended.",
+    "de": "Zur Vollständigkeit angezeigt; erzwungene regelmässige Passwortwechsel werden nicht mehr allgemein empfohlen."
+   },
+   "references": []
+  },
+  {
+   "id": "OA-W-026",
+   "check": "windows.boot.secure_boot",
+   "op": "eq",
+   "expected": true,
+   "severity": "medium",
+   "exposure": "physical",
+   "rationale": {
+    "en": "Secure Boot stops unsigned boot loaders, which protects against boot-level malware.",
+    "de": "Secure Boot verhindert nicht signierte Bootloader und schützt so vor Schadsoftware auf Boot-Ebene."
+   },
+   "remediation": {
+    "text": {
+     "en": "Enable Secure Boot in the UEFI firmware settings.",
+     "de": "Aktivieren Sie Secure Boot in den UEFI-Firmware-Einstellungen."
+    },
+    "path": "UEFI firmware settings",
+    "risk": {
+     "en": "Unsigned boot media and old operating systems no longer start.",
+     "de": "Nicht signierte Startmedien und alte Betriebssysteme starten nicht mehr."
+    }
+   },
+   "references": [
+    "Microsoft Security Baselines (by name)"
+   ]
+  },
+  {
+   "id": "OA-W-027",
+   "check": "windows.autorun.drive_types",
+   "op": "eq",
+   "expected": 255,
+   "severity": "low",
+   "exposure": "physical",
+   "rationale": {
+    "en": "AutoRun can start programs from inserted media; turning it off for all drive types removes that path.",
+    "de": "AutoRun kann Programme von eingelegten Medien starten; die Abschaltung für alle Laufwerkstypen entfernt diesen Weg."
+   },
+   "remediation": {
+    "text": {
+     "en": "Set 'Turn off Autoplay' for all drives by policy (NoDriveTypeAutoRun = 0xFF).",
+     "de": "Setzen Sie per Richtlinie 'Automatische Wiedergabe deaktivieren' für alle Laufwerke (NoDriveTypeAutoRun = 0xFF)."
+    },
+    "path": "gpedit.msc > Computer Configuration > Administrative Templates > Windows Components > AutoPlay Policies",
+    "risk": {
+     "en": "Media no longer start automatically.",
+     "de": "Medien starten nicht mehr automatisch."
+    }
+   },
+   "references": [
+    "Microsoft Security Baselines (by name)",
+    "CIS Benchmarks for Microsoft Windows (topic only, no text copied)"
+   ]
+  },
+  {
+   "id": "OA-W-028",
+   "check": "windows.autoplay.disabled",
+   "op": "eq",
+   "expected": 1,
+   "severity": "low",
+   "exposure": "physical",
+   "rationale": {
+    "en": "AutoPlay prompts invite users to run content from unknown media.",
+    "de": "Die automatische Wiedergabe verleitet dazu, Inhalte von unbekannten Medien auszuführen."
+   },
+   "remediation": {
+    "text": {
+     "en": "Turn AutoPlay off in Settings.",
+     "de": "Schalten Sie die automatische Wiedergabe in den Einstellungen aus."
+    },
+    "command": "start ms-settings:autoplay",
+    "path": "Settings > Bluetooth & devices > AutoPlay",
+    "risk": {
+     "en": "No prompt when media are inserted.",
+     "de": "Keine Abfrage mehr beim Einlegen von Medien."
+    }
+   },
+   "references": []
+  },
+  {
+   "id": "OA-W-029",
+   "check": "windows.software.installed",
+   "op": "info",
+   "severity": "info",
+   "exposure": "local",
+   "rationale": {
+    "en": "Number of installed programs; the list is in the software inventory.",
+    "de": "Anzahl installierter Programme; die Liste steht im Software-Inventar."
+   },
+   "references": []
+  },
+  {
+   "id": "OA-W-030",
+   "check": "windows.net.listeners",
+   "op": "info",
+   "severity": "info",
+   "exposure": "network",
+   "rationale": {
+    "en": "Lists services that accept connections from other computers. Each one should be needed.",
+    "de": "Listet Dienste, die Verbindungen von anderen Computern annehmen. Jeder davon sollte benötigt werden."
+   },
+   "references": []
+  },
+  {
+   "id": "OA-M-001",
+   "check": "macos.not_implemented",
+   "op": "info",
+   "severity": "info",
+   "exposure": "local",
+   "rationale": {
+    "en": "macOS checks are not implemented in this version.",
+    "de": "macOS-Prüfungen sind in dieser Version nicht implementiert."
+   },
+   "references": []
+  }
+ ]
+}

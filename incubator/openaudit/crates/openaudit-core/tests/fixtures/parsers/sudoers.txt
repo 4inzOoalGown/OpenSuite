@@ -1,0 +1,7 @@
+Defaults env_reset
+Defaults:alice !authenticate
+root ALL=(ALL:ALL) ALL
+# alice ALL=(ALL) NOPASSWD: ALL
+%admin ALL=(ALL) \
+   NOPASSWD: /usr/bin/systemctl
+@includedir /etc/sudoers.d

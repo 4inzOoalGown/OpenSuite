@@ -1,0 +1,48 @@
+name: Registry and OpenUI
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['ecosystem/**', 'incubator/openui/**', 'incubator/*/Cargo.toml', 'incubator/*/CHANGELOG.md', 'incubator/*/app/package.json', 'incubator/*/app/src-tauri/tauri.conf.json', '.github/workflows/registry.yml']
+  pull_request:
+    paths: ['ecosystem/**', 'incubator/openui/**', 'incubator/*/Cargo.toml', 'incubator/*/CHANGELOG.md', 'incubator/*/app/package.json', 'incubator/*/app/src-tauri/tauri.conf.json', '.github/workflows/registry.yml']
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  registry-openui:
+    runs-on: ubuntu-latest
+    steps:
+      - id: checkout
+        uses: actions/checkout@v7
+        continue-on-error: true
+      - if: steps.checkout.outcome == 'failure'
+        name: GitHub was not reachable for the checkout; wait and try once more
+        shell: bash
+        working-directory: .
+        run: |
+          echo "::warning::checkout failed once (GitHub not reachable); trying once more after 45 s"
+          sleep 45
+      - if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node --test ecosystem/tools/registry.test.mjs
+      - run: node ecosystem/tools/registry.mjs
+      - run: node --test ecosystem/tools/versions.test.mjs && node ecosystem/tools/versions.mjs
+      - run: node tools/build.mjs && node --test tools/build.test.mjs
+        working-directory: incubator/openui
+      - run: git diff --exit-code -- incubator/openui/dist
+      - run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core
+      - run: npm ci && npx playwright install --with-deps chromium && npm run visual
+        working-directory: incubator/openui
+      - if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: openui-visual-diffs
+          path: incubator/openui/test-results
+          if-no-files-found: ignore

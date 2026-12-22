@@ -1,0 +1,25 @@
+# synthetic metadata
+0755 0 0 f - /usr/bin/apt-get
+0644 0 0 f 2026-11-28T06:00:00 /var/lib/apt/lists/fixture.example_debian_dists_bookworm_InRelease
+0644 0 0 f - /etc/passwd
+0644 0 42 f - /etc/shadow
+0440 0 0 f - /etc/sudoers
+0644 0 0 f - /etc/ssh/sshd_config
+0666 0 0 f - /etc/crontab
+0755 0 0 d - /etc
+0755 0 0 d - /etc/fixture-app
+0666 0 0 f - /etc/fixture-app/settings.conf
+1777 0 0 d - /etc/fixture-app/spool
+0777 0 0 l - /etc/fixture-app/link
+0755 0 0 d - /usr/bin
+4755 0 0 f - /usr/bin/su
+4755 0 0 f - /usr/bin/sudo
+4755 0 0 f - /usr/bin/passwd
+4755 0 0 f - /usr/bin/find
+2755 0 42 f - /usr/bin/chage
+0755 0 0 f - /usr/bin/ls
+0757 0 0 d - /usr/bin/fixture-share
+0755 0 0 d - /usr/local/bin
+4755 0 0 f - /usr/local/bin/fixture-backup-helper
+0777 0 0 l - /bin
+denied /etc/sudoers

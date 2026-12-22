@@ -1,0 +1,16 @@
+[package]
+name = "opendriver-core"
+description = "Read-only device and driver inventory for OpenDriver"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+wmi.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

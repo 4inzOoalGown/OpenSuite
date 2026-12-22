@@ -1,0 +1,371 @@
+OpenMonitor session 5: experiments on the WebKit web process growth in the Processes view
+Harness: scratch script (not in the repository) that starts the debug app under Xvfb 1920x1080x24 through tauri-driver/WebKitWebDriver,
+opens the view, optionally runs injected JavaScript, and every 30 s (e14: 60 s) reads /proc/<pid>/status (VmRSS, RssAnon),
+/proc/<pid>/smaps_rollup (Pss) and utime+stime of the app process and its WebKit children.
+Columns: seconds since the view was open; app/web RSS, PSS, anon RSS in MB; network RSS; totals; CPU % of one core per interval
+(app, web, network); DOM elements; rendered process rows; extra.
+Builds: "unchanged" = debug build of the session 4 code; "fixed" = debug build with the changes of session 5.
+2 or 3 runs ran at the same time (marked), so shared libraries are split between them: PSS is not comparable between runs, anon RSS is.
+Other agents were building on the same VM; the load average at start is in each header.
+System: Intel Xeon 2.30 GHz x 4 vCPU, 16.9 GB RAM, Linux 6.18, Ubuntu 24.04.5, WebKitGTK 2.52.6, no GPU, compositing off (app default).
+A first pair of runs was discarded: the harness picked the same app process for both parallel runs; it now matches the process by DISPLAY.
+smaps rows: anonymous memory of the web process per mapping kind. [heap] is the glibc main arena (brk heap).
+
+== e0-procs: unchanged build, Processes view (run in parallel with e1, e2)
+exp e0-procs view=processes min=5 env={} inject=no load=1.58 2.16 2.53
+t_s app_rss app_pss app_anon web_rss web_pss web_anon net_rss tot_rss tot_pss cpu_app cpu_web cpu_net dom rows extra
+0 177.7 66.9 39.3 178.2 67.4 39.4 47.3 403.3 146.2 0.00 0.00 0.00 351 30 
+30 178.0 67.0 39.3 198.8 86.2 57.3 47.5 424.3 165.1 2.33 4.67 0.07 363 30 
+60 178.1 67.1 39.4 224.7 111.9 83.1 47.5 450.3 190.9 1.87 2.90 0.07 363 30 
+90 178.1 62.1 39.5 251.2 132.1 109.7 47.5 476.9 205.0 2.03 3.37 0.07 363 30 
+120 178.2 67.5 39.6 260.6 148.1 119.1 47.5 486.4 227.6 2.00 3.60 0.07 363 30 
+150 178.3 67.3 39.6 250.5 137.8 109.0 47.5 476.4 217.0 2.00 3.83 0.03 363 30 
+180 178.4 67.4 39.7 258.0 145.3 116.5 47.5 483.9 224.6 2.03 2.94 0.07 363 30 
+210 178.4 67.4 39.7 258.6 145.9 117.1 47.5 484.6 225.2 1.97 2.93 0.07 363 30 
+240 178.5 67.5 39.8 260.2 147.4 118.7 47.5 486.2 226.9 1.97 2.77 0.03 363 30 
+270 178.6 62.6 39.9 266.3 147.4 121.1 47.5 492.4 220.9 1.90 2.80 0.10 363 30 
+300 178.7 114.5 39.9 265.1 204.8 123.6 47.5 491.3 340.2 1.83 2.87 0.00 363 30
+
+== e1-ipc-only: unchanged build, Overview view, plus an injected loop that calls the `processes` command every 1 s and drops the reply (process list on, 2 s): IPC without the table
+exp e1-ipc-only view=overview min=5 env={} inject=yes load=1.58 2.16 2.53
+t_s app_rss app_pss app_anon web_rss web_pss web_anon net_rss tot_rss tot_pss cpu_app cpu_web cpu_net dom rows extra
+0 173.0 65.4 38.5 169.8 67.8 33.9 47.3 390.1 145.2 0.00 0.00 0.00 106 0 {"n":0,"bytes":0,"rows":0}
+30 177.7 66.9 39.3 181.1 68.7 42.4 47.5 406.4 147.5 2.27 3.63 0.03 211 0 {"n":29,"bytes":5069,"rows":52}
+60 177.8 67.0 39.4 189.2 76.7 50.3 47.5 414.5 155.6 1.73 2.07 0.03 211 0 {"n":59,"bytes":5083,"rows":52}
+90 177.9 62.1 39.4 198.8 80.1 59.9 47.5 424.2 153.1 1.73 2.10 0.07 211 0 {"n":89,"bytes":5679,"rows":58}
+120 178.0 67.4 39.5 209.0 96.7 70.1 47.5 434.5 176.1 1.80 2.13 0.00 211 0 {"n":119,"bytes":3811,"rows":39}
+150 178.0 67.2 39.6 219.4 106.9 80.6 47.5 445.0 186.1 1.77 2.07 0.03 211 0 {"n":149,"bytes":4696,"rows":47}
+180 178.1 67.3 39.7 222.9 110.4 84.1 47.5 448.6 189.6 1.73 2.17 0.03 211 0 {"n":179,"bytes":4761,"rows":49}
+210 178.2 67.3 39.7 224.0 111.6 85.1 47.5 449.7 190.9 1.73 2.87 0.00 211 0 {"n":209,"bytes":4839,"rows":49}
+240 178.2 67.4 39.8 199.5 87.0 60.6 47.5 425.3 166.3 1.73 2.30 0.03 211 0 {"n":239,"bytes":5057,"rows":51}
+270 178.4 64.3 39.9 198.7 84.4 59.9 47.5 424.7 159.7 1.73 2.13 0.03 211 0 {"n":269,"bytes":4919,"rows":50}
+300 178.4 67.8 40.0 200.3 88.0 61.5 47.5 426.2 167.8 1.70 2.23 0.00 211 0 {"n":298,"bytes":3665,"rows":37}
+
+== e2-overview: unchanged build, Overview view, nothing injected (control)
+exp e2-overview view=overview min=5 env={} inject=no load=1.58 2.16 2.53
+t_s app_rss app_pss app_anon web_rss web_pss web_anon net_rss tot_rss tot_pss cpu_app cpu_web cpu_net dom rows extra
+0 172.1 63.4 37.8 169.5 59.0 33.5 47.5 389.1 134.2 0.00 0.00 0.00 106 0 
+30 175.8 65.1 37.6 180.6 68.2 42.0 47.6 404.1 145.3 1.57 3.57 0.03 211 0 
+60 175.9 65.2 37.7 187.0 74.4 48.1 47.6 410.5 151.5 1.00 1.87 0.03 211 0 
+90 176.0 60.3 37.8 197.2 78.5 58.4 47.6 420.8 149.7 1.03 1.93 0.00 211 0 
+120 176.0 65.6 37.8 197.4 85.0 58.5 47.6 421.0 162.6 1.00 2.27 0.07 211 0 
+150 176.1 65.4 37.9 196.8 84.2 57.9 47.6 420.5 161.6 1.00 2.13 0.00 211 0 
+180 176.2 65.5 38.0 197.2 84.7 58.4 47.6 421.0 162.1 1.03 2.20 0.03 211 0 
+210 176.2 65.5 38.0 191.1 78.6 52.3 47.6 415.0 156.1 0.97 2.70 0.03 211 0 
+240 176.3 65.6 38.1 187.8 75.3 49.0 47.6 411.7 152.8 1.00 2.20 0.00 211 0 
+270 176.4 62.5 38.2 188.0 72.9 49.2 47.6 412.1 146.3 1.00 2.07 0.03 211 0 
+300 176.5 77.9 38.2 187.8 88.7 49.0 47.6 411.9 180.9 0.97 2.17 0.00 211 0
+
+== e3-filter-empty: unchanged build, Processes view, filter set to a name that matches nothing: 0 rows rendered, polling continues (parallel with e4, e6)
+exp e3-filter-empty view=processes min=5 env={} inject=yes load=1.97 1.62 2.16
+t_s app_rss app_pss app_anon web_rss web_pss web_anon net_rss tot_rss tot_pss cpu_app cpu_web cpu_net dom rows extra
+0 177.5 66.4 38.6 178.7 66.3 39.9 47.3 403.6 144.7 0.00 0.00 0.00 139 0 
+30 178.0 66.8 39.1 186.5 72.4 45.4 47.5 412.0 151.1 1.97 2.87 0.03 151 0 
+60 178.2 67.2 39.2 188.6 74.6 47.3 47.5 414.3 153.8 1.80 2.00 0.07 151 0 
+90 178.2 67.2 39.3 205.0 91.0 63.7 47.5 430.7 170.2 1.83 2.20 0.03 151 0 
+120 178.3 67.3 39.4 199.3 85.3 58.0 47.5 425.1 164.6 2.07 2.13 0.07 151 0 
+150 178.4 62.1 39.5 204.4 83.5 63.1 47.5 430.3 156.5 1.93 2.00 0.03 151 0 
+180 178.4 67.4 39.5 209.6 95.6 68.3 47.5 435.5 175.0 1.93 2.03 0.07 151 0 
+210 178.5 67.5 39.6 224.7 110.7 83.4 47.5 450.7 190.3 1.87 2.17 0.07 151 0 
+240 178.6 67.4 39.6 220.1 105.8 78.7 47.5 446.2 185.1 1.90 1.87 0.03 151 0 
+270 178.8 67.5 39.8 228.9 114.7 87.6 47.5 455.2 194.1 1.90 2.40 0.03 151 0 
+300 178.8 114.9 39.8 231.0 171.1 89.6 47.5 457.3 307.0 1.83 1.67 0.07 151 0
+
+== e4-sort-name: unchanged build, Processes view sorted by name ascending: row order stays the same
+exp e4-sort-name view=processes min=5 env={} inject=yes load=1.97 1.62 2.16
+t_s app_rss app_pss app_anon web_rss web_pss web_anon net_rss tot_rss tot_pss cpu_app cpu_web cpu_net dom rows extra
+0 177.4 66.5 38.8 181.2 68.9 42.3 47.4 406.0 147.4 0.00 0.00 0.00 351 30 
+30 177.9 66.8 39.2 200.6 86.4 59.3 47.5 426.0 165.2 2.54 4.84 0.03 363 30 
+60 178.1 67.2 39.3 226.5 112.5 85.2 47.5 452.1 191.8 1.83 3.40 0.03 363 30 
+90 178.1 67.3 39.4 252.9 138.9 111.6 47.5 478.6 218.2 1.80 2.93 0.07 363 30 
+120 178.2 67.4 39.5 280.0 166.0 138.7 47.5 505.7 245.4 2.07 3.63 0.03 363 30 
+150 178.3 62.2 39.6 285.6 164.8 144.3 47.5 511.5 237.8 1.93 3.40 0.10 363 30 
+180 178.3 67.5 39.6 264.4 150.4 123.0 47.5 490.2 229.9 1.93 3.07 0.07 363 30 
+210 178.4 67.6 39.7 268.6 154.6 127.2 47.5 494.5 234.2 1.93 2.90 0.03 363 30 
+240 178.5 67.4 39.8 275.8 161.6 134.5 47.5 501.8 240.9 1.93 2.83 0.07 363 30 
+270 178.6 67.5 39.9 286.7 172.5 145.4 47.5 512.9 252.0 1.90 2.80 0.03 363 30 
+300 178.7 79.6 39.9 295.2 194.7 153.8 47.5 521.3 288.5 1.90 2.83 0.07 363 30
+
+== e6-intl-cache: unchanged build, Processes view, Number.prototype.toLocaleString replaced by an injected version that reuses one Intl.NumberFormat per locale and options
+exp e6-intl-cache view=processes min=5 env={} inject=yes load=1.97 1.62 2.16
+t_s app_rss app_pss app_anon web_rss web_pss web_anon net_rss tot_rss tot_pss cpu_app cpu_web cpu_net dom rows extra
+0 177.1 66.1 38.5 178.5 66.2 39.8 47.4 403.0 144.3 0.00 0.00 0.00 351 30 
+30 177.7 66.5 39.0 190.5 76.4 49.3 47.6 415.8 154.8 2.37 4.28 0.07 363 30 {"formatters":6}
+60 177.8 66.8 39.1 198.9 84.9 57.7 47.6 424.2 163.8 1.90 2.57 0.03 363 30 {"formatters":6}
+90 177.8 66.9 39.2 207.8 93.8 66.6 47.6 433.2 172.8 1.83 2.27 0.07 363 30 {"formatters":6}
+120 178.0 67.0 39.3 218.8 104.8 77.6 47.6 444.4 183.9 2.10 2.83 0.07 363 30 {"formatters":6}
+150 178.1 61.9 39.4 219.5 98.7 78.3 47.6 445.2 171.4 2.03 3.33 0.07 363 30 {"formatters":6}
+180 178.1 67.2 39.4 199.8 85.8 58.6 47.6 425.5 165.1 2.00 2.47 0.03 363 30 {"formatters":6}
+210 178.2 67.2 39.5 208.4 94.4 63.4 47.6 434.1 173.7 1.93 2.33 0.07 363 30 {"formatters":6}
+240 178.3 67.1 39.6 210.4 96.2 69.2 47.6 436.3 175.2 2.00 2.27 0.03 363 30 {"formatters":6}
+270 178.4 67.2 39.7 215.7 101.5 74.5 47.6 441.7 180.6 1.87 2.20 0.03 363 30 {"formatters":6}
+300 178.4 67.4 39.7 221.9 107.9 80.7 47.6 447.9 187.3 1.93 2.37 0.07 363 30 {"formatters":6}
+
+== e7-gclog: unchanged build, Processes view, JSC_logGC=1 for the web process; smaps of the web process grouped by mapping at start and end (parallel with e8)
+exp e7-gclog view=processes min=4 env={"JSC_logGC":"1"} inject=no load=0.65 1.10 1.79
+t_s app_rss app_pss app_anon web_rss web_pss web_anon net_rss tot_rss tot_pss cpu_app cpu_web cpu_net dom rows extra
+0 177.5 77.9 38.7 178.7 79.0 39.7 47.2 403.4 171.0 0.00 0.00 0.00 351 30 
+  [file-backed anon]     anon    14.3 MB in  327 regions, mapped     14.8 MB
+  [anon <=8M]            anon    10.6 MB in   22 regions, mapped    135.8 MB
+  [anon <=1M]            anon     6.7 MB in  108 regions, mapped      9.8 MB
+  [heap]                 anon     3.8 MB in    1 regions, mapped      4.0 MB
+  [anon <=64M]           anon     3.1 MB in    2 regions, mapped     72.4 MB
+  [anon >64M]            anon     1.1 MB in    4 regions, mapped  69315.8 MB
+  [stack]                anon     0.1 MB in    1 regions, mapped      0.1 MB
+30 177.8 78.0 38.8 198.6 97.4 56.9 47.4 423.7 189.5 2.14 4.54 0.03 363 30 
+60 177.9 78.1 38.8 223.7 122.5 82.0 47.4 448.9 214.7 1.83 2.93 0.03 363 30 
+90 177.9 78.5 38.9 248.6 147.6 106.9 47.4 473.9 240.4 1.93 3.30 0.07 347 28 
+120 178.0 78.7 38.9 273.5 172.7 131.8 47.4 498.9 265.7 1.87 3.20 0.07 347 28 
+150 178.1 78.7 39.0 276.1 175.3 134.5 47.4 501.6 268.4 1.90 3.87 0.07 363 30 
+180 178.1 78.8 39.1 262.5 161.7 120.8 47.4 488.1 254.8 1.90 3.13 0.07 363 30 
+210 178.2 78.9 39.2 268.7 167.9 127.0 47.4 494.3 261.0 1.83 2.83 0.03 363 30 
+240 178.3 78.9 39.2 276.9 176.1 135.2 47.4 502.5 269.3 1.80 2.83 0.07 363 30 
+  [heap]                 anon    65.8 MB in    1 regions, mapped     65.9 MB
+  [anon <=8M]            anon    32.9 MB in   33 regions, mapped    164.0 MB
+  [anon <=1M]            anon    21.6 MB in  582 regions, mapped     25.5 MB
+  [file-backed anon]     anon    14.3 MB in  327 regions, mapped     14.8 MB
+  [anon >64M]            anon     0.2 MB in    3 regions, mapped   6587.7 MB
+  [anon <=64M]           anon     0.2 MB in    3 regions, mapped     62.1 MB
+  [stack]                anon     0.1 MB in    1 regions, mapped      0.1 MB
+
+== e8-procs-smaps: unchanged build, Processes view, smaps grouped by mapping at start and end
+exp e8-procs-smaps view=processes min=4 env={} inject=no load=0.65 1.10 1.79
+t_s app_rss app_pss app_anon web_rss web_pss web_anon net_rss tot_rss tot_pss cpu_app cpu_web cpu_net dom rows extra
+0 177.2 77.8 38.8 176.1 76.7 37.4 47.4 400.8 168.6 0.00 0.00 0.00 351 30 
+  [file-backed anon]     anon    14.3 MB in  327 regions, mapped     14.8 MB
+  [anon <=64M]           anon     8.3 MB in    3 regions, mapped     96.4 MB
+  [anon <=1M]            anon     6.1 MB in  120 regions, mapped      8.8 MB
+  [heap]                 anon     3.8 MB in    1 regions, mapped      4.0 MB
+  [anon <=8M]            anon     3.7 MB in   22 regions, mapped    128.3 MB
+  [anon >64M]            anon     1.1 MB in    4 regions, mapped  69043.8 MB
+  [stack]                anon     0.1 MB in    1 regions, mapped      0.1 MB
+30 177.5 78.0 38.8 198.2 97.3 56.9 47.6 423.4 189.4 2.07 4.24 0.03 363 30 
+60 177.6 78.0 38.9 223.6 122.7 82.3 47.6 448.8 214.8 1.67 2.87 0.07 363 30 
+90 177.7 78.4 39.0 248.2 147.6 106.9 47.6 473.5 240.3 1.80 3.07 0.10 347 28 
+120 177.8 78.6 39.1 273.1 172.6 131.8 47.6 498.5 265.5 1.77 2.93 0.03 347 28 
+150 177.8 78.6 39.1 268.2 167.7 126.9 47.6 493.6 260.6 1.83 4.07 0.07 363 30 
+180 177.9 78.7 39.2 257.3 156.8 116.0 47.6 482.8 249.8 1.87 3.40 0.03 363 30 
+210 178.0 78.8 39.2 253.1 152.6 111.7 47.6 478.7 245.7 1.77 3.33 0.07 363 30 
+240 178.1 78.9 39.3 252.6 152.1 111.3 47.6 478.3 245.2 1.77 3.13 0.07 363 30 
+  [heap]                 anon    62.1 MB in    1 regions, mapped     62.2 MB
+  [anon <=1M]            anon    25.6 MB in  712 regions, mapped     29.0 MB
+  [file-backed anon]     anon    14.3 MB in  327 regions, mapped     14.8 MB
+  [anon <=64M]           anon     6.9 MB in    4 regions, mapped     70.9 MB
+  [anon <=8M]            anon     2.0 MB in   19 regions, mapped    131.9 MB
+  [anon >64M]            anon     0.2 MB in    3 regions, mapped   5963.7 MB
+  [stack]                anon     0.1 MB in    1 regions, mapped      0.1 MB
+
+== e9-procs-trim: unchanged build, Processes view, 6 min; at 4 min gdb called malloc_stats() and malloc_trim(0) in the web process (parallel with e10)
+exp e9-procs-trim view=processes min=6 env={} inject=no load=0.09 0.57 1.38
+t_s app_rss app_pss app_anon web_rss web_pss web_anon net_rss tot_rss tot_pss cpu_app cpu_web cpu_net dom rows extra
+0 177.1 78.1 38.5 178.4 79.2 39.7 47.5 402.9 171.6 0.00 0.00 0.00 349 30 
+  [file-backed anon]     anon    14.3 MB in  327 regions, mapped     14.8 MB
+  [anon <=64M]           anon    11.4 MB in    3 regions, mapped    105.7 MB
+  [anon <=1M]            anon     6.4 MB in  109 regions, mapped     10.1 MB
+  [heap]                 anon     3.8 MB in    1 regions, mapped      3.9 MB
+  [anon <=8M]            anon     2.5 MB in   19 regions, mapped    126.2 MB
+  [anon >64M]            anon     1.1 MB in    4 regions, mapped  69775.8 MB
+  [stack]                anon     0.1 MB in    1 regions, mapped      0.1 MB
+30 177.4 78.2 38.4 200.0 99.5 58.7 47.7 425.1 192.0 1.94 4.47 0.07 363 30 
+60 177.4 78.3 38.5 223.2 122.7 81.9 47.7 448.3 215.3 1.77 2.80 0.07 361 30 
+90 177.6 78.4 38.6 250.4 149.9 109.1 47.7 475.7 242.6 2.20 3.27 0.03 363 30 
+120 177.6 78.5 38.7 278.6 178.0 137.2 47.7 503.9 270.8 1.87 3.23 0.07 363 30 
+150 177.7 78.5 38.8 262.8 162.3 121.5 47.7 488.2 255.2 1.80 3.87 0.07 363 30 
+180 177.8 78.6 38.8 233.8 133.3 92.5 47.7 459.2 226.2 1.80 3.33 0.07 363 30 
+210 177.8 78.6 38.9 241.0 140.4 99.6 47.7 466.5 233.3 1.80 3.43 0.07 363 30 
+240 177.9 78.7 39.0 249.1 148.5 107.7 47.7 474.7 241.6 1.87 2.97 0.07 363 30 
+270 178.0 78.9 39.1 271.0 170.4 129.7 47.7 496.7 263.6 1.70 2.77 0.07 363 30 
+300 178.1 78.9 39.1 283.0 182.4 141.7 47.7 508.7 275.7 1.90 3.60 0.03 363 30 
+330 178.2 79.0 39.2 263.4 162.8 122.1 47.7 489.2 256.1 1.80 3.43 0.07 363 30 
+360 178.3 79.0 39.3 261.8 161.3 120.5 47.7 487.8 254.7 1.73 3.20 0.03 361 30 
+  [heap]                 anon    65.3 MB in    1 regions, mapped     65.3 MB
+  [anon <=1M]            anon    31.5 MB in  834 regions, mapped     34.5 MB
+  [file-backed anon]     anon    14.3 MB in  331 regions, mapped    147.8 MB
+  [anon <=64M]           anon     6.9 MB in    3 regions, mapped     57.0 MB
+  [anon <=8M]            anon     2.1 MB in   19 regions, mapped    131.9 MB
+  [anon >64M]            anon     0.3 MB in    3 regions, mapped   5599.8 MB
+  [stack]                anon     0.1 MB in    1 regions, mapped      0.1 MB
+  gdb at 4 min: RssAnon 110904 kB before malloc_trim(0), 109884 kB after
+  malloc_stats(): Arena 0: | system bytes     =   42020864 | in use bytes     =   40372688
+  malloc_stats(): Total (incl. mmap): | system bytes     =   43507712 | in use bytes     =   40429504
+
+== e10-intl-trim: as e9 with the injected toLocaleString replacement of e6
+exp e10-intl-trim view=processes min=6 env={} inject=yes load=0.09 0.57 1.38
+t_s app_rss app_pss app_anon web_rss web_pss web_anon net_rss tot_rss tot_pss cpu_app cpu_web cpu_net dom rows extra
+0 176.9 77.8 38.4 178.5 79.4 39.7 47.4 402.8 171.5 0.00 0.00 0.00 349 30 
+  [file-backed anon]     anon    14.3 MB in  327 regions, mapped     14.8 MB
+  [anon <=64M]           anon    11.1 MB in    4 regions, mapped    113.4 MB
+  [anon <=1M]            anon     5.8 MB in   96 regions, mapped      8.4 MB
+  [heap]                 anon     3.8 MB in    1 regions, mapped      3.9 MB
+  [anon <=8M]            anon     3.6 MB in   21 regions, mapped    128.4 MB
+  [anon >64M]            anon     1.1 MB in    4 regions, mapped  70249.5 MB
+  [stack]                anon     0.1 MB in    1 regions, mapped      0.1 MB
+30 177.3 78.1 38.5 190.4 89.9 49.0 47.6 415.3 182.2 1.94 3.87 0.03 363 30 {"formatters":5}
+60 177.4 78.2 38.6 198.4 98.0 57.1 47.6 423.4 190.4 1.77 2.37 0.07 361 30 {"formatters":5}
+90 177.5 78.3 38.7 208.5 108.1 67.1 47.6 433.6 200.6 1.83 2.47 0.03 363 30 {"formatters":5}
+120 177.6 78.3 38.7 219.7 119.2 78.3 47.6 444.9 211.9 1.80 2.50 0.07 363 30 {"formatters":5}
+150 177.7 78.4 38.8 224.3 123.9 82.9 47.6 449.6 216.5 1.80 2.90 0.07 363 30 {"formatters":5}
+180 177.7 78.5 38.9 220.1 119.6 78.7 47.6 445.4 212.4 1.80 2.33 0.07 363 30 {"formatters":5}
+210 177.8 78.5 38.9 221.2 120.7 79.8 47.6 446.5 213.5 1.80 2.20 0.07 363 30 {"formatters":5}
+240 177.9 78.6 39.0 222.4 121.9 81.0 47.6 447.8 214.8 1.93 2.33 0.03 363 30 {"formatters":5}
+270 178.1 78.8 39.2 220.0 119.6 78.6 47.6 445.7 212.6 1.70 2.07 0.07 363 30 {"formatters":5}
+300 178.1 78.8 39.2 221.4 120.9 80.0 47.6 447.1 214.0 1.93 2.60 0.03 363 30 {"formatters":5}
+330 178.2 78.9 39.3 196.0 95.6 54.6 47.6 421.8 188.7 1.77 2.87 0.07 363 30 {"formatters":5}
+360 178.2 114.3 39.3 196.4 136.5 55.0 47.6 422.2 271.9 1.73 2.37 0.10 361 30 {"formatters":5}
+  [anon <=1M]            anon    26.8 MB in  735 regions, mapped     29.7 MB
+  [file-backed anon]     anon    14.3 MB in  331 regions, mapped    147.8 MB
+  [anon <=64M]           anon     6.5 MB in    5 regions, mapped     83.1 MB
+  [heap]                 anon     3.6 MB in    1 regions, mapped      3.9 MB
+  [anon <=8M]            anon     3.4 MB in   20 regions, mapped    133.2 MB
+  [anon >64M]            anon     0.2 MB in    2 regions, mapped   4784.0 MB
+  [stack]                anon     0.1 MB in    1 regions, mapped      0.1 MB
+  gdb at 4 min: RssAnon 82896 kB before malloc_trim(0), 80100 kB after
+  malloc_stats(): Arena 0: | system bytes     =    7114752 | in use bytes     =    3702688
+  malloc_stats(): Total (incl. mmap): | system bytes     =    8601600 | in use bytes     =    3759504
+
+== e11-after-procs: fixed build, Processes view (parallel with e12, e13)
+exp e11-after-procs view=processes min=6 env={} inject=no load=0.47 0.52 0.98
+t_s app_rss app_pss app_anon web_rss web_pss web_anon net_rss tot_rss tot_pss cpu_app cpu_web cpu_net dom rows extra
+0 176.7 68.5 38.5 178.6 66.5 39.6 47.4 402.6 147.0 0.00 0.00 0.00 351 30 
+  [file-backed anon]     anon    14.3 MB in  327 regions, mapped     14.8 MB
+  [anon <=64M]           anon    11.2 MB in    3 regions, mapped    111.6 MB
+  [anon <=1M]            anon     7.2 MB in  104 regions, mapped     11.4 MB
+  [heap]                 anon     3.8 MB in    1 regions, mapped      3.9 MB
+  [anon <=8M]            anon     2.0 MB in   19 regions, mapped    125.2 MB
+  [anon >64M]            anon     1.1 MB in    4 regions, mapped  70748.5 MB
+  [stack]                anon     0.1 MB in    1 regions, mapped      0.1 MB
+30 176.9 68.6 38.5 188.0 74.2 46.5 47.5 412.5 154.8 2.20 3.74 0.03 363 30 
+60 177.0 68.6 38.6 189.4 75.6 47.8 47.6 414.0 156.2 1.53 2.00 0.00 363 30 
+90 177.1 68.7 38.7 204.2 90.3 62.5 47.6 428.8 171.0 1.70 2.27 0.07 363 30 
+120 177.2 68.8 38.7 198.1 84.2 56.4 47.5 422.8 165.0 1.67 2.00 0.03 363 30 
+150 177.2 68.8 38.8 199.9 86.0 58.3 47.5 424.7 166.9 1.83 2.03 0.03 363 30 
+180 177.4 68.9 38.9 204.5 90.6 62.9 47.5 429.4 171.6 1.67 2.00 0.07 363 30 
+210 177.4 69.0 38.9 206.9 93.0 65.3 47.6 431.9 174.0 1.77 2.07 0.03 363 30 
+240 177.5 69.0 39.0 211.8 97.9 70.2 47.6 436.8 179.0 1.63 2.47 0.03 363 30 
+270 177.6 69.2 39.1 216.2 102.3 74.6 47.6 441.4 183.5 1.67 1.97 0.00 363 30 
+300 177.6 69.2 39.1 218.4 104.5 76.7 47.6 443.5 185.7 1.63 1.90 0.03 363 30 
+330 177.7 69.2 39.2 221.7 107.8 80.0 47.6 446.9 189.0 1.63 1.97 0.07 363 30 
+360 177.7 85.6 39.2 220.6 120.0 79.0 47.6 445.9 219.9 1.67 2.33 0.03 363 30 
+  [anon <=1M]            anon    26.9 MB in  360 regions, mapped     30.1 MB
+  [anon <=8M]            anon    22.8 MB in   30 regions, mapped    164.9 MB
+  [file-backed anon]     anon    14.3 MB in  327 regions, mapped     14.8 MB
+  [anon <=64M]           anon     8.0 MB in    4 regions, mapped    100.3 MB
+  [heap]                 anon     6.5 MB in    1 regions, mapped      6.7 MB
+  [anon >64M]            anon     0.3 MB in    3 regions, mapped   5389.1 MB
+  [stack]                anon     0.1 MB in    1 regions, mapped      0.1 MB
+
+== e12-before-procs: unchanged build, Processes view, same time as e11
+exp e12-before-procs view=processes min=6 env={} inject=no load=0.47 0.52 0.98
+t_s app_rss app_pss app_anon web_rss web_pss web_anon net_rss tot_rss tot_pss cpu_app cpu_web cpu_net dom rows extra
+0 176.4 75.1 38.5 178.4 66.5 39.6 47.3 402.1 153.6 0.00 0.00 0.00 351 30 
+  [file-backed anon]     anon    14.3 MB in  327 regions, mapped     14.8 MB
+  [anon <=64M]           anon    10.2 MB in    4 regions, mapped    112.5 MB
+  [anon <=1M]            anon     8.1 MB in  104 regions, mapped     12.0 MB
+  [heap]                 anon     3.8 MB in    1 regions, mapped      3.9 MB
+  [anon <=8M]            anon     2.0 MB in   19 regions, mapped    125.6 MB
+  [anon >64M]            anon     1.1 MB in    4 regions, mapped  70276.2 MB
+  [stack]                anon     0.1 MB in    1 regions, mapped      0.1 MB
+30 176.7 75.2 38.4 198.1 84.5 56.7 47.5 422.2 171.7 2.14 4.71 0.03 363 30 
+60 176.8 75.3 38.5 223.4 109.7 82.0 47.5 447.6 197.0 1.63 2.77 0.03 363 30 
+90 176.9 75.4 38.6 226.4 112.7 85.0 47.5 450.8 200.1 1.70 3.00 0.07 363 30 
+120 177.0 75.5 38.7 228.8 115.1 87.4 47.5 453.3 202.6 1.73 3.40 0.07 363 30 
+150 177.1 75.5 38.7 233.9 120.2 92.4 47.5 458.4 207.7 1.77 3.70 0.03 363 30 
+180 177.1 75.6 38.8 236.3 122.5 94.8 47.5 460.8 210.1 1.70 2.73 0.03 363 30 
+210 177.2 75.6 38.9 246.8 133.1 105.4 47.5 471.4 220.7 1.73 2.70 0.03 363 30 
+240 177.2 75.7 38.9 271.1 157.4 129.7 47.5 495.8 245.1 1.70 2.63 0.07 363 30 
+270 177.4 75.9 39.1 281.8 168.1 140.4 47.5 506.7 255.9 1.63 2.80 0.03 363 30 
+300 177.4 75.9 39.1 233.1 119.4 91.7 47.5 458.0 207.3 1.67 3.17 0.07 363 30 
+330 177.4 75.9 39.1 233.5 119.8 92.1 47.5 458.4 207.7 1.73 3.33 0.03 363 30 
+360 177.5 85.5 39.2 233.9 133.3 92.4 47.5 458.8 233.1 1.70 2.77 0.03 363 30 
+  [heap]                 anon    38.6 MB in    1 regions, mapped     38.6 MB
+  [anon <=1M]            anon    25.3 MB in  695 regions, mapped     28.2 MB
+  [file-backed anon]     anon    14.3 MB in  327 regions, mapped     14.8 MB
+  [anon <=8M]            anon     7.0 MB in   23 regions, mapped    137.0 MB
+  [anon <=64M]           anon     6.9 MB in    4 regions, mapped     74.9 MB
+  [anon >64M]            anon     0.3 MB in    4 regions, mapped   6393.1 MB
+  [stack]                anon     0.1 MB in    1 regions, mapped      0.1 MB
+
+== e13-after-overview: fixed build, Overview view, same time as e11
+exp e13-after-overview view=overview min=6 env={} inject=no load=0.42 0.51 0.98
+t_s app_rss app_pss app_anon web_rss web_pss web_anon net_rss tot_rss tot_pss cpu_app cpu_web cpu_net dom rows extra
+0 172.7 66.1 38.1 169.5 59.1 33.2 47.4 389.6 137.3 0.00 0.00 0.00 106 0 
+  [file-backed anon]     anon    14.3 MB in  327 regions, mapped     14.8 MB
+  [anon <=8M]            anon     6.3 MB in   19 regions, mapped    125.0 MB
+  [anon <=64M]           anon     5.5 MB in    2 regions, mapped     80.0 MB
+  [anon <=1M]            anon     4.0 MB in   76 regions, mapped      5.8 MB
+  [heap]                 anon     2.1 MB in    1 regions, mapped      2.2 MB
+  [anon >64M]            anon     0.9 MB in    4 regions, mapped  68805.3 MB
+  [stack]                anon     0.1 MB in    1 regions, mapped      0.1 MB
+30 176.6 68.1 38.1 180.5 68.2 41.5 47.6 404.7 148.3 1.74 3.74 0.03 211 0 
+60 176.7 68.1 38.1 186.8 74.3 47.6 47.6 411.1 154.5 0.93 1.70 0.03 211 0 
+90 176.7 68.2 38.2 193.6 81.1 54.4 47.6 418.0 161.4 0.97 1.83 0.03 211 0 
+120 176.8 68.3 38.3 201.0 88.5 61.8 47.6 425.4 168.8 1.00 1.70 0.00 211 0 
+150 176.9 68.4 38.4 217.6 105.2 78.4 47.6 442.1 185.5 0.93 1.87 0.03 211 0 
+180 177.0 68.4 38.4 218.2 105.8 79.1 47.6 442.8 186.2 0.97 1.73 0.00 211 0 
+210 177.1 68.5 38.5 195.1 82.6 55.9 47.6 419.7 163.1 1.00 2.53 0.07 211 0 
+240 177.1 68.5 38.5 193.3 80.8 54.1 47.6 418.0 161.3 0.93 2.00 0.00 211 0 
+270 177.3 68.7 38.7 190.2 77.7 51.0 47.6 415.1 158.4 0.87 1.87 0.03 211 0 
+300 177.3 68.7 38.7 192.5 80.0 53.3 47.6 417.4 160.8 0.97 1.93 0.00 211 0 
+330 177.3 68.7 38.7 194.6 82.2 55.4 47.6 419.6 162.9 1.00 1.83 0.07 211 0 
+360 177.4 68.8 38.8 189.3 76.8 50.1 47.6 414.3 157.7 0.93 1.87 0.00 211 0 
+  [anon <=1M]            anon    21.3 MB in  566 regions, mapped     23.7 MB
+  [file-backed anon]     anon    14.3 MB in  327 regions, mapped     14.8 MB
+  [anon <=8M]            anon     8.8 MB in   22 regions, mapped    141.0 MB
+  [heap]                 anon     5.3 MB in    1 regions, mapped      5.7 MB
+  [anon >64M]            anon     0.2 MB in    2 regions, mapped   4304.0 MB
+  [anon <=64M]           anon     0.2 MB in    2 regions, mapped     52.1 MB
+  [stack]                anon     0.1 MB in    1 regions, mapped      0.1 MB
+
+== e14-after-gclog: fixed build, Processes view, 12 min, JSC_logGC=1; extra column: number of JavaScriptCore collections so far, full collections, JS heap after the last collection and largest JS heap before a collection
+exp e14-after-gclog view=processes min=12 env={"JSC_logGC":"1"} inject=no load=0.30 0.31 0.71
+t_s app_rss app_pss app_anon web_rss web_pss web_anon net_rss tot_rss tot_pss cpu_app cpu_web cpu_net dom rows extra
+0 178.2 69.1 39.1 178.9 66.2 39.9 47.5 404.6 147.2 0.00 0.00 0.00 351 30 gcs=0 full=0 lastAfterGC=NaNMB maxBeforeGC=0.0MB
+  [file-backed anon]     anon    14.3 MB in  327 regions, mapped     14.8 MB
+  [anon <=64M]           anon    10.7 MB in    3 regions, mapped    103.0 MB
+  [anon <=1M]            anon     6.3 MB in   90 regions, mapped      9.2 MB
+  [heap]                 anon     3.8 MB in    1 regions, mapped      3.9 MB
+  [anon <=8M]            anon     3.7 MB in   21 regions, mapped    128.2 MB
+  [anon >64M]            anon     1.1 MB in    4 regions, mapped  67163.4 MB
+  [stack]                anon     0.1 MB in    1 regions, mapped      0.1 MB
+60 178.6 69.3 39.2 191.2 76.5 49.5 47.7 417.5 157.6 2.00 2.72 0.05 363 30 gcs=11 full=1 lastAfterGC=3.5MB maxBeforeGC=5.6MB
+120 178.8 69.4 39.4 200.4 85.7 58.8 47.7 426.9 167.0 1.92 2.13 0.03 363 30 gcs=11 full=1 lastAfterGC=3.5MB maxBeforeGC=5.6MB
+180 178.9 69.7 39.5 215.9 101.4 74.3 47.7 442.5 183.0 1.87 2.02 0.05 363 30 gcs=11 full=1 lastAfterGC=3.5MB maxBeforeGC=5.6MB
+240 179.1 70.1 39.7 217.2 102.9 75.6 47.7 444.0 185.0 1.80 2.17 0.03 363 30 gcs=11 full=1 lastAfterGC=3.5MB maxBeforeGC=5.6MB
+300 179.3 70.0 39.8 223.9 109.3 82.2 47.7 450.8 191.3 1.75 1.92 0.05 363 30 gcs=13 full=1 lastAfterGC=5.3MB maxBeforeGC=32.7MB
+360 179.3 64.9 40.0 200.8 79.5 59.2 47.7 427.8 155.2 1.78 1.98 0.03 363 30 gcs=14 full=2 lastAfterGC=4.3MB maxBeforeGC=32.7MB
+420 179.5 65.0 40.1 205.3 84.1 63.7 47.7 432.5 160.0 1.85 1.85 0.03 363 30 gcs=14 full=2 lastAfterGC=4.3MB maxBeforeGC=32.7MB
+480 179.6 70.4 40.2 210.4 95.8 68.8 47.7 437.7 178.1 1.77 1.88 0.05 363 30 gcs=14 full=2 lastAfterGC=4.3MB maxBeforeGC=32.7MB
+540 179.9 70.6 40.5 215.6 101.0 73.9 47.7 443.2 183.6 1.73 1.82 0.03 363 30 gcs=14 full=2 lastAfterGC=4.3MB maxBeforeGC=32.7MB
+600 180.0 70.9 40.5 221.6 107.3 80.0 47.7 449.3 190.2 1.75 1.87 0.05 363 30 gcs=14 full=2 lastAfterGC=4.3MB maxBeforeGC=32.7MB
+660 180.1 70.8 40.6 222.3 107.8 80.7 47.7 450.1 190.5 1.73 1.87 0.03 363 30 gcs=17 full=3 lastAfterGC=4.4MB maxBeforeGC=33.0MB
+720 180.2 70.9 40.8 225.7 111.1 84.1 47.7 453.6 194.0 1.78 2.45 0.05 363 30 gcs=17 full=3 lastAfterGC=4.4MB maxBeforeGC=33.0MB
+  [anon <=1M]            anon    29.1 MB in  475 regions, mapped     31.6 MB
+  [anon <=8M]            anon    24.8 MB in   29 regions, mapped    146.8 MB
+  [file-backed anon]     anon    14.3 MB in  327 regions, mapped     14.8 MB
+  [anon <=64M]           anon     8.9 MB in    5 regions, mapped     85.5 MB
+  [heap]                 anon     6.5 MB in    1 regions, mapped      6.7 MB
+  [anon >64M]            anon     0.3 MB in    3 regions, mapped   5181.1 MB
+  [stack]                anon     0.1 MB in    1 regions, mapped      0.1 MB
+
+== e15-after-procs-cpuload: fixed build, Processes view, 9 min, JSC_logGC=1, three busy-loop node processes running the whole time (load average 2.8 at the end); a 5 s sampler read VmHWM of the web process: highest value 228900 kB
+exp e15-after-procs-cpuload view=processes min=9 env={"JSC_logGC":"1"} inject=no load=0.64 0.16 0.25
+t_s app_rss app_pss app_anon web_rss web_pss web_anon net_rss tot_rss tot_pss cpu_app cpu_web cpu_net dom rows extra
+0 172.8 111.0 38.8 179.0 119.3 40.1 47.5 399.3 251.3 0.00 0.00 0.00 328 27 gcs=0 full=0 lastAfterGC=NaNMB maxBeforeGC=0.0MB
+30 176.7 112.9 38.8 185.2 125.3 44.0 47.7 409.7 259.3 1.67 2.93 0.03 340 27 gcs=16 full=1 lastAfterGC=3.4MB maxBeforeGC=5.4MB
+60 176.8 113.0 38.9 190.2 130.3 48.7 47.7 414.7 264.3 1.50 2.07 0.03 340 27 gcs=16 full=1 lastAfterGC=3.4MB maxBeforeGC=5.4MB
+90 176.9 113.1 38.9 192.4 132.5 50.9 47.7 417.0 266.6 1.57 1.90 0.03 354 29 gcs=16 full=1 lastAfterGC=3.4MB maxBeforeGC=5.4MB
+120 176.9 113.1 39.0 196.7 136.8 55.2 47.7 421.4 270.9 1.67 2.37 0.03 340 27 gcs=16 full=1 lastAfterGC=3.4MB maxBeforeGC=5.4MB
+150 177.0 113.2 39.1 199.8 139.8 58.2 47.7 424.5 274.1 1.57 2.00 0.00 340 27 gcs=16 full=1 lastAfterGC=3.4MB maxBeforeGC=5.4MB
+180 177.1 113.2 39.1 203.6 143.7 62.1 47.7 428.4 277.9 1.70 2.27 0.07 363 30 gcs=16 full=1 lastAfterGC=3.4MB maxBeforeGC=5.4MB
+210 177.1 113.3 39.2 195.8 135.9 54.3 47.7 420.7 270.2 1.37 2.13 0.03 363 30 gcs=22 full=1 lastAfterGC=5.5MB maxBeforeGC=19.0MB
+240 177.3 113.1 39.3 194.6 134.3 53.1 47.7 419.6 268.3 1.43 1.80 0.00 363 30 gcs=23 full=2 lastAfterGC=4.2MB maxBeforeGC=19.0MB
+270 177.4 113.2 39.4 195.6 135.3 54.0 47.7 420.7 269.5 1.53 2.37 0.03 363 30 gcs=23 full=2 lastAfterGC=4.2MB maxBeforeGC=19.0MB
+300 177.4 113.6 39.4 196.8 136.9 55.3 47.7 422.0 271.5 1.47 1.90 0.03 340 27 gcs=23 full=2 lastAfterGC=4.2MB maxBeforeGC=19.0MB
+330 177.4 113.6 39.5 199.3 139.4 57.8 47.7 424.5 274.1 2.07 1.97 0.03 340 27 gcs=23 full=2 lastAfterGC=4.2MB maxBeforeGC=19.0MB
+360 177.5 113.7 39.5 204.5 144.6 63.0 47.7 429.7 279.3 1.63 2.13 0.03 340 27 gcs=23 full=2 lastAfterGC=4.2MB maxBeforeGC=19.0MB
+390 177.6 113.7 39.6 206.7 146.7 65.1 47.7 432.0 281.5 1.40 2.03 0.00 363 30 gcs=23 full=2 lastAfterGC=4.2MB maxBeforeGC=19.0MB
+420 177.6 113.8 39.7 207.1 147.1 65.6 47.7 432.4 282.0 1.47 1.77 0.07 354 29 gcs=23 full=2 lastAfterGC=4.2MB maxBeforeGC=19.0MB
+450 177.7 113.9 39.7 212.1 152.1 70.5 47.7 437.5 287.0 1.53 1.83 0.00 354 29 gcs=23 full=2 lastAfterGC=4.2MB maxBeforeGC=19.0MB
+480 177.8 113.9 39.8 213.1 153.2 71.6 47.7 438.6 288.2 1.47 1.83 0.03 354 29 gcs=23 full=2 lastAfterGC=4.2MB maxBeforeGC=19.0MB
+510 177.8 114.0 39.9 216.6 156.6 75.1 47.7 442.1 291.7 1.37 1.67 0.03 354 29 gcs=23 full=2 lastAfterGC=4.2MB maxBeforeGC=19.0MB
+540 178.1 114.3 40.1 219.0 159.1 77.5 47.7 444.8 294.5 1.47 1.80 0.03 354 29 gcs=23 full=2 lastAfterGC=4.2MB maxBeforeGC=19.0MB

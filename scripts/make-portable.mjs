@@ -4,6 +4,7 @@ import path from 'path';
 import { execFileSync } from 'child_process';
 
 const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+const apps = JSON.parse(fs.readFileSync('apps/apps.json', 'utf8'));
 const NL = String.fromCharCode(13, 10); // Windows-Zeilenende für die Textdateien
 const src = path.resolve('release', 'win-unpacked');
 if (!fs.existsSync(path.join(src, 'OpenSuite.exe'))) { console.error('release/win-unpacked/OpenSuite.exe fehlt – zuerst electron-builder --win dir'); process.exit(1); }
@@ -32,6 +33,7 @@ fs.writeFileSync(path.join(out, 'LIESMICH.txt'), [
   'NAS & Daten, Zeichnen (2D-CAD), Schaltungen, Notizen, Projekt-Checklisten,',
   'Baustellenfotos (mit Fotobericht als PDF), Netzwerk-Werkzeuge, Sprache zu Text',
   '(offline mit whisper.cpp) mit Sitzungsprotokoll durch eine lokale KI.',
+  `Dazu ${apps.length} Open-Apps: ${apps.map((a) => a.title).join(', ')}.`,
   'iPhone-Fotos (HEIC) und AutoCAD-Pläne (DWG) lassen sich öffnen und umwandeln. PDF, Scans und Fotos von Plänen werden zu DXF oder DWG.',
   '',
   'KI-PROTOKOLL',
@@ -93,6 +95,7 @@ fs.writeFileSync(path.join(out, 'DRITTANBIETER.txt'), [
   'turndown (MIT), yaml (ISC), fast-xml-parser (MIT), smol-toml (BSD-3), dxf-parser (MIT), imagetracerjs (Unlicense),',
   'gifenc (MIT), UTIF (MIT), jszip (MIT/GPLv3), qrcode (MIT), jsQR (Apache-2.0), React (MIT)',
   'Schriften Barlow und Barlow Semi Condensed (SIL Open Font License 1.1)',
+  'Open-Apps (resources/openapps/OpenApps.exe): Rust-Pakete und Tauri (MIT/Apache-2.0), insgesamt AGPL-3.0-or-later, Quellcode: https://github.com/4inzOoalGown/OpenSuite',
   '',
   'COLMAP: Redistribution and use in source and binary forms, with or without modification, are permitted',
   'provided that the conditions of the BSD license are met (see https://colmap.github.io/license.html).',

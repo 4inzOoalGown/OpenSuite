@@ -1,0 +1,8 @@
+{
+	"_fixture": "SYNTHETIC FIXTURE: incomplete install without catalogue ids",
+	"bIsIncompleteInstall": true,
+	"DisplayName": "Puzzle Hall",
+	"InstallLocation": "C:\\Games\\PuzzleHall",
+	"LaunchExecutable": "PuzzleHall.exe",
+	"AppName": "PuzzleHall"
+}

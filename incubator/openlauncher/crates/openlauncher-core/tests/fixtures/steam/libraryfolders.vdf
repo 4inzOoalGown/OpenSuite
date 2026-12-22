@@ -1,0 +1,25 @@
+// SYNTHETIC FIXTURE: hand-written, not from a real installation
+"libraryfolders"
+{
+	"0"
+	{
+		"path"		"C:\\Program Files (x86)\\Steam"
+		"label"		""
+		"contentid"		"1234567890123456789"
+		"totalsize"		"0"
+		"apps"
+		{
+			"228980"		"339729447"
+			"70"		"1"
+		}
+	}
+	"1"
+	{
+		"path"		"D:\\SteamLibrary"
+		"label"		"Games SSD"
+		"apps"
+		{
+			"620"		"12884901888"
+		}
+	}
+}

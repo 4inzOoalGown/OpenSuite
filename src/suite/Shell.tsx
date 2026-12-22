@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { Component, Suspense, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { GROUPS, MODULES, type Group, type SuiteModule } from './modules';
 import { Icon } from './icons';
 import { applyTheme, getSettings, setSettings, useSettings } from './settings';
@@ -49,10 +49,15 @@ function usePrograms(): ProgramState[] | null {
   return list;
 }
 
+const phone = matchMedia('(max-width: 720px), (max-height: 480px) and (pointer: coarse)');
+const usePhone = () => useSyncExternalStore((f) => { phone.addEventListener('change', f); return () => phone.removeEventListener('change', f); }, () => phone.matches && !isDesktop);
+const runs = (m: SuiteModule) => !isDesktop && (!!m.component || !!m.web);
+
 type Avail = 'bereit' | 'läuft' | 'geplant' | 'nur-desktop';
 function availability(m: SuiteModule, progs: ProgramState[] | null): Avail {
   const p = progs?.find((x) => x.id === m.id);
   if (p?.running) return 'läuft';
+  if (m.web && !isDesktop) return 'bereit';
   if (m.external) return p ? 'bereit' : isDesktop ? 'geplant' : 'nur-desktop';
   if (m.desktopOnly && !isDesktop) return 'nur-desktop';
   if (m.page) return 'bereit';
@@ -82,28 +87,29 @@ export function Shell() {
         <Top title={standalone.title} sub={standalone.blurb}>
           {isDesktop && <button className="btn ghost sm" onClick={() => desktop!.showLauncher()} title="Launcher zeigen"><Icon name="home" />Launcher</button>}
         </Top>
-        <div className="body"><Suspense fallback={<div className="empty">Wird geladen …</div>}><C /></Suspense></div>
+        <div className="body"><Guard><Suspense fallback={<div className="empty">Wird geladen …</div>}><C /></Suspense></Guard></div>
       </main>
     );
   }
 
   return (
-    <div className={'suite' + (s.navCollapsed ? ' collapsed' : '')}>
+    <div className={'suite' + (s.navCollapsed ? ' collapsed' : '') + (mod?.web && runs(mod) ? ' webapp' : '')}>
       <nav className="nav">
         <div className="brand" onClick={() => go('home')} title="Bibliothek">
           <img src="./icon.svg" alt="" />
           <div><b>OpenSuite</b><small>{isDesktop ? 'Launcher' : 'Browser-Version'} {VERSION}</small></div>
         </div>
         <button className={'nl' + (route === 'home' ? ' on' : '')} onClick={() => go('home')}><Icon name="grid" /><span>Bibliothek</span></button>
-        {!isDesktop && mod?.component && <button className="nl on" onClick={() => go(mod.id)}><Icon name={mod.icon} /><span>{mod.title}</span></button>}
+        {mod && runs(mod) && <button className="nl on" onClick={() => go(mod.id)}><Icon name={mod.icon} /><span>{mod.title}</span></button>}
+        <Recent go={go} />
         <div className="grow" />
         <button className={'nl' + (route === 'settings' ? ' on' : '')} onClick={() => go('settings')}><Icon name="settings" /><span>Einstellungen</span></button>
-        <button className="nl" onClick={() => setSettings({ navCollapsed: !s.navCollapsed })} title="Leiste ein-/ausklappen"><Icon name="menu" /><span>Leiste einklappen</span></button>
+        <button className="nl fold-nav" onClick={() => setSettings({ navCollapsed: !s.navCollapsed })} title="Leiste ein-/ausklappen"><Icon name="menu" /><span>Leiste einklappen</span></button>
         <div style={{ height: 10 }} />
       </nav>
       <div className="toasts"><UpdateAsk /><AdminAsk /></div>
       <main className="page">
-        {route === 'settings' ? <SettingsPage /> : mod?.component && !isDesktop ? <ModulePage m={mod} back={() => go('home')} /> : <Library go={go} />}
+        {route === 'settings' ? <SettingsPage /> : mod && runs(mod) ? <ModulePage m={mod} back={() => go('home')} /> : <Library go={go} />}
       </main>
     </div>
   );
@@ -254,17 +260,45 @@ function Top({ title, sub, children }: { title: string; sub?: string; children?:
 }
 
 function ThemeToggle() {
-  useSettings();
-  const dark = document.documentElement.dataset.theme === 'dark';
+  const { theme } = useSettings();
+  const dark = theme === 'dunkel' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
   return <button className="btn ghost sm" title="Hell / Dunkel" onClick={() => setSettings({ theme: dark ? 'hell' : 'dunkel' })}><Icon name={dark ? 'sun' : 'moon'} /></button>;
+}
+
+/** Fehlermeldung statt leerem Fenster */
+class Guard extends Component<{ children: ReactNode }, { error: string }> {
+  state = { error: '' };
+  static getDerivedStateFromError(e: unknown) { return { error: String((e as Error)?.message || e) }; }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="empty">
+        <p>Dieses Programm hat einen Fehler. Deine gespeicherten Daten sind nicht betroffen.</p>
+        <p className="muted">{this.state.error}</p>
+        <button className="btn" onClick={() => location.reload()}>Neu laden</button>
+      </div>
+    );
+  }
+}
+
+/** Open-App im Browser */
+function WebApp({ m }: { m: SuiteModule }) {
+  const { theme } = useSettings();
+  const mode = { system: 'system', hell: 'light', dunkel: 'dark' }[theme];
+  if (localStorage.getItem(`${m.id}.theme`) !== mode) localStorage.setItem(`${m.id}.theme`, mode);
+  return <iframe className="webapp-frame" title={m.title} src={`./apps/${m.id}/index.html`} allow="clipboard-write; web-share" />;
 }
 
 /** Browser: Programm in der Seite */
 function ModulePage({ m, back }: { m: SuiteModule; back: () => void }) {
+  if (m.web) return (<>
+    <Top title={m.title}><button className="btn ghost sm" onClick={back}><Icon name="grid" />Bibliothek</button></Top>
+    <WebApp m={m} key={m.id} />
+  </>);
   const C = m.component!;
   return (<>
     <Top title={m.title} sub={m.blurb}><button className="btn ghost sm" onClick={back}><Icon name="grid" />Bibliothek</button></Top>
-    <div className="body"><Suspense fallback={<div className="empty">Wird geladen …</div>}><C /></Suspense></div>
+    <div className="body"><Guard><Suspense fallback={<div className="empty">Wird geladen …</div>}><C /></Suspense></Guard></div>
   </>);
 }
 
@@ -279,6 +313,34 @@ const when = (iso?: string) => {
   return `zuletzt ${d.toLocaleDateString('de-CH')}, ${t}`;
 };
 
+async function startProgram(m: SuiteModule, progs: ProgramState[] | null, go: (r: string) => void) {
+  const a = availability(m, progs);
+  if (a === 'geplant' || a === 'nur-desktop') return;
+  setSettings({ selected: m.id, launched: { ...getSettings().launched, [m.id]: new Date().toISOString() } });
+  if (desktop) await desktop.launch(m.id, getSettings().theme);
+  else if (m.page) window.open(m.page, '_blank');
+  else go(m.id);
+}
+
+/** Seitenleiste: zuletzt gestartet */
+function Recent({ go }: { go: (r: string) => void }) {
+  const s = useSettings();
+  const progs = usePrograms();
+  const list = MODULES.filter((m) => s.launched[m.id] && ['bereit', 'läuft'].includes(availability(m, progs)))
+    .sort((a, b) => s.launched[b.id].localeCompare(s.launched[a.id])).slice(0, 8);
+  if (!list.length) return null;
+  return (<>
+    <h4>Zuletzt benutzt</h4>
+    {list.map((m) => (
+      <button key={m.id} className={'nl ' + gcls(m.group)} title={`${m.title} starten`} onClick={() => startProgram(m, progs, go)}>
+        <div className="dot"><Icon name={m.icon} /></div><span>{m.title}</span>{availability(m, progs) === 'läuft' && <div className="run" title="läuft" />}
+      </button>
+    ))}
+  </>);
+}
+
+const focusStill = (el: HTMLButtonElement | null) => el?.focus({ preventScroll: true });
+
 function Library({ go }: { go: (r: string) => void }) {
   const s = useSettings();
   const progs = usePrograms();
@@ -287,35 +349,34 @@ function Library({ go }: { go: (r: string) => void }) {
   const [info, setInfo] = useState<{ portable: string | null } | null>(null);
   useEffect(() => { desktop?.info().then(setInfo); }, []);
   const [picked, setPicked] = useState(false);
+  const small = usePhone();
+  const [pc, setPc] = useState(false);
 
   // im Browser nicht mit einem Programm beginnen, das nur in der Desktop-App läuft
   const usable = (m: SuiteModule) => availability(m, progs) !== 'nur-desktop';
   const sel0 = MODULES.find((m) => m.id === s.selected) || MODULES[0];
   const sel = !isDesktop && !usable(sel0) && !picked ? MODULES.find(usable) || sel0 : sel0;
+  const hidden = isDesktop ? 0 : MODULES.filter((m) => !usable(m)).length;
   const list = useMemo(() => MODULES
+    .filter((m) => isDesktop || pc || availability(m, progs) !== 'nur-desktop')
     .filter((m) => filter === 'Alle' || (filter === 'Bereit' ? availability(m, progs) !== 'geplant' : m.group === filter))
     .filter((m) => !q || `${m.title} ${m.name} ${m.blurb}`.toLowerCase().includes(q.toLowerCase()))
-    .sort((a, b) => Number(availability(a, progs) === 'geplant') - Number(availability(b, progs) === 'geplant')), [filter, q, progs]);
+    .sort((a, b) => Number(availability(a, progs) === 'geplant') - Number(availability(b, progs) === 'geplant')), [filter, q, progs, pc]);
 
-  async function start(m: SuiteModule) {
-    const a = availability(m, progs);
-    if (a === 'geplant' || a === 'nur-desktop') return;
-    setSettings({ selected: m.id, launched: { ...getSettings().launched, [m.id]: new Date().toISOString() } });
-    if (desktop) await desktop.launch(m.id);
-    else if (m.page) window.open(m.page, '_blank');
-    else go(m.id);
-  }
+  const start = (m: SuiteModule) => startProgram(m, progs, go);
 
   const a = availability(sel, progs);
   const ver = progs?.find((p) => p.id === sel.id)?.version;
   const ready = MODULES.filter((m) => ['bereit', 'läuft'].includes(availability(m, progs))).length;
+  const recent = small && !q && filter === 'Alle' ? MODULES.filter((m) => s.launched[m.id] && availability(m, progs) === 'bereit').sort((x, y) => s.launched[y.id].localeCompare(s.launched[x.id])).slice(0, 4) : [];
   const rails = GROUPS.filter((g) => list.some((m) => m.group === g));
   const stand = a === 'geplant' ? 'In Entwicklung, kommt in einer nächsten Version' : a === 'nur-desktop' ? 'Nur in der Desktop-App (USB-Stick)' : [ver ? `Version ${ver}` : '', when(s.launched[sel.id])].filter(Boolean).join(', ');
 
   return (<>
-    <Top title="Bibliothek" sub={`${MODULES.length} Programme, ${ready} davon hier bereit${info?.portable ? ', läuft vom Stick' : ''}`} />
+    <Top title="Bibliothek" sub={isDesktop ? `${MODULES.length} Programme, ${ready} davon hier bereit${info?.portable ? ', läuft vom Stick' : ''}` : `${ready} Programme laufen hier, ${hidden} weitere in der PC-Version`} />
     <div className="body lib">
-      <section className={'plate ' + gcls(sel.group)} aria-label={`Ausgewählt: ${sel.title}`}>
+      {recent.length > 0 && <div className="quick">{recent.map((m) => <button key={m.id} className={gcls(m.group)} onClick={() => start(m)}><span className="art"><Icon name={m.icon} /></span>{m.title}</button>)}</div>}
+      {!small && <section className={'plate ' + gcls(sel.group)} aria-label={`Ausgewählt: ${sel.title}`}>
         <div className="plate-head">
           <div className="pic"><Icon name={sel.icon} /></div>
           <div>
@@ -324,22 +385,18 @@ function Library({ go }: { go: (r: string) => void }) {
           </div>
         </div>
         <div className="plate-act">
-          {a === 'bereit' && <button className="btn play" onClick={() => start(sel)} autoFocus><Icon name="play" />Starten</button>}
+          {a === 'bereit' && <button className="btn play" onClick={() => start(sel)} ref={focusStill}><Icon name="play" />Starten</button>}
           {a === 'läuft' && <button className="btn play run" onClick={() => start(sel)}><Icon name="win" />Zum Fenster</button>}
           {a === 'geplant' && <button className="btn play" disabled>In Entwicklung</button>}
           {a === 'nur-desktop' && <button className="btn play" disabled>Nur in der Desktop-App</button>}
-          {a === 'läuft' && <span className="meta">Läuft bereits</span>}
+          <span className="meta">{a === 'läuft' ? 'Läuft bereits' : a === 'bereit' ? stand : ''}</span>
         </div>
-        <dl className="plate-data">
-          <dt>Bereich</dt><dd>{sel.group}{sel.name !== sel.title ? `, ${sel.name}` : ''}</dd>
-          {(sel.features || sel.planned) && <><dt>Kann</dt><dd><ul>{(sel.features || sel.planned)!.map((f) => <li key={f}>{f}</li>)}</ul></dd></>}
-          <dt>Stand</dt><dd>{stand}</dd>
-        </dl>
-      </section>
+        <ul className="plate-info">{(sel.features || sel.planned || []).map((f) => <li key={f}>{f}</li>)}</ul>
+      </section>}
 
       <div className="libbar">
         <div className="chips2">
-          {(['Alle', 'Bereit', ...GROUPS] as const).map((g) => (
+          {(isDesktop ? ['Alle', 'Bereit', ...GROUPS] as const : ['Alle', ...GROUPS] as const).map((g) => (
             <button key={g} className={(filter === g ? 'on ' : '') + (GROUPS.includes(g as Group) ? gcls(g as Group) : '')} onClick={() => setFilter(g)}>
               {GROUPS.includes(g as Group) && <i aria-hidden="true" />}{g}
             </button>
@@ -360,9 +417,9 @@ function Library({ go }: { go: (r: string) => void }) {
                   return (
                     <button
                       key={m.id}
-                      className={'cov ' + gcls(m.group) + (m.id === sel.id ? ' sel' : '') + (av === 'geplant' || av === 'nur-desktop' ? ' off' : '')}
-                      onClick={() => { setPicked(true); setSettings({ selected: m.id }); }}
-                      onDoubleClick={() => start(m)}
+                      className={'cov ' + gcls(m.group) + (m.id === sel.id && !small ? ' sel' : '') + (av === 'geplant' || av === 'nur-desktop' ? ' off' : '')}
+                      onClick={() => { if (small) return void start(m); setPicked(true); setSettings({ selected: m.id }); }}
+                      onDoubleClick={() => { if (!small) start(m); }}
                       title={av === 'bereit' || av === 'läuft' ? 'Doppelklick startet' : m.blurb}
                     >
                       <span className="art"><Icon name={m.icon} /></span>
@@ -376,6 +433,7 @@ function Library({ go }: { go: (r: string) => void }) {
             </section>
           );
         })}
+        {hidden > 0 && <button className="btn pc-more" onClick={() => setPc(!pc)}>{pc ? 'PC-Programme ausblenden' : `${hidden} Programme nur für den PC zeigen`}</button>}
         {!list.length && <p className="muted">Kein Programm gefunden. Suchbegriff ändern oder Filter auf „Alle“ stellen.</p>}
       </div>
     </div>
@@ -392,7 +450,7 @@ function SettingsPage() {
       <div className="settings">
         <div className="card">
           <h3>Darstellung</h3>
-          <div className="srow"><div>Farbschema<p>„System“ folgt der Windows-Einstellung.</p></div>
+          <div className="srow"><div>Farbschema<p>„System“ folgt der Einstellung des Geräts.</p></div>
             <div className="seg">{(['system', 'hell', 'dunkel'] as const).map((t) => <button key={t} className={s.theme === t ? 'on' : ''} onClick={() => setSettings({ theme: t })}>{t[0].toUpperCase() + t.slice(1)}</button>)}</div>
           </div>
         </div>
@@ -431,6 +489,7 @@ function SettingsPage() {
           <p className="muted" style={{ margin: 0 }}>OpenSuite {VERSION} · {isDesktop ? `Desktop-App (${desktop!.version})` : 'Browser-Version'} · Lizenz GPL-3.0. Dateien werden nur auf diesem Gerät verarbeitet und nirgends hochgeladen.</p>
           {!isDesktop && <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>
             Als App installieren: im Browser-Menü „Zum Startbildschirm“ (Handy) bzw. „App installieren“ (Chrome, Edge). Danach läuft OpenSuite auch ohne Internet.
+            Garage und Teilelager speichern ihre Daten auf diesem Gerät. Sie lassen sich in der App als Datei sichern und am PC in derselben App wiederherstellen, und umgekehrt.
             Alle Programme (Lichtplaner, Fotos → 3D, Sprache zu Text …) gibt es in der <a href="https://github.com/4inzOoalGown/OpenSuite/releases/latest" target="_blank" rel="noreferrer">Desktop-Version für den USB-Stick</a>.
           </p>}
         </div>

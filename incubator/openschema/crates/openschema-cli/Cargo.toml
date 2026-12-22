@@ -1,0 +1,20 @@
+[package]
+name = "openschema-cli"
+description = "Command line interface for OpenSchema"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "openschema"
+path = "src/main.rs"
+
+[dependencies]
+openschema-core.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+serde_json.workspace = true

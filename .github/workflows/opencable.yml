@@ -1,0 +1,24 @@
+name: OpenCable
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['incubator/opencable/**', 'incubator/openui/**', '.github/workflows/opencable.yml', '.github/workflows/incubator-app.yml', '.github/scripts/**']
+  pull_request:
+    paths: ['incubator/opencable/**', 'incubator/openui/**', '.github/workflows/opencable.yml', '.github/workflows/incubator-app.yml', '.github/scripts/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: opencable-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: opencable
+      native: true
+      cli_smoke: cargo run --locked -q -p opencable-cli -- --help

@@ -1,0 +1,25 @@
+[package]
+name = "opennet-core"
+description = "Network diagnostics for authorised networks: scope, rate limits, probes, history and reports for OpenNet"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+rusqlite.workspace = true
+ipnet.workspace = true
+socket2.workspace = true
+netdev.workspace = true
+hickory-proto.workspace = true
+snmp2.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

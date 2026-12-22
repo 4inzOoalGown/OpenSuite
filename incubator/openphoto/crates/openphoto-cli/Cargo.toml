@@ -1,0 +1,20 @@
+[package]
+name = "openphoto-cli"
+description = "Command line interface for OpenPhoto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "openphoto"
+path = "src/main.rs"
+
+[dependencies]
+openphoto-core.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+serde_json.workspace = true

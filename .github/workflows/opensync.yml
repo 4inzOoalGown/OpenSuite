@@ -1,0 +1,25 @@
+name: OpenSync
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['incubator/opensync/**', 'incubator/openui/**', '.github/workflows/opensync.yml', '.github/workflows/incubator-app.yml', '.github/scripts/**']
+  pull_request:
+    paths: ['incubator/opensync/**', 'incubator/openui/**', '.github/workflows/opensync.yml', '.github/workflows/incubator-app.yml', '.github/scripts/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: opensync-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    uses: ./.github/workflows/incubator-app.yml
+    with:
+      app: opensync
+      native: true
+      fault_crate: opensync-core
+      cli_smoke: cargo run --locked -q -p opensync-cli -- --help

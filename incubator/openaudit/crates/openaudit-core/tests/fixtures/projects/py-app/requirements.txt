@@ -1,0 +1,5 @@
+# synthetic
+fixture-yaml==5.4.1
+fixture-web>=2.0
+Fixture.Requests==2.31.0 ; python_version >= '3.8'
+-r more.txt

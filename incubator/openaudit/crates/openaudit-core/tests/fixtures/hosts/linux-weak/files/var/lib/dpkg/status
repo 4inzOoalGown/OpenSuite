@@ -1,0 +1,21 @@
+Package: fixture-bash
+Status: install ok installed
+Architecture: amd64
+Version: 5.2.15-2+b7
+Description: synthetic
+ continuation line
+
+Package: fixture-openssh-server
+Status: install ok installed
+Architecture: amd64
+Version: 1:9.2p1-2+deb12u3
+
+Package: fixture-removed
+Status: deinstall ok config-files
+Architecture: amd64
+Version: 1.0
+
+Package: fixture-tzdata
+Status: install ok installed
+Architecture: all
+Version: 2024a-0+deb12u1

@@ -1,0 +1,49 @@
+name: Publish preview release
+
+on:
+  workflow_dispatch:
+    inputs:
+      preview_run:
+        description: Run id of a successful "Preview builds" run
+        required: true
+        type: string
+      app:
+        description: App folder name (one app per release)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: release-${{ inputs.app }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the app package from the preview run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP: ${{ inputs.app }}
+          RUN: ${{ inputs.preview_run }}
+        run: |
+          [[ "$APP" =~ ^[a-z0-9-]+$ && "$RUN" =~ ^[0-9]+$ ]] || { echo "invalid input"; exit 1; }
+          concl=$(gh run view "$RUN" --repo "$GITHUB_REPOSITORY" --json conclusion,workflowName --jq '"\(.workflowName)/\(.conclusion)"')
+          [ "$concl" = "Preview builds/success" ] || { echo "run $RUN is $concl"; exit 1; }
+          gh run download "$RUN" --repo "$GITHUB_REPOSITORY" -n "$APP-unsigned-preview" -D pkg
+      - name: Create the GitHub pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP: ${{ inputs.app }}
+        run: |
+          dir=$(find pkg -mindepth 1 -maxdepth 1 -type d | head -1)
+          tag=$(cat "$dir/TAG")
+          sha=${tag##*.}
+          (cd "$dir" && sha256sum -c SHA256SUMS.txt)
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha" --jq .sha)
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$commit" --prerelease \
+            --title "$APP ${tag#*-v} (unsigned development build)" \
+            --notes-file "$dir/notes.md" $(find "$dir" -type f ! -name notes.md ! -name TAG)

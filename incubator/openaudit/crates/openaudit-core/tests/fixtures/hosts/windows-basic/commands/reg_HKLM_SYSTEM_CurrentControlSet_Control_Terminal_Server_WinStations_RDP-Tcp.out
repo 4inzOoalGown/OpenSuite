@@ -1,0 +1,5 @@
+
+HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp
+    UserAuthentication    REG_DWORD    0x0
+    PortNumber    REG_DWORD    0xd3d
+

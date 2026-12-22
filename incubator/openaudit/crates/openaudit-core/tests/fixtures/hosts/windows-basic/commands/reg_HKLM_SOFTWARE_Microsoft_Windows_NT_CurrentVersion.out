@@ -1,0 +1,7 @@
+
+HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion
+    ProductName    REG_SZ    Windows 10 Pro
+    DisplayVersion    REG_SZ    24H2
+    CurrentBuild    REG_SZ    26100
+    UBR    REG_DWORD    0x1b8
+

@@ -1,0 +1,10 @@
+# SYNTHETIC FIXTURE: hand-written Lutris game configuration
+game:
+  exe: /home/player/Games/sample-runner/drive_c/Games/Runner/runner.exe
+  args: -windowed
+  prefix: /home/player/Games/sample-runner
+  working_dir: /home/player/Games/sample-runner/drive_c/Games/Runner
+system:
+  disable_compositor: true
+wine:
+  version: lutris-7.2

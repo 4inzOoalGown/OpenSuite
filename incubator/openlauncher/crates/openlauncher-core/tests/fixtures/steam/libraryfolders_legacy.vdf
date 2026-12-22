@@ -1,0 +1,8 @@
+// SYNTHETIC FIXTURE: older layout with plain path values
+"LibraryFolders"
+{
+	"TimeNextStatsReport"		"1700000000"
+	"ContentStatsID"		"-1234567890"
+	"1"		"/mnt/games/SteamLibrary"
+	"2"		"/media/usb/Steam"
+}

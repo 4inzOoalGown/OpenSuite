@@ -1,0 +1,6 @@
+one sample on this system: 448 bytes struct + 1149 bytes heap (estimate), 1661 bytes as JSON for the UI
+ samples    estimate MB   RSS growth MB
+     600           1.05            1.13
+    3600           5.40            6.94
+   14400          21.58           27.85
+rows are clones of one real sample, each filled in a new process; RSS growth includes allocator overhead

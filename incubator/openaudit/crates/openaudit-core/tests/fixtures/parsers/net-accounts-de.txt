@@ -1,0 +1,10 @@
+Erzwungene Abmeldung nach Ablauf der Zeit?:           Nie
+Minimales Kennwortalter (Tage):                       1
+Maximales Kennwortalter (Tage):                       Unbegrenzt
+Minimale Kennwortlänge:                               14
+Länge der Kennwortchronik:                            24
+Sperrschwelle:                                        5
+Sperrdauer (Minuten):                                 15
+Sperrbeobachtungsfenster (Minuten):                   15
+Computerrolle:                                        ARBEITSSTATION
+Der Befehl wurde erfolgreich ausgeführt.

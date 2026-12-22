@@ -1,0 +1,63 @@
+[workspace]
+resolver = "2"
+members = ["crates/openvault-core", "crates/openvault-cli", "app/src-tauri"]
+default-members = ["crates/openvault-core", "crates/openvault-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+rust-version = "1.89"
+
+[workspace.dependencies]
+openvault-core = { path = "crates/openvault-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chacha20poly1305 = "0.11"
+argon2 = "0.6"
+getrandom = "0.4"
+rand = { version = "0.10", default-features = false, features = ["std", "sys_rng", "unbiased"] }
+zeroize = { version = "1", features = ["derive"] }
+subtle = "2"
+hmac = "0.13"
+sha1 = "0.11"
+sha2 = "0.11"
+data-encoding = "2"
+csv = "1"
+zxcvbn = { version = "3", default-features = false }
+clap = { version = "4", features = ["derive", "env"] }
+anyhow = "1"
+rpassword = "7"
+tempfile = "3"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
+
+[profile.dev.package.chacha20]
+opt-level = 3
+
+[profile.dev.package.poly1305]
+opt-level = 3
+
+[profile.dev.package.sha1]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.zxcvbn]
+opt-level = 3
+
+[profile.dev.package.regex-automata]
+opt-level = 3
+
+[profile.dev.package.fancy-regex]
+opt-level = 3

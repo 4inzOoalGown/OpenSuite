@@ -4,7 +4,7 @@ contextBridge.exposeInMainWorld('opensuite', {
   version: process.versions.electron ? `Electron ${process.versions.electron}` : 'Desktop',
   // Launcher
   programs: () => ipcRenderer.invoke('programs'),
-  launch: (id) => ipcRenderer.invoke('launch', id),
+  launch: (id, theme) => ipcRenderer.invoke('launch', id, theme),
   showLauncher: () => ipcRenderer.invoke('show-launcher'),
   info: () => ipcRenderer.invoke('suite-info'),
   onProgramsChanged: (cb) => {

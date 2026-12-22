@@ -1,0 +1,2703 @@
+{
+  "schemaVersion": 1,
+  "updated": "2026-12-09",
+  "owner": "https://github.com/4inzOoalGown",
+  "categories": {
+    "system": "System software and Windows utilities",
+    "professional": "Professional applications",
+    "engineering": "Electrical engineering and BIM",
+    "network": "Networking and privacy",
+    "security": "Security and privacy",
+    "gaming": "Gaming",
+    "ai": "Artificial intelligence",
+    "automotive": "Automotive, motorcycles and 3D printing",
+    "infrastructure": "Shared ecosystem infrastructure"
+  },
+  "stages": [
+    "Not started",
+    "Architecture defined",
+    "Implementation in progress",
+    "Functional prototype",
+    "Alpha",
+    "Beta",
+    "Release candidate",
+    "Stable",
+    "Blocked",
+    "Unverified"
+  ],
+  "projects": [
+    {
+      "id": "A01",
+      "name": "OpenRecover",
+      "category": "system",
+      "phase": 3,
+      "repository": "https://github.com/4inzOoalGown/OpenRecover.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/openrecover",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI); works on disk image files only (raw devices refused): signature carving, MBR/GPT, FAT and NTFS listing",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenDisk",
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Read-only carving from disk image files; raw devices refused by path, canonical path and handle",
+        "Structural parsers: JPEG, PNG (CRC), GIF, PDF, ZIP (central directory), BMP, WAV",
+        "Complete/truncated status with how the end was found; per-type size caps",
+        "Output into a new run folder, no overwrite, free-space check, SHA-256, JSON/CSV manifest, history",
+        "CLI and desktop app (results, details with hex and image preview, EN/DE, light/dark)",
+        "Session 4: MBR/GPT partition tables, FAT12/16/32 and NTFS: list deleted and existing files with names, sizes and times; recover from authorised disk images only; cross-checked with images made by mkfs.fat/mkntfs and with ntfsundelete",
+        "Session 5: exFAT listing and recovery (boot checksum, active FAT, bitmap, entry-set checksums, deleted folders); files whose cluster chain was cleared are listed but not selectable",
+        "Session 5: ext2/3/4 listing (32/64-bit descriptors, extents, block maps, htree, deleted names in directory slack, orphan inodes, inline data, holes); meta_bg refused, encryption and unreplayed journal warned; files whose extents were cleared on delete reported as not recoverable",
+        "Session 5: NTFS $ATTRIBUTE_LIST (resident and non-resident) and extension records; partition detection by signature when no table is usable, warnings for truncated images, overlaps, hybrid MBR, EBR loops",
+        "Session 5: integrity levels verified / structure_valid / unverified / partial / fragmented_unknown in tables and manifests; no file is called intact; only PNG with all CRCs and exact length can be 'verified'",
+        "Session 5: imaging of image files (not physical devices) with source identity check, no overwrite, destination not the source, free-space check, per-sector retry with bad-range map, read-back verification before rename, SHA-256 sidecar, cancel and resume; physical-device imaging disabled with the reason shown"
+      ],
+      "missing": [
+        "Physical-device imaging and raw device access (disabled by design until verified)",
+        "ZIP64",
+        "Live results during a scan",
+        "exFAT from Windows or the kernel driver (only exfat-fuse images tested); ext4 bigalloc and journal replay",
+        "exFAT intact-chain and NTFS attribute-list paths only tested on patched test images",
+        "Fragmented FAT files (first cluster only, assumed contiguous)",
+        "Real damaged media and real device images",
+        "Manual test on a physical Windows desktop"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766633 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766633): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48652766633 on 4425d15: Linux rust 60, vitest 19, browser e2e 27, native GUI 7; Windows runner rust 59, vitest 19, native GUI 7 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Session 5, Linux local: rust 60 (core unit 1, carving 10, filesystems 21, imaging 5, safety 11, CLI 6, Tauri mock-runtime 6, not GUI tests), vitest 19, browser e2e 27 (2 consecutive runs), native GUI 7 (2 consecutive runs); test images generated by mkfs tools and committed as .gz.",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "Windows CI; images from real cameras and USB sticks; decide on verified physical-device imaging",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": "LICENSE file is Apache-2.0 like the other incubator apps; the registry had proposed GPL-3.0-or-later. Owner to decide. 2 GiB benchmark: 654.5 MiB/s cold, 930.5 MiB/s warm, 12 MiB peak (cloud VM)."
+    },
+    {
+      "id": "A02",
+      "name": "OpenDisk",
+      "category": "system",
+      "phase": 2,
+      "repository": "https://github.com/4inzOoalGown/OpenDisk.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/opendisk",
+      "stack": "Rust core + CLI (sysinfo, Linux sysfs, smartctl JSON, NVMe log, WMI storage classes) + Tauri 2 (React/TS UI, OpenUI)",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Volumes on all platforms; physical disks, partitions, bus, rotational flag and hwmon temperature from Linux sysfs",
+        "Explicit available/unavailable values with reasons; health is always unavailable (no SMART reader yet)",
+        "CLI table and JSON output; fixture sysfs tests separated from a real run in the cloud VM",
+        "Session 3: desktop app (drives, volumes, health from fixtures, history, reports); Windows IOCTL_STORAGE_QUERY_PROPERTY and geometry without write access",
+        "Session 4: drive health from sysfs, /sys/class/nvme, hwmon, smartctl --json (when installed), NVMe health log page 0x02 and WMI MSFT_PhysicalDisk/MSFT_StorageReliabilityCounter; every value with its source; unavailable values with reasons, never invented",
+        "Health history (last 500), reports as JSON, CSV, text and printable HTML",
+        "On the GitHub Windows runner the NVMe health log and both WMI classes were read (virtual disks)"
+      ],
+      "missing": [
+        "Physical disk details on Windows and macOS",
+        "Tests on physical hardware",
+        "smartctl path not run against a real drive (smartmontools not installed in the build VM)",
+        "Health on physical SATA/NVMe/USB drives"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766744 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766744): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48652766744 on 4425d15: Linux rust 44, vitest 17, browser e2e 26, native GUI 5; Windows runner rust 42, vitest 17, native GUI 2 (Rust counts include Tauri mock-runtime tests, which are not GUI tests).",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "Run on real Windows and Linux hardware with SATA/NVMe/USB drives and smartctl installed",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": "Private repository filled with history on branch claude/import-from-opensuite (its default branch until the owner creates main); the incubator copy in OpenSuite stays the working copy for now."
+    },
+    {
+      "id": "A03",
+      "name": "OpenClean",
+      "category": "system",
+      "phase": 2,
+      "repository": "https://github.com/4inzOoalGown/OpenClean.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/openclean",
+      "stack": "Rust + Tauri 2 (React/TS UI)",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Read-only analysis: temp (age threshold), caches, large files, content-verified duplicates (SHA-256, hard links excluded), exclusions, estimated savings",
+        "Protection rules: system locations, credential stores, browser and mail profiles; symlinks never followed",
+        "Recoverable cleaning into an own quarantine with manifest; re-validation of size and mtime; keep at least one copy per duplicate group (enforced in core)",
+        "Restore without overwriting, permanent purge with second confirmation, history.jsonl, operation lock",
+        "CLI with --yes confirmations; desktop UI with categories, details, keep-oldest selection, quarantine and history views, de/en, light/dark",
+        "Session 3: atomic quarantine journal with crash recovery, verified cross-volume copy, conservative preselection, junction tests; review fixes: link-safe removal, exact restore check, kept copies across categories, folders with links/special/foreign entries held back, size limits",
+        "Session 4: handle-based moves (openat/renameat2 RENAME_NOREPLACE on Linux, renameatx_np on macOS, handle-based removal on Windows), root and identity re-checks before every step, verified cross-volume copy with per-entry manifest, safe recovery of partial removals, retries for transient locks, quarantine size limit and free-space margin; 7 regression tests that failed on the earlier code",
+        "Session 5: Windows rename through the checked handle with the destination folder handle (no path-based call; refused where unsupported); type-checked and run in Windows CI only",
+        "Session 5 confirmed defects fixed with regression tests (3 of 4 new tests failed on the session 4 code): a file locked with flock was moved (Linux /proc/locks now checked); a file swapped in by name before unlinkat was deleted (removal now inside a private folder, entry checked right before unlinkat); a permanent delete removed a batch whose quarantine copy had changed (every entry verified first); a protected folder under a root given by another spelling was listed",
+        "Session 5: quarantine verification on demand and before every permanent delete; restore journal; network, read-only and case-insensitive destination checks"
+      ],
+      "missing": [
+        "Windows Recycle Bin integration",
+        "Application-specific cleaners",
+        "Scheduled runs",
+        "Manual test on a real Windows desktop with real antivirus and locked files",
+        "Human or external security review"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766755 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766755): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48652766755 on 4425d15: Linux rust 89, vitest 11, browser e2e 24, native GUI 6; Windows runner rust 79, vitest 11, native GUI 6 (Rust counts include Tauri mock-runtime tests, which are not GUI tests).",
+      "knownBugs": [],
+      "securityIssues": [
+        "Not recommended for real personal files: one AI-agent review only, no human audit; remaining TOCTOU window between check and rename; folder contents compared by totals"
+      ],
+      "nextMilestone": "Human or external safety review; Windows desktop test with a real profile, real antivirus and locked files",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenClean (Python data-cleaning library)"
+      },
+      "notes": "Private repository filled with history on branch claude/import-from-opensuite (its default branch until the owner creates main); the incubator copy in OpenSuite stays the working copy for now. Session 5: still one AI-agent review only per session, no human review; residual TOCTOU windows listed in the README risk table."
+    },
+    {
+      "id": "A04",
+      "name": "OpenMonitor",
+      "category": "system",
+      "phase": 3,
+      "repository": "https://github.com/4inzOoalGown/OpenMonitor.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/openmonitor",
+      "stack": "Rust core + CLI (sysinfo) + Tauri 2 (React/TS UI); no kernel drivers",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "CPU total and per core, memory, swap, disk and network rates, temperatures where exposed",
+        "Graphs with 0.5–5 s interval, pause, CSV export (UI and CLI), 3,600-sample history",
+        "Own overhead measured and shown (about 0.6 ms per sample, 3 MB resident)",
+        "GPU and missing sensors reported as unavailable with reasons",
+        "Session 3: process list, per-disk and per-interface rates, graphics providers (NVML, amdgpu, i915/xe, PDH), RAPL, alerts, CSV recording, statistics, full process names",
+        "Session 4: sampling throttled to what is visible (hidden window: no process refresh, longer interval), process table refreshed only when shown, history capped by memory, tray icon with show/hide, WebKit compositing off on Linux; before/after measurements on the same VM in docs/measurements (overview after 10 min: 651.6 to 401.6 MB RSS, 8.02 % to 3.32 % CPU; hidden: 1.53 % to 0.18 % CPU)",
+        "Session 5: cause of the Processes-view web process growth found and fixed: every number was formatted with toLocaleString, which in JavaScriptCore creates a new Intl.NumberFormat whose ICU memory lies outside the JS heap; formatters are now cached (bounded), rows are memoised and an unchanged process list is answered with a 120-byte reply. Same VM, debug builds, Processes view: web anonymous memory 64.7-90.4 MB over minutes 32-64 of a 60-minute run instead of 120-150 MB; active CPU min 5-10 4.67 % to 3.57 % (docs/measurements/s5-*)"
+      ],
+      "missing": [
+        "GPU load (vendor libraries)",
+        "Windows sensor coverage without drivers is limited",
+        "Measurements on Windows",
+        "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)",
+        "One unexplained web-process peak (333 MB RSS) during the 60-minute run while the VM was busy; not reproduced",
+        "Session-5 measurements are debug builds only (no release build, disk space); WebView2 memory on Windows not measured"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48664356642 on 096731c (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48664356642): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48664356642 on 096731c: Linux rust 46, vitest 16, browser e2e 29, native GUI 4; Windows runner rust 44, vitest 16, native GUI 4 (Rust counts include Tauri mock-runtime tests, which are not GUI tests).",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "Measure on real hardware with a GPU and on Windows",
+      "existingSeed": "OpenSuite module 'PC-Analyse' (src/modules/system, electron/system.cjs)",
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": "Private repository filled with history on branch claude/import-from-opensuite (its default branch until the owner creates main); the incubator copy in OpenSuite stays the working copy for now. Session 5 (work by an AI agent, reviewed by the lead AI session): local verification fmt, clippy (1.97 and 1.100.1), rust 46/0, vitest 16, browser e2e 29/0 twice, native GUI (Linux WebKitGTK, Xvfb) 4/0 twice; new checks bound rows and DOM size and the size of unchanged replies."
+    },
+    {
+      "id": "A05",
+      "name": "OpenBench",
+      "category": "system",
+      "phase": 3,
+      "repository": "https://github.com/4inzOoalGown/OpenBench.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/openbench",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI)",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenMonitor",
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "CPU single- and multi-core (integer sort, f64 matrix multiply, DEFLATE, SHA-256, BLAKE3) with checksum validation, memory (sequential read/write/copy, latency by pointer chasing) and storage (sequential and random 4 KiB with p50/p95/p99, direct I/O with fallback)",
+        "Quick/Standard/Custom profiles, repetitions with mean, median and CV, history, comparison of two runs with methodology warnings, export",
+        "Thermal safeguard and bounded durations; storage tests only in a chosen folder with a size limit and cleanup",
+        "CLI and desktop app, EN/DE, light/dark",
+        "Comparison rule 2: at least 3 samples per side, Welch 95 % confidence interval of the difference; 'better'/'worse' only if the whole interval is beyond ±3 % and the IQRs do not overlap, else 'within noise' or 'too few samples'; sets of runs per side"
+      ],
+      "missing": [
+        "GPU workloads (wgpu)",
+        "Multi-thread memory and queue-depth storage tests",
+        "Real temperature sensor test",
+        "Physical hardware results",
+        "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766634 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766634): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48652766634 on 4425d15: Linux rust 48, vitest 13, browser e2e 20, native GUI 5; Windows runner rust 47, vitest 13, native GUI 5 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Session 5 Linux local: rust 48 (incl. 4 mock-runtime, not GUI tests), vitest 13, browser e2e 20 (3 consecutive runs after a test-timing fix), native GUI 5 (2 runs).",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "Measure on physical Windows/Linux machines; tighten the comparison rule",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenBench (chess engine testing framework)"
+      },
+      "notes": "Session 5: comparison noise rule replaced (rule 2, METHODOLOGY.md); validated on synthetic samples only, not on real hardware. Fixed: Tauri compare command took String arguments."
+    },
+    {
+      "id": "A06",
+      "name": "OpenDriver",
+      "category": "system",
+      "phase": 3,
+      "repository": "https://github.com/4inzOoalGown/OpenDriver.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/opendriver",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); read-only WMI/registry",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Read-only Windows inventory from WMI Win32_PnPEntity and Win32_PnPSignedDriver: status, problem code with Device Manager meaning, provider, version, date, INF, signer",
+        "Flags problem devices, missing drivers, not-present devices and unsigned drivers",
+        "Linux: devices from /sys/bus with bound driver and module, names from pci.ids/usb.ids, loaded modules with taint flags",
+        "CSV (formula-safe) and JSON export without overwrite; never installs, updates, replaces or downloads drivers",
+        "Live WMI read verified on the GitHub Windows runner (67 devices)",
+        "Device classes grouped case-insensitively and trimmed; a device's own spelling kept as 'class as reported'"
+      ],
+      "missing": [
+        "Driver update suggestions from trusted sources",
+        "Driver backup",
+        "Tests on hardware with real problem devices",
+        "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652767023 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767023): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48652767023 on 4425d15: Linux rust 15, vitest 9, browser e2e 11, native GUI 5; Windows runner rust 14, vitest 9, native GUI 5 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Session 5 Linux local: rust 15 (incl. 3 mock-runtime, not GUI tests), vitest 9, browser e2e 11 (2 runs), native GUI 5 (2 runs).",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "Run on real PCs with problem devices; design a safe, signed update-suggestion flow",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": "Session 5: fixed 'WMI class names that differ only in case are listed as two classes'."
+    },
+    {
+      "id": "A07",
+      "name": "OpenSearch",
+      "category": "system",
+      "phase": 2,
+      "repository": "https://github.com/4inzOoalGown/OpenSearch.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/opensearch",
+      "stack": "Rust core (SQLite index, portable walker) + CLI + Tauri 2 (React/TS UI)",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Incremental name index in SQLite (WAL), exclusions, overlapping-root guard, scan lock, cancel",
+        "Search: words, wildcards, path terms, regex, filters (type, extension, size, date, folder), sorting, paging",
+        "Saved and recent searches; open/reveal only for indexed paths",
+        "Desktop UI with virtualised result list, context menu, de/en, light/dark",
+        "CLI with bench command; measured: 101,021 entries indexed in 0.95 s, searches 6–60 ms (BENCHMARK.md)",
+        "Session 3: notify watcher, FTS5 trigram name index with plan choice, optional plain-text content index, keyset paging, search cancellation; benchmark at 100k and 1M entries"
+      ],
+      "missing": [
+        "NTFS USN journal",
+        "NTFS MFT reader",
+        "Previews",
+        "Rename (name conflict)",
+        "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766701 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766701): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48652766701 on 4425d15: Linux rust 38, vitest 10, browser e2e 25, native GUI 3; Windows runner rust 35, vitest 10, native GUI 3 (Rust counts include Tauri mock-runtime tests, which are not GUI tests).",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "Watcher on Windows and macOS; NTFS MFT/USN reader; new name",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenSearch (AWS/Linux Foundation search engine, registered trademark): rename before release"
+      },
+      "notes": "Private repository filled with history on branch claude/import-from-opensuite (its default branch until the owner creates main); the incubator copy in OpenSuite stays the working copy for now."
+    },
+    {
+      "id": "A08",
+      "name": "OpenBackup",
+      "category": "system",
+      "phase": 3,
+      "repository": "https://github.com/4inzOoalGown/OpenBackup.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/openbackup",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI)",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Encrypted deduplicating repository: FastCDC chunking, BLAKE3 ids, XChaCha20-Poly1305, Argon2id key file (no custom crypto)",
+        "Profiles with sources and exclusions, backup, verify (re-reads every chunk), restore with plan, conflict handling (skip/rename/ask) and free-space check, prune and forget",
+        "forget refuses the last verified snapshot; restore never overwrites silently; .part files and no-overwrite rename",
+        "History and JSON reports, CLI with --password-file, desktop app (snapshots, restore browser, search, history), EN/DE, light/dark",
+        "Session 5: scheduled backups and scheduled verification (full or random sample) while the app is open, missed runs, desktop notifications per kind; no system service yet",
+        "Session 5: destination checks before every scheduled run (repository id, writable probe, mounted network share with recorded mount point and file system type; never writes into an empty mount-point folder)",
+        "Session 5: fixes from an AI-agent review (docs/REVIEW-S5.md): encryption downgrade through an unauthenticated config refused, Argon2 and FastCDC parameters from the config bounded and validated, untrusted sizes capped before allocation, locks of running operations no longer deleted (heartbeats), damage messages name the full chunk id, leftover temp files listed and removed by prune; fault injection tests"
+      ],
+      "missing": [
+        "Repository format has had no independent review (FORMAT.md)",
+        "Network and cloud destinations",
+        "Power-loss testing",
+        "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)",
+        "Scheduler only while the app is open (no OS service or task)",
+        "Open format-level limits from the review: unencrypted repositories have no authentication; rollback or deletion of whole snapshot/index files is not detected; verified markers are unauthenticated; restore applies setuid/setgid bits"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766678 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766678): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48652766678 on 4425d15: Linux rust 78, vitest 16, browser e2e 23, native GUI 7; Windows runner rust 75, vitest 16, native GUI 7 (Rust counts include Tauri mock-runtime tests, which are not GUI tests).",
+      "knownBugs": [],
+      "securityIssues": [
+        "MVP: not recommended as the only backup; crypto composition reviewed by one AI agent only"
+      ],
+      "nextMilestone": "Independent review of FORMAT.md and the key handling; scheduled backups; Windows run on real hardware",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": "Session 5: docs/REVIEW-S5.md is an AI-agent review of the format and code (not a human or independent audit); it weighs moving to an established engine."
+    },
+    {
+      "id": "A09",
+      "name": "OpenBoot",
+      "category": "system",
+      "phase": 3,
+      "repository": "https://github.com/4inzOoalGown/OpenBoot.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Rust (device prep) + GRUB2 bootloader; VM test harness (QEMU/OVMF)",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenVM",
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenBoot (Sun/Oracle firmware)"
+      },
+      "notes": null
+    },
+    {
+      "id": "A10",
+      "name": "OpenDeploy",
+      "category": "system",
+      "phase": 3,
+      "repository": "https://github.com/4inzOoalGown/OpenDeploy.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "C#/.NET 8 + Avalonia; winget, DISM, unattend.xml",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenDriver",
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "B01",
+      "name": "OpenCAD",
+      "category": "professional",
+      "phase": 9,
+      "repository": "https://github.com/4inzOoalGown/OpenCAD.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "C++20 + Open CASCADE (LGPL-2.1 with exception) + Qt 6",
+      "license": "LGPL-2.1-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": "OpenSuite module 'Zeichnen' (2D CAD, src/modules/cad)",
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "Historic OpenCAD products/consortium (IntelliCAD predecessor)"
+      },
+      "notes": null
+    },
+    {
+      "id": "B02",
+      "name": "OpenServer",
+      "category": "professional",
+      "phase": 9,
+      "repository": "https://github.com/4inzOoalGown/OpenServer.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Go (privileged agent + API) + React/TS web UI; SQLite",
+      "license": "AGPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenBackup",
+        "OpenDisk",
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "SCO/Xinuos OpenServer (trademark)"
+      },
+      "notes": null
+    },
+    {
+      "id": "B03",
+      "name": "OpenPhoto",
+      "category": "professional",
+      "phase": 9,
+      "repository": "https://github.com/4inzOoalGown/OpenPhoto.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/openphoto",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); SQLite catalogue, CPU pipeline with rayon in linear light, kamadak-exif, image/png/tiff/jpeg encoders, rawler 0.8 (LGPL-2.1, optional cargo feature 'raw', on by default)",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Catalogue by reference (originals never written): folders, ratings, colour labels, flags, title, caption, keywords, collections, EXIF; search, filters, sorting; XMP sidecar only on request, replacing one needs confirmation",
+        "Non-destructive edit stack (JSON) with history, undo/redo, virtual copies, presets (save/apply/import/export), copy/paste of settings groups; lens correction from user-entered values (no lens profiles)",
+        "CPU rendering in linear light, sRGB or Display P3 output with embedded ICC profile; histogram and clipping from the rendered preview; 'Auto' labelled as a heuristic, not AI",
+        "Export JPEG/PNG/TIFF (16-bit PNG/TIFF), resize, output sharpening, metadata options with 'remove location' on by default, name templates, batch with progress and cancel; conflicts checked first (skip, rename, overwrite); no catalogued original can be a target, compared as the same file",
+        "RAW decoding through rawler (only a synthetic DNG tested; no camera support claims)",
+        "Library (grid/list, filmstrip, inspector), Develop (before/after/split, crop, white-balance picker, clipping overlay), EN/DE (de-CH), light/dark",
+        "Develop waits for the opened photo; an edit can no longer be stored on the previously selected photo when a photo is opened and edited quickly (found by the native CI test, regression check added)"
+      ],
+      "missing": [
+        "GPU processing",
+        "Source ICC profiles other than sRGB",
+        "Local (masked) adjustments; highlights/shadows are global",
+        "EXIF in TIFF exports; keywords/ratings in exported files; reading XMP back",
+        "Real camera RAW files; macOS"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652767165 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767165): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48652767165 on 4425d15: Linux rust 50, vitest 21, browser e2e 19, native GUI 5; Windows runner rust 50, vitest 21, native GUI 5 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 50 (14 unit, 20 pipeline, 2 raw, 9 service, 2 CLI, 3 Tauri mock-runtime, not GUI tests; core also passes without the raw feature), vitest 21, browser e2e 19 (2 consecutive runs after the toolbar fix; the new long-path check fails without the fix), native GUI 5 (3 consecutive runs); originals checked byte-identical after import, edit, export and XMP. Benchmark 6000x4000 synthetic, release, shared VM: preview 175-280 ms, full-size typical edit 2.4-3.0 s",
+      "knownBugs": [
+        "Synthetic fixtures are small (about 90x60), so native screenshots show an upscaled preview",
+        "Intermittent test failures on 2026-12-10: the browser check for the opened photo routed a URL the bridge never uses, so it depended on timing (fixed: it now holds the real request); the browser keyboard rating/label/flag check timed out once in 4 runs and the native GUI test failed once in 9 runs on 'rating stored' (cause not found)",
+        "Fixed 2026-12-10: a long catalogue path in the status bar widened the whole window grid, so Import, Export and Settings were pushed out of the window (seen on the Windows runner); the grid column is now limited and a browser check fakes a long path at 1024 px",
+        "Fixed 2026-12-18: the browser search check waited for one result and then read it at once, so a result still on screen from an earlier query could fail it (once in the full regression); it now waits until the only result is warm-cast.tif",
+        "Fixed 2026-12-19: parallel first openings of a new database (the UI asks several things at once at start) could fail with 'database is locked'; database setup is now serialised in the process and retried when locked; a stress test (200 rounds of 4 parallel openings) failed before the fix and passes after it"
+      ],
+      "securityIssues": [],
+      "nextMilestone": "Licence decision for the RAW decoder (rawler LGPL-2.1, statically linked, optional); Windows CI; tests with real camera files",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenPhoto/Trovebox (discontinued)"
+      },
+      "notes": null,
+      "licenseNote": "Code is currently licensed Apache-2.0; registry proposal is GPL-3.0-or-later. The optional RAW decoder rawler is LGPL-2.1 and statically linked when the default 'raw' feature is on (a build without it: --no-default-features). Owner decision needed."
+    },
+    {
+      "id": "B04",
+      "name": "OpenStudio",
+      "category": "professional",
+      "phase": 9,
+      "repository": "https://github.com/4inzOoalGown/OpenStudio.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "C++20 + FFmpeg (LGPL build) + Qt 6",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenVoiceAI",
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenStudio (NREL building energy modelling)"
+      },
+      "notes": null
+    },
+    {
+      "id": "B05",
+      "name": "OpenScan",
+      "category": "professional",
+      "phase": 9,
+      "repository": "https://github.com/4inzOoalGown/OpenScan.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "C++/Python; COLMAP + OpenMVS (already bundled in OpenSuite desktop build)",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenMesh3D",
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": "OpenSuite module '3D-Scanning' (src/modules/scan)",
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenScan (open-source 3D scanner hardware, openscan.eu)"
+      },
+      "notes": null
+    },
+    {
+      "id": "C01",
+      "name": "OpenElec",
+      "category": "engineering",
+      "phase": 5,
+      "repository": "https://github.com/4inzOoalGown/OpenElec.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "TypeScript + Canvas/WebGL 2D CAD core, Tauri shell; shared engineering data packages",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenCalc",
+        "OpenSchema",
+        "OpenCable",
+        "OpenBIM",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenELEC (Linux media-centre distribution)"
+      },
+      "notes": null
+    },
+    {
+      "id": "C02",
+      "name": "OpenLux",
+      "category": "engineering",
+      "phase": 5,
+      "repository": "https://github.com/4inzOoalGown/OPENLUX.git",
+      "repositoryStatus": "exists",
+      "location": "own-repository",
+      "stack": "Electron + React/TS (existing OPENLUX repo)",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "declared",
+      "dependencies": [
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": "0.6.0",
+      "stage": "Alpha",
+      "implemented": [],
+      "missing": [],
+      "build": "see repository",
+      "tests": "calculation core tests (per its README, not re-run here)",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "Share OpenUI tokens; publish via OpenHub",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": "Exists as github.com/4inzOoalGown/OPENLUX (v0.6.0, GPL-3.0-or-later, head dfc979b inspected in session 2): indoor lighting calculation, DWG/DXF floor plans, LDT/IES/GLDF luminaires, EN 12464-1 values, UGR (CIE 117), 3D view, PDF report. Overlaps: OpenSuite bundles it as external program 'Lichtplaner' and also ships HTML tools 'Lichtberechnung' and 'Beleuchtungsplaner' from the same folder; DWG/DXF reading overlaps with B01 OpenCAD. No duplicate project was created; recommendation: OPENLUX stays the home of lighting calculation."
+    },
+    {
+      "id": "C03",
+      "name": "OpenBIM",
+      "category": "engineering",
+      "phase": 5,
+      "repository": "https://github.com/4inzOoalGown/OpenBIM.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/openbim",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, three.js viewer, OpenUI); own STEP/IFC parser (IFC2x3, IFC4); BCF 2.1/3.0 zip+XML",
+      "license": "MPL-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "IFC reading: units, placements, spatial structure, property and quantity sets, materials, openings and fills, georeferencing (IfcMapConversion); parser limits nesting depth",
+        "Meshing of extrusions, faceted B-rep, surface models, polygonal/triangulated face sets, mapped items, swept disk solids; elements that fall back to a box or have no geometry are reported with the unsupported IFC types",
+        "Federation of several models with per-model view transforms; transformed copy exported only to a new file",
+        "3D viewer with section planes, isolate/hide/ghost, colour modes, picking, measurement, storey tree",
+        "Clash detection (sweep-and-prune + triangle tests) with tolerance and clearance, opening/fill suppression, persistent statuses and grouping; revision comparison by GlobalId",
+        "BCF 2.1/3.0 import and export with snapshots (documented deviations); coordination report HTML/Markdown/JSON in EN or DE",
+        "EN/DE (de-CH), light/dark"
+      ],
+      "missing": [
+        "Opening cuts and boolean differences; revolved solids, advanced B-rep/NURBS, swept solids along curves, CSG primitives",
+        "Section capping; spaces and openings in the 3D view",
+        "BCF orthogonal cameras, lines, bitmaps; BCF API/server",
+        "Files from real authoring tools (Revit, ArchiCAD, Tekla); BCF exchange with other tools; physical Windows PC (only the CI runner)"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652767073 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767073): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48652767073 on 4425d15: Linux rust 36, vitest 15, browser e2e 20, native GUI 6; Windows runner rust 36, vitest 15, native GUI 6 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 36 (incl. 2 mock-runtime, not GUI tests), vitest 15, browser e2e 20 (2 consecutive runs), native GUI 6; synthetic IFC fixtures only",
+      "knownBugs": [
+        "At 3840x2160 the UI is correct but small at scale 1; the bottom panel has a fixed height",
+        "BCF status/priority values and IFC class names in clash issues are not translated"
+      ],
+      "securityIssues": [],
+      "nextMilestone": "Test with exported models from real authoring tools and BCF round trips with another tool; Windows CI run; parser fuzzing",
+      "existingSeed": "OpenSuite module 'IFC-Modelle' (src/modules/bim)",
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "'openBIM' is a buildingSMART term/mark"
+      },
+      "notes": null,
+      "licenseNote": "Code is currently licensed Apache-2.0; registry proposal is MPL-2.0. Owner decision needed."
+    },
+    {
+      "id": "C04",
+      "name": "OpenSchema",
+      "category": "engineering",
+      "phase": 5,
+      "repository": "https://github.com/4inzOoalGown/OpenSchema.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/openschema",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS SVG editor, OpenUI); versioned JSON project file; own PDF and DXF R12 writers",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenElec",
+        "OpenPanel",
+        "OpenUI"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Project with circuit, single-line, distribution, principle and terminal pages; symbols with connection points, wires, devices with identifiers in the style of IEC 81346, cables with cores",
+        "Netlist by union-find over wires, bridging symbols, page connectors and named potentials; cross-references /page.column with contact mirrors",
+        "Deterministic wire numbering (3 schemes, locked numbers kept, new-wires-only mode)",
+        "25 check kinds with location and jump (unconnected pins, duplicate identifiers, shorts between named potentials, contacts without main device, reused cable cores, unpaired page connectors and more)",
+        "Reports (material, wire, terminal, cable, potential lists) as CSV with formula-injection guard; multi-page A3 PDF; DXF R12 per page",
+        "SVG editor with grid snap, place/wire/move/rotate/delete, undo/redo, inspector, library search; 24 symbols drawn in the style of IEC 60617 (not verified)",
+        "EN/DE (de-CH), light/dark; atomic save with .bak"
+      ],
+      "missing": [
+        "PLC I/O, macros/black boxes, revisions, free graphics/text, symbol editor, CAD import, electrical calculations",
+        "Review of symbols and identifiers by an electrical engineer",
+        "Physical Windows PC (only the CI runner); PDF/DXF opened in CAD or Acrobat"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766763 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766763): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48652766763 on 4425d15: Linux rust 31, vitest 19, browser e2e 15, native GUI 6; Windows runner rust 31, vitest 19, native GUI 6 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 31 (incl. 4 mock-runtime, not GUI tests; ezdxf/pdftotext checks only where the tools exist), vitest 19, browser e2e 15 (2 consecutive runs), native GUI 6",
+      "knownBugs": [
+        "Wires have at most one bend; T-joints need a junction symbol",
+        "Large projects are slow in the editor because the whole project crosses IPC on every analysis"
+      ],
+      "securityIssues": [],
+      "nextMilestone": "Open exported PDF/DXF in CAD tools; review by an electrical engineer; Windows CI run",
+      "existingSeed": "OpenSuite pages 'Schema-Generator' and 'Schaltungen' (circuit simulation)",
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": "No conformance with IEC 60617, IEC 81346, EN 61082 or NIN is claimed or checked.",
+      "licenseNote": "Code is currently licensed Apache-2.0; registry proposal is GPL-3.0-or-later. Owner decision needed."
+    },
+    {
+      "id": "C05",
+      "name": "OpenCalc",
+      "category": "engineering",
+      "phase": 2,
+      "repository": "https://github.com/4inzOoalGown/OpenCalc.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/opencalc",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI)",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "14 general electrical calculations in four groups (basics, AC circuits, installation: conductor resistance, voltage drop, simplified short-circuit current; energy and cost), each with formula, steps, assumptions and reference examples",
+        "Projects, PDF export with fixed disclaimer on every page, CLI and desktop app, EN/DE",
+        "Cable sizing and protective device coordination shown as not available; no NIN/IEC tables or limits",
+        "PDF pages after an automatic page break start with '<name> (continued)' / '(Fortsetzung)'; disclaimer on every page"
+      ],
+      "missing": [
+        "Cable sizing and protective device coordination (needs licensed standards data)",
+        "Review of formulas by a qualified electrician",
+        "Physical Windows test",
+        "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652767075 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767075): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48652767075 on 4425d15: Linux rust 65, vitest 16, browser e2e 27, native GUI 6; Windows runner rust 65, vitest 16, native GUI 6 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Session 5 Linux local: rust 65 (incl. 3 mock-runtime, not GUI tests), vitest 16, browser e2e 27 (2 runs), native GUI 6 (2 runs).",
+      "knownBugs": [
+        "Fixed 2026-12-19: saving the project notes and renaming the project at the same time could lose one of the two changes (the store read, changed and wrote the whole file without a lock) and an older reply could overwrite the newer name in the window; project writes are now serialised in the store and sent in order by the window; a test with 100 rounds of parallel rename and notes updates lost an update in the first round before the fix"
+      ],
+      "securityIssues": [],
+      "nextMilestone": "Review by a qualified person; decide how standards tables can be licensed",
+      "existingSeed": "OpenSuite module 'Berechnungen' (src/modules/calc, NIN 2020 cable sizing, voltage drop, short circuit)",
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "Generic name, several small 'OpenCalc' projects"
+      },
+      "notes": "Session 5: fixed 'A calculation continued on a new PDF page has no heading'."
+    },
+    {
+      "id": "C06",
+      "name": "OpenCable",
+      "category": "engineering",
+      "phase": 5,
+      "repository": "https://github.com/4inzOoalGown/OpenCable.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/opencable",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS SVG plan, OpenUI); versioned JSON project file; own XLSX writer/reader; IFC4 STEP export and import",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenCalc",
+        "OpenElec",
+        "OpenBIM",
+        "OpenUI"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Cable tray network (nodes, segments, compartments with allowed categories), equipment, cables with generic sample cable types (no manufacturer data)",
+        "A* routing with category/compartment rules, separation by compartment or segment, capacity-aware first pass with over-capacity fallback, waypoints, reasons when no route exists; locked cables keep their route",
+        "Length = path + drops + reserves, shown broken down; fill by circle or square area with reserve, warning and overfill (limits are user settings)",
+        "Renumbering from a pattern with preview, pulling list, materials (fittings marked as estimate), drum totals",
+        "Exports: CSV with formula neutralisation, XLSX, HTML/Markdown reports, IFC4 (not verified with authoring tools); IFC import with preview, node merging and GUID re-import",
+        "Plan with pan/zoom and route highlighting, virtualized cable schedule with inline edit, inspector, undo/redo; EN/DE (de-CH), light/dark; atomic save with .bak"
+      ],
+      "missing": [
+        "Incremental rerouting (every edit reroutes all cables)",
+        "Level of detail for large plans",
+        "Physical Windows PC (only the CI runner); IFC/XLSX opened in real BIM or spreadsheet tools; real BIM exports as input"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652767060 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767060): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48652767060 on 4425d15: Linux rust 38, vitest 14, browser e2e 16, native GUI 6; Windows runner rust 38, vitest 14, native GUI 6 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 38 (incl. 2 mock-runtime, not GUI tests), vitest 14, browser e2e 16 (2 consecutive runs), native GUI 6",
+      "knownBugs": [
+        "At 20,000 cables every edit takes seconds in a debug build because all cables are rerouted",
+        "Equipment labels appear only above 18 px/m"
+      ],
+      "securityIssues": [],
+      "nextMilestone": "Incremental rerouting; IFC round trip with a real BIM tool; Windows CI run",
+      "existingSeed": "OpenSuite module 'Trassenplaner' (src/modules/route)",
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenCable (CableLabs trademark)"
+      },
+      "notes": "Fill limits and separation rules are user settings; nothing is checked against EN 50174, IEC 60364 or NIN.",
+      "licenseNote": "Code is currently licensed Apache-2.0; registry proposal is GPL-3.0-or-later. Owner decision needed."
+    },
+    {
+      "id": "C07",
+      "name": "OpenPanel",
+      "category": "engineering",
+      "phase": 5,
+      "repository": "https://github.com/4inzOoalGown/OpenPanel.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "TypeScript + three.js + Tauri; STEP export via occt",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenSchema",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": "OpenSuite page 'Schema-Generator' (DIN-rail layout)",
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenPanel (hosting control panel)"
+      },
+      "notes": null
+    },
+    {
+      "id": "C08",
+      "name": "OpenKNX",
+      "category": "engineering",
+      "phase": 5,
+      "repository": "https://github.com/4inzOoalGown/OpenKNX.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "TypeScript (KNXnet/IP) + Tauri",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": "OpenSuite module 'KNX-Studio' (src/modules/knx, electron/knx.cjs)",
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenKNX (existing open-source KNX hardware/firmware community)"
+      },
+      "notes": null
+    },
+    {
+      "id": "C09",
+      "name": "OpenTender",
+      "category": "engineering",
+      "phase": 5,
+      "repository": "https://github.com/4inzOoalGown/OpenTender.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "TypeScript + SQLite + Tauri",
+      "license": "AGPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenElec",
+        "OpenBIM",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "opentender.eu (EU procurement data portal)"
+      },
+      "notes": null
+    },
+    {
+      "id": "C10",
+      "name": "OpenPCB",
+      "category": "engineering",
+      "phase": 5,
+      "repository": "https://github.com/4inzOoalGown/OpenPCB.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Evaluate KiCad integration (GPL-3.0) vs. own Rust core; Gerber via gerber-types",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": "OpenSuite module 'Platinenhalter' (PCB holder, 3D only)",
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "D01",
+      "name": "OpenDNS",
+      "category": "network",
+      "phase": 4,
+      "repository": "https://github.com/4inzOoalGown/OpenDNS.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/opendns",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); hickory-proto; rustls (ring) for DoT/DoH upstreams; reqwest for list updates; SQLite log and statistics",
+      "license": "AGPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Local DNS resolver over UDP and TCP with LRU cache (TTL clamp, negative caching, no caching of SERVFAIL or truncated answers)",
+        "DNS-over-TLS and DNS-over-HTTPS upstreams with certificate checks that cannot be turned off; failover order",
+        "Filter lists (hosts, plain domains, wildcards, AdBlock-style rules with exceptions), categories, own allow/block rules, CNAME inspection; block answer 0.0.0.0, NXDOMAIN or REFUSED",
+        "Local A/AAAA/CNAME records with PTR answers; client groups with their own filter settings",
+        "Query log off/anonymised/full with retention; hourly statistics",
+        "List updates only from https URLs the user enters, with size limit, ETag and last good copy; no third-party lists shipped",
+        "Exposure protection: default 127.0.0.1:5335, client ranges wider than /8 (/16 IPv6) refused, public or wildcard bind needs explicit confirmation, per-client rate limit, AXFR/IXFR refused",
+        "Headless serve mode and desktop app, EN/DE (de-CH), light/dark"
+      ],
+      "missing": [
+        "DNSSEC validation",
+        "DNS-over-QUIC; DoT/DoH server for clients",
+        "DHCP and MAC-based blocking",
+        "Real network, port 53 and Windows/macOS verification"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766771 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766771): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48652766771 on 4425d15: Linux rust 59, vitest 11, browser e2e 13, native GUI 4; Windows runner rust 59, vitest 11, native GUI 4 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 59 (unit 27, integration 26, CLI 4, mock-runtime 2 - not GUI tests), vitest 11, browser e2e 13, native GUI 4",
+      "knownBugs": [
+        "Config changes from another process take up to 2 s; cached answers can be served meanwhile",
+        "Query log shows the group id, not its name",
+        "Fixed 2026-12-19: parallel first openings of a new database (the UI asks several things at once at start) could fail with 'database is locked'; database setup is now serialised in the process and retried when locked; a stress test (200 rounds of 4 parallel openings) failed before the fix and passes after it"
+      ],
+      "securityIssues": [
+        "No post-quantum key exchange (rustls ring provider)",
+        "Default upstream is Quad9 until the user changes it"
+      ],
+      "nextMilestone": "Pick a new name; Windows CI run; test on a real LAN",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenDNS (Cisco trademark): rename required"
+      },
+      "notes": null,
+      "licenseNote": "Code is currently licensed Apache-2.0; registry proposal is AGPL-3.0-or-later. Owner decision needed."
+    },
+    {
+      "id": "D02",
+      "name": "OpenVault",
+      "category": "security",
+      "phase": 4,
+      "repository": "https://github.com/4inzOoalGown/OpenVault.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/openvault",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); Argon2id + XChaCha20-Poly1305 (RustCrypto), zeroize; single encrypted vault file with documented versioned format",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Vault file: Argon2id (default 64 MiB, 3 passes; weaker values need confirmation), random vault key wrapped with XChaCha20-Poly1305, payload sealed with the full header as associated data, new random nonce on every save; distinct errors for wrong password and damaged file; password change re-wraps the key",
+        "Atomic save: temp file, fsync, read back and verify, .bak of the previous version, rename, directory fsync; refuses to overwrite a file changed by another program",
+        "Logins and secure notes, folders, tags, favourites, search, password history (5)",
+        "Generator from the OS random source without modulo bias (characters or passphrase from an own 1,500-word list) with entropy; zxcvbn strength; local security report (weak, reused, old, http); no online breach lookup",
+        "TOTP (RFC 6238, tested with the RFC vectors)",
+        "Auto-lock on inactivity, after sleep (clock jump) and on exit, keys zeroized; clipboard cleared after a set time only if it still holds the copied value; secrets reach the UI only on Show/Copy",
+        "Encrypted backup; plaintext CSV export only after explicit confirmation; CSV import (generic, Bitwarden, KeePassXC, KeePass 2) with preview",
+        "CLI (init, list, show, get, add, totp, generate, report, import, backup, export-csv, passwd, bench); EN/DE (de-CH), light/dark"
+      ],
+      "missing": [
+        "KDBX import, browser integration, sync, screen-lock detection, QR codes, HOTP",
+        "Independent security audit (an AI-agent review is not an audit)",
+        "Physical Windows PC (only the CI runner); release-build performance"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766669 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766669): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48652766669 on 4425d15: Linux rust 64, vitest 14, browser e2e 16, native GUI 6; Windows runner rust 63, vitest 14, native GUI 6 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 64 (incl. 5 fault-injection save tests and 3 mock-runtime, not GUI tests), vitest 14, browser e2e 16 (3 consecutive runs), native GUI 6",
+      "knownBugs": [
+        "Whole vault is rewritten on every change: with 10,000 items a save takes about 2-3 s in a debug build",
+        "CSV export does not neutralise spreadsheet formulas (changing values would corrupt passwords); documented",
+        "Intermittent 2026-12-18: the native check 'adds a login through the dialog' timed out once on the Linux runner (dialog still open or no row after saving); not reproduced in 6 local runs; cause not found; native checks now print open dialogs, messages and the status bar on timeout"
+      ],
+      "securityIssues": [
+        "OPENVAULT_TEST_MODE=1 in the environment enables test-only IPC commands (read the clipboard, idle override) in every build; documented, needed by the native CI test against the release exe"
+      ],
+      "nextMilestone": "External security review of the file format and lock handling; Windows CI run; KDBX import decision",
+      "existingSeed": "OpenSuite 'NAS & Daten' encrypted credential vault (src/modules/storage/vault.ts)",
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null,
+      "licenseNote": "Code is currently licensed Apache-2.0; registry proposal is GPL-3.0-or-later. Owner decision needed."
+    },
+    {
+      "id": "D03",
+      "name": "OpenWall",
+      "category": "security",
+      "phase": 4,
+      "repository": "https://github.com/4inzOoalGown/OpenWall.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "C#/.NET 8 + Avalonia; Windows Filtering Platform / INetFwPolicy2 COM API",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenShield",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "Openwall Project (John the Ripper, Openwall GNU/*/Linux)"
+      },
+      "notes": null
+    },
+    {
+      "id": "D04",
+      "name": "OpenSync",
+      "category": "network",
+      "phase": 4,
+      "repository": "https://github.com/4inzOoalGown/OpenSync.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/opensync",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); QUIC (quinn) + rustls TLS 1.3 with pinned Ed25519 device certificates; BLAKE3 blocks",
+      "license": "MPL-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Device pairing by device ID (BLAKE3 of the public key) compared on both screens; unpaired devices refused in the TLS handshake and listed as requests",
+        "Two-way folder sync with 128 KiB block reuse, resume, atomic writes and per-block and per-file hash checks",
+        "Version history with retention and restore; conflicts kept as sync-conflict copies and resolved by the user",
+        "Selective sync (ignore patterns, subfolders per device), bandwidth limits per direction, transfer log and statistics",
+        "Mass-deletion guard that pauses the folder, missing-folder-marker guard, crash journal replay",
+        "CLI and desktop app, EN/DE (de-CH), light/dark"
+      ],
+      "missing": [
+        "Discovery and NAT traversal/relay",
+        "File watching (scan per session)",
+        "Symlinks, empty folders, case-insensitive name clashes",
+        "Sync between real separate machines; physical Windows PC (only the CI runner); macOS"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766797 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766797): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48652766797 on 4425d15: Linux rust 59, vitest 10, browser e2e 14, native GUI 4; Windows runner rust 59, vitest 10, native GUI 4 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 29 (incl. 2 mock-runtime, not GUI tests; 11 multi-peer loopback tests), fault injection 3, vitest 10, browser e2e 14, native GUI 4",
+      "knownBugs": [
+        "Conflict winner depends on modification times (wrong clocks can pick the wrong one)",
+        "Fixed 2026-12-18: the browser check of the device view read the session list before its separate request had answered (failed once in the full regression of 2026-12-18); it now waits for the sessions"
+      ],
+      "securityIssues": [
+        "No post-quantum key exchange (rustls ring provider)"
+      ],
+      "nextMilestone": "Windows CI run; sync between two real machines; file watching",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenSync (Plume Wi-Fi middleware)"
+      },
+      "notes": null,
+      "licenseNote": "Code is currently licensed Apache-2.0; registry proposal is MPL-2.0. Owner decision needed."
+    },
+    {
+      "id": "D05",
+      "name": "OpenTransfer",
+      "category": "network",
+      "phase": 4,
+      "repository": "https://github.com/4inzOoalGown/OpenTransfer.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/opentransfer",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); QUIC (quinn) + rustls TLS 1.3 with pinned Ed25519 keys; BLAKE3",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenMesh",
+        "OpenUI"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Pairing by one-time code or QR (address, key fingerprint prefix, token) with a six-digit verification code confirmed on both devices",
+        "Mutual TLS 1.3 over QUIC accepting only paired keys; TLS resumption disabled; unpair removes trust",
+        "Receiving off by default; every incoming transfer needs approval (sender, key, files, size, destination, free space)",
+        "Files and folders with per-chunk and per-file BLAKE3 checks, resume via .part files, cancel on both sides, history",
+        "Destination path safety (no absolute paths, .., reserved names, symlinks, overwrite); optional mDNS discovery (off by default)",
+        "CLI and desktop app, EN/DE (de-CH), light/dark"
+      ],
+      "missing": [
+        "Relay for transfers across networks",
+        "Automated discovery test, IPv6 tests",
+        "File times and permissions",
+        "Physical Windows PC (only the CI runner) and macOS, transfers between two real machines"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766648 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766648): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48652766648 on 4425d15: Linux rust 53, vitest 13, browser e2e 11, native GUI 3; Windows runner rust 51, vitest 13, native GUI 3 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 25 (incl. 2 mock-runtime, not GUI tests), fault injection 6, vitest 13, browser e2e 11, native GUI 3",
+      "knownBugs": [
+        "Fixed 2026-12-19: when the receiver rejected a damaged chunk and stopped the data stream, the sender could record the transfer as 'interrupted' (resumable network error) instead of failed, depending on which message arrived first (seen once on the Windows runner); the sender now waits up to 2 s for the receiver's verdict",
+        "Fixed 2026-12-19: parallel first openings of a new database (the UI asks several things at once at start) could fail with 'database is locked'; database setup is now serialised in the process and retried when locked; a stress test (200 rounds of 4 parallel openings) failed before the fix and passes after it"
+      ],
+      "securityIssues": [
+        "Device key protected only by file permissions; database not encrypted",
+        "No post-quantum key exchange"
+      ],
+      "nextMilestone": "Windows CI run; test on two real machines; relay option",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "D06",
+      "name": "OpenNet",
+      "category": "network",
+      "phase": 4,
+      "repository": "https://github.com/4inzOoalGown/OpenNet.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/opennet",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); SQLite history; hickory-proto (DNS messages); snmp2 (read-only SNMP)",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Explicit scope list that must be confirmed before any probe; public addresses only one at a time with their own confirmation; broadcast, multicast, unspecified and reserved ranges always refused",
+        "Rate limits enforced in the core (at most 10 probes/s, 4 in parallel, 250 ms per host); users can only lower them",
+        "Reachability by ICMP echo or TCP connect to listed ports, latency with jitter and loss, route trace (Linux UDP, Windows ICMP)",
+        "DNS diagnostics against in-scope servers; read-only SNMP v2c/v3 GET/WALK (never SET), credentials not stored",
+        "Bandwidth only between two OpenNet endpoints with an access code; server closes after 5 wrong codes",
+        "Local interfaces, routes, resolvers and neighbour table; inferred topology view; availability history and monitoring; Markdown/HTML/JSON reports",
+        "CLI and desktop app, EN/DE (de-CH), light/dark"
+      ],
+      "missing": [
+        "Route trace on macOS and IPv6 trace on Windows",
+        "IPv6 neighbours on Linux",
+        "Real-network, ICMP, SNMP v3 and Windows/macOS runtime verification"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652767122 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767122): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48652767122 on 4425d15: Linux rust 39, vitest 10, browser e2e 17, native GUI 8; Windows runner rust 39, vitest 10, native GUI 8 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 39 (unit 21, integration 13, CLI 3, mock-runtime 2 - not GUI tests), vitest 10, browser e2e 17, native GUI 8; all on 127.0.0.1, ICMP path not run (unprivileged ICMP blocked in the container)",
+      "knownBugs": [
+        "Probe counter is per process",
+        "Loopback bandwidth mostly measures memory copies",
+        "Fixed 2026-12-18: the native latency check could start while the previous check's Refresh was still loading; the view then reloaded, emptied the address and the Run button stayed disabled (failed once on the Windows runner, reproduced locally 1 in 2); the test now waits for the refresh to finish. Refresh still clears typed but not yet run tool inputs by design",
+        "Intermittent 2026-12-18: the browser check 'limits can be lowered but not raised above the caps' timed out once on the Linux runner; not reproduced in 8 local runs; cause not found; the check now names the step that timed out and prints the dialog and status bar"
+      ],
+      "securityIssues": [
+        "Bandwidth access code is a six-digit code from a hasher seed: prevents accidental use, not strong authentication"
+      ],
+      "nextMilestone": "Windows CI run; tests on a real authorised LAN; ICMP path verification",
+      "existingSeed": "OpenSuite module 'Netzwerk' (src/modules/net, electron/net.cjs)",
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "D07",
+      "name": "OpenPrivacy",
+      "category": "security",
+      "phase": 2,
+      "repository": "https://github.com/4inzOoalGown/OpenPrivacy.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/openprivacy",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); read-only WMI/registry",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Read-only Windows inventory: telemetry policy, DiagTrack start type, advertising ID, tailored experiences, location/camera/microphone consent store with last use, activity history policies, startup apps, scheduled tasks summary, default browser",
+        "Each item with source path, raw value, meaning and how to change it in Windows Settings (EN/DE)",
+        "JSON and HTML export; Linux shows XDG autostart and default browser only",
+        "Live registry read verified on the GitHub Windows runner (CI test live_windows_inventory_reads_the_registry)",
+        "Session 5: approved, reversible per-user changes for 3 HKCU preferences documented by Microsoft (website access to the language list, app-launch tracking, online speech recognition): plan with exact write and policy state, approval by plan id (stale plans refused), original value journalled atomically before the write, read-back verification, restore of the exact type and bytes or deletion of a value that did not exist, conflict check before restore; policy-managed settings refused",
+        "Writes only through one Windows backend restricted to HKCU and an allowlist of the 3 values; never security settings (Defender, firewall, updates, SmartScreen)"
+      ],
+      "missing": [
+        "Real registry write, read-back and restore verified on the Windows CI runner only with a disposable HKCU fixture key; the three real settings were not changed on any Windows machine",
+        "MDM policies kept only in the PolicyManager store are not detected",
+        "Advertising ID and tailored experiences changes (only HKLM or policy values documented)",
+        "Per-user activity history switch",
+        "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766942 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766942): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48652766942 on 4425d15: Linux rust 44, vitest 12, browser e2e 18, native GUI 6; Windows runner rust 44, vitest 12, native GUI 6 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Session 5, Linux local: rust 44 (15 change-flow tests on an in-memory registry, interpretation, safety, CLI, 4 Tauri mock-runtime tests, not GUI tests), vitest 12, browser e2e 18 (2 consecutive runs; 7 checks use the simulated registry and check the resulting registry and journal files), native GUI 6 (2 consecutive runs; on Linux changes are reported as not available). Windows-only tests (disposable HKCU\\Software\\OpenPrivacyTest key) compile, not yet run. Earlier: live registry read verified on the Windows runner.",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "Check against a real Windows 11 desktop with known settings",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "Open Privacy Research Society (Cwtch)"
+      },
+      "notes": "Stack changed from the proposed C#/.NET + Avalonia to the shared Rust/Tauri stack of the other incubator apps."
+    },
+    {
+      "id": "D08",
+      "name": "OpenSandbox",
+      "category": "security",
+      "phase": 3,
+      "repository": "https://github.com/4inzOoalGown/OpenSandbox.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "C#/.NET 8; Windows Sandbox (.wsb), Hyper-V/OpenVM integration",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenVM",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "D09",
+      "name": "OpenAudit",
+      "category": "security",
+      "phase": 4,
+      "repository": "https://github.com/4inzOoalGown/OpenAudit.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/openaudit",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); checks and baselines as JSON data; offline OSV/RustSec advisory import",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenShield",
+        "OpenUI"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Read-only configuration review of this computer (Linux and Windows): updates, firewall, disk encryption, SSH server, RDP/NLA, SMB1, UAC, Defender, accounts and password policy, sudo rules, file permissions, world-writable and SUID files, kernel hardening sysctls, AppArmor/SELinux, Secure Boot, AutoRun, listening TCP ports; every value with its source and raw text, Unknown/Not checked with a reason instead of guesses",
+        "No elevation, no writes to system settings, no network scanning; /etc/shadow only stat'ed; commands without a shell, with timeouts and output limits; apt-get in simulation mode",
+        "Built-in baseline (75 rules, own text, no compliance claim) and user baselines: duplicate, edit, import/export JSON with validation, compare a stored run with another baseline",
+        "Documented risk formula (severity weight x exposure factor, listening-port aware) with the reason shown; score plus coverage",
+        "Software inventory (dpkg, rpm, Windows uninstall keys) with CSV export",
+        "Dependency advisories: lock files (Cargo, npm, PyPI pinned, poetry, Pipfile) matched offline against imported OSV/RustSec data (semver, PEP 440, CVSS v3 base score); never downloads",
+        "Reports HTML (no scripts, strict CSP), Markdown, JSON, CSV in EN/DE; run history with comparison (new, fixed, changed); fixture mode clearly labelled",
+        "CLI (run with --fail-on, findings, show, runs, compare, report, baseline, advisories, projects, deps, inventory, checks); EN/DE (de-CH), light/dark"
+      ],
+      "missing": [
+        "macOS checks",
+        "Evaluation of sshd Match blocks",
+        "Windows run on a real PC (only a synthetic fixture host and the CI runner)",
+        "Localised Windows output parsing (net accounts and netsh rely on English labels)",
+        "yarn/pnpm/go/composer lock files"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766691 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766691): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48652766691 on 4425d15: Linux rust 46, vitest 14, browser e2e 12, native GUI 4; Windows runner rust 46, vitest 14, native GUI 4 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 46 (incl. 2 Tauri mock-runtime, not GUI tests), vitest 14, browser e2e 12 (2 consecutive runs), native GUI 4; clippy also for the Windows and macOS targets",
+      "knownBugs": [
+        "net accounts and netsh output is parsed by English labels: on a German or other localised Windows these values are reported as unknown",
+        "sshd Match blocks are not evaluated (noted in the result)"
+      ],
+      "securityIssues": [],
+      "nextMilestone": "Windows CI run and a manual run on a real Windows PC; localised Windows parsing; macOS decision",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "Open-AudIT (FirstWave network auditing)"
+      },
+      "notes": null,
+      "licenseNote": "Code is licensed Apache-2.0, matching the registry proposal; licence status remains proposed until the owner confirms."
+    },
+    {
+      "id": "E01",
+      "name": "OpenLauncher",
+      "category": "gaming",
+      "phase": 6,
+      "repository": "https://github.com/4inzOoalGown/OpenLauncher.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/openlauncher",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI)",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI",
+        "OpenHub"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Read-only detection of Steam, Epic, GOG, Heroic and Lutris libraries with every searched path shown",
+        "Own entries (program or shortcut), tags, favourites, recently played, play time for programs it starts",
+        "Launch only on explicit action; store games through validated store URLs; programs run without a shell after the exact command was confirmed",
+        "JSON export/import (check then commit, no overwrite), CLI and desktop app, EN/DE",
+        "Play sessions: heartbeat every 30 s, end record 'launcher_closed' on exit, stale sessions closed at the last heartbeat as 'estimated' at the next start and shown as '≥'"
+      ],
+      "missing": [
+        "Binary Steam VDF, GOG Galaxy and Lutris databases",
+        "Play time for store-launched games",
+        "Tests with real store installs",
+        "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)",
+        "Exit hook not verified by closing a real window during a real game"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652767273 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767273): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48652767273 on 4425d15: Linux rust 38, vitest 10, browser e2e 16, native GUI 5; Windows runner rust 38, vitest 10, native GUI 5 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Session 5 Linux local: rust 38 (incl. 3 mock-runtime, not GUI tests), vitest 10, browser e2e 16 (2 runs), native GUI 5 (2 runs).",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "Verify against real Steam/Epic/GOG installs on Windows",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": "Session 5: fixed 'A session has no end record if the app is closed while the game runs'."
+    },
+    {
+      "id": "E02",
+      "name": "OpenFPS",
+      "category": "gaming",
+      "phase": 6,
+      "repository": "https://github.com/4inzOoalGown/OpenFPS.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/openfps",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); sysinfo; NVML loaded at run time, amdgpu/i915 sysfs, DXGI/PDH; SQLite runs",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Live monitor: FPS, frame time, 1 % low, CPU per core, RAM, GPU load, VRAM and temperatures where a source exists; unavailable values shown with the reason",
+        "Frame sources: PresentMon installed by the user (exact command shown, never downloaded, never self-elevating; ETW access check with guidance), MangoHud log folder",
+        "Import of PresentMon 1.x/2.x CSV and MangoHud logs; statistics (average, 1 %/0.1 % low, percentiles, stutter count)",
+        "Recording with delay and duration, history with notes, comparison, CSV/JSON/Markdown/HTML export",
+        "Overlay window (transparent, always on top, click-through) with position and content settings",
+        "EN/DE (de-CH), light/dark, keyboard shortcuts"
+      ],
+      "missing": [
+        "Global hotkey",
+        "Overlay over exclusive full-screen games",
+        "PresentMon display-based metrics",
+        "Any run with a real game, real PresentMon/MangoHud output or real GPU sensors; physical Windows PC (only the CI runner)"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766670 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766670): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48652766670 on 4425d15: Linux rust 64, vitest 15, browser e2e 19, native GUI 6; Windows runner rust 62, vitest 15, native GUI 6 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 60 (incl. 4 mock-runtime, not GUI tests), vitest 15, browser e2e 19, native GUI 6; synthetic frame data only",
+      "knownBugs": [
+        "Always-on-top of the overlay not verifiable under Xvfb",
+        "Fixed 2026-12-19: parallel first openings of a new database (the UI asks several things at once at start) could fail with 'database is locked'; database setup is now serialised in the process and retried when locked; a stress test (200 rounds of 4 parallel openings) failed before the fix and passes after it"
+      ],
+      "securityIssues": [],
+      "nextMilestone": "Windows CI run; test with PresentMon and a real game on Windows hardware",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "E03",
+      "name": "OpenReplay",
+      "category": "gaming",
+      "phase": 6,
+      "repository": "https://github.com/4inzOoalGown/OpenReplay.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "C++ + libobs (GPL-2.0) or Windows Graphics Capture + Media Foundation",
+      "license": "GPL-2.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenReplay (open-source web session replay)"
+      },
+      "notes": null
+    },
+    {
+      "id": "E04",
+      "name": "OpenHost",
+      "category": "gaming",
+      "phase": 6,
+      "repository": "https://github.com/4inzOoalGown/OpenHost.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Go agent + React/TS web UI; Docker, SteamCMD",
+      "license": "AGPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenServer",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "E05",
+      "name": "OpenMod",
+      "category": "gaming",
+      "phase": 6,
+      "repository": "https://github.com/4inzOoalGown/OpenMod.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Rust + Tauri 2 (React/TS UI)",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenLauncher",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenMod (Unturned plugin framework)"
+      },
+      "notes": null
+    },
+    {
+      "id": "E06",
+      "name": "OpenEngine",
+      "category": "gaming",
+      "phase": 6,
+      "repository": "https://github.com/4inzOoalGown/OpenEngine.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Rust (wgpu, rapier, kira) or C++; 2D first",
+      "license": "MIT OR Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenAsset",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "E07",
+      "name": "OpenAsset",
+      "category": "gaming",
+      "phase": 2,
+      "repository": "https://github.com/4inzOoalGown/OpenAsset.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/openasset",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); SQLite/FTS5 catalogue, BLAKE3",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Background indexing of user library folders (resumable rescans by size/mtime and BLAKE3; originals never modified)",
+        "Metadata: PNG/JPEG/WebP/TIFF with EXIF, WAV/MP3/FLAC, OBJ/MTL, STL, glTF/GLB (vertices, triangles, bounds, materials, textures)",
+        "Tags, ratings, licence/source/attribution, collections, projects; FTS5 search with filters; duplicate groups by full hash",
+        "Thumbnail cache with LRU limit (images, audio waveform, CPU-rendered meshes); image, audio and three.js model preview",
+        "CLI and desktop app, EN/DE (de-CH), light/dark"
+      ],
+      "missing": [
+        "XMP sidecars",
+        "Rename/move tracking",
+        "Physical Windows PC (only the CI runner); macOS",
+        "Real-world large libraries, cold-cache measurement"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766690 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766690): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48652766690 on 4425d15: Linux rust 30, vitest 19, browser e2e 15, native GUI 7; Windows runner rust 29, vitest 19, native GUI 7 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 30 (incl. 1 mock-runtime, not a GUI test), vitest 19, browser e2e 15, native GUI 7",
+      "knownBugs": [
+        "Files up to 256 MiB are read into memory; 4 workers can reach about 1 GiB on very large files",
+        "Fixed 2026-12-19: parallel first openings of a new database (the UI asks several things at once at start) could fail with 'database is locked'; database setup is now serialised in the process and retried when locked; a stress test (200 rounds of 4 parallel openings) failed before the fix and passes after it"
+      ],
+      "securityIssues": [],
+      "nextMilestone": "Windows CI run; XMP sidecars; rename tracking",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenAsset (commercial DAM by Axomic)"
+      },
+      "notes": null
+    },
+    {
+      "id": "E08",
+      "name": "OpenVoice",
+      "category": "gaming",
+      "phase": 6,
+      "repository": "https://github.com/4inzOoalGown/OpenVoice.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Go/Rust SFU (LiveKit or mediasoup evaluation) + WebRTC client",
+      "license": "AGPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenVoice (MyShell voice-cloning model)"
+      },
+      "notes": null
+    },
+    {
+      "id": "F01",
+      "name": "OpenAIHub",
+      "category": "ai",
+      "phase": 7,
+      "repository": "https://github.com/4inzOoalGown/OpenAIHub.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Rust + Tauri 2 (React/TS UI); keys in OS keychain",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "Contains 'OpenAI' (trademark of OpenAI): rename required before publication"
+      },
+      "notes": null
+    },
+    {
+      "id": "F02",
+      "name": "OpenAgent",
+      "category": "ai",
+      "phase": 7,
+      "repository": "https://github.com/4inzOoalGown/OpenAgent.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Rust + Tauri; tool permission broker, action log",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenIndex",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "F03",
+      "name": "OpenCode",
+      "category": "ai",
+      "phase": 7,
+      "repository": "https://github.com/4inzOoalGown/OpenCode.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Fork/extend Code-OSS (MIT) or Tauri + Monaco + LSP",
+      "license": "MIT",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "opencode (sst/anomaly AI coding agent)"
+      },
+      "notes": null
+    },
+    {
+      "id": "F04",
+      "name": "OpenOCR",
+      "category": "ai",
+      "phase": 2,
+      "repository": "https://github.com/4inzOoalGown/OpenOCR.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/openocr",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); Tesseract (external, user-installed) via hOCR; lopdf",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Tesseract discovery (setting, PATH, standard folders) with version and language list; clear banner when missing, never invented text",
+        "Import of PNG, JPEG, multi-page TIFF, folders and scanned PDFs (DCT, Flate, LZW, RunLength, CCITT G4, indexed, CMYK images)",
+        "Preprocessing: rotation, OSD auto-rotation, deskew, Otsu binarisation, despeckle; originals never modified",
+        "Background recognition with per-page progress and cancel; word and page confidence; low-confidence highlighting",
+        "Word box viewer, corrections with revert; export to searchable PDF (invisible text layer), TXT and JSON without overwriting",
+        "SQLite history with full-text search; CLI and desktop app, EN/DE (de-CH), light/dark"
+      ],
+      "missing": [
+        "Rendering of born-digital/vector PDF pages",
+        "JBIG2, JPX, CCITT G3",
+        "Real scans and photos",
+        "Physical Windows PC (only the CI runner); macOS"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766719 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766719): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48652766719 on 4425d15: Linux rust 48, vitest 12, browser e2e 17, native GUI 6; Windows runner rust 48, vitest 12, native GUI 6 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 48 (incl. 3 mock-runtime, not GUI tests; 8 real-Tesseract integration tests), vitest 12, browser e2e 17, native GUI 6. Accuracy on 11 generated fixtures (not real scans): CER 0-0.0057 except noisy page 0.0397",
+      "knownBugs": [
+        "Recognising again discards corrections (the app warns first)",
+        "Searchable PDF stores a re-encoded JPEG of the aligned image",
+        "Fixed 2026-12-19: parallel first openings of a new database (the UI asks several things at once at start) could fail with 'database is locked'; database setup is now serialised in the process and retried when locked; a stress test (200 rounds of 4 parallel openings) failed before the fix and passes after it"
+      ],
+      "securityIssues": [],
+      "nextMilestone": "Windows CI run with Tesseract; real scan test set; vector PDF rendering",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "openocr (several small projects)"
+      },
+      "notes": null
+    },
+    {
+      "id": "F05",
+      "name": "OpenLearn",
+      "category": "ai",
+      "phase": 2,
+      "repository": "https://github.com/4inzOoalGown/OpenLearn.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/openlearn",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI) + SQLite",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenOCR",
+        "OpenUI"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Question bank (subjects, topics with exam weights and score factors) with single choice, multiple choice, true/false, numeric with tolerance and short text; origin of every question (authored, imported, AI-generated with model and date) always shown",
+        "Practice with FSRS-6 (default parameters) or Leitner; mistake set repeated until answered correctly N times; time per answer measured",
+        "Exams: weighted draw, Swiss grade 1 + 5*P/M, every answer saved in SQLite on change (immediate transaction, revision counter), active-time timer from heartbeats, resume or abandon after a crash or close, idempotent submit; answers sent with a submission after the time limit are ignored",
+        "Schema migration v1 to v3 in one transaction with a VACUUM INTO backup of the old database first",
+        "Images (PNG/JPEG/GIF/WebP, at most 5 MB, 4 per question) and KaTeX formulas (trust off, size and expansion limits); PDF text import page by page (50 MB limit) with source references on questions",
+        "Statistics per topic with weekly accuracy, practice vs exam accuracy; JSON/CSV import with row-by-row preview; SQLite storage, CLI and desktop app, EN/DE with de-CH formats; example set marked as AI-generated"
+      ],
+      "missing": [
+        "Sync",
+        "FSRS parameter optimisation",
+        "OCR for scanned PDFs; images in JSON/CSV export",
+        "Real study material reviewed by a teacher",
+        "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766699 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766699): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48652766699 on 4425d15: Linux rust 46, vitest 24, browser e2e 24, native GUI 7; Windows runner rust 46, vitest 24, native GUI 7 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local (session 5): rust 37 (incl. 2 Tauri mock-runtime, not GUI tests) plus 9 fault-injection kill/resume tests, vitest 24, browser e2e 24 (2 consecutive runs), native GUI 7 (3 consecutive runs by the lead, 8 by the agent). Windows: CI pending",
+      "knownBugs": [
+        "The answer-field input loss fixed in this session was measured with programmatic WebDriver input only, not with real keystrokes",
+        "Fixed 2026-12-19: parallel first openings of a new database (the UI asks several things at once at start) could fail with 'database is locked'; database setup is now serialised in the process and retried when locked; a stress test (200 rounds of 4 parallel openings) failed before the fix and passes after it"
+      ],
+      "securityIssues": [
+        "PDF text extraction (pdf-extract/lopdf) runs on user-chosen files inside catch_unwind; a stack overflow from a crafted PDF would still end the process (not fuzzed)"
+      ],
+      "nextMilestone": "Windows CI run of the exam persistence; teacher-reviewed question sets; fuzzing of the PDF import",
+      "existingSeed": "OpenSuite module 'Prüfungstrainer' (src/modules/trainer)",
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenLearn (The Open University)"
+      },
+      "notes": "LICENSE file is Apache-2.0; the registry had proposed GPL-3.0-or-later. Owner to decide."
+    },
+    {
+      "id": "F06",
+      "name": "OpenTranslate",
+      "category": "ai",
+      "phase": 7,
+      "repository": "https://github.com/4inzOoalGown/OpenTranslate.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/opentranslate",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); SQLite (translation memory, glossary, history), ureq + rustls with platform certificate verification, keyring; no bundled machine-translation model",
+      "license": "MPL-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Text and document translation with a segment editor (approve, draft, tag and term checks), history, translation memory (exact and fuzzy matches, TMX import/export)",
+        "Glossary per language pair (CSV/TBX import/export) and dictionaries (CSV import); batch translation into a folder (never overwrites); copy result, paste source",
+        "Formats: text, Markdown, HTML, SRT, VTT, PO, XLIFF 1.2/2.0, DOCX, each with a table of what is preserved; other formats refused",
+        "Built-in engine uses only memory, dictionaries and terms (not machine translation); untranslated segments are marked",
+        "Local engines: LibreTranslate only on loopback addresses (checked when saving and when translating, no redirects, no proxy); a local program run without a shell, with an argument list, stdin/stdout and a timeout",
+        "Online engines (DeepL, Google v2) off by default: every text request is confirmed, documents and batches are confirmed by a fingerprint of the content; keys in the OS keychain, a plain file only after explicit consent; keys and texts are not logged",
+        "31 language codes; UI in English and German (de-CH formats), light/dark"
+      ],
+      "missing": [
+        "Bundled or tested local machine-translation model (CTranslate2/Bergamot not integrated)",
+        "Splitting and joining segments",
+        "QA beyond tag and term checks; inflection-aware term matching",
+        "Tests against real LibreTranslate, DeepL or Google and the real OS keychain",
+        "Manual test on a physical Windows desktop"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766627 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766627): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48652766627 on 4425d15: Linux rust 46, vitest 11, browser e2e 19, native GUI 6; Windows runner rust 43, vitest 11, native GUI 6 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 46 (31 unit, 4 engine tests against loopback fakes, 8 service, 1 CLI, 2 Tauri mock-runtime, not GUI tests), vitest 11, browser e2e 19 (2 consecutive runs), native GUI 6 (2 consecutive runs). Agent benchmark (synthetic, release, shared VM): 2,000-paragraph Markdown against a 5,000-unit TM in 4.5-7.2 s",
+      "knownBugs": [
+        "The online document confirmation counts characters that are later answered from the translation memory and not sent",
+        "Copy result includes untranslated segments in the source language",
+        "Fuzzy matching only considers the 5,000 most recently used memory entries per language pair",
+        "Fixed 2026-12-19: parallel first openings of a new database (the UI asks several things at once at start) could fail with 'database is locked'; database setup is now serialised in the process and retried when locked; a stress test (200 rounds of 4 parallel openings) failed before the fix and passes after it"
+      ],
+      "securityIssues": [],
+      "nextMilestone": "Windows CI; owner decision on the licence and on a local machine-translation engine; tests with a real local LibreTranslate",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null,
+      "licenseNote": "Code is currently licensed Apache-2.0; registry proposal is MPL-2.0. Owner decision needed."
+    },
+    {
+      "id": "F07",
+      "name": "OpenVoiceAI",
+      "category": "ai",
+      "phase": 7,
+      "repository": "https://github.com/4inzOoalGown/OpenVoiceAI.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "C++/Rust; whisper.cpp (MIT), Piper TTS (MIT)",
+      "license": "MIT",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": "OpenSuite module 'Sprache zu Text' (whisper.cpp, electron/speech.cjs)",
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "F08",
+      "name": "OpenIndex",
+      "category": "ai",
+      "phase": 7,
+      "repository": "https://github.com/4inzOoalGown/OpenIndex.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/openindex",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); SQLite FTS5 (BM25, EN/DE stemming), lexical character n-gram vectors (not neural); lopdf, zip + quick-xml extractors; optional OpenAI-compatible endpoint via ureq/rustls",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenSearch",
+        "OpenOCR",
+        "OpenUI"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Local document index of chosen folders: txt/md/csv/html, PDF text layer (own positional text pass), DOCX/XLSX/PPTX, ODT/ODS/ODP; citations to page/paragraph, sheet/row, slide or line; scanned, encrypted, legacy, unreadable and oversized files listed with the reason",
+        "Incremental indexing (size/mtime, then BLAKE3; rename detection), recovery after kill, pause/resume/cancel in the app; per-folder include/exclude patterns, size limit, hidden files; overlapping folders refused",
+        "Search: keyword (FTS5 BM25, phrases, exclusion), 'similar words' (lexical n-gram vectors, labelled not neural) and hybrid by rank fusion; filters by type, folder, date; snippets and preview of the cited page",
+        "Questions answered with a labelled extract (not generated) and numbered sources; optional generated answers off by default through a user-configured OpenAI-compatible endpoint: plain http only to loopback, https with platform certificate verification, no redirects, request-bound confirmation listing every passage for non-loopback endpoints, at most 8 passages / 8’000 characters sent",
+        "CLI and desktop app, EN/DE (de-CH), light/dark; no network use without an endpoint (strace test)"
+      ],
+      "missing": [
+        "Neural embedding model (none testable offline)",
+        "File watching",
+        "OCR (scanned PDFs are only listed)",
+        "Index encryption (index holds document text; documented)",
+        "Speaker notes; XLSX dates as dates"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652767045 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767045): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48652767045 on 4425d15: Linux rust 48, vitest 7, browser e2e 18, native GUI 7; Windows runner rust 46, vitest 7, native GUI 7 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 48 (21 unit, 9 extraction, 12 service, 4 CLI incl. strace no-network and kill/resume with 3000 files, 2 Tauri mock-runtime, not GUI tests), vitest 7, browser e2e 18 (incl. Escape-cancels-pending-search regression check), native GUI 7 (2 consecutive runs)",
+      "knownBugs": [
+        "XLSX dates appear as serial numbers",
+        "Folder overlap check is case-sensitive (matters on Windows)",
+        "Unchanged files are not re-read after an extractor upgrade",
+        "Date filter inputs follow the web view's date format, not the app language",
+        "Fixed 2026-12-19: parallel first openings of a new database (the UI asks several things at once at start) could fail with 'database is locked'; database setup is now serialised in the process and retried when locked; a stress test (200 rounds of 4 parallel openings) failed before the fix and passes after it"
+      ],
+      "securityIssues": [],
+      "nextMilestone": "Windows CI run; folder overlap check case-insensitive on Windows; evaluate an offline neural embedding model",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null,
+      "licenseNote": "Code is licensed Apache-2.0, matching the registry proposal; licence status remains proposed until the owner confirms."
+    },
+    {
+      "id": "G01",
+      "name": "OpenOBD",
+      "category": "automotive",
+      "phase": 8,
+      "repository": "https://github.com/4inzOoalGown/OpenOBD.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/openobd",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); ELM327/STN11xx over serial (serialport) or TCP; SQLite logs; built-in ELM327 simulator",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Read-only diagnostics through an allowlist of adapter and OBD commands (modes 01, 02, 03, 07, 09, 0A); no ECU programming, coding, immobiliser or security-access commands",
+        "Clearing trouble codes (mode 04): off by default; refused while the engine runs (checked before the dialog and again right before sending); consequences dialog with acknowledgement; single-use 2-minute token; sent once; logged",
+        "CAN 11/29-bit with ISO-TP, K-line/J1850 frames; supported-PID bitmaps, 46 mode 01 PIDs, readiness monitors, VIN/CALID/CVN/ECU name, freeze frame",
+        "Trouble code decoding P/C/B/U (no descriptions: no freely licensed source); VIN check digit, region and model year",
+        "Fuel consumption estimate (PID 5E, MAF or speed-density) with formula and assumptions, always labelled as estimate",
+        "Live data, graphs, logging with CSV export, reports (HTML/Markdown/JSON), vehicle profiles",
+        "ELM327 simulator (4 scenarios incl. errors) over TCP loopback or a Linux PTY",
+        "EN/DE (de-CH), light/dark"
+      ],
+      "missing": [
+        "Trouble code descriptions and manufacturer (WMI) names",
+        "J1939, BLE, modes 05/06/08",
+        "Any test with a real adapter or vehicle; physical Windows PC (only the CI runner)"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652766601 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652766601): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48652766601 on 4425d15: Linux rust 43, vitest 11, browser e2e 15, native GUI 6; Windows runner rust 42, vitest 11, native GUI 5 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 43 (incl. 2 mock-runtime, not GUI tests), vitest 11, browser e2e 15, native GUI 6; simulator only (written by the same developer), no real adapter",
+      "knownBugs": [
+        "Details-pane width remembered from the first window size",
+        "Intermittent 2026-12-18: the native serial (pseudo-terminal) check timed out once on the Linux runner waiting for ISO 9141; not reproduced in 18 local runs (8 under CPU load); cause not found; the test now prints the UI state on timeout",
+        "Fixed 2026-12-19: parallel first openings of a new database (the UI asks several things at once at start) could fail with 'database is locked' or 'table already exists'; database setup is now serialised in the process and retried when locked; a stress test (200 rounds of 4 parallel openings) failed before the fix and passes after it",
+        "Fixed 2026-12-19 (cause of the intermittent serial check): the connection form updated its fields from a possibly outdated copy of the form, so two quick changes could drop the serial port (the check then showed 'Serial port is required'); all fields now update the current form"
+      ],
+      "securityIssues": [],
+      "nextMilestone": "Test with a real ELM327 adapter on a vehicle; Windows CI run",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null,
+      "licenseNote": "Code is currently licensed Apache-2.0; registry proposal is GPL-3.0-or-later. Owner decision needed."
+    },
+    {
+      "id": "G02",
+      "name": "OpenGarage",
+      "category": "automotive",
+      "phase": 2,
+      "repository": "https://github.com/4inzOoalGown/OpenGarage.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/opengarage",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI) + SQLite; pdf-writer for PDF reports",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenParts",
+        "OpenUI"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Vehicles with VIN check, odometer rules (never decreasing, replaced odometer), fuel and charging with full-to-full consumption, services, parts, maintenance intervals and reminders by date and km, costs per currency, documents stored by SHA-256",
+        "Cost per km, formula-safe CSV exports, printable HTML report, zip backup with manifest and SHA-256, SQLite storage",
+        "CLI and desktop app, EN/DE, CHF/EUR, light/dark",
+        "Session 5: PDF report per vehicle and period (DE/EN, costs per category and year, cost per km, consumption, services, open reminders), multi-page with page numbers; files written atomically and never overwritten",
+        "Session 5: maintenance templates per vehicle type, due by km or months (whichever first), mark done from a reminder (one transaction, odometer must not go backwards), postponement with reason, item history",
+        "Session 5: reminder states overdue/due/soon with configurable lead time in days and km; expiring documents (insurance, MFK, vignette, warranty, tax) as reminders",
+        "Session 5: document expiry dates, links to a service, cost or part (same vehicle only), filter and search, re-verification of every stored SHA-256 without changing files",
+        "Session 5: backup verification (archive and per-file SHA-256, manifest, paths, SQLite integrity_check on a copy, record counts); last verified backup recorded, a failed check does not replace it",
+        "Session 5: SVG charts (cost per month by category, cost per km over time, consumption) with table fallback; schema v3 with a copy before upgrading"
+      ],
+      "missing": [
+        "Notifications outside the app",
+        "Import from other apps",
+        "Encryption of the data folder",
+        "PDF checked in a real viewer or against PDF/A (only parsed with lopdf in tests)",
+        "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652767087 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767087): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48652767087 on 4425d15: Linux rust 56, vitest 27, browser e2e 25, native GUI 10; Windows runner rust 56, vitest 27, native GUI 10 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Session 5, Linux local: rust 56 (includes 4 Tauri mock-runtime tests, not GUI tests), vitest 27, browser e2e 25 (2 consecutive runs), native GUI 10 (2 consecutive runs); PDF text checked by parsing with lopdf.",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "Use with real vehicle records over several months; Windows run on real hardware",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenGarage (OpenSprinkler garage door controller)"
+      },
+      "notes": "LICENSE file is Apache-2.0; the registry had proposed GPL-3.0-or-later. Owner to decide."
+    },
+    {
+      "id": "G03",
+      "name": "OpenPrint",
+      "category": "automotive",
+      "phase": 8,
+      "repository": "https://github.com/4inzOoalGown/OpenPrint.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/openprint",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI); Moonraker, OctoPrint and PrusaLink HTTP APIs (documented endpoints only); rustls with platform verifier; SQLite; OS keychain via keyring; loopback fake printers for tests",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenSlicer",
+        "OpenUI"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Printer list and detail for Moonraker, OctoPrint (API key) and PrusaLink (digest or API key): state, progress, temperatures, remaining time, offline reason",
+        "Pause/resume; cancel and emergency stop only with confirmation (emergency stop only where the API documents it)",
+        "Temperature limit = lower of profile maximum and firmware maximum (Klipper configfile max_temp); values above the limit refused, values above a threshold need confirmation",
+        "G-code check before upload: firmware save/reset, PID/autotune, steps/motion limits, motor current, firmware update/restart, offsets/geometry, endstop disabling, cold extrusion and temperatures above the limit are reported with line numbers; a blocked file needs a per-file override bound to its SHA-256, re-checked at start",
+        "Queue per printer or any printer; every start needs the bed-clear confirmation; auto-start only opens that dialog",
+        "Printer files, filament spools with automatic deduction, profiles, SQLite history, notifications, maintenance intervals, mDNS discovery (off by default)",
+        "Credentials in the OS keychain; plain-file fallback only after explicit consent with a permanent warning; TLS validation cannot be disabled; plain-HTTP printers marked",
+        "EN/DE (de-CH), light/dark"
+      ],
+      "missing": [
+        "Jog/home controls (deliberately excluded), Moonraker WebSocket (polling instead), multi-tool/chamber display",
+        "Bambu Lab (no published local API)",
+        "Any test with a real printer; keychain round trip; physical Windows PC (only the CI runner)"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48652767069 on 4425d15 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48652767069): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48652767069 on 4425d15: Linux rust 26, vitest 12, browser e2e 23, native GUI 6; Windows runner rust 26, vitest 12, native GUI 6 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: Linux local: rust 26 (incl. 3 mock-runtime, not GUI tests), vitest 12, browser e2e 22 (3 consecutive runs), native GUI 6; loopback fake printers only (written by the same developer from the documentation), no real printer",
+      "knownBugs": [
+        "OctoPrint reports Ready after a cancel; the history entry records the cancel from OpenPrint's own action",
+        "Maintenance 'Last done' shows the counter start date for tasks never done",
+        "Files already on the printer are not read and therefore not checked (a warning is shown)",
+        "Fixed 2026-12-19: parallel first openings of a new database (the UI asks several things at once at start) could fail with 'database is locked'; database setup is now serialised in the process and retried when locked; a stress test (200 rounds of 4 parallel openings) failed before the fix and passes after it"
+      ],
+      "securityIssues": [],
+      "nextMilestone": "Test against a real Klipper/Moonraker and an OctoPrint instance; Windows CI run",
+      "existingSeed": "OpenSuite module '3D-Druck' (src/modules/print, part designer, not printer management)",
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null,
+      "licenseNote": "Code is currently licensed Apache-2.0; registry proposal is GPL-3.0-or-later. Owner decision needed."
+    },
+    {
+      "id": "G04",
+      "name": "OpenSlicer",
+      "category": "automotive",
+      "phase": 8,
+      "repository": "https://github.com/4inzOoalGown/OpenSlicer.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Evaluate OrcaSlicer/PrusaSlicer (AGPL-3.0) core vs. own Rust slicer",
+      "license": "AGPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenMesh3D",
+        "OpenPrint",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": null
+    },
+    {
+      "id": "G05",
+      "name": "OpenMesh3D",
+      "category": "automotive",
+      "phase": 8,
+      "repository": "https://github.com/4inzOoalGown/OpenMesh3D.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/openmesh3d",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI, three.js viewer with binary buffers from Rust); boolmesh 0.2.3 (MPL-2.0) for Booleans",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "STL (ASCII/binary), OBJ (groups, material references kept), PLY (ASCII, binary LE/BE), 3MF core (relationships, unit, components, build transforms): import and export with size limits; more than 1000 truncated/corrupted variants tested",
+        "Indexed mesh with welding by tolerance; inspection: holes and boundary edges, non-manifold edges/vertices, flipped normals, degenerate faces, self-intersections (BVH, threaded triangle-triangle test), volume, area, thin-wall and small-feature heuristics",
+        "Repair with change report and undo/redo: fill holes, fix orientation, remove degenerate and duplicate faces, auto repair",
+        "QEM simplification, isotropic remeshing, Taubin smoothing; place on bed, centre, face to bed, numeric transforms, ICP alignment with RMS before/after",
+        "Booleans via boolmesh (claimed only for the tested cases: overlapping cubes, union of two spheres)",
+        "Measurement (distance, angle, edge, wall thickness, cross-section with area and perimeter, overhang) and a heuristic printability check with settable thresholds",
+        "CLI (info, analyze, repair, convert, simplify, check, bench); EN/DE (de-CH), light/dark"
+      ],
+      "missing": [
+        "Textures/UVs/normals (dropped on import), .mtl files, 3MF extensions (only reported)",
+        "macOS",
+        "Rendering quality of overlays, x-ray and section clipping not checked visually in the native app",
+        "WebView rendering of 1M triangles not measured"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48676473558 on 629cb14 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48676473558): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48676473558 on 629cb14 (with the extended checks: native window sizes 1280x720 to 3840x2160 and GDK scale 2 on Linux, standard-user install and start on the Windows runner): Linux rust 29, vitest 17, browser e2e 18, native GUI 5; Windows runner rust 29, vitest 17, native GUI 5 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: rust 29 (1 unit, 18 geometry, 8 formats incl. >1000 corrupted-file variants, 2 Tauri mock-runtime, not GUI tests), vitest 17, browser e2e 18 (2 consecutive runs), native GUI 5. Benchmark 1M-triangle torus (release, shared VM): load ~300 ms, analysis 2.5-3.0 s, peak RSS ~397 MB",
+      "knownBugs": [
+        "The edge tool measures mesh edges, so on a cube it can pick a face diagonal",
+        "Thin-wall and small-feature checks are sampled heuristics",
+        "Overhang treats faces at the lowest Z as resting on the bed",
+        "No CLI integration test of its own (CLI paths covered through the browser e2e bridge)",
+        "Fixed 2026-12-10: German toolbar was cut off at 1280x720 and 1920x1080 (found by the native size check); labels are now hidden step by step only when the toolbar overflows (wrapping as the last step), and a browser check at 1024x768 to 3840x2160 fails without the fix"
+      ],
+      "securityIssues": [],
+      "nextMilestone": "Windows CI run; real printed-part checks of the printability heuristics; texture/UV preservation",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenMesh (RWTH Aachen mesh library); also clashes with own OpenMesh repo"
+      },
+      "notes": null,
+      "licenseNote": "Code is currently licensed Apache-2.0; registry proposal is GPL-3.0-or-later. Owner decision needed."
+    },
+    {
+      "id": "G06",
+      "name": "OpenECU",
+      "category": "automotive",
+      "phase": 8,
+      "repository": "https://github.com/4inzOoalGown/OpenECU.git",
+      "repositoryStatus": "not-found",
+      "location": "planned-repository",
+      "stack": "Rust; CAN (SocketCAN/PCAN) read-only, time-series store",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenOBD",
+        "OpenUI"
+      ],
+      "version": null,
+      "stage": "Not started",
+      "implemented": [],
+      "missing": [
+        "Everything in the assignment feature list"
+      ],
+      "build": "none",
+      "tests": "none",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenECU (Pi Innovo commercial ECU platform)"
+      },
+      "notes": null
+    },
+    {
+      "id": "G07",
+      "name": "OpenParts",
+      "category": "automotive",
+      "phase": 2,
+      "repository": "https://github.com/4inzOoalGown/OpenParts.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/openparts",
+      "stack": "Rust core + CLI + Tauri 2 (React/TS UI, OpenUI) + SQLite",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Articles, locations, stock bookings in transactions; negative stock refused in code and by a CHECK constraint",
+        "Receipts, issues, adjustments and transfers; journal of all movements with a check, low-stock list, per-article history, stock value in CHF/EUR",
+        "CSV import with preview and per-row errors (all rows or none) and export, QR labels as SVG/PNG, keyboard-wedge scanning",
+        "Backup and verified restore, CLI and desktop app, EN/DE",
+        "Code128 sets B and C (set C for even-length digit strings; no switching inside one barcode); EAN-13/EAN-8 with check digits (wrong check digits refused, never corrected), unique GTINs found by scanning, GTIN column validated in CSV import",
+        "Label templates (four built-in, editable) for A4 sheets or single labels at 203/300/600 dpi, bars snapped to the printer dot grid, skip used labels, output as PDF, PNG per page or print dialog",
+        "Purchase orders (draft, ordered, partial, received, cancelled) with receipts in one transaction, over-receipt only with confirmation and an event, history, on-order quantities in articles and the low-stock report",
+        "Suppliers with customer numbers, per-article supplier numbers and dated prices",
+        "Reports: value by location and by category, low stock with open orders, movements in a period, slow movers; CSV or one PDF (EN/DE)",
+        "Attachments copied into the data folder with SHA-256 (50 MiB limit), verified, carried in backups; open refused for changed copies and for types other than PDF, images, TXT and CSV",
+        "Schema 2 migration in one transaction after a checked VACUUM INTO copy of the schema 1 database"
+      ],
+      "missing": [
+        "Code128 set A and set switching, UPC and EAN add-ons, GS1-128",
+        "Sending orders to suppliers, cancelling single order lines, camera scanning",
+        "Users and permissions",
+        "Barcodes not read by a real scanner and labels not printed on a real printer; EAN sources and examples cited from memory (not re-checked online)",
+        "Opening attachments with the real system program not run (mock runtime with a recording opener only)",
+        "Manual test on a physical Windows desktop; Windows high-DPI test (125-200 %)"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48674649979 on 560a984 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48674649979): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48674649979 on 560a984 (with the extended checks: native window sizes 1280x720 to 3840x2160 and GDK scale 2 on Linux, standard-user install and start on the Windows runner): Linux rust 63, vitest 20, browser e2e 31, native GUI 10; Windows runner rust 63, vitest 20, native GUI 10 (Rust counts include Tauri mock-runtime tests, which are not GUI tests). Earlier local verification: rust 63 (incl. 3 mock-runtime, not GUI tests), vitest 20, browser e2e 31 (5 consecutive runs after the scan-test fix), native GUI 10 (2 runs); clippy with Rust 1.97 and 1.100 clean.",
+      "knownBugs": [
+        "Native test under WebKitGTK/WebDriver: Enter did not submit the label queue input (with a datalist), so the test clicks Add; whether Enter works for a real user is not known",
+        "On-screen label sheet preview aliases thin Code128 bars at small zoom; PDF and PNG output are dot-exact",
+        "Fixed 2026-12-10: restoring a backup with attachments failed on Windows with 'Access is denied' (flush on a read-only handle); found by the Windows CI runner",
+        "Fixed 2026-12-10: below about 1120 px (German) the status bar widened the whole window and the report tabs and label-sheet header did not fit, although the minimum window width is 960 px; the browser check now covers 960x640 and fails without the fix",
+        "Fixed 2026-12-11: the browser scan checks timed out now and then (once in 5 local runs, once in full regression run 48666598281): Playwright keystrokes get their time stamp when the renderer accepts them, so a busy renderer produced gaps above the 60 ms scan limit; the checks now send each scan as one burst of synthetic key events (they fail when scan detection is broken). Real scanner timing under load not verified"
+      ],
+      "securityIssues": [],
+      "nextMilestone": "Test barcodes with a real scanner and labels on a real printer; Windows run of the new native checks",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "No conflict known; not verified against trademark databases"
+      },
+      "notes": "Session 5: Code128-B check values checked by hand earlier; set C, EAN and label sheets checked only by the tests' own decoders. Benchmarks with 10,000 generated articles in the README (debug build, cloud VM)."
+    },
+    {
+      "id": "H01",
+      "name": "OpenHub",
+      "category": "infrastructure",
+      "phase": 1,
+      "repository": "https://github.com/4inzOoalGown/OpenHub.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/openhub",
+      "stack": "Rust core (signed manifests, Ed25519, SHA-256) + Tauri 2 UI",
+      "license": "Apache-2.0",
+      "licenseStatus": "proposed",
+      "dependencies": [
+        "OpenUI"
+      ],
+      "version": "0.3.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Signed catalogue (Ed25519, threshold, expiry, sequence rollback protection); key add/remove and threshold settings",
+        "Streaming SHA-256 verification with size limit, HTTPS-only sources; download cancel with clean staging",
+        "Exclusive state lock, crash recovery of interrupted installs (pending.json), atomic state writes",
+        "Zip install with zip-slip and size limits, update, rollback (2 kept versions), uninstall, history; installer retention",
+        "MSI/NSIS download and verification without execution",
+        "Integrity records per installed artifact (hash, size, signer, catalogue sequence, verification time)",
+        "Shared service layer used by the CLI, the Tauri commands and the browser test bridge",
+        "Desktop UI (Tauri 2 + React + OpenUI): library, details, integrity comparison, versions, history, settings, setup with several keys; de/en; light/dark; interface size",
+        "Session 3: HTTP/HTTPS proxies, CA modes (bundled, system, private file), resumable downloads, Start-menu entries, Authenticode status, TRUST.md threat model, every source tried on refresh, stray-file safe recovery, stale plans refused",
+        "Session 4: TUF update metadata through tough 0.24.1 (aws-lc-rs): root rotation, threshold, expiry, rollback and freeze protection, consistent snapshots; migration from the signed catalogue; 75 TUF tests",
+        "WINDOWS-CODE-SIGNING.md: plan for signing without keys in the repository",
+        "Session 5: named catalogue sources (add/remove/enable/disable/test, one trust anchor per data folder); installed apps stay listed after removal from the catalogue with a per-file record (size, SHA-256) and a file check (intact/changed/missing/added/unrecorded); read-only detection of same-name programs in the Windows uninstall registry; update badge and release details; offline freshness states, expired metadata blocks install/update (OH-EXPIRED); persistent sequential download queue (pause, cancel, retry, restored as interrupted only while the verified metadata is unchanged); install stages download/verify/extract/commit; 17 stable OH-* error codes with EN/DE explanations and a copyable report with credentials removed; per-application publisher key allowlist (OH-PUBLISHER); installers are stored and shown in their folder only, never started; controlled test catalogue and 127.0.0.1-only HTTPS test server behind OPENHUB_DEV_TOOLS=1 with throw-away keys",
+        "'On this PC' page: lists Open ecosystem apps installed on this Windows computer (uninstall list, exact names, program inside its install folder) and starts them on request without arguments; marked as not installed or checked by OpenHub; tested with a temporary uninstall entry on the Windows runner"
+      ],
+      "missing": [
+        "Code signing of the OpenHub binary and of the installers",
+        "Real HTTPS release hosting and a first published catalogue",
+        "Manual test on a real Windows desktop",
+        "Real TUF repository with offline root keys",
+        "cargo audit warning: chrono (unmaintained) through a dependency",
+        "Self-update",
+        "Windows uninstall-registry detection verified only by type check and matching tests, not at runtime",
+        "Sources, publisher rules and the error dialog are covered by browser e2e only, not by native GUI tests",
+        "No TUF delegations or TAP 4 (one trust anchor per data folder); download queue is sequential",
+        "Proxy credentials are stored in plain text in the config file (never shown in errors, state, history or reports)",
+        "'On this PC' with the real installed apps on a physical Windows PC"
+      ],
+      "build": "Linux and Windows in GitHub Actions; unsigned MSI/NSIS and portable exe. CI run 48658133959 on bcb1d63 (success, https://github.com/4inzOoalGown/OpenSuite/actions/runs/48658133959): Linux tests, browser e2e and native GUI; Windows runner tests, release build, NSIS and MSI install/start/uninstall smoke and native GUI. Windows means the GitHub windows-latest runner only; never on physical hardware, not at 125-200 % scaling.",
+      "tests": "CI run 48658133959 on bcb1d63: Linux rust 174, vitest 28, browser e2e 39, native GUI 8; Windows runner rust 180, vitest 28, native GUI 8 (Rust counts include Tauri mock-runtime tests, which are not GUI tests).",
+      "knownBugs": [
+        "Intermittent 2026-12-18: in the full regression the browser check found the tampered catalogue refused (signature error shown) but the status bar did not show the verified catalogue at that moment; not reproduced in 8 local runs; cause not found. The check now waits until the refused refresh has finished, also requires that no catalogue error is shown, and prints the status bar on failure"
+      ],
+      "securityIssues": [
+        "Fixed in session 2: zip 2.6.1 advisories (RUSTSEC-2026-0367/0368/0369/0429/0545/0548) by zip 9.9.0; curve25519-dalek 4.1.3 RUSTSEC-2026-0620 by ed25519-dalek 3.0.0 / curve25519-dalek 5.1.0. Remaining: chrono unmaintained (RUSTSEC-2026-0543), via Tauri."
+      ],
+      "nextMilestone": "TUF metadata (tough) before any public catalogue; code signing; human Windows desktop test",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "Open Hub (Black Duck/Synopsys project directory, openhub.net)"
+      },
+      "notes": "Private repository filled with history on branch claude/import-from-opensuite (its default branch until the owner creates main); the incubator copy in OpenSuite stays the working copy for now. Session 5 (feature work by an AI agent, reviewed by the lead AI session, not a human audit): local verification fmt, clippy (1.97 and 1.100.1), rust 166/0, vitest 28, browser e2e 39/0 twice, native GUI (Linux WebKitGTK, Xvfb) 8/0 twice."
+    },
+    {
+      "id": "H02",
+      "name": "OpenUI",
+      "category": "infrastructure",
+      "phase": 1,
+      "repository": "https://github.com/4inzOoalGown/OpenUI.git",
+      "repositoryStatus": "exists",
+      "location": "OpenSuite/incubator/openui",
+      "stack": "Stack-agnostic design tokens (JSON to CSS variables) + plain CSS components + docs page",
+      "license": "MIT",
+      "licenseStatus": "proposed",
+      "dependencies": [],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Design tokens JSON to CSS variables, light and dark",
+        "Build-time WCAG contrast check (54 pairs)",
+        "ou- CSS components for desktop layouts",
+        "Dependency-free JS behaviours (theme, splitter, tabs, tree, table sort, menu bar, toasts, shortcuts)",
+        "Interactive docs page",
+        "Shared React helpers (react/index.tsx: icons, toasts, confirm dialog, persisted splitters) used by OpenHub, OpenSearch, OpenClean and OpenMonitor",
+        "Session 3: visual regression tests, shared WebDriver client for native tests, thin scrollbars and accent colour",
+        "Session 4: used by all 15 incubator apps; pencil icon, Toasts closeLabel for translations, visible disabled state of primary buttons",
+        "Session 5: .ou-app grid column limited to the window (minmax(0, 1fr)), so long content such as a status-bar path can no longer widen an app beyond its window; found through an OpenPhoto Windows native failure"
+      ],
+      "missing": [
+        "npm package / versioned distribution",
+        "Adoption in OpenSuite itself",
+        "High-contrast theme"
+      ],
+      "build": "node tools/build.mjs passes",
+      "tests": "6 node:test tests; 28 Playwright visual regression screenshots (light and dark). CI run 48652766605 on 4425d15 (success). Every app CI ran on the same commit with the rebuilt dist (36 runs, all success).",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "Package as versioned release and adopt in the first Phase 2 application",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "Open UI (W3C Community Group, open-ui.org)"
+      },
+      "notes": "Private repository filled with history on branch claude/import-from-opensuite; apps vendor dist/, react/ and tools/webdriver.mjs."
+    },
+    {
+      "id": "X01",
+      "name": "OpenSuite",
+      "category": "infrastructure",
+      "phase": 0,
+      "repository": "https://github.com/4inzOoalGown/OpenSuite.git",
+      "repositoryStatus": "exists",
+      "location": "own-repository",
+      "stack": "Electron 45 + React 19 + TypeScript + Vite",
+      "license": "GPL-3.0-or-later",
+      "licenseStatus": "declared",
+      "dependencies": [],
+      "version": "0.9.0",
+      "stage": "Beta",
+      "implemented": [
+        "26 tools in one launcher (see README)",
+        "Portable Windows build",
+        "Web app on GitHub Pages"
+      ],
+      "missing": [],
+      "build": "local electron-builder; Pages workflow on main",
+      "tests": "selftest (electron . --selftest)",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "Host the ecosystem registry, OpenUI and OpenHub incubators",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "Several unrelated 'OpenSuite' products exist; not verified"
+      },
+      "notes": "Central ecosystem repository. Stage taken from its own README (v0.9, 'Prüfungstrainer in Überarbeitung')."
+    },
+    {
+      "id": "X02",
+      "name": "OpenMesh",
+      "category": "network",
+      "phase": 4,
+      "repository": "https://github.com/4inzOoalGown/OpenMesh.git",
+      "repositoryStatus": "exists",
+      "location": "own-repository",
+      "stack": "Rust (libp2p 0.57) + Tauri 2 + React/TS",
+      "license": "MIT OR Apache-2.0",
+      "licenseStatus": "declared",
+      "dependencies": [],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Ed25519 identities, membership certificates",
+        "Invitations, pairing, revocation",
+        "File transfer with BLAKE3 checks, messages",
+        "Self-hosted relay, mesh routing",
+        "Desktop UI, Windows installers via CI"
+      ],
+      "missing": [
+        "Virtual network adapter",
+        "Hole punching tested behind real NAT",
+        "Desktop app opened on real Windows"
+      ],
+      "build": "GitHub Actions (ci.yml, windows.yml)",
+      "tests": "Rust suite + browser E2E (per its README)",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "See its STATUS.md",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "OpenMesh (RWTH Aachen mesh library)"
+      },
+      "notes": "Default branch is claude/openmesh-foundation. Candidate transport for OpenSync and OpenTransfer."
+    },
+    {
+      "id": "X03",
+      "name": "OpenShield",
+      "category": "security",
+      "phase": 4,
+      "repository": "https://github.com/4inzOoalGown/OpenShield.git",
+      "repositoryStatus": "exists",
+      "location": "own-repository",
+      "stack": "Rust + Tauri 2 + React/TS; privileged Windows service",
+      "license": "Apache-2.0",
+      "licenseStatus": "declared",
+      "dependencies": [],
+      "version": null,
+      "stage": "Functional prototype",
+      "implemented": [
+        "43 explainable TOML behaviour rules",
+        "YARA-X scanner, encrypted quarantine",
+        "Privileged service + unprivileged console over ACL named pipe",
+        "Hash-chained audit log"
+      ],
+      "missing": [
+        "Independent validation of detection coverage"
+      ],
+      "build": "GitHub Actions (ci.yml, release.yml)",
+      "tests": "per its STATUS.md",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "See its STATUS.md",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "Not verified"
+      },
+      "notes": "Stage assigned conservatively from README; its STATUS.md is authoritative."
+    },
+    {
+      "id": "X04",
+      "name": "OpenVM",
+      "category": "system",
+      "phase": 3,
+      "repository": "https://github.com/4inzOoalGown/OpenVM.git",
+      "repositoryStatus": "exists",
+      "location": "own-repository",
+      "stack": "Tauri 2 + React/TS; drives QEMU/KVM/WHPX and Hyper-V",
+      "license": "MIT OR Apache-2.0",
+      "licenseStatus": "declared",
+      "dependencies": [],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "VM create/edit/clone, UEFI/TPM",
+        "Embedded noVNC console",
+        "Snapshots, backups, networking",
+        "Host capability checks"
+      ],
+      "missing": [
+        "Hyper-V backend is experimental"
+      ],
+      "build": "GitHub Actions",
+      "tests": "vitest + Rust tests (per repo)",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "See its STATUS.md",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "openvm (Axiom zkVM framework)"
+      },
+      "notes": "Useful for OpenBoot VM boot tests and OpenSandbox."
+    },
+    {
+      "id": "X05",
+      "name": "OpenDesk",
+      "category": "network",
+      "phase": 6,
+      "repository": "https://github.com/4inzOoalGown/OpenDesk.git",
+      "repositoryStatus": "exists",
+      "location": "own-repository",
+      "stack": "Rust (QUIC, SPAKE2) + Tauri + React",
+      "license": "Apache-2.0",
+      "licenseStatus": "declared",
+      "dependencies": [],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Single-window capture (WGC/X11)",
+        "QUIC + TLS 1.3 + SPAKE2 invite code",
+        "Input restricted to shared window",
+        "Rendezvous/relay server in Docker"
+      ],
+      "missing": [
+        "ViGEm controller not tested with real hardware"
+      ],
+      "build": "GitHub Actions (ci.yml, release.yml)",
+      "tests": "unit + 2 browser E2E (per its STATUS.md)",
+      "knownBugs": [],
+      "securityIssues": [],
+      "nextMilestone": "See its STATUS.md",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "potential-conflict",
+        "note": "openDesk (German public-sector office suite by ZenDiS)"
+      },
+      "notes": "Not part of the 54-project list; game/app sharing."
+    },
+    {
+      "id": "X06",
+      "name": "OpenNull",
+      "category": "security",
+      "phase": 4,
+      "repository": "https://github.com/4inzOoalGown/OpenNull.git",
+      "repositoryStatus": "exists",
+      "location": "own-repository",
+      "stack": "Electron (Chromium) + React/TS monorepo",
+      "license": null,
+      "licenseStatus": "see repository",
+      "dependencies": [],
+      "version": "0.1.0",
+      "stage": "Functional prototype",
+      "implemented": [
+        "Built-in ad/tracker/pop-up blocking",
+        "17 filter lists with rollback",
+        "Tabs, bookmarks, history, downloads",
+        "133 automated tests (per its README)"
+      ],
+      "missing": [
+        "Signed packages",
+        "Automatic security updates"
+      ],
+      "build": "see repository",
+      "tests": "133 automated tests (per its README)",
+      "knownBugs": [],
+      "securityIssues": [
+        "No automatic Chromium security updates yet (per its README)"
+      ],
+      "nextMilestone": "See its README",
+      "existingSeed": null,
+      "nameCheck": {
+        "status": "unchecked",
+        "note": "Name marked provisional by the project itself"
+      },
+      "notes": "Private browser. Natural client for OpenDNS blocklists."
+    }
+  ]
+}

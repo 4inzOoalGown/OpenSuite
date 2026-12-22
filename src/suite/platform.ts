@@ -7,7 +7,7 @@ export interface ProgramState { id: string; title: string; version: string | nul
 export interface DesktopApi {
   version: string;
   programs(): Promise<ProgramState[]>;
-  launch(id: string): Promise<{ id: string; already: boolean }>;
+  launch(id: string, theme?: string): Promise<{ id: string; already: boolean }>;
   showLauncher(): Promise<void>;
   info(): Promise<{ portable: string | null; dataDir: string; electron: string; stickDir: string | null }>;
   davList(c: DavConn, rel: string): Promise<string>;

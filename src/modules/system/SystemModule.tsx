@@ -63,13 +63,14 @@ export default function SystemModule() {
     uebersicht: [],
     cpu: [[['Name', cpu?.Name?.trim()], ['Hersteller', cpu?.Manufacturer], ['Kerne / Threads', `${cpu?.NumberOfCores} / ${cpu?.NumberOfLogicalProcessors}`], ['Takt (max.)', `${cpu?.MaxClockSpeed} MHz`], ['L2 / L3 Cache', `${(cpu?.L2CacheSize / 1024).toFixed(0)} MB / ${(cpu?.L3CacheSize / 1024).toFixed(0)} MB`], ['Sockel', cpu?.SocketDesignation], ['Beschreibung', cpu?.Description]]],
     board: [[['Mainboard', `${board?.Manufacturer ?? ''} ${board?.Product ?? ''}`], ['BIOS', `${bios?.Manufacturer ?? ''} ${bios?.SMBIOSBIOSVersion ?? ''}`], ['BIOS-Datum', date(bios?.ReleaseDate)], ['Computer', `${comp?.Manufacturer ?? ''} ${comp?.Model ?? ''}`], ['Systemtyp', comp?.SystemType]]],
-    ram: [[['Gesamt', ramTotal ? GB(ramTotal) : ''], ['Bänke', `${A(info?.ram).length} von ${A(info?.ramSlots)[0]?.MemoryDevices ?? '?'} belegt`]], ...A(info?.ram).map((r: any) => [['Steckplatz', r.DeviceLocator], ['Grösse', GB(+r.Capacity)], ['Typ', MEMTYPE[r.SMBIOSMemoryType] || String(r.SMBIOSMemoryType || '')], ['Takt', `${r.ConfiguredClockSpeed || r.Speed} MT/s (max. ${r.Speed})`], ['Hersteller', r.Manufacturer], ['Teilenummer', String(r.PartNumber || '').trim()]] as [string, string][])],
+    ram: [[['Gesamt', ramTotal ? GB(ramTotal) : ''], ['Bänke', `${A(info?.ram).length} von ${A(info?.ramSlots)[0]?.MemoryDevices} belegt`]], ...A(info?.ram).map((r: any) => [['Steckplatz', r.DeviceLocator], ['Grösse', GB(+r.Capacity)], ['Typ', MEMTYPE[r.SMBIOSMemoryType] || String(r.SMBIOSMemoryType || '')], ['Takt', `${r.ConfiguredClockSpeed || r.Speed} MT/s (max. ${r.Speed})`], ['Hersteller', r.Manufacturer], ['Teilenummer', String(r.PartNumber || '').trim()]] as [string, string][])],
     gpu: A(info?.gpu).map((g: any) => [['Name', g.Name], ['Grafikspeicher', vram.get(g.Name) ? GB(+vram.get(g.Name)) : g.AdapterRAM ? GB(+g.AdapterRAM) : ''], ['Treiber', `${g.DriverVersion} (${date(g.DriverDate)})`], ['Auflösung', g.CurrentHorizontalResolution ? `${g.CurrentHorizontalResolution} × ${g.CurrentVerticalResolution} @ ${g.CurrentRefreshRate} Hz` : 'kein Bildschirm'], ['Prozessor', g.VideoProcessor]] as [string, string][]),
     disk: [...A(info?.disks).map((d: any) => [['Laufwerk', d.FriendlyName], ['Art', `${d.MediaType} · ${d.BusType}`], ['Grösse', GB(+d.Size)], ['Zustand', d.HealthStatus === 'Healthy' ? 'Gesund' : d.HealthStatus]] as [string, string][])],
     system: [[['Windows', os?.Caption], ['Version', `${os?.Version} (Build ${os?.BuildNumber})`], ['Architektur', os?.OSArchitecture], ['Installiert am', date(os?.InstallDate)], ['Gestartet', date(os?.LastBootUpTime)], ['Laufzeit', live ? dur(live.uptime) : ''], ['Computername', info?.hostname]],
       ...A(info?.net).map((n: any) => [['Netzwerk', n.Name], ['Adapter', n.InterfaceDescription], ['Geschwindigkeit', n.LinkSpeed]] as [string, string][]),
       ...A(info?.battery).map((b: any) => [['Akku', `${b.EstimatedChargeRemaining} %`]] as [string, string][])],
   };
+  for (const k of Object.keys(rows) as Tab[]) rows[k] = rows[k].map((g) => g.filter(([, v]) => v?.trim() && !/undefined|NaN/.test(v))).filter((g) => g.length);
   const volumes = A(info?.volumes).filter((v: any) => v.Size > 0);
 
   async function report() {
@@ -88,6 +89,7 @@ export default function SystemModule() {
         <button className="btn sm" onClick={report} disabled={!info}>Bericht speichern</button>
       </div>
       {!info && <p className="muted">Hardware wird gelesen …</p>}
+      {info && !cpu && !os && <p className="hint" style={{ margin: 0 }}>Windows hat keine Hardware-Angaben geliefert. Die Live-Werte funktionieren trotzdem.</p>}
       {msg && <p className="hint" style={{ margin: 0 }}>{msg}</p>}
 
       {tab === 'uebersicht' && (<>
@@ -145,7 +147,7 @@ export default function SystemModule() {
           {admin && A(adminData?.acpi).length > 0 && <div className="sys-mini">{A(adminData.acpi).map((t: any) => <span key={t.InstanceName}>ACPI-Zone <b>{(t.CurrentTemperature / 10 - 273.15).toFixed(1)} °C</b></span>)}</div>}
         </div>
       </>)}
-      {tab !== 'uebersicht' && <div className="sys-groups">{rows[tab].map((g, i) => <div key={i} className="card sys-card">{g.filter(([, v]) => v && v !== 'undefined').map(([k, v]) => <div key={k} className="kv"><span>{k}</span><b>{v}</b></div>)}</div>)}</div>}
+      {tab !== 'uebersicht' && <div className="sys-groups">{rows[tab].map((g, i) => <div key={i} className="card sys-card">{g.map(([k, v]) => <div key={k} className="kv"><span>{k}</span><b>{v}</b></div>)}</div>)}</div>}
     </div>
   );
 }

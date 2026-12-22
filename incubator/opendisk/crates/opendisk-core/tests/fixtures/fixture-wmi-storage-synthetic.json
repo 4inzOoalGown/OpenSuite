@@ -1,0 +1,10 @@
+{
+  "disks": [
+    {"ObjectId": "{1}\\\\FIXTURE\\root/Microsoft/Windows/Storage/Providers_v2\\SPACES_PhysicalDisk.ObjectId=\"{fixture-0}:PD:{fixture-disk-0}\"", "DeviceId": "0", "FriendlyName": "Fixture NVMe 1TB", "SerialNumber": "FX-WMI-0000", "MediaType": 4, "BusType": 17, "HealthStatus": 0, "OperationalStatus": [2], "Size": 1000204886016, "FirmwareVersion": "FXW0"},
+    {"ObjectId": "{1}\\\\FIXTURE\\root/Microsoft/Windows/Storage/Providers_v2\\SPACES_PhysicalDisk.ObjectId=\"{fixture-0}:PD:{fixture-disk-1}\"", "DeviceId": "1", "FriendlyName": "Fixture SATA HDD 4TB", "SerialNumber": "FX-WMI-0001", "MediaType": 3, "BusType": 11, "HealthStatus": 1, "OperationalStatus": [3, 5], "Size": 4000787030016, "FirmwareVersion": "FXW1"}
+  ],
+  "reliability": [
+    {"DeviceId": "0", "Temperature": 39, "TemperatureMax": 71, "Wear": 6, "PowerOnHours": 5120, "ReadErrorsTotal": 0, "ReadErrorsCorrected": 0, "ReadErrorsUncorrected": 0, "WriteErrorsTotal": 0, "WriteErrorsCorrected": 0, "WriteErrorsUncorrected": 0, "StartStopCycleCount": 1404, "LoadUnloadCycleCount": null},
+    {"DeviceId": "1", "Temperature": 0, "TemperatureMax": 0, "Wear": null, "PowerOnHours": 40211, "ReadErrorsTotal": 17, "ReadErrorsCorrected": 15, "ReadErrorsUncorrected": 2, "WriteErrorsTotal": null, "WriteErrorsCorrected": null, "WriteErrorsUncorrected": null, "StartStopCycleCount": 3310, "LoadUnloadCycleCount": 15203}
+  ]
+}

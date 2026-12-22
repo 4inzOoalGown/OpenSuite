@@ -1,0 +1,20 @@
+[package]
+name = "opencable-cli"
+description = "Command line interface for OpenCable"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "opencable"
+path = "src/main.rs"
+
+[dependencies]
+opencable-core.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+serde_json.workspace = true
