@@ -2,6 +2,7 @@ use crate::config::{Category, Config, ListKind};
 use crate::domain::{self, DomainSet, Pattern};
 use crate::{Error, Result};
 use serde::Serialize;
+use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -203,6 +204,53 @@ pub struct CompiledList {
     pub parsed: Parsed,
 }
 
+impl CompiledList {
+    fn check<'a>(&'a self, stage: Stage, found: Found, rule: &Option<String>) -> Check<'a> {
+        Check {
+            stage,
+            list: &self.id,
+            list_name: &self.name,
+            category: Some(self.category),
+            found,
+            rule: rule.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Stage {
+    OwnAllow,
+    AllowList,
+    OwnBlock,
+    BlockList,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Found {
+    Match,
+    Nothing,
+    Exception,
+    CategoryOff,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Check<'a> {
+    pub stage: Stage,
+    pub list: &'a str,
+    pub list_name: &'a str,
+    pub category: Option<Category>,
+    pub found: Found,
+    pub rule: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Below {
+    pub count: usize,
+    pub examples: Vec<String>,
+}
+
 #[derive(Debug, Default)]
 pub struct Filters {
     pub lists: Vec<CompiledList>,
@@ -228,6 +276,10 @@ pub enum Decision {
 
 impl Filters {
     pub fn load(data: &Path, c: &Config) -> Arc<Filters> {
+        Arc::new(Filters::read(data, c))
+    }
+
+    pub fn read(data: &Path, c: &Config) -> Filters {
         let mut f = Filters::default();
         for r in &c.rules.block {
             f.user_block.insert_rule(r);
@@ -251,7 +303,7 @@ impl Filters {
                 Err(e) => f.load_errors.push((l.id.clone(), e.to_string())),
             }
         }
-        Arc::new(f)
+        f
     }
 
     pub fn entries(&self) -> usize {
@@ -261,44 +313,105 @@ impl Filters {
     }
 
     pub fn decide(&self, name: &str, cats: &[Category]) -> Decision {
-        if let Some(r) = self.user_allow.matches(name) {
+        self.walk(name, cats, &mut |_| {})
+    }
+
+    pub fn walk(&self, name: &str, cats: &[Category], on: &mut dyn FnMut(Check)) -> Decision {
+        let own = |stage, rule: &Option<String>| Check {
+            stage,
+            list: "custom",
+            list_name: "",
+            category: None,
+            found: if rule.is_some() {
+                Found::Match
+            } else {
+                Found::Nothing
+            },
+            rule: rule.clone(),
+        };
+        let r = self.user_allow.matches(name);
+        on(own(Stage::OwnAllow, &r));
+        if let Some(rule) = r {
             return Decision::Allowed {
                 by: "custom".into(),
-                rule: r,
+                rule,
             };
         }
         for l in self.lists.iter().filter(|l| l.kind == ListKind::Allow) {
-            if let Some(r) = l.parsed.set.matches(name) {
+            let r = l.parsed.set.matches(name);
+            on(l.check(
+                Stage::AllowList,
+                if r.is_some() {
+                    Found::Match
+                } else {
+                    Found::Nothing
+                },
+                &r,
+            ));
+            if let Some(rule) = r {
                 return Decision::Allowed {
                     by: l.id.clone(),
-                    rule: r,
+                    rule,
                 };
             }
         }
-        if let Some(r) = self.user_block.matches(name) {
+        let r = self.user_block.matches(name);
+        on(own(Stage::OwnBlock, &r));
+        if let Some(rule) = r {
             return Decision::Blocked {
                 by: "custom".into(),
-                rule: r,
+                rule,
                 category: None,
             };
         }
-        for l in self
-            .lists
-            .iter()
-            .filter(|l| l.kind == ListKind::Block && cats.contains(&l.category))
-        {
-            if let Some(r) = l.parsed.set.matches(name) {
-                if l.parsed.exceptions.matches(name).is_some() {
-                    continue;
-                }
+        for l in self.lists.iter().filter(|l| l.kind == ListKind::Block) {
+            if !cats.contains(&l.category) {
+                on(l.check(Stage::BlockList, Found::CategoryOff, &None));
+                continue;
+            }
+            let r = l.parsed.set.matches(name);
+            if r.is_none() {
+                on(l.check(Stage::BlockList, Found::Nothing, &r));
+                continue;
+            }
+            let exception = l.parsed.exceptions.matches(name);
+            if exception.is_some() {
+                on(l.check(Stage::BlockList, Found::Exception, &exception));
+                continue;
+            }
+            on(l.check(Stage::BlockList, Found::Match, &r));
+            if let Some(rule) = r {
                 return Decision::Blocked {
                     by: l.id.clone(),
-                    rule: r,
+                    rule,
                     category: Some(l.category),
                 };
             }
         }
         Decision::None
+    }
+
+    pub fn rules_below(&self, name: &str, kind: ListKind) -> Below {
+        let own = match kind {
+            ListKind::Allow => &self.user_allow,
+            ListKind::Block => &self.user_block,
+        };
+        let mut seen = HashSet::new();
+        let lists = self.lists.iter().filter(|l| l.kind == kind);
+        for set in std::iter::once(own).chain(lists.map(|l| &l.parsed.set)) {
+            seen.extend(set.below(name));
+        }
+        let mut examples = BTreeSet::new();
+        for n in &seen {
+            examples.insert(*n);
+            if examples.len() > 8 {
+                examples.pop_last();
+            }
+        }
+        Below {
+            count: seen.len(),
+            examples: examples.into_iter().map(str::to_string).collect(),
+        }
     }
 }
 

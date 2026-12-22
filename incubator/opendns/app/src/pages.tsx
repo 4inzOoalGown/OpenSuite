@@ -4,6 +4,7 @@ import { Head, HourChart, Layout, OutcomeBadge, useInterval, type Ctx } from './
 import type { Key } from './i18n';
 import { cacheHitRate, fmtCount, fmtDate, fmtLogTime, fmtMs, fmtPct, fmtUptime, isEditable } from './model';
 import { Icon } from './ui';
+import { explainText, RuleActions, Steps } from './why';
 
 export function Overview({ ctx, onStart }: { ctx: Ctx; onStart: () => void }) {
   const { t, locale, status } = ctx;
@@ -123,28 +124,23 @@ export function QueryLog({ ctx, searchRef }: { ctx: Ctx; searchRef: React.RefObj
   useInterval(() => void load(), 3000, live);
   const row = rows?.find((r) => r.id === sel) ?? null;
   const exSeq = useRef(0);
-  const loadExplain = (name: string) => {
+  const groupOf = (r: LogRow) => (r.group === 'default' || ctx.config?.groups.some((g) => g.id === r.group) ? r.group : '');
+  const loadExplain = (r: LogRow) => {
     const n = ++exSeq.current;
-    api.explain(name, '').then((e) => { if (n === exSeq.current) setEx(e); }, () => { if (n === exSeq.current) setEx(null); });
+    if (r.group === '-') return;
+    api.explain(r.qname, '', groupOf(r)).then((e) => { if (n === exSeq.current) setEx(e); }, () => { if (n === exSeq.current) setEx(null); });
   };
   useEffect(() => {
-    setEx(null);
-    if (row) loadExplain(row.qname);
-  }, [row?.id]);
+    if (row && ex?.name !== row.qname) setEx(null);
+    if (row) loadExplain(row);
+  }, [row?.id, ctx.config?.revision, ctx.status?.pauses.length]);
   useEffect(() => {
     if (!menu) return;
     const close = () => setMenu(null);
     window.addEventListener('click', close);
     return () => window.removeEventListener('click', close);
   }, [menu]);
-  const rule = async (kind: 'block' | 'allow', name: string) => {
-    try {
-      await api.addRule(kind, name);
-      await ctx.reloadConfig();
-      ctx.toast('ok', t(kind === 'block' ? 'ruleBlocked' : 'ruleAllowed', { n: name }));
-      loadExplain(name);
-    } catch (e) { ctx.fail(e); }
-  };
+  const ask = (kind: 'block' | 'allow', r: LogRow) => ctx.askRule({ kind, name: r.qname, group: groupOf(r), client: '' });
   const onKey = (e: React.KeyboardEvent) => {
     if (!rows?.length || isEditable(e.target as Element)) return;
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
@@ -203,9 +199,8 @@ export function QueryLog({ ctx, searchRef }: { ctx: Ctx; searchRef: React.RefObj
     <div className="od-details-body">
       <div className="od-dhead"><b className="ou-mono" title={row.qname}>{row.qname}</b><OutcomeBadge o={row.outcome} t={t} /></div>
       <div className="od-actions">
-        <button className="ou-btn" data-testid="log-block" onClick={() => void rule('block', row.qname)}><Icon name="stop" />{t('blockDomain')}</button>
-        <button className="ou-btn" data-testid="log-allow" onClick={() => void rule('allow', row.qname)}><Icon name="check" />{t('allowDomain')}</button>
-        <button className="ou-btn" onClick={() => ctx.testDomain(row.qname)}><Icon name="search" />{t('testDomain')}</button>
+        <RuleActions name={row.qname} group={groupOf(row)} ctx={ctx} />
+        <button className="ou-btn" onClick={() => ctx.testDomain(row.qname, groupOf(row))}><Icon name="search" />{t('testDomain')}</button>
       </div>
       <div className="ou-props od-props">
         <span className="ou-key">{t('col.time')}</span><span className="ou-val">{fmtDate(row.ts, locale)}</span>
@@ -219,7 +214,8 @@ export function QueryLog({ ctx, searchRef }: { ctx: Ctx; searchRef: React.RefObj
         <span className="ou-key">{t('col.duration')}</span><span className="ou-val">{fmtMs(row.elapsed_ms, locale)}</span>
       </div>
       <h4>{t('currentPolicy')}</h4>
-      {ex ? <p className="od-side-note" data-testid="log-explain">{explainText(ex, ctx)}</p> : <p className="od-side-note">–</p>}
+      {row.group === '-' ? <p className="od-side-note">{t('explain.refused', { c: row.client ?? '–' })}</p>
+        : ex ? <><p className="od-side-note" data-testid="log-explain">{explainText(ex, ctx)}</p><Steps ex={ex} ctx={ctx} /></> : <p className="od-side-note">–</p>}
     </div>
   ) : <p className="od-side-note od-pad">{t('selectLog')}</p>;
   return (
@@ -227,27 +223,15 @@ export function QueryLog({ ctx, searchRef }: { ctx: Ctx; searchRef: React.RefObj
       <Layout ctx={ctx} head={head} body={body} details={details} note={<p className="od-note">{t('logNote', { m: t(`logmode.${ctx.config?.privacy.log_mode ?? 'anonymised'}` as Key), d: ctx.config?.privacy.log_retention_days ?? 7 })}</p>} />
       {menu && (
         <div className="ou-menu od-menu" role="menu" style={{ left: Math.min(menu.x, window.innerWidth - 230), top: Math.min(menu.y, window.innerHeight - 140) }} onClick={(e) => e.stopPropagation()}>
-          <button role="menuitem" onClick={() => { setMenu(null); void rule('block', menu.r.qname); }}>{t('blockDomain')}</button>
-          <button role="menuitem" onClick={() => { setMenu(null); void rule('allow', menu.r.qname); }}>{t('allowDomain')}</button>
-          <button role="menuitem" onClick={() => { setMenu(null); ctx.testDomain(menu.r.qname); }}>{t('testDomain')}</button>
+          <button role="menuitem" onClick={() => { setMenu(null); ask('block', menu.r); }}>{t('blockDomain')}</button>
+          <button role="menuitem" onClick={() => { setMenu(null); ask('allow', menu.r); }}>{t('allowDomain')}</button>
+          <button role="menuitem" onClick={() => { setMenu(null); ctx.testDomain(menu.r.qname, groupOf(menu.r)); }}>{t('testDomain')}</button>
           <hr />
           <button role="menuitem" onClick={() => { setMenu(null); void navigator.clipboard.writeText(menu.r.qname).then(() => ctx.toast('ok', t('copied'), menu.r.qname)); }}>{t('copyDomain')}</button>
         </div>
       )}
     </>
   );
-}
-
-export function explainText(e: Explain, ctx: Ctx) {
-  const { t } = ctx;
-  const g = e.group === 'default' ? t('defaultGroup') : e.group;
-  if (!e.allowed_client) return t('explain.refused', { c: e.client });
-  if (e.local.length) return t('explain.local', { g, v: e.local.map((r) => `${r.type} ${r.value}`).join(', ') });
-  const d = e.decision;
-  if (d.decision === 'blocked') return t('explain.blocked', { g, l: d.by === 'custom' ? t('ownRules') : d.by, r: d.rule });
-  if (d.decision === 'allowed') return t('explain.allowed', { g, l: d.by === 'custom' ? t('ownRules') : d.by, r: d.rule });
-  if (!e.blocking) return t('explain.noFilter', { g });
-  return t('explain.none', { g });
 }
 
 function CountTable({ title, rows, total, ctx, mono, label, testid }: { title: string; rows: Count[]; total: number; ctx: Ctx; mono?: boolean; label?: (k: string) => string; testid: string }) {

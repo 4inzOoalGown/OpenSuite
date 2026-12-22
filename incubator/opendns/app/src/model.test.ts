@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cacheHitRate, chartTicks, fmtBytes, fmtCount, fmtDate, fmtDay, fmtMs, fmtNumber, fmtPct, fmtUptime, linesToList, move, slug } from './model';
+import { cacheHitRate, chartTicks, fmtBytes, fmtCount, fmtDate, fmtDay, fmtLeft, fmtMs, fmtNumber, fmtPct, fmtUptime, linesToList, move, slug } from './model';
 
 describe('formats', () => {
   it('formats numbers the Swiss and British way', () => {
@@ -23,6 +23,18 @@ describe('formats', () => {
     expect(fmtUptime(30_000)).toBe('< 1 min');
     expect(fmtUptime(83 * 60_000)).toBe('1 h 23 min');
     expect(fmtUptime(50 * 3_600_000)).toBe('2 d 2 h');
+  });
+});
+
+describe('countdown', () => {
+  it('shows whole seconds left and never goes below zero', () => {
+    expect(fmtLeft(300_000)).toBe('5:00');
+    expect(fmtLeft(299_001)).toBe('5:00');
+    expect(fmtLeft(299_000)).toBe('4:59');
+    expect(fmtLeft(3_600_000)).toBe('1:00:00');
+    expect(fmtLeft(3_599_000)).toBe('59:59');
+    expect(fmtLeft(1)).toBe('0:01');
+    expect(fmtLeft(-5)).toBe('0:00');
   });
 });
 

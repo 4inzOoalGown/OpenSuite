@@ -183,3 +183,70 @@ fn headless_service_answers_and_follows_config_changes() {
         "{log}"
     );
 }
+
+#[test]
+fn pause_and_resume_survive_a_restart() {
+    let d = tempfile::tempdir().unwrap();
+    ok(d.path(), &["block", "ads.example.test"]);
+    ok(d.path(), &["upstream-remove", "quad9-dot"]);
+    ok(d.path(), &["upstream-remove", "quad9-doh"]);
+    assert!(!run(d.path(), &["pause", "forever"]).status.success());
+    assert!(!run(d.path(), &["pause", "5m", "--group", "nope"])
+        .status
+        .success());
+    assert!(!d.path().join("pause.json").exists());
+    let out = ok(d.path(), &["pause", "30m"]);
+    assert!(out.contains("all devices") && out.contains("left"), "{out}");
+    let stored = std::fs::read(d.path().join("pause.json")).unwrap();
+    let blocked = |want: bool| {
+        let end = Instant::now() + Duration::from_secs(20);
+        loop {
+            let o = ok(d.path(), &["query", "ads.example.test"]);
+            if o.contains("0.0.0.0") == want {
+                return;
+            }
+            assert!(Instant::now() < end, "blocked {want}: {o}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    for round in 0..2 {
+        let mut child = bin()
+            .arg("--data")
+            .arg(d.path())
+            .args(["serve", "--listen", "127.0.0.1:0"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let end = Instant::now() + Duration::from_secs(20);
+        while !d.path().join("status.json").exists() {
+            assert!(Instant::now() < end, "service did not start");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        blocked(false);
+        assert_eq!(std::fs::read(d.path().join("pause.json")).unwrap(), stored);
+        if round == 1 {
+            assert!(ok(d.path(), &["status"]).contains("filtering paused"));
+            ok(d.path(), &["resume"]);
+            blocked(true);
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = std::fs::remove_file(d.path().join("status.json"));
+    }
+    assert!(!ok(d.path(), &["status"]).contains("paused"));
+}
+
+#[test]
+fn wildcard_rules_keep_their_meaning() {
+    let d = tempfile::tempdir().unwrap();
+    ok(d.path(), &["block", "*.cdn.test"]);
+    let decision = |n: &str| {
+        let e: Value = serde_json::from_str(&ok(d.path(), &["explain", n])).unwrap();
+        e["decision"]["decision"].clone()
+    };
+    assert_eq!(decision("cdn.test"), "none");
+    assert_eq!(decision("a.cdn.test"), "blocked");
+    ok(d.path(), &["unrule", "cdn.test"]);
+    assert_eq!(decision("a.cdn.test"), "none");
+}

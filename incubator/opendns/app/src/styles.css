@@ -10,6 +10,27 @@ body { background: var(--ou-bg); }
 .od-testbox .ou-input { padding-right: 52px; }
 .od-testbox input::-webkit-search-cancel-button, .od-search input::-webkit-search-cancel-button { display: none; }
 .od-banner { margin: 0; border-radius: 0; border-left: 0; border-right: 0; }
+.od-banner-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.od-banner-row > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.od-banner-row .od-pause-until { flex: none; }
+.od-banner-row .ou-btn, .od-banner-row .ou-icon-btn { flex: none; }
+.od-countdown { font-variant-numeric: tabular-nums; flex: none; }
+.od-steps { margin: 0; padding: 0 0 0 20px; display: grid; gap: 4px; font-size: var(--ou-fs-sm); line-height: 1.45; color: var(--ou-text-2); }
+.od-steps li { overflow-wrap: anywhere; }
+.od-steps b { font-weight: 600; color: var(--ou-text); }
+.od-steps .od-step-block > span:last-child { color: var(--ou-error); }
+.od-steps .od-step-allow > span:last-child { color: var(--ou-ok); }
+.od-step-target { display: block; margin-top: 4px; }
+.od-recent { display: grid; gap: 4px; min-width: 0; }
+.od-recent ul { list-style: none; margin: 0; padding: 0; min-width: 0; }
+.od-recent li button { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-height: 26px; padding: 2px 6px; border: 0; border-bottom: 1px solid var(--ou-line); background: none; color: inherit; font: inherit; font-size: var(--ou-fs-sm); text-align: left; cursor: pointer; }
+.od-recent li button:hover { background: var(--ou-surface-2); }
+.od-recent li button:focus-visible { outline: 2px solid var(--ou-focus); outline-offset: -2px; }
+.od-recent li .od-muted { flex: none; font-variant-numeric: tabular-nums; }
+.od-preview { display: grid; gap: 10px; min-width: 0; }
+.od-preview .ou-inline-msg { margin: 0; }
+.od-below { margin: 4px 0 0; padding-left: 20px; font-size: var(--ou-fs-sm); }
+.od-pause-lengths { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .od-app > .ou-toasts { position: fixed; right: 12px; bottom: 34px; width: min(420px, calc(100% - 24px)); z-index: 20; }
 .od-app .ou-toast p { white-space: pre-line; }
 .ou-nav .od-navdot { margin-left: auto; }

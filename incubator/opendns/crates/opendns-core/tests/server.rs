@@ -8,9 +8,10 @@ use opendns_core::config::{
     LogMode, RecordType as RT,
 };
 use opendns_core::db;
-use opendns_core::engine::{Engine, Proto};
+use opendns_core::engine::{cached_names_query, Engine, Proto};
 use opendns_core::filter::{list_file, Filters};
-use opendns_core::server::{Options, ServerHandle};
+use opendns_core::pause;
+use opendns_core::server::{key_path, Options, ServerHandle};
 use opendns_core::tls::Roots;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::Ordering;
@@ -517,4 +518,148 @@ fn malformed_and_non_query_packets() {
     .unwrap();
     assert_eq!(m.metadata.response_code, ResponseCode::NotImp);
     let _ = SocketAddr::from(([127, 0, 0, 1], 0));
+}
+
+#[test]
+fn pause_applies_at_once_for_its_group_and_ends_by_itself() {
+    let up = fake_upstream();
+    let d = tempfile::tempdir().unwrap();
+    let mut c = config_with(up.addr);
+    c.rules.block = vec!["ads.test".into(), "metrics.test".into()];
+    c.exposure.allowed_clients = vec!["127.0.0.0/30".into()];
+    c.records = vec![LocalRecord {
+        name: "nas.home.arpa".into(),
+        rtype: RT::A,
+        value: "192.168.1.5".into(),
+        ttl: 60,
+    }];
+    c.groups.push(Group {
+        id: "kids".into(),
+        name: "Kids".into(),
+        clients: vec!["127.0.0.2/32".into()],
+        policy: GroupPolicy::default(),
+    });
+    let h = start(d.path(), &c);
+    let ask = |last: u8, n: &str| {
+        let q = query_msg(n, RecordType::A, Some(1232));
+        let src = IpAddr::from([127, 0, 0, last]);
+        ips(&udp_from(src, h.udp_addr, &q, Duration::from_secs(5)).unwrap())
+    };
+    let put = |group: &str, left: i64| {
+        let now = opendns_core::now_ms();
+        let text = serde_json::json!({ "format": "opendns-pause", "version": 1,
+            "pauses": [{ "group": group, "from": now, "until": now + left }] });
+        std::fs::write(pause::pause_path(d.path()), text.to_string()).unwrap();
+        h.sync_pauses();
+    };
+    assert_eq!(ask(1, "ads.test"), ["0.0.0.0"]);
+    put("kids", 60_000);
+    assert_eq!(ask(1, "ads.test"), ["0.0.0.0"]);
+    assert_eq!(ask(2, "ads.test"), ["192.0.2.1"]);
+    assert_eq!(
+        ask(1, "ads.test"),
+        ["0.0.0.0"],
+        "an answer cached during a pause is not served to a filtered group"
+    );
+    put(pause::ALL, 3_000);
+    assert_eq!(ask(1, "ads.test"), ["192.0.2.1"]);
+    assert_eq!(ask(1, "cname-cloak.test"), ["192.0.2.99"]);
+    assert_eq!(ask(1, "nas.home.arpa"), ["192.168.1.5"]);
+    let outside = udp_from(
+        IpAddr::from([127, 0, 0, 9]),
+        h.udp_addr,
+        &query_msg("ads.test", RecordType::A, None),
+        Duration::from_secs(5),
+    )
+    .unwrap();
+    assert_eq!(outside.metadata.response_code, ResponseCode::Refused);
+    std::thread::sleep(Duration::from_millis(3_100));
+    assert_eq!(ask(1, "ads.test"), ["0.0.0.0"]);
+    assert_eq!(ask(1, "cname-cloak.test"), ["0.0.0.0"]);
+    wait_until("ended pause removed", Duration::from_secs(5), || {
+        !pause::pause_path(d.path()).exists()
+    });
+}
+
+#[test]
+fn rate_limit_and_ranges_hold_during_a_pause() {
+    let up = fake_upstream();
+    let d = tempfile::tempdir().unwrap();
+    let mut c = config_with(up.addr);
+    c.limits.rate_qps = 1;
+    c.limits.rate_burst = 3;
+    config::save(d.path(), &c, None).unwrap();
+    pause::start(d.path(), pause::ALL, "5m", opendns_core::now_ms()).unwrap();
+    let h = ServerHandle::start(d.path(), opts()).unwrap();
+    let q = query_msg("a.test", RecordType::A, None);
+    let local = IpAddr::from([127, 0, 0, 1]);
+    let answers = (0..6)
+        .filter(|_| udp_from(local, h.udp_addr, &q, Duration::from_millis(200)).is_some())
+        .count();
+    assert!((3..=5).contains(&answers), "{answers}");
+    let mut bad = c.clone();
+    bad.exposure.allowed_clients = vec!["0.0.0.0/0".into()];
+    assert_eq!(
+        config::save(d.path(), &bad, None).unwrap_err().code,
+        "open_resolver"
+    );
+}
+
+#[test]
+fn allow_rule_wins_over_a_blocked_cname_target() {
+    let up = fake_upstream();
+    let d = tempfile::tempdir().unwrap();
+    let mut c = config_with(up.addr);
+    c.rules.block = vec!["metrics.test".into(), "cloak.test".into()];
+    let h = start(d.path(), &c);
+    let ask = || ips(&udp(h.udp_addr, "cname-cloak.test", RecordType::A));
+    assert_eq!(ask(), ["0.0.0.0"]);
+    c.rules.allow = vec!["cname-cloak.test".into()];
+    config::save(d.path(), &c, None).unwrap();
+    h.reload_now().unwrap();
+    assert_eq!(ask(), ["192.0.2.99"]);
+}
+
+#[test]
+fn cached_names_need_the_key_and_are_never_logged() {
+    let up = fake_upstream();
+    let d = tempfile::tempdir().unwrap();
+    config::save(d.path(), &config_with(up.addr), None).unwrap();
+    let o = Options {
+        status_file: true,
+        ..opts()
+    };
+    let h = ServerHandle::start(d.path(), o).unwrap();
+    udp(h.udp_addr, "cname-cloak.test", RecordType::A);
+    let path = key_path(d.path());
+    let key = std::fs::read(&path).unwrap();
+    assert_eq!(key.len(), 32);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    let ask = |name: &str, key: &[u8]| {
+        let q = cached_names_query(name, key).unwrap();
+        let local = IpAddr::from([127, 0, 0, 1]);
+        udp_from(local, h.udp_addr, &q, Duration::from_secs(5)).unwrap()
+    };
+    let m = ask("cname-cloak.test", &key);
+    assert_eq!(m.metadata.response_code, ResponseCode::NoError);
+    assert_eq!(m.answers.len(), 1);
+    assert!(matches!(m.answers[0].data, RData::CNAME(_)));
+    let m = ask("other.test", &key);
+    assert_eq!(m.metadata.response_code, ResponseCode::NXDomain);
+    assert_eq!(h.engine.counters.view().total, 1);
+    let mut wrong = key.clone();
+    wrong[31] ^= 1;
+    for k in [&wrong[..], &key[..31], &[]] {
+        let m = ask("cname-cloak.test", k);
+        assert_eq!(m.metadata.response_code, ResponseCode::Refused);
+        assert!(m.answers.is_empty());
+    }
+    assert_eq!(up.count.load(Ordering::SeqCst), 1);
+    h.stop();
+    assert!(!path.exists());
 }

@@ -64,6 +64,14 @@ export function fmtUptime(ms: number) {
   return `${Math.floor(h / 24)} d ${h % 24} h`;
 }
 
+export function fmtLeft(ms: number) {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  const two = (n: number) => String(n).padStart(2, '0');
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return h ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
+}
+
 export function slug(s: string, taken: string[]) {
   const base = s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'item';
   let id = base;

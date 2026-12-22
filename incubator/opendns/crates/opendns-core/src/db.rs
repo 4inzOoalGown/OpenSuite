@@ -353,6 +353,40 @@ pub fn query_log(conn: &Connection, f: &LogFilter) -> Result<Vec<LogRow>> {
         .map_err(Error::db)
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct BlockedRow {
+    pub qname: String,
+    pub group: String,
+    pub ts: i64,
+    pub rule: Option<String>,
+    pub list: Option<String>,
+    pub n: i64,
+}
+
+pub fn recent_blocked(conn: &Connection, limit: usize) -> Result<Vec<BlockedRow>> {
+    let mut st = conn
+        .prepare_cached(
+            "SELECT qname, grp, ts, rule, list, COUNT(*), MAX(id) AS last
+             FROM (SELECT * FROM querylog WHERE outcome = 'blocked' ORDER BY id DESC LIMIT 2000)
+             GROUP BY qname, grp ORDER BY last DESC LIMIT ?1",
+        )
+        .map_err(Error::db)?;
+    let rows = st
+        .query_map(params![limit.min(100) as i64], |r| {
+            Ok(BlockedRow {
+                qname: r.get(0)?,
+                group: r.get(1)?,
+                ts: r.get(2)?,
+                rule: r.get(3)?,
+                list: r.get(4)?,
+                n: r.get(5)?,
+            })
+        })
+        .map_err(Error::db)?;
+    rows.collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(Error::db)
+}
+
 pub fn log_count(conn: &Connection) -> Result<i64> {
     conn.query_row("SELECT COUNT(*) FROM querylog", [], |r| r.get(0))
         .map_err(Error::db)

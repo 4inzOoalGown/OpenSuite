@@ -2,9 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, CATEGORIES, isDesktop, parseError, type ApiError, type Category, type Config, type Explain, type FilterList, type Group, type ListRow, type LocalRecord, type Lookup, type Presets, type Upstream, type UpstreamKind } from './api';
 import { Check, Field, fieldError, Head, Layout, Modal, type Ctx } from './common';
 import type { Key } from './i18n';
-import { explainText } from './pages';
 import { clone, fmtBytes, fmtCount, fmtDate, fmtMs, linesToList, move, slug } from './model';
 import { Icon } from './ui';
+import { explainText, groupName, RecentBlocked, RuleActions, Steps } from './why';
 
 function useDraft<T>(source: T | null, key: string) {
   const [d, setD] = useState<T | null>(source ? clone(source) : null);
@@ -239,7 +239,7 @@ function RuleTable({ ctx, kind, testid }: { ctx: Ctx; kind: 'block' | 'allow'; t
   );
 }
 
-export function Rules({ ctx, initial }: { ctx: Ctx; initial: string }) {
+export function Rules({ ctx, initial, group }: { ctx: Ctx; initial: string; group: string }) {
   const { t } = ctx;
   const head = <Head title={t('page.rules')} sub={t('rulesSub')} />;
   const body = (
@@ -250,41 +250,65 @@ export function Rules({ ctx, initial }: { ctx: Ctx; initial: string }) {
       </div>
     </div>
   );
-  return <Layout ctx={ctx} head={head} body={body} details={<DomainTest ctx={ctx} initial={initial} />} detailsTitle={t('testDomain')} note={<p className="od-note">{t('rulesNote')}</p>} />;
+  return <Layout ctx={ctx} head={head} body={body} details={<DomainTest ctx={ctx} initial={initial} initialGroup={group} />} detailsTitle={t('testDomain')} note={<p className="od-note">{t('rulesNote')}</p>} />;
 }
 
-export function DomainTest({ ctx, initial }: { ctx: Ctx; initial: string }) {
+export function DomainTest({ ctx, initial, initialGroup }: { ctx: Ctx; initial: string; initialGroup: string }) {
   const { t, locale } = ctx;
   const [name, setName] = useState(initial);
   const [client, setClient] = useState('');
+  const [group, setGroup] = useState(initialGroup);
+  const [asked, setAsked] = useState({ name: initial, group: initialGroup, client: '' });
   const [ex, setEx] = useState<Explain | null>(null);
   const [lk, setLk] = useState<Lookup | null>(null);
   const [lkErr, setLkErr] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const ref = useRef<HTMLInputElement>(null);
-  const run = async (n = name) => {
-    setErr(null); setLk(null); setLkErr(null);
-    if (!n.trim()) return;
-    try { setEx(await api.explain(n.trim(), client.trim())); } catch (e) { setEx(null); setErr(ctx.tErr(e)); return; }
-    try { setLk(await api.lookup(n.trim(), 'A')); } catch (e) { setLkErr(ctx.tErr(e)); }
+  const seq = useRef(0);
+  const explain = async (a = asked) => {
+    const n = ++seq.current;
+    if (!a.name) return;
+    try {
+      const e = await api.explain(a.name, a.client, a.group);
+      if (n === seq.current) { setEx(e); setErr(null); }
+    } catch (e) { if (n === seq.current) { setEx(null); setErr(ctx.tErr(e)); } }
   };
-  useEffect(() => { setName(initial); if (initial) void run(initial); ref.current?.focus(); }, [initial]);
+  const run = (n = name, g = group) => {
+    setErr(null); setLk(null); setLkErr(null);
+    setAsked({ name: n.trim(), group: g, client: g ? '' : client.trim() });
+  };
+  const askLive = async () => {
+    setLk(null); setLkErr(null);
+    try { setLk(await api.lookup(asked.name, 'A')); } catch (e) { setLkErr(ctx.tErr(e)); }
+    await explain();
+  };
+  useEffect(() => { ref.current?.focus(); }, []);
+  useEffect(() => { void explain(); }, [asked, ctx.config?.revision, ctx.status?.pauses.length]);
   return (
-    <form className="od-details-body" onSubmit={(e) => { e.preventDefault(); void run(); }} data-form="test">
+    <form className="od-details-body" onSubmit={(e) => { e.preventDefault(); run(); }} data-form="test">
       <Field label={t('field.domain')} error={err ?? undefined}><input ref={ref} className="ou-input ou-mono" aria-label={t('field.domain')} data-testid="test-domain" value={name} spellCheck={false} onChange={(e) => setName(e.target.value)} placeholder="ads.example.com" /></Field>
-      <Field label={t('field.clientIp')} hint={t('clientIpHint')}><input className="ou-input ou-mono" aria-label={t('field.clientIp')} value={client} spellCheck={false} onChange={(e) => setClient(e.target.value)} placeholder="127.0.0.1" /></Field>
+      <div className="od-form2">
+        <Field label={t('col.group')}>
+          <select className="ou-select" aria-label={t('col.group')} data-testid="test-group" value={group} onChange={(e) => setGroup(e.target.value)}>
+            <option value="">{t('groupByClient')}</option>
+            {['default', ...(ctx.config?.groups ?? []).map((g) => g.id)].map((g) => <option key={g} value={g}>{groupName(g, ctx)}</option>)}
+          </select>
+        </Field>
+        <Field label={t('field.clientIp')}><input className="ou-input ou-mono" aria-label={t('field.clientIp')} disabled={!!group} value={client} spellCheck={false} onChange={(e) => setClient(e.target.value)} placeholder="127.0.0.1" /></Field>
+      </div>
       <div className="od-actions"><button type="submit" className="ou-btn ou-primary"><Icon name="search" />{t('check')}</button></div>
       {ex && (
         <>
           <h4>{t('policy')}</h4>
           <p className={`ou-inline-msg ${ex.decision.decision === 'blocked' || !ex.allowed_client ? 'ou-warn' : 'ou-info'}`} data-testid="explain-result">{explainText(ex, ctx)}</p>
+          <Steps ex={ex} ctx={ctx} />
           <div className="ou-props od-props">
             <span className="ou-key">{t('col.group')}</span><span className="ou-val">{ex.group === 'default' ? t('defaultGroup') : ex.group}</span>
             <span className="ou-key">{t('field.filtering')}</span><span className="ou-val">{ex.blocking ? ex.categories.map((c) => t(`cat.${c}` as Key)).join(', ') || t('ownRulesOnly') : t('off')}</span>
           </div>
           <div className="od-actions">
-            <button type="button" className="ou-btn" onClick={() => void api.addRule('block', ex.name).then(() => ctx.reloadConfig()).then(() => run(), ctx.fail)}><Icon name="stop" />{t('blockDomain')}</button>
-            <button type="button" className="ou-btn" onClick={() => void api.addRule('allow', ex.name).then(() => ctx.reloadConfig()).then(() => run(), ctx.fail)}><Icon name="check" />{t('allowDomain')}</button>
+            <RuleActions name={ex.name} group={asked.group} client={asked.client} ctx={ctx} />
+            <button type="button" className="ou-btn" data-testid="ask-live" title={t('askLiveHint')} onClick={() => void askLive()}><Icon name="link" />{t('askLive')}</button>
           </div>
         </>
       )}
@@ -298,6 +322,7 @@ export function DomainTest({ ctx, initial }: { ctx: Ctx; initial: string }) {
           ) : <p className="od-side-note">{t('noAnswers')}</p>}
         </div>
       )}
+      <RecentBlocked ctx={ctx} onPick={(n, g) => { const known = g === 'default' || !!ctx.config?.groups.some((x) => x.id === g); setName(n); setGroup(known ? g : ''); run(n, known ? g : ''); }} />
     </form>
   );
 }

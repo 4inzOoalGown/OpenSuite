@@ -1,9 +1,11 @@
-use crate::config::{self, Config};
+use crate::config::{self, Config, ListKind, LogMode};
 use crate::db::{self, LogFilter};
-use crate::engine::{self, explain, Compiled};
+use crate::domain::Pattern;
+use crate::engine::{self, explain, Cached, Compiled, Who};
 use crate::exposure;
 use crate::filter::{list_file, Filters};
-use crate::server::{read_status, status_path, Options, ServerHandle};
+use crate::pause::{self, Pause, Pauses};
+use crate::server::{key_path, read_status, status_path, Options, ServerHandle};
 use crate::tls::Roots;
 use crate::{now_ms, updater, Error, Result};
 use hickory_proto::op::Message;
@@ -45,6 +47,91 @@ fn runtime() -> Result<tokio::runtime::Runtime> {
         .enable_all()
         .build()
         .map_err(|e| Error::new("io", e.to_string()))
+}
+
+fn bad_domain(name: &str) -> Error {
+    Error::new("bad_domain", format!("not a domain: {name}")).with("value", name)
+}
+
+fn same_rule(a: &str, b: &str) -> bool {
+    crate::domain::parse_rule(a) == crate::domain::parse_rule(b)
+}
+
+enum Asked {
+    Client(IpAddr),
+    Group(String),
+}
+
+impl Asked {
+    fn from_args(args: &Value) -> Result<Asked> {
+        let text = |key| -> Result<Option<String>> {
+            Ok(arg::<String>(args, key)?
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()))
+        };
+        if let Some(g) = text("group")? {
+            return Ok(Asked::Group(g));
+        }
+        match text("client")? {
+            Some(c) => c
+                .parse()
+                .map(Asked::Client)
+                .map_err(|_| Error::invalid("client", "not an IP address")),
+            None => Ok(Asked::Client(IpAddr::from([127, 0, 0, 1]))),
+        }
+    }
+
+    fn explain(&self, c: &Compiled, name: &str, cached: &Cached) -> Result<engine::Explain> {
+        let who = match self {
+            Asked::Client(ip) => Who::Client(*ip),
+            Asked::Group(g) if c.group_by_id(g).is_none() => {
+                return Err(Error::not_found("group", g))
+            }
+            Asked::Group(g) => Who::Group(g),
+        };
+        explain(c, name, &who, cached).ok_or_else(|| bad_domain(name))
+    }
+}
+
+fn reachable(mut a: SocketAddr) -> SocketAddr {
+    if a.ip().is_unspecified() {
+        a.set_ip(if a.is_ipv4() {
+            IpAddr::from([127, 0, 0, 1])
+        } else {
+            IpAddr::from([0u16, 0, 0, 0, 0, 0, 0, 1])
+        });
+    }
+    a
+}
+
+fn exchange(target: SocketAddr, q: &Message, timeout: Duration) -> Result<Message> {
+    let bind: SocketAddr = if target.is_ipv4() {
+        ([0, 0, 0, 0], 0).into()
+    } else {
+        ([0u16; 8], 0).into()
+    };
+    let io = |e: std::io::Error| Error::new("io", e.to_string());
+    let s = UdpSocket::bind(bind).map_err(io)?;
+    s.set_read_timeout(Some(timeout)).map_err(io)?;
+    let bytes = q.to_vec().map_err(|e| Error::new("io", e.to_string()))?;
+    s.send_to(&bytes, target)
+        .map_err(|e| Error::new("lookup_failed", e.to_string()))?;
+    let mut buf = vec![0u8; 4096];
+    let n = loop {
+        let (n, from) = s.recv_from(&mut buf).map_err(|_| {
+            Error::new(
+                "lookup_timeout",
+                format!(
+                    "no answer from the DNS service within {} s",
+                    timeout.as_secs()
+                ),
+            )
+        })?;
+        if from == target {
+            break n;
+        }
+    };
+    Message::from_vec(&buf[..n]).map_err(|e| Error::new("lookup_failed", e.to_string()))
 }
 
 impl Host {
@@ -128,22 +215,33 @@ impl Host {
             }
             "explain" => {
                 let name: String = need(args, "name")?;
-                let client: Option<String> = arg(args, "client")?;
-                let ip: IpAddr = match client.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-                    Some(c) => c
-                        .parse()
-                        .map_err(|_| Error::invalid("client", "not an IP address"))?,
-                    None => IpAddr::from([127, 0, 0, 1]),
-                };
+                let who = Asked::from_args(args)?;
+                self.explain(&name, &who)
+            }
+            "preview_rule" => {
+                let kind: String = need(args, "kind")?;
+                let name: String = need(args, "name")?;
+                let who = Asked::from_args(args)?;
+                self.preview_rule(&kind, &name, &who)
+            }
+            "recent_blocked" => {
+                let limit: usize = arg(args, "limit")?.unwrap_or(20);
                 let cfg = config::load(&self.data)?;
-                let filters = Filters::load(&self.data, &cfg);
-                let c = Compiled::new(cfg, filters);
-                explain(&c, &name, ip)
-                    .map(|e| serde_json::to_value(e).unwrap_or(Value::Null))
-                    .ok_or_else(|| {
-                        Error::new("bad_domain", format!("not a domain: {name}"))
-                            .with("value", name)
-                    })
+                if cfg.privacy.log_mode == LogMode::Off {
+                    return Ok(json!({ "log": false, "rows": [] }));
+                }
+                let c = db::open(&self.data)?;
+                Ok(json!({ "log": true, "rows": db::recent_blocked(&c, limit)? }))
+            }
+            "pause" => {
+                let length: String = need(args, "length")?;
+                let group: Option<String> = arg(args, "group")?;
+                self.pause(group.as_deref(), &length)
+            }
+            "resume" => {
+                let group: Option<String> = arg(args, "group")?;
+                pause::resume(&self.data, group.as_deref())?;
+                self.pauses_changed()
             }
             "lookup" => {
                 let name: String = need(args, "name")?;
@@ -157,6 +255,110 @@ impl Host {
                 Error::new("unknown_command", format!("unknown command {cmd}")).with("cmd", cmd),
             ),
         }
+    }
+
+    fn pause(&self, group: Option<&str>, length: &str) -> Result<Value> {
+        let group = group.unwrap_or(pause::ALL);
+        let cfg = config::load(&self.data)?;
+        if group != pause::ALL && group != "default" && !cfg.groups.iter().any(|g| g.id == group) {
+            return Err(Error::not_found("group", group));
+        }
+        pause::start(&self.data, group, length, now_ms())?;
+        self.pauses_changed()
+    }
+
+    fn pauses_changed(&self) -> Result<Value> {
+        if let Some(h) = self.server().as_ref() {
+            h.sync_pauses();
+        }
+        Ok(json!({ "pauses": self.active_pauses(&config::load(&self.data)?) }))
+    }
+
+    fn active_pauses(&self, cfg: &Config) -> Vec<Value> {
+        let now = now_ms();
+        let known = |p: &Pause| {
+            p.group == pause::ALL
+                || p.group == "default"
+                || cfg.groups.iter().any(|g| g.id == p.group)
+        };
+        pause::load(&self.data)
+            .iter()
+            .filter(|p| known(p))
+            .filter_map(|p| {
+                let left = p.left(now)?;
+                Some(json!({ "group": p.group, "until": p.until, "left_ms": left }))
+            })
+            .collect()
+    }
+
+    fn explain(&self, name: &str, who: &Asked) -> Result<Value> {
+        let cached = self.cached_names(name);
+        let running = self.server().as_ref().map(|h| h.engine.state());
+        let c = match running {
+            Some(c) => c,
+            None => {
+                let cfg = config::load(&self.data)?;
+                let filters = Filters::load(&self.data, &cfg);
+                let pauses = Pauses::default();
+                pauses.set(pause::load(&self.data), now_ms(), Instant::now());
+                Arc::new(Compiled::new(cfg, filters, Arc::new(pauses)))
+            }
+        };
+        let e = who.explain(&c, name, &cached)?;
+        Ok(serde_json::to_value(e).unwrap_or(Value::Null))
+    }
+
+    fn preview_rule(&self, kind: &str, name: &str, who: &Asked) -> Result<Value> {
+        let rule = crate::domain::normalize(name).ok_or_else(|| bad_domain(name))?;
+        let cached = self.cached_names(&rule);
+        let mut cfg = config::load(&self.data)?;
+        let compile =
+            |cfg, filters| Compiled::new(cfg, Arc::new(filters), Arc::new(Pauses::default()));
+        let c = compile(cfg.clone(), Filters::read(&self.data, &cfg));
+        let before = who.explain(&c, &rule, &cached)?;
+        let mut filters =
+            Arc::try_unwrap(c.filters).map_err(|_| Error::new("io", "filters in use"))?;
+        let (own, set, against) = match kind {
+            "block" => (
+                &mut cfg.rules.block,
+                &mut filters.user_block,
+                ListKind::Allow,
+            ),
+            "allow" => (
+                &mut cfg.rules.allow,
+                &mut filters.user_allow,
+                ListKind::Block,
+            ),
+            _ => return Err(Error::invalid("kind", "block or allow")),
+        };
+        let exists = own.iter().any(|r| same_rule(r, &rule));
+        own.push(rule.clone());
+        set.insert_rule(&rule);
+        let below = filters.rules_below(&rule, against);
+        let after = who.explain(&compile(cfg, filters), &rule, &cached)?;
+        Ok(
+            json!({ "kind": kind, "rule": rule, "exists": exists, "before": before, "after": after, "below": below }),
+        )
+    }
+
+    fn cached_names(&self, name: &str) -> Cached {
+        let Some(n) = crate::domain::normalize(name) else {
+            return Cached::Unavailable;
+        };
+        if let Some(h) = self.server().as_ref() {
+            return h.engine.cached_names(&n);
+        }
+        let ask = || -> Option<Cached> {
+            let key = std::fs::read(key_path(&self.data)).ok()?;
+            let q = engine::cached_names_query(&n, &key)?;
+            let m = exchange(self.target().ok()?, &q, Duration::from_secs(1)).ok()?;
+            match engine::rcode_name(m.metadata.response_code).as_str() {
+                "NOERROR" if !m.metadata.truncation => Some(Cached::Names(m.answers)),
+                "NXDOMAIN" => Some(Cached::Missing),
+                _ => None,
+            }
+        };
+        ask().unwrap_or(Cached::Unavailable)
     }
 
     fn info(&self) -> Value {
@@ -204,6 +406,7 @@ impl Host {
             "server": live,
             "config": cfg_v,
             "exposure": exposure_v,
+            "pauses": cfg.as_ref().map(|c| self.active_pauses(c)).unwrap_or_default(),
             "log_rows": log_rows,
             "now": now,
             "can_serve": self.can_serve,
@@ -247,16 +450,17 @@ impl Host {
 
     fn rule(&self, add: bool, kind: &str, rule: &str) -> Result<Value> {
         let mut c = config::load(&self.data)?;
-        let (n, _) = crate::domain::parse_rule(rule).ok_or_else(|| {
-            Error::new("bad_domain", format!("not a domain: {rule}")).with("value", rule)
-        })?;
+        let (n, p) = crate::domain::parse_rule(rule).ok_or_else(|| bad_domain(rule))?;
+        let n = match p {
+            Pattern::SubdomainsOnly => format!("*.{n}"),
+            _ => n,
+        };
         let v = match kind {
             "block" => &mut c.rules.block,
             "allow" => &mut c.rules.allow,
             _ => return Err(Error::invalid("kind", "block or allow")),
         };
-        let same =
-            |r: &String| crate::domain::parse_rule(r).map(|x| x.0).as_deref() == Some(n.as_str());
+        let same = |r: &String| same_rule(r, &n);
         if add {
             if !v.iter().any(same) {
                 v.push(n.clone());
@@ -298,7 +502,7 @@ impl Host {
 
     fn target(&self) -> Result<SocketAddr> {
         if let Some(h) = self.server().as_ref() {
-            return Ok(h.udp_addr);
+            return Ok(reachable(h.udp_addr));
         }
         let s = read_status(&self.data)
             .filter(|s| {
@@ -310,49 +514,17 @@ impl Host {
         s["udp"]
             .as_str()
             .and_then(|a| a.parse().ok())
+            .map(reachable)
             .ok_or_else(|| Error::new("not_running", "the DNS service is not running"))
     }
 
     fn lookup(&self, name: &str, t: &str) -> Result<Value> {
-        let mut target = self.target()?;
-        if target.ip().is_unspecified() {
-            target.set_ip(if target.is_ipv4() {
-                IpAddr::from([127, 0, 0, 1])
-            } else {
-                IpAddr::from([0u16, 0, 0, 0, 0, 0, 0, 1])
-            });
-        }
+        let target = self.target()?;
         let qtype = RecordType::from_str(&t.to_ascii_uppercase())
             .map_err(|_| Error::invalid("type", "unknown record type"))?;
-        let q = engine::client_query(name, qtype, Some(1232)).ok_or_else(|| {
-            Error::new("bad_domain", format!("not a domain: {name}")).with("value", name)
-        })?;
-        let bind: SocketAddr = if target.is_ipv4() {
-            ([0, 0, 0, 0], 0).into()
-        } else {
-            ([0u16; 8], 0).into()
-        };
-        let s = UdpSocket::bind(bind).map_err(|e| Error::new("io", e.to_string()))?;
-        s.set_read_timeout(Some(Duration::from_secs(5)))
-            .map_err(|e| Error::new("io", e.to_string()))?;
-        let bytes = q.to_vec().map_err(|e| Error::new("io", e.to_string()))?;
+        let q = engine::client_query(name, qtype, Some(1232)).ok_or_else(|| bad_domain(name))?;
         let started = Instant::now();
-        s.send_to(&bytes, target)
-            .map_err(|e| Error::new("lookup_failed", e.to_string()))?;
-        let mut buf = vec![0u8; 4096];
-        let n = loop {
-            let (n, from) = s.recv_from(&mut buf).map_err(|_| {
-                Error::new(
-                    "lookup_timeout",
-                    "no answer from the DNS service within 5 s",
-                )
-            })?;
-            if from == target {
-                break n;
-            }
-        };
-        let m =
-            Message::from_vec(&buf[..n]).map_err(|e| Error::new("lookup_failed", e.to_string()))?;
+        let m = exchange(target, &q, Duration::from_secs(5))?;
         Ok(json!({
             "server": target.to_string(),
             "rcode": engine::rcode_name(m.metadata.response_code),

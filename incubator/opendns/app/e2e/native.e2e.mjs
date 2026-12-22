@@ -90,7 +90,9 @@ await check('query log and blocking through the native commands', async () => {
   assert(await click('.ou-nav button[data-page="log"]'), 'log page');
   await waitFor("return [...document.querySelectorAll('.od-log tbody tr')].some((r) => r.innerText.includes('www.example.test'))", 15000);
   await s.exec("[...document.querySelectorAll('.od-log tbody tr')].find((r) => r.innerText.includes('www.example.test')).click(); return null");
-  assert(await click('[data-testid="log-block"]'), 'block button');
+  assert(await click('.od-details [data-testid="ask-block"]'), 'block button');
+  await waitFor("return document.querySelector('[data-testid=\"rule-confirm\"]')?.disabled === false", 10000);
+  assert(await click('[data-testid="rule-confirm"]'), 'confirm the preview');
   await until(async () => JSON.parse(cli('config')).rules.block.includes('www.example.test'), 10000, 'rule saved');
   await until(async () => (await answer('www.example.test')) === '0.0.0.0', 15000, 'blocked answer');
   await waitFor("return document.querySelector('[data-testid=\"log-explain\"]')?.innerText.includes('Own rules')", 10000);

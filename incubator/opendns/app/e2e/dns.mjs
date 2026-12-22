@@ -65,10 +65,20 @@ export function fakeUpstream(answer = '192.0.2.1') {
     names.push(name);
     const h = Buffer.from(m.subarray(0, 12));
     h.writeUInt16BE(0x8180, 2);
-    h.writeUInt16BE(qtype === 1 ? 1 : 0, 6);
+    const cname = qtype === 1 && name.startsWith('cloaked.') ? encodeName('metrics.example.test') : null;
+    h.writeUInt16BE(cname ? 2 : qtype === 1 ? 1 : 0, 6);
     h.writeUInt16BE(0, 8);
     h.writeUInt16BE(0, 10);
     const parts = [h, m.subarray(12, end + 4)];
+    if (cname) {
+      const rr = Buffer.alloc(12);
+      rr.writeUInt16BE(0xc00c, 0);
+      rr.writeUInt16BE(5, 2);
+      rr.writeUInt16BE(1, 4);
+      rr.writeUInt32BE(300, 6);
+      rr.writeUInt16BE(cname.length, 10);
+      parts.push(rr, cname);
+    }
     if (qtype === 1) {
       const rr = Buffer.alloc(16);
       rr.writeUInt16BE(0xc00c, 0);
@@ -77,7 +87,7 @@ export function fakeUpstream(answer = '192.0.2.1') {
       rr.writeUInt32BE(300, 6);
       rr.writeUInt16BE(4, 10);
       answer.split('.').forEach((x, i) => rr.writeUInt8(Number(x), 12 + i));
-      parts.push(rr);
+      parts.push(cname ? Buffer.concat([cname, rr.subarray(2)]) : rr);
     }
     s.send(Buffer.concat(parts), r.port, r.address);
   });

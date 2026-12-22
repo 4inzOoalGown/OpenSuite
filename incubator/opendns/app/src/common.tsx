@@ -9,6 +9,8 @@ export type TErr = (e: unknown) => string;
 export type Page = 'overview' | 'log' | 'stats' | 'lists' | 'rules' | 'groups' | 'records' | 'upstreams' | 'settings';
 export const PAGES: Page[] = ['overview', 'log', 'stats', 'lists', 'rules', 'groups', 'records', 'upstreams', 'settings'];
 
+export interface RuleAsk { kind: 'block' | 'allow'; name: string; group: string; client: string }
+
 export interface Ctx {
   t: Tr;
   tErr: TErr;
@@ -28,7 +30,8 @@ export interface Ctx {
   fail: (e: unknown) => void;
   confirm: (c: ConfirmSpec) => void;
   go: (p: Page) => void;
-  testDomain: (name: string) => void;
+  testDomain: (name: string, group?: string) => void;
+  askRule: (a: RuleAsk) => void;
   detW: number;
   detHandle: Record<string, unknown>;
 }

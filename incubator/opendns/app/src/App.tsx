@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, parseError, type Config, type Info, type Status } from './api';
-import { PAGES, useInterval, type Ctx, type Page } from './common';
+import { PAGES, useInterval, type Ctx, type Page, type RuleAsk } from './common';
 import { Groups, Lists, Records, Rules, Upstreams } from './editors';
 import { initialLang, translate, translateError, type Key, type Lang, type Tr } from './i18n';
 import { cacheHitRate, clone, fmtCount, fmtPct, isEditable, type Locale } from './model';
 import { Overview, QueryLog, Statistics } from './pages';
 import { Settings } from './settings';
 import { Confirm, Icon, Toasts, useSplitter, type ConfirmSpec, type Toast } from './ui';
+import { PauseBanner, PauseDialog, RuleDialog } from './why';
 
 function applyTheme(theme: string) {
   if (theme === 'system') document.documentElement.removeAttribute('data-theme');
@@ -48,7 +49,10 @@ export function App() {
   const [confirm, setConfirm] = useState<ConfirmSpec | null>(null);
   const [busy, setBusy] = useState<'start' | 'stop' | 'update' | null>(null);
   const [testQ, setTestQ] = useState('');
-  const [test, setTest] = useState({ name: '', n: 0 });
+  const [test, setTest] = useState({ name: '', group: '', n: 0 });
+  const [pausing, setPausing] = useState(false);
+  const [ruleAsk, setRuleAsk] = useState<RuleAsk | null>(null);
+  const [undo, setUndo] = useState<{ kind: 'block' | 'allow'; rule: string } | null>(null);
   const [unreachable, setUnreachable] = useState<string | null>(null);
   const [sideW, sideHandle] = useSplitter(196, 160, 320, 'before', 'opendns.navWidth');
   const [detW, detHandle] = useSplitter(Math.round(Math.min(440, Math.max(340, window.innerWidth * 0.26))), 280, 760, 'after', 'opendns.detailsWidth');
@@ -132,8 +136,17 @@ export function App() {
       await reloadConfig();
     } catch (e) { fail(e); } finally { setBusy(null); }
   };
+  const undoRule = async () => {
+    if (!undo) return;
+    try {
+      await api.removeRule(undo.kind, undo.rule);
+      setUndo(null);
+      await reloadConfig();
+      toast('ok', t('ruleRemoved', { n: undo.rule }));
+    } catch (e) { fail(e); }
+  };
   const go = useCallback((p: Page) => setPage(p), []);
-  const testDomain = useCallback((name: string) => { setTest((x) => ({ name, n: x.n + 1 })); setPage('rules'); }, []);
+  const testDomain = useCallback((name: string, group = '') => { setTest((x) => ({ name, group, n: x.n + 1 })); setPage('rules'); }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -153,7 +166,7 @@ export function App() {
 
   const ctx: Ctx = {
     t, tErr, locale, lang, setLang, theme, setTheme, info, status, config, save, saveWhole, reloadConfig, refreshStatus,
-    toast, fail, confirm: setConfirm, go, testDomain, detW, detHandle: detHandle as unknown as Record<string, unknown>,
+    toast, fail, confirm: setConfirm, go, testDomain, askRule: setRuleAsk, detW, detHandle: detHandle as unknown as Record<string, unknown>,
   };
 
   const counts: Partial<Record<Page, number>> = useMemo(() => (config ? {
@@ -167,7 +180,7 @@ export function App() {
     case 'log': content = <QueryLog ctx={ctx} searchRef={searchRef} />; break;
     case 'stats': content = <Statistics ctx={ctx} />; break;
     case 'lists': content = <Lists ctx={ctx} />; break;
-    case 'rules': content = <Rules key={test.n} ctx={ctx} initial={test.name} />; break;
+    case 'rules': content = <Rules key={test.n} ctx={ctx} initial={test.name} group={test.group} />; break;
     case 'groups': content = <Groups ctx={ctx} />; break;
     case 'records': content = <Records ctx={ctx} />; break;
     case 'upstreams': content = <Upstreams ctx={ctx} />; break;
@@ -188,6 +201,7 @@ export function App() {
           <button className="ou-btn ou-primary" data-testid="start" disabled={!!busy || running} title={running ? t('runningElsewhere') : undefined} onClick={() => void start()}>{busy === 'start' ? <span className="ou-spinner" /> : <Icon name="play" />}<span>{t('startService')}</span></button>
         ))}
         <button className="ou-btn" disabled={!!busy || !config?.lists.length} title={`${t('updateAll')} (Ctrl+U)`} aria-label={t('updateAll')} onClick={() => void updateAll()}>{busy === 'update' ? <span className="ou-spinner" /> : <Icon name="download" />}<span>{t('updateAll')}</span></button>
+        <button className="ou-btn" data-testid="pause-open" title={t('pauseFilter')} aria-label={t('pauseFilter')} disabled={!config} onClick={() => setPausing(true)}><Icon name="clock" /><span>{t('pauseFilter')}</span></button>
         <span className="ou-sep" />
         <form className="ou-search od-testbox" onSubmit={(e) => { e.preventDefault(); if (testQ.trim()) testDomain(testQ.trim()); }}>
           <Icon name="search" />
@@ -200,6 +214,14 @@ export function App() {
       <div className="od-banners">
         {unreachable && <div className="ou-inline-msg ou-error od-banner" role="alert">{t('unreachable', { e: unreachable })}</div>}
         {status?.config.error && <div className="ou-inline-msg ou-error od-banner" role="alert">{tErr(status.config.error)}</div>}
+        {status && status.pauses.length > 0 && <PauseBanner ctx={ctx} pauses={status.pauses} now={status.now} />}
+        {undo && (
+          <div className="ou-inline-msg ou-info od-banner od-banner-row" role="status" data-testid="undo-banner">
+            <span>{t(undo.kind === 'allow' ? 'undoAllowed' : 'undoBlocked', { n: undo.rule })}</span>
+            <button className="ou-btn od-small" data-testid="undo-rule" onClick={() => void undoRule()}><Icon name="undo" />{t('undo')}</button>
+            <button className="ou-icon-btn od-x" aria-label={t('close')} onClick={() => setUndo(null)}><Icon name="x" /></button>
+          </div>
+        )}
       </div>
       <div className="ou-workspace">
         <aside className="ou-panel ou-side" style={{ flex: `0 0 ${sideW}px` }}>
@@ -233,6 +255,8 @@ export function App() {
         <span className="od-sb-path" title={info?.config_file ?? ''}>{info ? t('sbData', { p: info.data }) : ''}</span>
         {info && <span className="od-sb-item">v{info.version}</span>}
       </footer>
+      {pausing && <PauseDialog ctx={ctx} onClose={() => setPausing(false)} />}
+      {ruleAsk && <RuleDialog ask={ruleAsk} ctx={ctx} onClose={() => setRuleAsk(null)} onAdded={(kind, rule) => setUndo({ kind, rule })} />}
       <Toasts items={toasts} dismiss={(id) => setToasts((l) => l.filter((x) => x.id !== id))} closeLabel={t('close')} />
       <Confirm spec={confirm} cancelLabel={t('cancel')} onClose={() => setConfirm(null)} />
     </div>

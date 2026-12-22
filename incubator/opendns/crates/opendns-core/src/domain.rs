@@ -73,6 +73,19 @@ impl DomainSet {
         self.len() == 0
     }
 
+    pub fn below<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> + 'a {
+        let sub = move |n: &&str| {
+            n.strip_suffix(name)
+                .is_some_and(|rest| rest.len() > 1 && rest.ends_with('.'))
+        };
+        self.exact
+            .iter()
+            .chain(&self.with_subs)
+            .chain(&self.subs_only)
+            .map(|n| &**n)
+            .filter(sub)
+    }
+
     pub fn matches(&self, name: &str) -> Option<String> {
         if self.exact.contains(name) || self.with_subs.contains(name) {
             return Some(name.to_string());

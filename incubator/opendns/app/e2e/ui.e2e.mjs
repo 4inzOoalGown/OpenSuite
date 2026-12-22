@@ -114,7 +114,10 @@ await check('queries sent over UDP appear in the query log with their result', a
 
 await check('blocking a domain from the log changes the answer of the running service', async () => {
   await page.locator('.od-log tbody tr', { hasText: 'www.example.test' }).first().click();
-  await page.locator('[data-testid="log-block"]').click();
+  await details().locator('[data-testid="ask-block"]').click();
+  await page.waitForFunction(() => document.querySelector('[data-testid="rule-preview"]')?.innerText.includes('www.example.test and all its subdomains'));
+  assert(!cfg().rules.block.length, 'the preview changes nothing');
+  await page.locator('[data-testid="rule-confirm"]').click();
   await toastHas('www.example.test is blocked');
   assert(cfg().rules.block.includes('www.example.test'), 'saved in the configuration');
   await until(async () => (await answer('www.example.test')) === '0.0.0.0', 15000, 'blocked answer');
@@ -139,7 +142,75 @@ await check('domain test from the toolbar explains the decision and asks the run
   await page.locator('[data-testid="toolbar-test"]').fill('ads.example.test');
   await page.locator('[data-testid="toolbar-test"]').press('Enter');
   await page.waitForFunction(() => document.querySelector('[data-testid="explain-result"]')?.textContent.includes('Blocked for Default group by synthetic-ads'));
+  await page.locator('[data-testid="ask-live"]').click();
   await page.waitForFunction(() => document.querySelector('[data-testid="lookup-result"]')?.textContent.includes('0.0.0.0'));
+});
+
+const why = async (name) => {
+  await page.locator('[data-testid="toolbar-test"]').fill(name);
+  await page.locator('[data-testid="toolbar-test"]').press('Enter');
+};
+const paneHas = (testid, s) => page.waitForFunction(([id, x]) => document.querySelector(`[data-testid="${id}"]`)?.textContent.includes(x), [testid, s]);
+
+await check('the check sends nothing upstream; a live query makes the CNAME target known', async () => {
+  await why('cloaked.example.test');
+  await paneHas('explain-result', 'No rule matches');
+  await paneHas('explain-targets', 'not in the cache');
+  await paneHas('explain-steps', 'Block list Synthetic ads: no match');
+  assert(!upstream.names.includes('cloaked.example.test.'), upstream.names.join());
+  await page.locator('[data-testid="ask-live"]').click();
+  await paneHas('lookup-result', '0.0.0.0');
+  await paneHas('explain-result', 'CNAME metrics.example.test');
+  await paneHas('explain-steps', 'CNAME target metrics.example.test');
+  assert(upstream.names.filter((n) => n === 'cloaked.example.test.').length === 1, upstream.names.join());
+});
+
+await check('recently blocked domain is allowed after a preview and undo restores it', async () => {
+  await why('nothing.example.test');
+  await page.locator('[data-testid="recent-blocked"] button[data-name="cloaked.example.test"]').click();
+  await paneHas('explain-result', 'CNAME metrics.example.test');
+  const form = page.locator('form[data-form="test"]');
+  await form.locator('[data-testid="ask-allow"]').click();
+  await paneHas('rule-preview', 'cloaked.example.test and all its subdomains');
+  await paneHas('rule-preview', 'Allowed for Default group by Own rules');
+  await page.locator('dialog[data-dialog="rule"]').getByRole('button', { name: 'Cancel' }).click();
+  assert(cfg().rules.allow.length === 0, 'cancel saves nothing');
+  await form.locator('[data-testid="ask-allow"]').click();
+  await page.locator('[data-testid="rule-confirm"]').click();
+  await toastHas('cloaked.example.test is allowed');
+  await until(async () => (await answer('cloaked.example.test')) === '192.0.2.1', 15000, 'allowed answer');
+  await paneHas('explain-result', 'Allowed for Default group');
+  await page.locator('[data-testid="undo-rule"]').click();
+  await eventually(() => cfg().rules.allow.length === 0, 'rule undone');
+  await until(async () => (await answer('cloaked.example.test')) === '0.0.0.0', 15000, 'blocked again');
+  await page.locator('[data-testid="undo-banner"]').waitFor({ state: 'detached' });
+  await why('example.test');
+  await paneHas('explain-result', 'No rule matches');
+  await form.locator('[data-testid="ask-allow"]').click();
+  await paneHas('rule-below', 'Also allows 3 blocked entries');
+  await paneHas('rule-below', 'banner.example.test');
+  await page.locator('dialog[data-dialog="rule"]').getByRole('button', { name: 'Cancel' }).click();
+});
+
+await check('pause for all devices shows a countdown, unblocks and ends with Resume now', async () => {
+  assert(await answer('ads.example.test') === '0.0.0.0', 'blocked before');
+  await page.locator('[data-testid="pause-open"]').click();
+  const dlg = page.locator('dialog[data-dialog="pause"]');
+  assert(await dlg.locator('[data-length]').count() === 4, 'four lengths, none unlimited');
+  await dlg.locator('[data-length="5m"]').click();
+  const banner = page.locator('[data-testid="pause-banner"]');
+  await banner.waitFor();
+  const first = await banner.locator('.od-countdown').innerText();
+  assert(/^(5:00|4:5\d)$/.test(first), first);
+  await eventually(async () => (await banner.locator('.od-countdown').innerText()) !== first, 'countdown runs');
+  await until(async () => (await answer('ads.example.test')) === '192.0.2.1', 15000, 'unfiltered answer');
+  assert(await answer('nas.home.arpa') === '192.168.1.10', 'local record');
+  await why('ads.example.test');
+  await paneHas('explain-result', 'Filtering is paused for Default group');
+  await page.locator('[data-testid="pause-resume"]').click();
+  await banner.waitFor({ state: 'detached' });
+  await until(async () => (await answer('ads.example.test')) === '0.0.0.0', 15000, 'filtered again');
+  await paneHas('explain-result', 'Blocked for Default group');
 });
 
 await check('local record added in the form is answered by the service; invalid values are refused', async () => {
@@ -227,6 +298,10 @@ await check('privacy setting off stops writing the query log', async () => {
   await new Promise((r) => setTimeout(r, 1000));
   const log = JSON.parse(execFileSync(bin, ['--data', data, 'ipc', 'querylog', JSON.stringify({ filter: { q: 'after-off' } })], { encoding: 'utf8' })).ok;
   assert(log.rows.length === 0, `log rows ${log.rows.length}`);
+  await nav('rules').click();
+  await paneHas('recent-blocked', 'The query log is off');
+  assert(await page.locator('[data-testid="recent-blocked"] li').count() === 0, 'no domain shown while the log is off');
+  await nav('settings').click();
   await page.locator('[data-testid="log-mode"]').selectOption('anonymised');
   await page.locator('[data-testid="settings-save"]').click();
   await toastHas('Settings saved');
@@ -254,6 +329,35 @@ await check('German with Swiss formats and dark theme', async () => {
   await page.locator('.ou-nav button[data-page="settings"]').click();
   await page.locator('[data-testid="theme"]').selectOption('dark');
   assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'dark theme');
+  const dismiss = () => page.locator('.ou-toast button').evaluateAll((l) => l.forEach((b) => b.click()));
+  await why('cloaked.example.test');
+  await paneHas('explain-steps', 'CNAME-Ziel');
+  await dismiss();
+  await page.locator('[data-testid="pause-open"]').click();
+  await page.locator('dialog[data-dialog="pause"]').getByText('Filter pausieren').waitFor();
+  if (shots) await page.screenshot({ path: join(shots, 'opendns-pause-de-dark-1280.png') });
+  await page.locator('[data-length="tomorrow"]').click();
+  await page.locator('[data-testid="pause-banner"]', { hasText: 'Alle Geräte' }).waitFor();
+  await page.locator('[data-testid="pause-resume"]').click();
+  await paneHas('explain-result', 'blockiert');
+  await page.locator('form[data-form="test"] [data-testid="ask-allow"]').click();
+  await paneHas('rule-preview', 'alle Subdomains');
+  await dismiss();
+  if (shots) await page.screenshot({ path: join(shots, 'opendns-rule-de-dark-1280.png') });
+  await page.locator('[data-testid="rule-confirm"]').click();
+  await page.locator('[data-testid="undo-banner"]').waitFor();
+  cli('pause', '30m');
+  await page.locator('[data-testid="pause-banner"]').waitFor();
+  await dismiss();
+  if (shots) await page.screenshot({ path: join(shots, 'opendns-why-paused-de-dark-1280.png') });
+  cli('resume');
+  await page.locator('[data-testid="pause-banner"]').waitFor({ state: 'detached' });
+  await paneHas('explain-result', 'erlaubt');
+  await page.locator('[data-testid="undo-rule"]').click();
+  await paneHas('explain-result', 'blockiert');
+  await dismiss();
+  if (shots) await page.screenshot({ path: join(shots, 'opendns-why-de-dark-1280.png') });
+  await page.locator('.ou-nav button[data-page="settings"]').click();
   await page.locator('[data-testid="lang"]').selectOption('en');
   await page.locator('[data-testid="theme"]').selectOption('light');
 });

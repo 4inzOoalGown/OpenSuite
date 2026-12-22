@@ -12,9 +12,11 @@ Incubating inside OpenSuite; not released. Headless service (`opendns serve`), c
 - **Encrypted upstreams.** DNS-over-TLS (RFC 7858, port 853) and DNS-over-HTTPS (RFC 8484, POST `application/dns-message`, HTTP/2 or HTTP/1.1). Certificates are always checked: rustls with the system certificate store (rustls-native-certs), or the built-in Mozilla list (webpki-roots) when the system store cannot be read. There is no option to turn checking off. Plain DNS over UDP/TCP can be configured but is marked as unencrypted in the app. Upstreams are tried in order; one that failed three times in a row moves to the end for 30 seconds. A DoH upstream can have a bootstrap IP, so its host name does not need to be resolved first.
 - **Default upstreams.** A new configuration uses Quad9 over DoT (9.9.9.9, `dns.quad9.net`) and Quad9 over DoH. That means queries that are not answered locally go to Quad9 until you change it. Other known servers (Cloudflare, Mullvad, Digitale Gesellschaft) are offered as presets only.
 - **Filter lists (advertising, tracking, malware, other).** Lists are downloaded only from `https://` addresses you enter, or read from a local file. OpenDNS ships **no** list. Well-known public lists are shown as suggestions with their licence; none is active until you add it. Formats: hosts files (`0.0.0.0 domain`), one domain per line, `*.domain` (subdomains only), AdBlock-style `||domain^` (with `$important`, `$all`, `$document`) and `@@||domain^` exceptions. Cosmetic rules, path rules and rules with other options are counted as unsupported and skipped.
-- **Allowlists.** Own allow rules, allow-type lists and `@@` exceptions of a list. Order of decisions: own allow rules, allow lists, own block rules, block lists of the categories the client's group blocks. Allowed beats blocked.
+- **Allowlists.** Own allow rules, allow-type lists and `@@` exceptions of a list. Order of decisions: own allow rules, allow lists, own block rules, block lists of the categories the client's group blocks. Allowed beats blocked, also when a CNAME target of the allowed name is blocked. `example.com` includes its subdomains, `*.example.com` means only the subdomains.
 - **Tracking protection.** Besides tracking lists, CNAME targets are checked: an answer whose CNAME chain leads to a blocked domain is blocked too (catches CNAME-cloaked first-party trackers). Can be turned off.
 - **Blocked answer.** `0.0.0.0` / `::` (default), NXDOMAIN or REFUSED, with a configurable TTL.
+- **Pause filtering.** For 5 minutes, 30 minutes, 1 hour or until tomorrow (the next local midnight), for all devices or one client group, from the toolbar or `opendns pause`. A banner shows the countdown and "Resume now". A pause always ends by itself; there is no unlimited one (use the filter switch of the group for that). See "Pause" below.
+- **Why is this blocked?** Type a domain in the toolbar (Ctrl+K), or click an entry in the query log or under "Recently blocked". The app shows each check in order: own rules, each list with its name and matching rule, exceptions, categories that are off for the group, and CNAME targets. The steps are reported by the same function that answers queries. The check sends nothing upstream; "Ask the service" sends a real query, which may be forwarded. "Allow this domain" and "Block this domain" first show the result before and after and the listed subdomains that are affected; the new rule can be undone.
 - **Local records.** A, AAAA and CNAME records for names in your network (for example `nas.home.arpa`). A and AAAA records also answer reverse (PTR) queries. Local records are never filtered and never forwarded.
 - **Per-device policies.** Client groups by IP address or CIDR range. Each group has filtering on or off and its own set of blocked categories. The first group whose range contains the client applies; all other allowed clients use the default group.
 - **Query statistics.** Hourly totals in SQLite: queries, blocked, from cache, by result, group, blocked category, top domains, top blocked domains, upstream server, and by client only while the query log is on (same anonymisation).
@@ -30,6 +32,15 @@ Incubating inside OpenSuite; not released. Headless service (`opendns serve`), c
 - It never opens firewall ports, never changes system DNS settings and never asks for administrator rights.
 - It never executes anything it downloads.
 
+## Pause
+
+- The end time is stored in `pause.json`, so a restart neither loses nor extends a pause. A running `opendns serve` applies a pause or "Resume now" within 2 seconds, the desktop app's own service at once. The end is checked for every query.
+- Local records, allowed client ranges, the open-resolver rules, rate limits, the query log and statistics work as usual during a pause.
+- Clock changes: the running service also measures the elapsed time, so setting the clock back does not make a pause longer. Setting it forward past the end, or starting the service with a clock before the start of the pause, ends it. If the clock is set back while the service is stopped, a pause can last longer than planned, but never longer than its full length from the next start.
+- A damaged, too large or newer `pause.json`, or one with a length above 26 hours, means no pause. It is replaced when a new pause starts.
+- **What the server caches:** only upstream answers, never "blocked" answers. Every query is decided again, so a pause and its end apply to cached answers too.
+- **What clients cache themselves:** after a pause starts, a device can keep a "blocked" answer for the blocked TTL (default 60 s). After it ends, a device can keep an unblocked answer until its TTL runs out (up to the configured maximum TTL, default one day). OpenDNS cannot clear these caches; reopening the browser or clearing the DNS cache of the device helps.
+
 ## Exposure protection (no accidental open resolver)
 
 An open resolver on the internet is abused for amplification attacks. These rules are enforced at startup and on every configuration change (the running service keeps its previous configuration if a change breaks a rule):
@@ -41,6 +52,7 @@ An open resolver on the internet is abused for amplification attacks. These rule
 - Listening on a wildcard (`0.0.0.0`, `::`) or a public address, or allowing a public client range, needs an explicit confirmation: the "I confirm…" setting or `opendns serve --confirm-public-exposure`. Without it, startup fails with `public_bind` / `public_clients`.
 - Per-client rate limit (token bucket, default 50 queries per second, burst 300); excess queries are dropped. Limits the table size to 65,536 clients.
 - UDP answers larger than the client's EDNS size (capped at 1232 bytes by default) or 512 bytes without EDNS are truncated with the TC bit so the client retries over TCP. `ANY` queries get a minimal HINFO answer (RFC 8482) or NOTIMP. Zone transfers (AXFR/IXFR), other classes than IN and other opcodes are refused; malformed packets get FORMERR or are dropped.
+- Another OpenDNS process on this computer (command line, app) can ask the running service which CNAME targets of one domain are in the cache. This uses the existing DNS port, no new one. It needs the random key in `service.key` (new at each start, readable only by the user on Linux and macOS), an allowed client range and an address of this computer. Everyone else gets `REFUSED` as before. These requests are not counted or logged.
 - TCP: at most 128 connections at once (configurable), 10 s idle timeout, at most 100 queries per connection.
 
 ### Using it for your network (port 53)
@@ -61,6 +73,8 @@ Data folder: `%LOCALAPPDATA%\org.openecosystem.opendns` on Windows, `~/.local/sh
 - `config.json` (`"format": "opendns-config", "version": 1`), written atomically. A `revision` number protects against lost updates: a change based on an old revision is refused with `config_changed`. A damaged or newer file is never overwritten.
 - `lists/<id>.txt`: last good copy of each list; `lists/generation` tells a running service to reload.
 - `opendns.db` (SQLite, WAL): query log, hourly statistics, list update state (ETag, Last-Modified, counts, last error).
+- `pause.json`: start and end of each running pause (`pause.lock` protects it); removed when no pause is left.
+- `service.key`: key for reading CNAME targets from the running service; removed on a clean stop.
 - `status.json`: heartbeat of the running service every 2 s (counters, cache, upstream health). A service counts as running while it is less than 15 s old. Removed on a clean stop.
 
 The running service checks `config.json` and `lists/generation` every 2 seconds and applies changes without restart, except the listen address and port (shown as "restart required").
@@ -69,7 +83,8 @@ The running service checks `config.json` and `lists/generation` every 2 seconds 
 
 ```
 opendns serve [--listen 127.0.0.1:5335] [--confirm-public-exposure]
-opendns status [--json] | check | config | explain <domain> [--client <ip>] | query <domain> [--type A]
+opendns status [--json] | check | config | explain <domain> [--client <ip> | --group <id>] | query <domain> [--type A]
+opendns pause 5m|30m|1h|tomorrow [--group <id>] | resume [--group <id>]
 opendns listen <address> <port> [--no-tcp] | clients <range>...
 opendns upstream-add <id> --kind tls|https|udp|tcp [--address …] [--server-name …] [--url …] [--bootstrap …] | upstream-remove <id>
 opendns list-add <id> --name … (--url https://… | --file <path>) [--category ads|tracking|malware|other] [--allowlist] | list-remove <id> | lists | update [<id>]
@@ -83,23 +98,23 @@ opendns log [--limit 50] [--outcome blocked] [--search …] | stats [--hours 24]
 
 ## Verification
 
-All results below were measured on 2026-12-10 in a cloud VM (Linux 6.18, 4 vCPU, rustc 1.97.0, Node 22.23, Playwright 1.63.0 with Chromium, WebKitGTK through tauri-driver 2 under Xvfb). All network tests run on 127.0.0.1 only, with fake upstream servers inside the tests; nothing contacts a real DNS server or list publisher. TLS tests use a test CA generated per test with rcgen and trusted only by that test. Test data is synthetic and in temporary folders.
+The results below are from a cloud VM: the test suites from 2026-12-22, the native GUI test and the benchmark from 2026-12-10 (Linux 6.18, 4 vCPU, rustc 1.97.0, Node 22.23, Playwright 1.63.0 with Chromium, WebKitGTK through tauri-driver 2 under Xvfb). All network tests run on 127.0.0.1 only, with fake upstream servers inside the tests; nothing contacts a real DNS server or list publisher. TLS tests use a test CA generated per test with rcgen and trusted only by that test. Test data is synthetic and in temporary folders.
 
 | Suite | Command | Result |
 |---|---|---|
-| Core unit tests (domains, rule parsing, configuration validation, exposure rules, cache TTL, filters, log/statistics) | `cargo test -p opendns-core --lib` | 27 passed |
-| Server over loopback UDP/TCP: refused clients (from 127.0.0.2 and a public source address), public bind needs the flag, block modes, local records/CNAME/PTR, groups, CNAME cloaking, truncation and TCP retry, ANY, negative caching, rate limit, SERVFAIL, log modes, malformed packets | `cargo test -p opendns-core --test server` | 14 passed |
+| Core unit tests (domains, rule parsing, configuration validation, exposure rules, cache TTL, filters, log/statistics; pause: time borders, restart, clock changes, midnight across daylight saving, damaged files) | `cargo test -p opendns-core --lib` | 35 passed |
+| Server over loopback UDP/TCP: refused clients (from 127.0.0.2 and a public source address), public bind needs the flag, block modes, local records/CNAME/PTR, groups, CNAME cloaking, truncation and TCP retry, ANY, negative caching, rate limit, SERVFAIL, log modes, malformed packets, pause per group with cached answers, limits during a pause, allow rule against a blocked CNAME target, key for cached CNAME targets | `cargo test -p opendns-core --test server` | 18 passed |
 | DoT and DoH upstreams against local TLS servers: trusted test CA, untrusted certificate, wrong name, DoH with bootstrap, fallback | `cargo test -p opendns-core --test tls` | 5 passed |
 | List updates from a local HTTPS server: ETag/304, HTML refused and last good list kept, size limit, HTTP status, redirect to http refused, untrusted certificate, file source, running service picks up an update | `cargo test -p opendns-core --test updates` | 4 passed |
-| Service commands (dispatcher used by CLI and app) | `cargo test -p opendns-core --test service` | 3 passed |
-| CLI (help, refusal of public bind, configuration commands, headless `serve` answering and following configuration changes) | `cargo test -p opendns-cli` | 4 passed |
+| Service commands (dispatcher used by CLI and app; steps of a decision, rule preview and undo, pause, recently blocked with the log off) | `cargo test -p opendns-core --test service` | 7 passed |
+| CLI (help, refusal of public bind, configuration commands, headless `serve` answering and following configuration changes, pause over a restart, wildcard rules) | `cargo test -p opendns-cli` | 6 passed |
 | Tauri commands with the Tauri mock runtime (not a GUI test) | `cargo test -p opendns-app` | 2 passed |
-| Frontend unit tests (translations complete in both languages, every core error code and field translated, de-CH/en-GB formats) | `npm test` (vitest) | 11 passed |
-| Browser end-to-end (Vite + Chromium, real `opendns serve` on 127.0.0.1:47431, real CLI through the dev bridge, real DNS queries from Node) | `node e2e/ui.e2e.mjs` | 13 passed, 0 failed |
+| Frontend unit tests (translations complete in both languages, every core error code and field translated, de-CH/en-GB formats, countdown) | `npm test` (vitest) | 12 passed |
+| Browser end-to-end (Vite + Chromium, real `opendns serve` on 127.0.0.1:47431, real CLI through the dev bridge, real DNS queries from Node) | `node e2e/ui.e2e.mjs` | 16 passed, 0 failed |
 | Native GUI (built debug app, WebKitGTK, Xvfb; service started in the app on 127.0.0.1:47432, queries, blocking from the log, stop closes the port) | `xvfb-run -a -s "-screen 0 1280x800x24" node e2e/native.e2e.mjs` | 4 passed, 0 failed |
 | Lint | `cargo clippy --locked --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`, `npm run typecheck` | clean |
 
-`cargo test --locked --workspace` runs all 59 Rust tests above. The browser test checks real state after each UI action: the DNS answer of the running service changes after blocking from the log, removing the rule, adding a local record and adding an unfiltered client group; refused settings (open resolver, public bind, http list) leave `config.json` unchanged; with the log off no new query is logged.
+`cargo test --locked --workspace` runs all Rust tests above, `concurrent_open` (1) included: 78 in total. The browser test checks real state after each UI action: the DNS answer of the running service changes after blocking from the log, removing the rule, adding a local record and adding an unfiltered client group; pausing and resuming, allowing a domain after the preview and undoing it; the check sends nothing to the upstream; refused settings (open resolver, public bind, http list) leave `config.json` unchanged; with the log off no new query is logged.
 
 ### Measured
 
@@ -129,6 +144,8 @@ The two runs disagree by a factor of up to 2.6 for the same kind of query, which
 - Group matching uses the source address; behind NAT or a second router all devices look like one client.
 - Clients that use their own DoH (many browsers) or hard-coded DNS servers bypass any DNS filter.
 - Blocking by domain cannot block ads served from the same domain as the content.
+- "Recently blocked" comes from the query log. With the log off it shows nothing, also not older entries.
+- CNAME targets in "Why is this blocked?" are only known while the domain is in the cache of the running service.
 - Statistics are hourly; the query log list shows the newest 500 matching entries.
 - The listen address and port need a stop and start of the service.
 
@@ -155,7 +172,7 @@ npm run tauri dev                          # desktop app, Vite port 5225
 
 ## Screenshots
 
-`docs/screenshots/`, all with synthetic domains, a local fake upstream and temporary folders. Browser screenshots (Chromium, from `SHOTS=<dir> node e2e/ui.e2e.mjs`): `opendns-overview-light-1280.png`, `opendns-log-light-1280.png`, `opendns-lists-light-1280.png`, `opendns-presets-light-1280.png`, `opendns-settings-light-1280.png`, `opendns-de-light-1280.png` (German, Swiss formats), `opendns-overview-dark-1280.png`, `opendns-dark-{1280,1920,2560,3440,3840}.png`. Native app screenshots from the native test on Linux: `opendns-native-linux-webdriver.png` and `opendns-native-linux-xvfb.png`.
+`docs/screenshots/`, all with synthetic domains, a local fake upstream and temporary folders. Browser screenshots (Chromium, from `SHOTS=<dir> node e2e/ui.e2e.mjs`): `opendns-overview-light-1280.png`, `opendns-log-light-1280.png`, `opendns-lists-light-1280.png`, `opendns-presets-light-1280.png`, `opendns-settings-light-1280.png`, `opendns-de-light-1280.png` (German, Swiss formats), `opendns-overview-dark-1280.png`, `opendns-why-paused-de-dark-1280.png` (German: pause, undo and "Warum blockiert?"), `opendns-rule-de-dark-1280.png` (German: rule preview), `opendns-dark-{1280,1920,2560,3440,3840}.png`. Native app screenshots from the native test on Linux: `opendns-native-linux-webdriver.png` and `opendns-native-linux-xvfb.png`.
 
 ## Dependencies
 

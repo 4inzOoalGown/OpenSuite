@@ -5,11 +5,13 @@ use crate::config::{
 use crate::db::{Event, Logger, Outcome};
 use crate::domain;
 use crate::exposure::{canonical, parse_net, Acl};
-use crate::filter::{Decision, Filters};
+use crate::filter::{Check, Decision, Filters};
 use crate::now_ms;
+use crate::pause::Pauses;
 use crate::tls::Roots;
 use crate::upstream::{build_query, HealthView, Upstreams};
 use hickory_proto::op::{Edns, Message, MessageType, OpCode, Query, ResponseCode};
+use hickory_proto::rr::rdata::opt::{EdnsCode, EdnsOption};
 use hickory_proto::rr::rdata::{A, AAAA, CNAME, HINFO, PTR};
 use hickory_proto::rr::{DNSClass, Name, RData, Record, RecordType};
 use ipnet::IpNet;
@@ -104,6 +106,7 @@ pub struct Compiled {
     pub filters: Arc<Filters>,
     pub records: HashMap<String, Vec<LocalRecord>>,
     pub ptr: HashMap<String, String>,
+    pub pauses: Arc<Pauses>,
 }
 
 pub fn reverse_name(ip: IpAddr) -> String {
@@ -124,7 +127,7 @@ pub fn reverse_name(ip: IpAddr) -> String {
 }
 
 impl Compiled {
-    pub fn new(cfg: Config, filters: Arc<Filters>) -> Compiled {
+    pub fn new(cfg: Config, filters: Arc<Filters>, pauses: Arc<Pauses>) -> Compiled {
         let mut records: HashMap<String, Vec<LocalRecord>> = HashMap::new();
         let mut ptr = HashMap::new();
         for r in &cfg.records {
@@ -154,6 +157,7 @@ impl Compiled {
             filters,
             records,
             ptr,
+            pauses,
             cfg,
         }
     }
@@ -168,39 +172,190 @@ impl Compiled {
         ("default", &self.cfg.default_group)
     }
 
-    pub fn decide(&self, name: &str, policy: &GroupPolicy) -> Decision {
+    pub fn group_by_id(&self, id: &str) -> Option<(&str, &GroupPolicy)> {
+        if id == "default" {
+            return Some(("default", &self.cfg.default_group));
+        }
+        self.groups
+            .iter()
+            .find(|(g, _, _)| g == id)
+            .map(|(g, _, p)| (g.as_str(), p))
+    }
+
+    pub fn decide(
+        &self,
+        name: &str,
+        group: &str,
+        policy: &GroupPolicy,
+        on: &mut dyn FnMut(Step),
+    ) -> Decision {
         if !self.cfg.blocking.enabled || !policy.blocking {
+            on(Step::FilterOff {
+                everywhere: !self.cfg.blocking.enabled,
+            });
             return Decision::None;
         }
-        self.filters.decide(name, &policy.categories)
+        if let Some(left_ms) = self.pauses.left(group) {
+            on(Step::Paused { left_ms });
+            return Decision::None;
+        }
+        self.filters.walk(name, &policy.categories, &mut |check| {
+            on(Step::Rule { name, check })
+        })
     }
+
+    fn checks_targets(&self, group: &str, policy: &GroupPolicy, first: &Decision) -> bool {
+        *first == Decision::None
+            && self.cfg.blocking.cname_inspection
+            && self.cfg.blocking.enabled
+            && policy.blocking
+            && self.pauses.left(group).is_none()
+    }
+
+    fn decide_targets(
+        &self,
+        name: &str,
+        group: &str,
+        policy: &GroupPolicy,
+        first: &Decision,
+        answers: &[Record],
+        on: &mut dyn FnMut(Step),
+    ) -> Decision {
+        if !self.checks_targets(group, policy, first) {
+            return Decision::None;
+        }
+        let mut seen = vec![name.to_string()];
+        for r in answers {
+            let target = match &r.data {
+                RData::CNAME(c) => Some(name_of(&c.0)),
+                _ => None,
+            };
+            for n in [Some(name_of(&r.name)), target].into_iter().flatten() {
+                if seen.contains(&n) {
+                    continue;
+                }
+                if let Decision::Blocked { by, rule, category } = self.decide(&n, group, policy, on)
+                {
+                    return Decision::Blocked {
+                        by,
+                        rule: format!("CNAME {n} → {rule}"),
+                        category,
+                    };
+                }
+                seen.push(n);
+            }
+        }
+        Decision::None
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "step", rename_all = "snake_case")]
+pub enum Step<'a> {
+    FilterOff {
+        everywhere: bool,
+    },
+    Paused {
+        left_ms: i64,
+    },
+    Rule {
+        name: &'a str,
+        #[serde(flatten)]
+        check: Check<'a>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Targets {
+    NotNeeded,
+    NotCached,
+    Unavailable,
+    None,
+    Known,
+}
+
+#[derive(Debug, Clone)]
+pub enum Cached {
+    Unavailable,
+    Missing,
+    Names(Vec<Record>),
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Explain {
     pub name: String,
-    pub client: String,
+    pub client: Option<String>,
     pub allowed_client: bool,
     pub group: String,
     pub blocking: bool,
     pub categories: Vec<Category>,
     pub local: Vec<LocalRecord>,
     pub decision: Decision,
+    pub steps: Vec<serde_json::Value>,
+    pub targets: Targets,
 }
 
-pub fn explain(c: &Compiled, name: &str, client: IpAddr) -> Option<Explain> {
+pub enum Who<'a> {
+    Client(IpAddr),
+    Group(&'a str),
+}
+
+pub fn explain(c: &Compiled, name: &str, who: &Who, cached: &Cached) -> Option<Explain> {
     let n = domain::normalize(name)?;
-    let (g, p) = c.group_for(client);
-    Some(Explain {
+    let (g, p) = match who {
+        Who::Client(ip) => c.group_for(*ip),
+        Who::Group(id) => c.group_by_id(id)?,
+    };
+    let client = match who {
+        Who::Client(ip) => Some(canonical(*ip)),
+        Who::Group(_) => None,
+    };
+    let mut e = Explain {
         local: c.records.get(&n).cloned().unwrap_or_default(),
-        decision: c.decide(&n, p),
-        name: n,
-        client: canonical(client).to_string(),
-        allowed_client: c.acl.allows(client),
+        decision: Decision::None,
+        client: client.map(|ip| ip.to_string()),
+        allowed_client: client.is_none_or(|ip| c.acl.allows(ip)),
         group: g.to_string(),
         blocking: c.cfg.blocking.enabled && p.blocking,
         categories: p.categories.clone(),
-    })
+        steps: Vec::new(),
+        targets: Targets::NotNeeded,
+        name: n,
+    };
+    let mut steps = Vec::new();
+    let mut on = |s: Step| steps.push(serde_json::to_value(s).unwrap_or_default());
+    e.decision = c.decide(&e.name, g, p, &mut on);
+    let forwarded = e.allowed_client && e.local.is_empty();
+    if forwarded && c.checks_targets(g, p, &e.decision) {
+        match cached {
+            Cached::Unavailable => e.targets = Targets::Unavailable,
+            Cached::Missing => e.targets = Targets::NotCached,
+            Cached::Names(r) => {
+                e.targets = if r.is_empty() {
+                    Targets::None
+                } else {
+                    Targets::Known
+                };
+                e.decision = c.decide_targets(&e.name, g, p, &e.decision, r, &mut on);
+            }
+        }
+    }
+    e.steps = steps;
+    Some(e)
+}
+
+const CONTROL_OPTION: u16 = 65001;
+const MAX_CACHED_NAMES: usize = 16;
+
+pub fn cached_names_query(name: &str, key: &[u8]) -> Option<Message> {
+    let mut m = client_query(name, RecordType::TXT, Some(1232))?;
+    m.queries[0].set_query_class(DNSClass::CH);
+    if let Some(e) = m.edns.as_mut() {
+        e.options_mut()
+            .insert(EdnsOption::Unknown(CONTROL_OPTION, key.to_vec()));
+    }
+    Some(m)
 }
 
 struct Bucket {
@@ -216,6 +371,8 @@ pub struct Engine {
     pub counters: Counters,
     pub logger: Option<Arc<Logger>>,
     pub privacy: Arc<RwLock<Privacy>>,
+    pub pauses: Arc<Pauses>,
+    pub control_key: Option<Vec<u8>>,
     roots: Roots,
 }
 
@@ -294,14 +451,17 @@ impl Engine {
         let ups = Upstreams::new(&cfg.upstreams, &roots, timeout);
         let cache = Cache::new(&cfg.cache);
         let privacy = Arc::new(RwLock::new(cfg.privacy.clone()));
+        let pauses = Arc::new(Pauses::default());
         Engine {
-            state: RwLock::new(Arc::new(Compiled::new(cfg, filters))),
+            state: RwLock::new(Arc::new(Compiled::new(cfg, filters, pauses.clone()))),
             upstreams: RwLock::new(Arc::new(ups)),
             cache: RwLock::new(Arc::new(cache)),
             limiter: Mutex::new(HashMap::new()),
             counters: Counters::default(),
             logger,
             privacy,
+            pauses,
+            control_key: None,
             roots,
         }
     }
@@ -341,7 +501,59 @@ impl Engine {
         }
         *self.privacy.write().unwrap_or_else(|e| e.into_inner()) = cfg.privacy.clone();
         *self.state.write().unwrap_or_else(|e| e.into_inner()) =
-            Arc::new(Compiled::new(cfg, filters));
+            Arc::new(Compiled::new(cfg, filters, self.pauses.clone()));
+    }
+
+    pub fn cached_names(&self, name: &str) -> Cached {
+        let cache = self.cache();
+        let mut found = false;
+        let mut names: Vec<Record> = Vec::new();
+        for qtype in [RecordType::A, RecordType::AAAA, RecordType::HTTPS] {
+            for flags in 0..4 {
+                let key = cache::Key {
+                    name: name.to_string(),
+                    qtype: u16::from(qtype),
+                    qclass: u16::from(DNSClass::IN),
+                    dnssec_ok: flags & 1 != 0,
+                    checking_disabled: flags & 2 != 0,
+                };
+                let Some(m) = cache.peek(&key) else { continue };
+                found = true;
+                for r in m.answers {
+                    if matches!(r.data, RData::CNAME(_))
+                        && names.len() < MAX_CACHED_NAMES
+                        && !names.iter().any(|x| x.name == r.name && x.data == r.data)
+                    {
+                        names.push(r);
+                    }
+                }
+            }
+        }
+        if found {
+            Cached::Names(names)
+        } else {
+            Cached::Missing
+        }
+    }
+
+    fn is_control(&self, st: &Compiled, req: &Message, client: IpAddr) -> bool {
+        let Some(key) = self.control_key.as_deref() else {
+            return false;
+        };
+        let ip = canonical(client);
+        let here = ip.is_loopback() || st.cfg.listen.address.trim().parse() == Ok(ip);
+        let sent = req
+            .edns
+            .as_ref()
+            .and_then(|e| e.option(EdnsCode::Unknown(CONTROL_OPTION)));
+        let same = matches!(sent, Some(EdnsOption::Unknown(_, k))
+            if k.len() == key.len() && k.iter().zip(key).fold(0, |a, (x, y)| a | (x ^ y)) == 0);
+        here && same
+            && st.acl.allows(client)
+            && req.metadata.op_code == OpCode::Query
+            && req.queries.len() == 1
+            && req.queries[0].query_class() == DNSClass::CH
+            && req.queries[0].query_type() == RecordType::TXT
     }
 
     fn allow_rate(&self, ip: IpAddr, qps: u32, burst: u32) -> bool {
@@ -425,6 +637,15 @@ impl Engine {
             self.counters.malformed.fetch_add(1, Ordering::Relaxed);
             return None;
         }
+        if self.is_control(&st, &req, client) {
+            self.counters.total.fetch_sub(1, Ordering::Relaxed);
+            let mut m = empty(ResponseCode::NoError);
+            match self.cached_names(&name_of(req.queries[0].name())) {
+                Cached::Names(names) => m.answers = names,
+                _ => m.metadata.response_code = ResponseCode::NXDomain,
+            }
+            return self.encode(&st, &req, m, proto, false);
+        }
         let q = req.queries.first().cloned();
         if !st.acl.allows(client) {
             let a = Answer::new(empty(ResponseCode::Refused), Outcome::Refused);
@@ -434,13 +655,19 @@ impl Engine {
         let (group, policy) = st.group_for(client);
         let group = group.to_string();
         let policy = policy.clone();
-        let a = self.answer(&st, &req, &policy).await;
+        let a = self.answer(&st, &req, &group, &policy).await;
         self.log(client, &group, q.as_ref(), &a, proto, started);
         let aa = a.outcome == Outcome::Local;
         self.encode(&st, &req, a.body, proto, aa)
     }
 
-    async fn answer(&self, st: &Compiled, req: &Message, policy: &GroupPolicy) -> Answer {
+    async fn answer(
+        &self,
+        st: &Compiled,
+        req: &Message,
+        group: &str,
+        policy: &GroupPolicy,
+    ) -> Answer {
         if req.metadata.op_code != OpCode::Query {
             return Answer::new(empty(ResponseCode::NotImp), Outcome::Rejected);
         }
@@ -483,34 +710,17 @@ impl Engine {
             return a;
         }
 
-        if let Decision::Blocked { by, rule, category } = st.decide(&name, policy) {
+        let first = st.decide(&name, group, policy, &mut |_| {});
+        if let Decision::Blocked { by, rule, category } = first {
             return self.blocked(st, q, by, rule, category);
         }
 
         match self.forward(q, dnssec_ok, cd).await {
             Ok((m, upstream, cached)) => {
-                if st.cfg.blocking.cname_inspection {
-                    for r in &m.answers {
-                        let target = match &r.data {
-                            RData::CNAME(c) => Some(name_of(&c.0)),
-                            _ => None,
-                        };
-                        for n in [Some(name_of(&r.name)), target].into_iter().flatten() {
-                            if n == name {
-                                continue;
-                            }
-                            if let Decision::Blocked { by, rule, category } = st.decide(&n, policy)
-                            {
-                                return self.blocked(
-                                    st,
-                                    q,
-                                    by,
-                                    format!("CNAME {n} → {rule}"),
-                                    category,
-                                );
-                            }
-                        }
-                    }
+                if let Decision::Blocked { by, rule, category } =
+                    st.decide_targets(&name, group, policy, &first, &m.answers, &mut |_| {})
+                {
+                    return self.blocked(st, q, by, rule, category);
                 }
                 let mut a = Answer::new(
                     m,

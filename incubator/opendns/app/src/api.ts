@@ -46,6 +46,7 @@ export interface Status {
   server: ServerStatus | null;
   config: { revision: number; listen: Config['listen']; lists: number; records: number; groups: number; upstreams: number; log_mode: LogMode; blocking: boolean; error?: ApiErrorJson };
   exposure: Exposure | null;
+  pauses: PauseView[];
   log_rows: number | null; now: number; can_serve: boolean;
 }
 export interface Info { version: string; data: string; config_file: string; db_file: string; status_file: string; os: string; can_serve: boolean; roots: string }
@@ -56,7 +57,14 @@ export interface LogFilter { q?: string; outcome?: string; client?: string; grou
 export interface Count { key: string; n: number }
 export interface Stats { from_hour: number; to_hour: number; hours: { hour: number; total: number; blocked: number; cached: number }[]; outcomes: Count[]; groups: Count[]; categories: Count[]; domains: Count[]; blocked: Count[]; clients: Count[]; upstreams: Count[] }
 export type Decision = { decision: 'none' } | { decision: 'allowed'; by: string; rule: string } | { decision: 'blocked'; by: string; rule: string; category: Category | null };
-export interface Explain { name: string; client: string; allowed_client: boolean; group: string; blocking: boolean; categories: Category[]; local: LocalRecord[]; decision: Decision }
+export interface RuleStep { step: 'rule'; name: string; stage: 'own_allow' | 'allow_list' | 'own_block' | 'block_list'; list: string; list_name: string; category: Category | null; found: 'match' | 'nothing' | 'exception' | 'category_off'; rule: string | null }
+export type Step = { step: 'filter_off'; everywhere: boolean } | { step: 'paused'; left_ms: number } | RuleStep;
+export interface Explain { name: string; client: string | null; allowed_client: boolean; group: string; blocking: boolean; categories: Category[]; local: LocalRecord[]; decision: Decision; steps: Step[]; targets: 'not_needed' | 'not_cached' | 'unavailable' | 'none' | 'known' }
+export interface RulePreview { kind: 'block' | 'allow'; rule: string; exists: boolean; before: Explain; after: Explain; below: { count: number; examples: string[] } }
+export interface BlockedRow { qname: string; group: string; ts: number; rule: string | null; list: string | null; n: number }
+export interface PauseView { group: string; until: number; left_ms: number }
+export type PauseLength = '5m' | '30m' | '1h' | 'tomorrow';
+export const PAUSE_LENGTHS: PauseLength[] = ['5m', '30m', '1h', 'tomorrow'];
 export interface Lookup { server: string; rcode: string; authoritative: boolean; truncated: boolean; elapsed_ms: number; answers: { name: string; type: string; ttl: number; data: string }[] }
 export interface PresetList { id: string; name: string; category: Category; kind: 'block'; url: string; format: string; licence: string }
 export interface Presets { lists: PresetList[]; upstreams: (Partial<Upstream> & { id: string; name: string; kind: UpstreamKind })[] }
@@ -120,7 +128,11 @@ export const api = {
   querylog: (filter: LogFilter) => call<{ rows: LogRow[]; total: number }>('querylog', { filter }),
   stats: (hours: number) => call<Stats>('stats', { hours, top: 15 }),
   clearLog: (stats: boolean) => call<{ log_rows: number; stats_rows: number }>('clear_log', { stats }),
-  explain: (name: string, client: string) => call<Explain>('explain', { name, client }),
+  explain: (name: string, client: string, group = '') => call<Explain>('explain', { name, client, group }),
+  previewRule: (a: { kind: 'block' | 'allow'; name: string; client: string; group: string }) => call<RulePreview>('preview_rule', a),
+  recentBlocked: (limit: number) => call<{ log: boolean; rows: BlockedRow[] }>('recent_blocked', { limit }),
+  pause: (group: string, length: PauseLength) => call<{ pauses: PauseView[] }>('pause', { group, length }),
+  resume: (group: string) => call<{ pauses: PauseView[] }>('resume', { group }),
   lookup: (name: string, type: string) => call<Lookup>('lookup', { name, type }),
   start: () => call<ServerStatus>('start'),
   stop: () => call<unknown>('stop'),

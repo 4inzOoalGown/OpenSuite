@@ -36,6 +36,24 @@ impl Options {
     }
 }
 
+pub fn key_path(data: &Path) -> PathBuf {
+    data.join("service.key")
+}
+
+fn write_key(data: &Path) -> Option<Vec<u8>> {
+    use std::io::Write;
+    let mut key = vec![0u8; 32];
+    crate::tls::provider().secure_random.fill(&mut key).ok()?;
+    let path = key_path(data);
+    let _ = std::fs::remove_file(&path);
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    o.open(&path).ok()?.write_all(&key).ok()?;
+    Some(key)
+}
+
 pub fn status_path(data: &Path) -> PathBuf {
     data.join("status.json")
 }
@@ -114,7 +132,7 @@ impl ServerHandle {
             Some(logger.clone()),
         );
         engine.privacy = privacy;
-        let engine = Arc::new(engine);
+        sync_pauses(&engine, data);
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .thread_name("opendns")
@@ -138,6 +156,10 @@ impl ServerHandle {
                 .with("detail", e.to_string())
                 .with("hint", hint)
             })?;
+        if opts.status_file {
+            engine.control_key = write_key(data);
+        }
+        let engine = Arc::new(engine);
         let udp_addr = udp
             .local_addr()
             .map_err(|e| Error::new("io", e.to_string()))?;
@@ -204,7 +226,12 @@ impl ServerHandle {
         let cfg = config::load(&self.data)?;
         let filters = Filters::load(&self.data, &cfg);
         self.engine.reload(cfg, filters);
+        self.sync_pauses();
         Ok(())
+    }
+
+    pub fn sync_pauses(&self) {
+        sync_pauses(&self.engine, &self.data);
     }
 
     pub fn wait_for_signal(&self) {
@@ -243,6 +270,7 @@ impl ServerHandle {
         }
         if self.status_file {
             let _ = std::fs::remove_file(status_path(&self.data));
+            let _ = std::fs::remove_file(key_path(&self.data));
         }
     }
 }
@@ -251,6 +279,15 @@ impl Drop for ServerHandle {
     fn drop(&mut self) {
         self.shutdown();
     }
+}
+
+fn sync_pauses(engine: &Engine, data: &Path) {
+    let st = engine.state();
+    engine
+        .pauses
+        .sync(data, now_ms(), std::time::Instant::now(), |g| {
+            g == crate::pause::ALL || st.group_by_id(g).is_some()
+        });
 }
 
 fn status_value(
@@ -381,6 +418,7 @@ impl Maint {
                 seen = now;
                 self.reload();
             }
+            sync_pauses(&self.engine, &self.data);
             if self.status_file && tick.is_multiple_of(2) {
                 let _ = write_atomic(
                     &status_path(&self.data),

@@ -4,6 +4,7 @@ use opendns_core::config::{
     self, Category, Config, FilterList, Group, GroupPolicy, ListKind, ListSource, LocalRecord,
     RecordType, Upstream, UpstreamKind,
 };
+use opendns_core::pause;
 use opendns_core::server::{Options, ServerHandle};
 use opendns_core::service::Host;
 use serde_json::{json, Value};
@@ -164,11 +165,27 @@ enum Cmd {
     },
     /// Remove a client group
     GroupRemove { id: String },
-    /// Explain how a domain is handled for a client (no network access)
+    /// Pause filtering; it starts again by itself
+    Pause {
+        #[arg(value_parser = pause::LENGTHS)]
+        length: String,
+        /// Only this client group (its ID, or "default")
+        #[arg(long)]
+        group: Option<String>,
+    },
+    /// End every pause now, or only the one of a group ("*" for the one of all devices)
+    Resume {
+        #[arg(long)]
+        group: Option<String>,
+    },
+    /// Explain step by step how a domain is handled for a client (sends nothing upstream)
     Explain {
         domain: String,
         #[arg(long)]
         client: Option<String>,
+        /// Explain for a client group instead of a client address
+        #[arg(long, conflicts_with = "client")]
+        group: Option<String>,
     },
     /// Send a query to the running service
     Query {
@@ -226,6 +243,23 @@ fn count(v: &Value) -> String {
 
 fn time(ms: Option<i64>) -> String {
     ms.map(opendns_core::iso).unwrap_or_else(|| "never".into())
+}
+
+fn print_pauses(v: &Value) {
+    for p in v["pauses"].as_array().into_iter().flatten() {
+        let left = p["left_ms"].as_i64().unwrap_or(0) / 1000;
+        println!(
+            "filtering paused for {} until {} ({}:{:02}:{:02} left)",
+            match p["group"].as_str().unwrap_or("") {
+                pause::ALL => "all devices".into(),
+                g => format!("group {g}"),
+            },
+            time(p["until"].as_i64()),
+            left / 3600,
+            left % 3600 / 60,
+            left % 60
+        );
+    }
 }
 
 fn main() -> anyhow::Result<()> {
@@ -325,6 +359,7 @@ fn main() -> anyhow::Result<()> {
                     ),
                     _ => println!("not running"),
                 }
+                print_pauses(&v);
                 if v["exposure"]["ok"] == json!(false) {
                     println!(
                         "configuration problem: {}",
@@ -529,16 +564,12 @@ fn main() -> anyhow::Result<()> {
             println!("allowed {domain}");
         }
         Cmd::Unrule { domain } => {
-            call(
-                &h,
-                "remove_rule",
-                json!({ "kind": "block", "rule": domain }),
-            )?;
-            call(
-                &h,
-                "remove_rule",
-                json!({ "kind": "allow", "rule": domain }),
-            )?;
+            let base = domain.trim().trim_start_matches("*.");
+            for kind in ["block", "allow"] {
+                for rule in [base.to_string(), format!("*.{base}")] {
+                    call(&h, "remove_rule", json!({ "kind": kind, "rule": rule }))?;
+                }
+            }
             println!("removed rules for {domain}");
         }
         Cmd::RecordAdd {
@@ -609,8 +640,25 @@ fn main() -> anyhow::Result<()> {
             })?;
             println!("removed group {id}");
         }
-        Cmd::Explain { domain, client } => {
-            let v = call(&h, "explain", json!({ "name": domain, "client": client }))?;
+        Cmd::Pause { length, group } => {
+            let v = call(&h, "pause", json!({ "length": length, "group": group }))?;
+            print_pauses(&v);
+        }
+        Cmd::Resume { group } => {
+            let v = call(&h, "resume", json!({ "group": group }))?;
+            println!("filtering resumed");
+            print_pauses(&v);
+        }
+        Cmd::Explain {
+            domain,
+            client,
+            group,
+        } => {
+            let v = call(
+                &h,
+                "explain",
+                json!({ "name": domain, "client": client, "group": group }),
+            )?;
             println!("{}", serde_json::to_string_pretty(&v)?);
         }
         Cmd::Query { domain, r#type } => {

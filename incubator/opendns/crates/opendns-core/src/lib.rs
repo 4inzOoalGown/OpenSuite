@@ -5,6 +5,7 @@ pub mod domain;
 pub mod engine;
 pub mod exposure;
 pub mod filter;
+pub mod pause;
 pub mod server;
 pub mod service;
 pub mod tls;

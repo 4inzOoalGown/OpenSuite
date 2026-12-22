@@ -101,6 +101,13 @@ impl Cache {
         hit
     }
 
+    pub fn peek(&self, key: &Key) -> Option<Message> {
+        self.lock()
+            .peek(key)
+            .filter(|e| self.cfg.enabled && e.stored.elapsed().as_secs() < u64::from(e.ttl))
+            .map(|e| e.msg.clone())
+    }
+
     pub fn ttl_for(&self, msg: &Message) -> Option<u32> {
         if msg.metadata.truncation {
             return None;
