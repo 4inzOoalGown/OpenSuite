@@ -1,12 +1,12 @@
 use crate::{now_ms, Error, Result};
 use rusqlite::types::Value as Sql;
-use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row};
+use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-pub const SCHEMA_VERSION: i64 = 1;
+pub const SCHEMA_VERSION: i64 = 2;
 const SEP: char = '\u{1f}';
 
 const SCHEMA: &str = r#"
@@ -43,7 +43,9 @@ CREATE TABLE IF NOT EXISTS assets(
   source_url TEXT NOT NULL DEFAULT '',
   attribution TEXT NOT NULL DEFAULT '',
   indexed_at INTEGER NOT NULL,
-  seen_scan INTEGER NOT NULL DEFAULT 0
+  seen_scan INTEGER NOT NULL DEFAULT 0,
+  first_run INTEGER NOT NULL DEFAULT 0,
+  seen_run INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS assets_hash ON assets(hash);
 CREATE INDEX IF NOT EXISTS assets_lib ON assets(library_id, rel);
@@ -96,6 +98,32 @@ CREATE TABLE IF NOT EXISTS scans(
   errors INTEGER NOT NULL DEFAULT 0,
   hashed_bytes INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS image_prints(
+  hash TEXT PRIMARY KEY,
+  ver INTEGER NOT NULL,
+  phash INTEGER,
+  sig BLOB,
+  ratio REAL,
+  plain INTEGER NOT NULL DEFAULT 0,
+  error TEXT
+);
+CREATE TABLE IF NOT EXISTS image_colors(
+  hash TEXT NOT NULL,
+  pos INTEGER NOT NULL,
+  rgb INTEGER NOT NULL,
+  share REAL NOT NULL,
+  name TEXT NOT NULL,
+  PRIMARY KEY(hash, pos)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS image_colors_name ON image_colors(name, hash);
+CREATE TABLE IF NOT EXISTS moves(
+  id INTEGER PRIMARY KEY,
+  asset_id INTEGER NOT NULL,
+  from_path TEXT NOT NULL,
+  to_path TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  auto INTEGER NOT NULL
+);
 CREATE VIRTUAL TABLE IF NOT EXISTS asset_fts USING fts5(name, path, tags, fields, tokenize = 'unicode61 remove_diacritics 2');
 "#;
 
@@ -118,7 +146,7 @@ fn open_unlocked(path: &Path) -> Result<Connection> {
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d).map_err(|e| Error::io(d, &e))?;
     }
-    let c = Connection::open(path)?;
+    let mut c = Connection::open(path)?;
     c.busy_timeout(std::time::Duration::from_secs(10))?;
     c.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;")?;
     let v: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
@@ -132,9 +160,29 @@ fn open_unlocked(path: &Path) -> Result<Connection> {
         )
         .with("path", path.display().to_string()));
     }
-    c.execute_batch(SCHEMA)?;
-    c.execute_batch(&format!("PRAGMA user_version={SCHEMA_VERSION}"))?;
+    if v < SCHEMA_VERSION {
+        let t = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        t.execute_batch(SCHEMA)?;
+        add_column(&t, "assets", "first_run", "INTEGER NOT NULL DEFAULT 0")?;
+        add_column(&t, "assets", "seen_run", "INTEGER NOT NULL DEFAULT 0")?;
+        t.execute_batch(&format!("PRAGMA user_version={SCHEMA_VERSION}"))?;
+        t.commit()?;
+    } else {
+        c.execute_batch(SCHEMA)?;
+    }
     Ok(c)
+}
+
+fn add_column(c: &Connection, table: &str, column: &str, kind: &str) -> Result<()> {
+    let n: i64 = c.query_row(
+        "SELECT COUNT(*) FROM pragma_table_info(?1) WHERE name=?2",
+        [table, column],
+        |r| r.get(0),
+    )?;
+    if n == 0 {
+        c.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind}"))?;
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -176,6 +224,15 @@ pub fn save_settings(c: &Connection, s: &Settings) -> Result<()> {
         params![serde_json::to_string(s).map_err(|e| Error::new("other", e.to_string()))?],
     )?;
     Ok(())
+}
+
+pub fn next_run(c: &Connection) -> Result<i64> {
+    Ok(c.query_row(
+        "INSERT INTO settings(key, value) VALUES('run', '1')
+         ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1 RETURNING CAST(value AS INTEGER)",
+        [],
+        |r| r.get(0),
+    )?)
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -301,6 +358,15 @@ pub fn asset(c: &Connection, id: i64) -> Result<Asset> {
     .ok_or_else(|| Error::not_found("asset", id))
 }
 
+pub fn assets(c: &Connection, ids: &[i64]) -> Result<Vec<Asset>> {
+    let mut st = c.prepare_cached(&format!("SELECT {COLS} FROM assets a WHERE a.id=?1"))?;
+    let mut out = Vec::with_capacity(ids.len());
+    for id in ids {
+        out.extend(st.query_row([id], asset_row).optional()?);
+    }
+    Ok(out)
+}
+
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Query {
@@ -321,6 +387,7 @@ pub struct Query {
     pub max_height: Option<i64>,
     pub min_rating: Option<i64>,
     pub texture: Option<bool>,
+    pub color: Option<String>,
     pub duplicates: bool,
     pub sort: Option<String>,
     pub desc: bool,
@@ -351,9 +418,11 @@ pub fn search(c: &Connection, q: &Query) -> Result<Page> {
     let mut format = q.format.clone();
     let mut tag = q.tag.clone();
     let mut texture = q.texture;
+    let mut color = q.color.clone();
     for tok in q.q.split_whitespace() {
         match tok.split_once(':') {
             Some(("tag", v)) if !v.is_empty() => tag = Some(v.to_string()),
+            Some(("color" | "colour" | "farbe", v)) if !v.is_empty() => color = Some(v.to_string()),
             Some(("type", "texture")) => texture = Some(true),
             Some(("type", v)) if !v.is_empty() => kind = Some(v.to_string()),
             Some(("ext", v)) | Some(("format", v)) if !v.is_empty() => {
@@ -426,6 +495,12 @@ pub fn search(c: &Connection, q: &Query) -> Result<Page> {
             i64::from(t)
         ));
     }
+    if let Some(v) = color.filter(|v| !v.is_empty()) {
+        wh.push("a.hash IN (SELECT hash FROM image_colors WHERE name = ?)".into());
+        ps.push(Sql::Text(
+            crate::similar::color_key(&v).unwrap_or_default().into(),
+        ));
+    }
     if q.duplicates {
         wh.push("a.hash IS NOT NULL AND a.hash IN (SELECT hash FROM assets WHERE hash IS NOT NULL AND status != 'missing' GROUP BY hash HAVING COUNT(*) > 1)".into());
     }
@@ -492,7 +567,7 @@ pub fn clean_tag(t: &str) -> Result<String> {
 
 pub fn set_tags(c: &mut Connection, ids: &[i64], add: &[String], remove: &[String]) -> Result<()> {
     let add: Vec<String> = add.iter().map(|t| clean_tag(t)).collect::<Result<_>>()?;
-    let tx = c.transaction()?;
+    let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
     for id in ids {
         let n: i64 = tx.query_row("SELECT COUNT(*) FROM assets WHERE id=?1", [id], |r| {
             r.get(0)
@@ -637,7 +712,7 @@ pub fn delete_group(c: &Connection, kind: &str, id: i64) -> Result<()> {
 
 pub fn link(c: &mut Connection, kind: &str, id: i64, ids: &[i64], add: bool) -> Result<usize> {
     let (t, l, k) = group_table(kind)?;
-    let tx = c.transaction()?;
+    let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let n: i64 = tx.query_row(
         &format!("SELECT COUNT(*) FROM {t} WHERE id=?1"),
         [id],

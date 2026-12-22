@@ -7,3 +7,7 @@ tone.mp3   The same WAV encoded with LAME 3.100: lame -b 32 --resample 8 --tt "S
 
 All other test files (PNG, JPEG with EXIF, WebP, TIFF, WAV, OBJ/MTL, STL, glTF/GLB, broken files) are generated at test time
 in temporary folders by tests/common/mod.rs.
+
+v1/ is a catalogue written by OpenAsset with database version 1 (the last build before "Moved files"
+and "Similar images"), with its library of three synthetic pictures. trees/tree.png was moved there
+from photos/tree.png under that version. Only the absolute folder was shortened to /v1/lib afterwards.

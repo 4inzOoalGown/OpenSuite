@@ -20,18 +20,25 @@ export interface AssetMeta {
 }
 export interface Detail {
   asset: Asset; meta: AssetMeta | null; licence: string; source_url: string; attribution: string;
-  collections: Group[]; projects: Group[]; duplicates: Asset[]; thumb_error: string | null;
+  collections: Group[]; projects: Group[]; duplicates: Asset[]; thumb_error: string | null; colors: Swatch[];
 }
+export interface Swatch { hex: string; share: number; name: string }
+export interface SimilarGroup { count: number; items: Asset[] }
+export interface SimilarResult { total: number; groups: SimilarGroup[] }
+export interface LikeResult { asset: Asset; state: 'ok' | 'plain' | 'pending' | 'failed'; error: string | null; total: number; items: Asset[] }
+export interface OpenMove { missing: Asset; reason: string; present: Asset[] }
+export interface MoveRecord { asset_id: number; from: string; to: string; at: number; auto: boolean; known: boolean }
+export interface Moved { total: number; open: OpenMove[]; recent: MoveRecord[] }
 export interface Library { id: number; path: string; added_at: number; last_scan: number | null; assets: number; missing: number; errors: number; bytes: number; issues: number; available: boolean }
 export interface Folder { name: string; path: string; count: number; children: Folder[] }
 export interface Progress {
   running: boolean; state: string; scan_id: number | null; library_id: number | null; library: string; libraries_total: number; libraries_done: number;
   files_total: number; files_done: number; bytes_total: number; bytes_done: number; current: string;
-  new: number; changed: number; unchanged: number; missing: number; errors: number; started: number; finished: number | null; message: string | null;
+  new: number; changed: number; unchanged: number; missing: number; moved: number; errors: number; started: number; finished: number | null; message: string | null;
 }
 export interface ScanRecord { id: number; library_id: number | null; started: number; finished: number | null; state: string; files: number; new: number; changed: number; unchanged: number; missing: number; errors: number; hashed_bytes: number }
 export interface ScanStatus { progress: Progress; last: ScanRecord[] }
-export interface Summary { assets: number; bytes: number; missing: number; problems: number; issues: number; images: number; audio: number; models: number; textures: number; duplicate_groups: number; duplicate_files: number }
+export interface Summary { assets: number; bytes: number; missing: number; problems: number; issues: number; images: number; audio: number; models: number; textures: number; moved: number; duplicate_groups: number; duplicate_files: number }
 export interface Issue { library_id: number; path: string; code: string; message: string; at: number }
 export interface DupGroup { hash: string; size: number; count: number; wasted: number; names: string[] }
 export interface Verify { hash: string; files: { id: number; path: string; hash: string | null; same: boolean; error?: string }[]; verified: boolean; at: number }
@@ -48,7 +55,7 @@ export interface Query {
   q?: string; kind?: string | null; format?: string | null; library_id?: number | null; folder?: string | null; collection_id?: number | null;
   project_id?: number | null; tag?: string | null; status?: string | null; min_size?: number | null; max_size?: number | null;
   min_width?: number | null; min_height?: number | null; max_width?: number | null; max_height?: number | null; min_rating?: number | null;
-  texture?: boolean | null; duplicates?: boolean; sort?: string; desc?: boolean; limit?: number; offset?: number;
+  texture?: boolean | null; color?: string | null; duplicates?: boolean; sort?: string; desc?: boolean; limit?: number; offset?: number;
 }
 export interface Page { total: number; items: Asset[] }
 export type GroupKind = 'collection' | 'project';
@@ -125,6 +132,10 @@ export const api = {
   duplicates: () => call<DupGroup[]>('duplicates'),
   duplicateGroup: (hash: string) => call<Asset[]>('duplicate_group', { hash }),
   verifyDuplicates: (hash: string) => call<Verify>('verify_duplicates', { hash }),
+  moved: () => call<Moved>('moved'),
+  sameFile: (missing: number, present: number) => call<null>('same_file', { missing, present }),
+  similarGroups: (level: string, limit: number) => call<SimilarResult>('similar_groups', { level, limit }),
+  similarTo: (id: number, level: string) => call<LikeResult>('similar_to', { id, level }),
   folders: (library_id: number) => call<Folder>('folders', { library_id }),
   issues: (library_id?: number) => call<Issue[]>('issues', { library_id: library_id ?? null }),
   removeMissing: (ids?: number[]) => call<{ removed: number }>('remove_missing', { ids: ids ?? null }),

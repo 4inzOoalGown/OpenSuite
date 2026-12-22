@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  api, parseError, type Asset, type Detail, type DupGroup, type Folder, type Group, type GroupKind, type Info, type Issue, type Library,
+  api, parseError, type Asset, type Detail, type DupGroup, type Folder, type Group, type GroupKind, type Info, type Issue, type Library, type LikeResult, type Moved, type SimilarResult,
   type Page, type ScanStatus, type Summary, type Verify,
 } from './api';
 import { AddFolderDialog, NameDialog, PreviewDialog, SettingsDialog } from './dialogs';
 import { initialLang, translate, translateError, type Key, type Lang, type Tr } from './i18n';
 import { MultiInspector, SingleInspector, Stars, type Actions } from './Inspector';
+import { MovedView } from './Moved';
+import { LevelSelect, LikeView, SimilarGroups, type CardProps } from './Similar';
 import {
-  buildQuery, fmtBytes, fmtDate, fmtNumber, fmtTime, moveIndex, NO_FILTERS, progressPct, rangeSelect, sameView, summaryLine, toggle,
-  type Filters, type Locale, type Sort, type SortKey, type View,
+  buildQuery, COLORS, fmtBytes, fmtDate, fmtNumber, fmtTime, moveIndex, NO_FILTERS, progressPct, rangeSelect, sameView, summaryLine, toggle,
+  type Filters, type Level, type Locale, type Sort, type SortKey, type View,
 } from './model';
 import { useThumbs, useVisible } from './thumbs';
 import { Confirm, Icon, Toasts, useSplitter, type ConfirmSpec, type Toast } from './ui';
@@ -24,6 +26,7 @@ type Dlg =
   | null;
 
 const PAGE = 500;
+const GROUPS = 50;
 
 function applyTheme(theme: string) {
   if (theme === 'system') document.documentElement.removeAttribute('data-theme');
@@ -113,6 +116,12 @@ export function App() {
   const [dupFiles, setDupFiles] = useState<Asset[]>([]);
   const [verify, setVerify] = useState<Verify | null>(null);
   const [issues, setIssues] = useState<Issue[]>([]);
+  const [level, setLevel] = useState<Level>(() => { const l = localStorage.getItem('openasset.level'); return l === 'strict' || l === 'loose' ? l : 'normal'; });
+  const [groupLimit, setGroupLimit] = useState(GROUPS);
+  const [similar, setSimilar] = useState<SimilarResult | null>(null);
+  const [like, setLike] = useState<LikeResult | null>(null);
+  const [moved, setMoved] = useState<Moved | null>(null);
+  const [searching, setSearching] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [menu, setMenu] = useState<Menu>(null);
   const [dlg, setDlg] = useState<Dlg>(null);
@@ -125,10 +134,12 @@ export function App() {
   const contentRef = useRef<HTMLDivElement>(null);
   const toastId = useRef(0);
   const reqId = useRef(0);
+  const simId = useRef(0);
 
   useEffect(() => { localStorage.setItem('openasset.lang', lang); document.documentElement.lang = lang === 'de' ? 'de-CH' : 'en-GB'; }, [lang]);
   useEffect(() => { localStorage.setItem('openasset.theme', theme); applyTheme(theme); }, [theme]);
   useEffect(() => { localStorage.setItem('openasset.mode', mode); }, [mode]);
+  useEffect(() => { localStorage.setItem('openasset.level', level); }, [level]);
   useEffect(() => { const h = setTimeout(() => setDq(q), 200); return () => clearTimeout(h); }, [q]);
 
   const toast = useCallback((kind: Toast['kind'], title: string, text?: string) => {
@@ -163,12 +174,25 @@ export function App() {
   const loadDups = useCallback(async () => { try { setDups(await api.duplicates()); } catch (e) { fail(e); } }, [fail]);
   const loadIssues = useCallback(async () => { try { setIssues(await api.issues()); } catch (e) { fail(e); } }, [fail]);
 
+  const likeId = view.k === 'like' ? view.id : null;
+  const loadSimilar = useCallback(async () => {
+    const id = ++simId.current;
+    setSearching(true);
+    try {
+      if (likeId != null) { const r = await api.similarTo(likeId, level); if (id === simId.current) setLike(r); }
+      else { const r = await api.similarGroups(level, groupLimit); if (id === simId.current) setSimilar(r); }
+    } catch (e) { if (id === simId.current) fail(e); } finally { if (id === simId.current) setSearching(false); }
+  }, [likeId, level, groupLimit, fail]);
+  const loadMoved = useCallback(async () => { try { setMoved(await api.moved()); } catch (e) { fail(e); } }, [fail]);
+
   const refreshAll = useCallback(async () => {
     try { await loadSide(); } catch (e) { fail(e); }
     await loadPage();
     if (view.k === 'duplicates') await loadDups();
     if (view.k === 'problems') await loadIssues();
-  }, [loadSide, loadPage, loadDups, loadIssues, view.k, fail]);
+    if (view.k === 'moved') await loadMoved();
+    if (view.k === 'similar' || view.k === 'like') await loadSimilar();
+  }, [loadSide, loadPage, loadDups, loadIssues, loadMoved, loadSimilar, view.k, fail]);
 
   useEffect(() => {
     api.info().then(setInfo, fail);
@@ -176,7 +200,8 @@ export function App() {
     loadSide().catch(fail);
   }, []);
   useEffect(() => { void loadPage(); }, [loadPage]);
-  useEffect(() => { if (view.k === 'duplicates') void loadDups(); if (view.k === 'problems') void loadIssues(); }, [view.k]);
+  useEffect(() => { if (view.k === 'duplicates') void loadDups(); if (view.k === 'problems') void loadIssues(); if (view.k === 'moved') void loadMoved(); }, [view.k]);
+  useEffect(() => { if (view.k === 'similar' || view.k === 'like') void loadSimilar(); }, [view.k, loadSimilar]);
   useEffect(() => { setLimit(PAGE); }, [view, dq, filters, sort]);
 
   const single = sel.length === 1 ? sel[0] : null;
@@ -184,10 +209,12 @@ export function App() {
 
   const running = !!status?.progress.running;
   const wasRunning = useRef(false);
+  const announce = useCallback((s: ScanStatus | null) => { if (s?.progress.moved) toast('ok', t('movedToast'), t('sbMoved', { n: fmtNumber(s.progress.moved, locale) })); }, [toast, t, locale]);
   useEffect(() => {
     if (!running) {
       if (wasRunning.current) {
         wasRunning.current = false;
+        announce(status);
         void refreshAll();
         if (single != null) void loadDetail(single);
       }
@@ -206,18 +233,21 @@ export function App() {
     try {
       const s = await api.scanStart(lib);
       setStatus(s);
-      if (!s.progress.running) { wasRunning.current = true; setStatus({ ...s }); void refreshAll(); }
+      if (!s.progress.running) { announce(s); void refreshAll(); }
     } catch (e) { fail(e); }
-  }, [fail, refreshAll]);
+  }, [fail, refreshAll, announce]);
 
   const items = useMemo(() => {
     if (view.k === 'duplicates') return dupHash ? dupFiles : (page?.items ?? []);
+    if (view.k === 'similar') return similar?.groups.flatMap((g) => g.items) ?? [];
+    if (view.k === 'like') return like ? [like.asset, ...like.items] : [];
+    if (view.k === 'moved') return moved?.open.flatMap((o) => [o.missing, ...o.present]) ?? [];
     return page?.items ?? [];
-  }, [page, view.k, dupHash, dupFiles]);
+  }, [page, view.k, dupHash, dupFiles, similar, like, moved]);
   const ids = useMemo(() => items.map((x) => x.id), [items]);
   const selItems = useMemo(() => items.filter((x) => sel.includes(x.id)), [items, sel]);
 
-  const go = (v: View) => { setView(v); setSel([]); setDupHash(null); setVerify(null); setMenu(null); };
+  const go = (v: View) => { if (v.k === 'like') setLike(null); if (v.k === 'similar') { setSimilar(null); setGroupLimit(GROUPS); } setView(v); setSel([]); setDupHash(null); setVerify(null); setMenu(null); };
 
   const openDupGroup = useCallback(async (hash: string) => {
     if (view.k !== 'duplicates') { setView({ k: 'duplicates' }); }
@@ -254,7 +284,14 @@ export function App() {
       run: () => void api.removeMissing(rm).then((r) => { toast('ok', t('removedN', { n: r.removed })); setSel([]); void refreshAll(); }, fail),
     }),
     openPreview: (a) => setDlg({ k: 'preview', a }),
+    findSimilar: (a) => { go({ k: 'like', id: a.id, name: a.name }); setSel([a.id]); },
+    copyColor: (hex) => void navigator.clipboard?.writeText(hex).then(() => toast('ok', t('copied', { v: hex })), fail),
   };
+
+  const sameFile = (missing: Asset, present: Asset) => setConfirm({
+    title: t('sameTitle'), body: t('sameBody', { a: missing.path, b: present.path }), action: t('sameFile'),
+    run: () => void api.sameFile(missing.id, present.id).then(() => { toast('ok', t('sameDone')); setSel([missing.id]); void loadDetail(missing.id); void refreshAll(); }, fail),
+  });
 
   const removeLibrary = (l: Library) => setConfirm({
     title: t('removeLibraryTitle', { p: l.path }), body: t('removeLibraryBody'), action: t('removeFromCatalogue'), danger: true,
@@ -328,6 +365,9 @@ export function App() {
       case 'problems': return t('view.problems');
       case 'duplicates': return t('view.duplicates');
       case 'textures': return t('view.textures');
+      case 'similar': return t('view.similar');
+      case 'moved': return t('view.moved');
+      case 'like': return t('likeN', { n: view.name });
       case 'kind': return t(`view.${view.kind}` as Key);
       case 'folder': { const l = libs?.find((x) => x.id === view.library); return view.path ? `${view.path}` : (l?.path ?? ''); }
       case 'collection': return t('collectionN', { n: collections.find((g) => g.id === view.id)?.name ?? '' });
@@ -404,8 +444,19 @@ export function App() {
     return <div className="ou-empty"><b>{dq || activeFilters ? t('empty.noMatch') : t(`empty.${view.k}` as Key)}</b></div>;
   })();
 
+  const special = view.k === 'similar' || view.k === 'like' || view.k === 'moved';
+  const thumbOf = (a: Asset, cls: string) => <Thumbnail a={a} thumbs={thumbs} className={cls} />;
+  const cards: CardProps = { sel, t, locale, thumb: thumbOf, onClick: clickItem, onOpen: (a) => setDlg({ k: 'preview', a }), onMenu: ctxItem };
+  const wait = <div className="ou-empty"><span className="ou-spinner" /><b>{t('comparing')}</b></div>;
+
   let main: React.ReactNode;
-  if (view.k === 'duplicates' && !dupHash) {
+  if (view.k === 'similar') {
+    main = similar ? <SimilarGroups {...cards} groups={similar.groups} total={similar.total} more={() => setGroupLimit((n) => n + GROUPS)} /> : wait;
+  } else if (view.k === 'like') {
+    main = like ? <LikeView {...cards} r={like} /> : wait;
+  } else if (view.k === 'moved') {
+    main = moved && <MovedView m={moved} sel={sel} busy={running} onSelect={(id) => { setSel([id]); setAnchor(id); }} onSame={sameFile} thumb={thumbOf} t={t} locale={locale} />;
+  } else if (view.k === 'duplicates' && !dupHash) {
     main = dups.length ? (
       <table className="ou-table oa-dups" aria-label={t('view.duplicates')}>
         <thead><tr><th>{t('col.files')}</th><th className="ou-num">{t('col.copies')}</th><th className="ou-num">{t('col.size')}</th><th className="ou-num">{t('col.wasted')}</th><th>{t('col.hash')}</th></tr></thead>
@@ -454,6 +505,14 @@ export function App() {
     </div>
   ) : null;
 
+  const headCount = (() => {
+    if (view.k === 'similar') return similar ? t('similarGroupsN', { n: fmtNumber(similar.total, locale) }) : '';
+    if (view.k === 'like') return like ? t('similarN', { n: fmtNumber(like.total, locale) }) : '';
+    if (view.k === 'moved') return moved ? t('movedOpenN', { n: fmtNumber(moved.total, locale) }) : '';
+    if (view.k === 'duplicates' && !dupHash) return t('groupsN', { n: fmtNumber(dups.length, locale) });
+    return page ? t('assetsN', { n: fmtNumber(view.k === 'duplicates' ? dupFiles.length : page.total, locale) }) : '';
+  })();
+
   const p = status?.progress;
   const lastRun = status?.last[0];
   const sb = (() => {
@@ -473,7 +532,8 @@ export function App() {
     if (p && p.state && p.state !== '' && p.finished) {
       const txt = p.state === 'done' ? t('sbDone', { n: p.new, c: p.changed, m: p.missing, e: p.errors })
         : p.state === 'cancelled' ? t('sbCancelled') : t('sbFailed', { m: p.message ?? '' });
-      return <span className={`oa-sb-item${p.state === 'done' ? '' : ' oa-warn'}`} data-testid="sb-scan">{txt}</span>;
+      const back = p.moved ? ` · ${t('sbMoved', { n: fmtNumber(p.moved, locale) })}` : '';
+      return <span className={`oa-sb-item oa-sb-end${p.state === 'done' ? '' : ' oa-warn'}`} data-testid="sb-scan" title={txt + back}><span className="oa-sb-cut">{txt}{back}</span></span>;
     }
     if (lastRun) return <span className="oa-sb-item" data-testid="sb-scan">{t('sbLast', { d: fmtDate(lastRun.finished ?? lastRun.started, locale), s: t(`scanState.${lastRun.state}` as Key) })}</span>;
     return <span className="oa-sb-item" data-testid="sb-scan">{t('sbNever')}</span>;
@@ -486,7 +546,9 @@ export function App() {
     { v: { k: 'kind', kind: 'audio' }, icon: <KindIcon kind="audio" />, label: t('view.audio'), count: summary?.audio },
     { v: { k: 'kind', kind: 'model' }, icon: <KindIcon kind="model" />, label: t('view.model'), count: summary?.models },
     { v: { k: 'duplicates' }, icon: <Icon name="copy" />, label: t('view.duplicates'), count: summary?.duplicate_groups },
+    { v: { k: 'similar' }, icon: <svg className="ou-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="4" width="7" height="8" rx="1" /><rect x="10.5" y="5.5" width="4" height="5" rx=".8" /></svg>, label: t('view.similar') },
     { v: { k: 'missing' }, icon: <Icon name="alert" />, label: t('view.missing'), count: summary?.missing, warn: !!summary?.missing },
+    { v: { k: 'moved' }, icon: <svg className="ou-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h11M9 4l4 4-4 4" /></svg>, label: t('view.moved'), count: summary?.moved, warn: !!summary?.moved },
     { v: { k: 'problems' }, icon: <Icon name="alert" />, label: t('view.problems'), count: summary?.issues, warn: !!summary?.issues },
   ];
 
@@ -585,12 +647,14 @@ export function App() {
         </aside>
         <div {...sideHandle} aria-label={t('resizeNav')} />
         <main className="ou-panel oa-main">
-          <div className="oa-head">
+          <div className={special ? 'oa-head oa-head-wrap' : 'oa-head'}>
             <div className="oa-head-text">
               <b title={viewTitle}>{viewTitle}</b>
-              <span data-testid="count">{view.k === 'duplicates' && !dupHash ? t('groupsN', { n: fmtNumber(dups.length, locale) }) : page ? t('assetsN', { n: fmtNumber(view.k === 'duplicates' && dupHash ? dupFiles.length : page.total, locale) }) : ''}{loading && <span className="ou-spinner oa-inline-spin" />}</span>
+              <span data-testid="count">{headCount}{(special ? searching : loading) && <span className="ou-spinner oa-inline-spin" />}</span>
             </div>
-            {view.k !== 'duplicates' && mode === 'grid' && (
+            {view.k === 'like' && <button className="ou-btn" onClick={() => go({ k: 'similar' })}><Icon name="undo" />{t('allSimilar')}</button>}
+            {(view.k === 'similar' || view.k === 'like') && <LevelSelect value={level} onSet={setLevel} t={t} />}
+            {view.k !== 'duplicates' && !special && mode === 'grid' && (
               <select className="ou-select" aria-label={t('sortBy')} value={`${sort.key}:${sort.desc ? 'd' : 'a'}`} onChange={(e) => { const [k, d] = e.target.value.split(':'); setSort({ key: k as SortKey, desc: d === 'd' }); }}>
                 {(['name', 'mtime', 'size', 'rating', 'kind', 'dimensions', 'path'] as SortKey[]).flatMap((k) => [
                   <option key={`${k}a`} value={`${k}:a`}>{t(`sort.${k}` as Key)} ↑</option>, <option key={`${k}d`} value={`${k}:d`}>{t(`sort.${k}` as Key)} ↓</option>,
@@ -615,6 +679,13 @@ export function App() {
               <label>{t('f.minH')}<input className="ou-input oa-num" inputMode="numeric" aria-label={t('f.minH')} value={filters.minH} onChange={(e) => setF('minH')(e.target.value)} placeholder="px" /></label>
               <label>{t('f.minSize')}<input className="ou-input oa-num" aria-label={t('f.minSize')} value={filters.minSize} onChange={(e) => setF('minSize')(e.target.value)} placeholder="100 KB" /></label>
               <label>{t('f.maxSize')}<input className="ou-input oa-num" aria-label={t('f.maxSize')} value={filters.maxSize} onChange={(e) => setF('maxSize')(e.target.value)} placeholder="20 MB" /></label>
+              <label>{t('f.color')}
+                <select className="ou-select" value={filters.color} onChange={(e) => setF('color')(e.target.value)} aria-label={t('f.color')}>
+                  <option value="">{t('f.any')}</option>
+                  {COLORS.map((c) => <option key={c} value={c}>{t(`color.${c}` as Key)}</option>)}
+                </select>
+                {filters.color && <span className={`oa-colordot oa-color-${filters.color}`} />}
+              </label>
               <label>{t('f.rating')}<Stars value={filters.rating} onSet={(r) => setF('rating')(r)} t={t} label={t('f.rating')} /></label>
               <button className="ou-btn ou-ghost" disabled={!activeFilters} onClick={() => setFilters(NO_FILTERS)}>{t('f.reset')}</button>
             </div>
@@ -622,7 +693,7 @@ export function App() {
           {groupHead}
           <div className="ou-panel-body oa-content" ref={contentRef} tabIndex={0} onKeyDown={onContentKey} aria-label={viewTitle} data-mode={mode}>
             {main}
-            {page && page.total > items.length && view.k !== 'duplicates' && (
+            {page && page.total > items.length && view.k !== 'duplicates' && !special && (
               <div className="oa-more"><button className="ou-btn" onClick={() => setLimit((l) => l + PAGE)}>{t('showMore', { n: fmtNumber(items.length, locale), m: fmtNumber(page.total, locale) })}</button></div>
             )}
           </div>
@@ -651,6 +722,7 @@ export function App() {
         <div className="ou-menu oa-menu" role="menu" style={{ left: Math.min(menu.x, window.innerWidth - 260), top: Math.min(menu.y, window.innerHeight - 380) }} onClick={(e) => e.stopPropagation()}>
           {menu.ids.length === 1 && <button role="menuitem" onClick={() => { setMenu(null); if (menuAsset[0]) setDlg({ k: 'preview', a: menuAsset[0] }); }}>{t('openPreview')}<kbd>Space</kbd></button>}
           {menu.ids.length === 1 && <button role="menuitem" onClick={() => { setMenu(null); void navigator.clipboard?.writeText(menuAsset[0]?.path ?? ''); }}>{t('copyPath')}</button>}
+          {menuAsset.length === 1 && menuAsset[0].kind === 'image' && menuAsset[0].status === 'ok' && <button role="menuitem" onClick={() => { setMenu(null); actions.findSimilar(menuAsset[0]); }}>{t('findSimilar')}</button>}
           <div className="oa-menu-rate"><span>{t('rating')}</span><Stars value={0} onSet={(r) => { setMenu(null); void actions.rate(menu.ids, r); }} t={t} label={t('rating')} /></div>
           <hr />
           {collections.slice(0, 8).map((g) => <button key={`c${g.id}`} role="menuitem" onClick={() => { setMenu(null); void actions.link('collection', g.id, menu.ids, true); }}>{t('addToN', { n: g.name })}</button>)}

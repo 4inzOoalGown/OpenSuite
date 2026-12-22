@@ -180,3 +180,47 @@ body { background: var(--ou-bg); }
 .oa-sb-cur { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
 .oa-sb-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 40%; }
 .oa-sb-scan .ou-spinner { width: 12px; height: 12px; }
+
+.oa-tail { direction: rtl; text-align: left; }
+.oa-head-wrap { flex-wrap: wrap; }
+.oa-head-wrap .oa-head-text { flex: 1 1 220px; }
+.oa-head .oa-level { display: inline-flex; align-items: center; gap: 6px; color: var(--ou-text-2); font-size: var(--ou-fs-sm); flex: none; }
+.oa-simlist, .oa-moved { display: grid; gap: 14px; padding: 10px 12px 16px; align-content: start; min-width: 0; }
+.oa-simgroup { display: grid; gap: 6px; min-width: 0; }
+.oa-simgroup h4, .oa-moved h4 { margin: 0; font-size: var(--ou-fs-sm); font-weight: 600; }
+.oa-simrow { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.oa-simcard { align-content: start; max-width: 320px; }
+.oa-simfacts { display: flex; flex-wrap: wrap; gap: 0 8px; padding: 0 2px; font-size: var(--ou-fs-sm); color: var(--ou-text-2); font-variant-numeric: tabular-nums; }
+.oa-simfacts b { font-weight: 600; }
+.oa-simdir { padding: 0 2px; font: var(--ou-fs-xs)/1.4 var(--ou-font-mono); color: var(--ou-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.oa-tile[aria-selected="true"] .oa-simfacts, .oa-tile[aria-selected="true"] .oa-simdir { color: var(--ou-selection-text); }
+.oa-simnote { display: flex; align-items: center; padding: 2px; }
+.oa-movecard { display: grid; gap: 6px; padding: 8px 10px; border: 1px solid var(--ou-line); border-radius: var(--ou-radius-md); background: var(--ou-surface); min-width: 0; }
+.oa-movehead { display: flex; align-items: center; gap: 8px; min-width: 0; cursor: default; }
+.oa-movehead .oa-trunc { font-weight: 600; }
+.oa-movetags { display: flex; flex-wrap: wrap; gap: 4px 0; }
+.oa-movelist { list-style: none; margin: 0; padding: 0; display: grid; min-width: 0; }
+.oa-movelist li { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 30px; padding: 2px 6px; border-top: 1px solid var(--ou-line); cursor: default; }
+.oa-movelist li:hover { background: var(--ou-surface-2); }
+.oa-movelist li[aria-selected="true"], .oa-movehead[aria-selected="true"] { background: var(--ou-selection); color: var(--ou-selection-text); }
+.oa-movelist li[aria-selected="true"] .ou-muted, .oa-movehead[aria-selected="true"] .oa-trunc { color: inherit; }
+.oa-movelist .oa-lthumb { flex: none; }
+.oa-movelist .ou-btn, .oa-movelist .ou-badge { flex: none; }
+.oa-movefacts { flex: none; font-size: var(--ou-fs-sm); font-variant-numeric: tabular-nums; }
+.oa-movepair { display: grid; flex: 1 1 auto; min-width: 0; }
+.oa-moverecent li { min-height: 40px; }
+@container (max-width: 560px) { .oa-movecard .oa-movefacts { display: none; } }
+
+.oa-swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+.oa-swatch { display: grid; grid-template-columns: 22px auto; column-gap: 6px; align-items: center; padding: 3px 8px 3px 3px; border: 1px solid var(--ou-line-strong); border-radius: var(--ou-radius-sm); background: var(--ou-surface); color: var(--ou-text); font: inherit; text-align: left; }
+.oa-swatch:hover { background: var(--ou-surface-3); }
+.oa-swatch span { grid-row: span 2; width: 22px; height: 26px; border-radius: 3px; border: 1px solid var(--ou-line-strong); }
+.oa-swatch code { font: var(--ou-fs-xs)/1.3 var(--ou-font-mono); }
+.oa-swatch small { font-size: var(--ou-fs-xs); line-height: 1.2; color: var(--ou-text-3); }
+.oa-colordot { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--ou-line-strong); flex: none; }
+.oa-color-red { background: #d22b2b; } .oa-color-orange { background: #f08a24; } .oa-color-brown { background: #7a4a24; } .oa-color-yellow { background: #f0d428; }
+.oa-color-green { background: #2f9e44; } .oa-color-cyan { background: #1fbfc4; } .oa-color-blue { background: #2f62d9; } .oa-color-purple { background: #8437c9; }
+.oa-color-pink { background: #f29ab8; } .oa-color-black { background: #111; } .oa-color-grey { background: #888; } .oa-color-white { background: #fff; }
+
+.oa-sb-end { flex: 0 1 auto; min-width: 0; }
+.oa-sb-cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

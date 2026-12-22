@@ -12,7 +12,7 @@ function chunk(type, data) {
   return Buffer.concat([len, td, crc]);
 }
 
-export function png(w, h, seed = 0) {
+function rgb(w, h, pixel) {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(w, 0);
   ihdr.writeUInt32BE(h, 4);
@@ -21,14 +21,24 @@ export function png(w, h, seed = 0) {
   const raw = Buffer.alloc((w * 3 + 1) * h);
   for (let y = 0; y < h; y++) {
     const o = y * (w * 3 + 1);
-    for (let x = 0; x < w; x++) {
-      raw[o + 1 + x * 3] = (x * 255 / Math.max(1, w - 1) + seed) & 255;
-      raw[o + 2 + x * 3] = (y * 255 / Math.max(1, h - 1)) & 255;
-      raw[o + 3 + x * 3] = ((x ^ y) * 4 + seed * 7) & 255;
-    }
+    for (let x = 0; x < w; x++) pixel(x, y).forEach((v, i) => { raw[o + 1 + i + x * 3] = v & 255; });
   }
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
+
+export const png = (w, h, seed = 0) => rgb(w, h, (x, y) => [x * 255 / Math.max(1, w - 1) + seed, y * 255 / Math.max(1, h - 1), (x ^ y) * 4 + seed * 7]);
+
+const SCENES = {
+  lake: { ground: [150, 200, 240], boxes: [[0, 0.62, 1, 0.38, [20, 70, 190]], [0.12, 0.3, 0.3, 0.34, [60, 130, 70]], [0.72, 0.08, 0.14, 0.2, [250, 220, 60]]] },
+  barn: { ground: [235, 225, 200], boxes: [[0.3, 0.25, 0.5, 0.55, [190, 40, 35]], [0.46, 0.5, 0.16, 0.3, [80, 40, 25]], [0, 0.8, 1, 0.2, [70, 150, 60]]] },
+};
+
+export function scene(name, w, h) {
+  const { ground, boxes } = SCENES[name];
+  return rgb(w, h, (x, y) => boxes.findLast(([bx, by, bw, bh]) => x >= bx * w && x < (bx + bw) * w && y >= by * h && y < (by + bh) * h)?.[4] ?? ground);
+}
+
+export const plain = (w, h, c) => rgb(w, h, () => c);
 
 export function wav(ms, rate = 22050, ch = 1, freq = 440) {
   const n = Math.round(rate * ms / 1000);

@@ -1,9 +1,10 @@
 use crate::db::{self, Settings};
 use crate::meta::{self, Extracted};
+use crate::similar;
 use crate::{hash_bytes, hash_file, mtime_ms, now_ms, Error, Result};
 use rusqlite::{params, Connection};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{mpsc, Mutex};
@@ -27,10 +28,38 @@ pub struct Progress {
     pub changed: u64,
     pub unchanged: u64,
     pub missing: u64,
+    pub moved: u64,
     pub errors: u64,
     pub started: i64,
     pub finished: Option<i64>,
     pub message: Option<String>,
+}
+
+impl Progress {
+    pub(crate) fn add(&mut self, o: &Progress) {
+        self.files_total += o.files_total;
+        self.files_done += o.files_done;
+        self.bytes_total += o.bytes_total;
+        self.bytes_done += o.bytes_done;
+        self.new += o.new;
+        self.changed += o.changed;
+        self.unchanged += o.unchanged;
+        self.missing += o.missing;
+        self.errors += o.errors;
+    }
+
+    pub(crate) fn take_totals(&mut self, sum: &Progress) {
+        self.files_total = sum.files_total;
+        self.files_done = sum.files_done;
+        self.bytes_total = sum.bytes_total;
+        self.bytes_done = sum.bytes_done;
+        self.new = sum.new;
+        self.changed = sum.changed;
+        self.unchanged = sum.unchanged;
+        self.missing = sum.missing;
+        self.moved = sum.moved;
+        self.errors = sum.errors;
+    }
 }
 
 #[derive(Default)]
@@ -80,6 +109,7 @@ enum Work {
 struct Outcome {
     job: Job,
     res: Work,
+    print: Option<(String, similar::Outcome)>,
 }
 
 fn rel_of(root: &Path, p: &Path) -> String {
@@ -149,23 +179,41 @@ fn walk(
     out
 }
 
-fn process(job: &Job) -> Work {
+fn process(job: Job, printed: &HashSet<String>) -> Outcome {
+    let (res, print) = work(&job, printed);
+    Outcome { job, res, print }
+}
+
+fn work(job: &Job, printed: &HashSet<String>) -> (Work, Option<(String, similar::Outcome)>) {
+    let unreadable = |e: std::io::Error| (Work::Unreadable(e.to_string()), None);
     let src = match meta::read_src(&job.c.path, job.size) {
         Ok(s) => s,
-        Err(e) => return Work::Unreadable(e.to_string()),
+        Err(e) => return unreadable(e),
     };
     let hash = match &src {
         meta::Src::Mem(b) => hash_bytes(b),
         meta::Src::File(p) => match hash_file(p) {
             Ok(h) => h,
-            Err(e) => return Work::Unreadable(e.to_string()),
+            Err(e) => return unreadable(e),
         },
     };
+    let print = || {
+        let p = match &src {
+            meta::Src::Mem(b) => similar::from_bytes(b),
+            meta::Src::File(_) => Err(format!(
+                "image file is larger than {} MiB",
+                meta::IN_MEMORY_LIMIT >> 20
+            )),
+        };
+        (hash.clone(), p)
+    };
+    let image = job.c.kind == "image" && !printed.contains(&hash);
     if job.old_ok && job.old_hash.as_deref() == Some(hash.as_str()) {
-        return Work::Touch;
+        return (Work::Touch, image.then(print));
     }
     let x = meta::extract(&job.c.path, job.c.format, &src);
-    Work::Full(hash, x)
+    let print = (image && x.is_ok()).then(print);
+    (Work::Full(hash, x), print)
 }
 
 pub struct Summary {
@@ -176,6 +224,7 @@ pub struct Summary {
 pub fn scan_library(
     db_path: &Path,
     library_id: i64,
+    run: i64,
     ctl: &Ctl,
     exclude: &[PathBuf],
     threads: usize,
@@ -249,6 +298,7 @@ pub fn scan_library(
             existing.insert(k, v);
         }
     }
+    let printed = similar::known(&c)?;
     let mut jobs = Vec::new();
     let mut unchanged = Vec::new();
     for cand in cands {
@@ -263,8 +313,13 @@ pub fn scan_library(
         let mtime = mtime_ms(&md);
         let key = cand.path.display().to_string();
         match existing.get(&key) {
-            Some((id, s, m, _, st))
-                if *s == size as i64 && *m == mtime && (st == "ok" || st == "error") =>
+            Some((id, s, m, h, st))
+                if *s == size as i64
+                    && *m == mtime
+                    && (st == "error"
+                        || st == "ok"
+                            && (cand.kind != "image"
+                                || h.as_ref().is_some_and(|h| printed.contains(h)))) =>
             {
                 unchanged.push(*id);
             }
@@ -294,7 +349,7 @@ pub fn scan_library(
         p.files_done = unchanged.len() as u64;
     });
     {
-        let tx = c.transaction()?;
+        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         tx.execute("DELETE FROM issues WHERE library_id=?1", [library_id])?;
         let mut kept = 0;
         for chunk in unchanged.chunks(500) {
@@ -304,8 +359,8 @@ pub fn scan_library(
                 .collect::<Vec<_>>()
                 .join(",");
             tx.execute(
-                &format!("UPDATE assets SET seen_scan=?1 WHERE id IN ({ids})"),
-                [scan_id],
+                &format!("UPDATE assets SET seen_scan=?1, seen_run=?2 WHERE id IN ({ids})"),
+                [scan_id, run],
             )?;
             kept += tx.execute(
                 &format!(
@@ -326,18 +381,14 @@ pub fn scan_library(
         for _ in 0..threads.max(1) {
             let tx = tx.clone();
             let next = &next;
+            let printed = &printed;
             s.spawn(move || loop {
                 if ctl.cancelled() {
                     break;
                 }
                 let i = next.fetch_add(1, Ordering::Relaxed);
                 let Some(job) = jobs_ref.get(i) else { break };
-                let res = process(job);
-                let out = Outcome {
-                    job: job.clone(),
-                    res,
-                };
-                if tx.send(out).is_err() {
+                if tx.send(process(job.clone(), printed)).is_err() {
                     break;
                 }
             });
@@ -349,9 +400,12 @@ pub fn scan_library(
             if batch.is_empty() {
                 return Ok(());
             }
-            let t = c.transaction()?;
+            let t = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             for o in batch.drain(..) {
-                let (kind_new, err) = write_outcome(&t, library_id, scan_id, &settings, &o)?;
+                let (kind_new, err) = write_outcome(&t, library_id, scan_id, run, &settings, &o)?;
+                if let Some((hash, p)) = &o.print {
+                    similar::store(&t, hash, p)?;
+                }
                 if let Some(e) = err {
                     t.execute(
                         "INSERT INTO issues(library_id, path, code, message, at) VALUES(?1, ?2, ?3, ?4, ?5)",
@@ -401,7 +455,7 @@ pub fn scan_library(
         return Err(e);
     }
     {
-        let t = c.transaction()?;
+        let t = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         for (path, code, msg) in &issues {
             t.execute(
                 "INSERT INTO issues(library_id, path, code, message, at) VALUES(?1, ?2, ?3, ?4, ?5)",
@@ -444,6 +498,7 @@ fn write_outcome(
     t: &Connection,
     library_id: i64,
     scan_id: i64,
+    run: i64,
     settings: &Settings,
     o: &Outcome,
 ) -> Result<(Change, IssueOut)> {
@@ -472,18 +527,18 @@ fn write_outcome(
     match &o.res {
         Work::Touch => {
             t.execute(
-                "UPDATE assets SET size=?2, mtime=?3, status='ok', seen_scan=?4, indexed_at=?5 WHERE path=?1",
-                params![path, j.size as i64, j.mtime, scan_id, now],
+                "UPDATE assets SET size=?2, mtime=?3, status='ok', seen_scan=?4, indexed_at=?5, seen_run=?6 WHERE path=?1",
+                params![path, j.size as i64, j.mtime, scan_id, now, run],
             )?;
             Ok((Change::Same, None))
         }
         Work::Unreadable(e) => {
             let id: i64 = t.query_row(
-                "INSERT INTO assets(library_id, path, rel, name, ext, kind, format, size, mtime, hash, status, error, auto_texture, indexed_at, seen_scan)
-                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, 'unreadable', ?10, ?11, ?12, ?13)
-                 ON CONFLICT(path) DO UPDATE SET size=excluded.size, mtime=excluded.mtime, status='unreadable', error=excluded.error, seen_scan=excluded.seen_scan, indexed_at=excluded.indexed_at
+                "INSERT INTO assets(library_id, path, rel, name, ext, kind, format, size, mtime, hash, status, error, auto_texture, indexed_at, seen_scan, first_run, seen_run)
+                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, 'unreadable', ?10, ?11, ?12, ?13, ?14, ?14)
+                 ON CONFLICT(path) DO UPDATE SET size=excluded.size, mtime=excluded.mtime, status='unreadable', error=excluded.error, seen_scan=excluded.seen_scan, seen_run=excluded.seen_run, indexed_at=excluded.indexed_at
                  RETURNING id",
-                params![library_id, path, j.c.rel, name, ext, j.c.kind, j.c.format, j.size as i64, j.mtime, e, auto_tex, now, scan_id],
+                params![library_id, path, j.c.rel, name, ext, j.c.kind, j.c.format, j.size as i64, j.mtime, e, auto_tex, now, scan_id, run],
                 |r| r.get(0),
             )?;
             db::fts_update(t, id)?;
@@ -506,18 +561,18 @@ fn write_outcome(
             fields.extend(x.fields.iter().cloned());
             let id: i64 = t.query_row(
                 "INSERT INTO assets(library_id, path, rel, name, ext, kind, format, size, mtime, hash, status, error,
-                   width, height, duration_ms, sample_rate, channels, vertices, triangles, meta, fields, auto_texture, indexed_at, seen_scan)
-                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24)
+                   width, height, duration_ms, sample_rate, channels, vertices, triangles, meta, fields, auto_texture, indexed_at, seen_scan, first_run, seen_run)
+                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?25)
                  ON CONFLICT(path) DO UPDATE SET size=excluded.size, mtime=excluded.mtime, hash=excluded.hash, status=excluded.status,
                    error=excluded.error, width=excluded.width, height=excluded.height, duration_ms=excluded.duration_ms,
                    sample_rate=excluded.sample_rate, channels=excluded.channels, vertices=excluded.vertices, triangles=excluded.triangles,
-                   meta=excluded.meta, fields=excluded.fields, auto_texture=excluded.auto_texture, indexed_at=excluded.indexed_at, seen_scan=excluded.seen_scan
+                   meta=excluded.meta, fields=excluded.fields, auto_texture=excluded.auto_texture, indexed_at=excluded.indexed_at, seen_scan=excluded.seen_scan, seen_run=excluded.seen_run
                  RETURNING id",
                 params![
                     library_id, path, j.c.rel, name, ext, j.c.kind, j.c.format, j.size as i64, j.mtime, hash, status, error,
                     x.width, x.height, x.duration_ms, x.sample_rate, x.channels,
                     x.vertices.map(|v| v as i64), x.triangles.map(|v| v as i64),
-                    meta_json, fields.join(" "), auto_tex, now, scan_id
+                    meta_json, fields.join(" "), auto_tex, now, scan_id, run
                 ],
                 |r| r.get(0),
             )?;

@@ -16,6 +16,8 @@ export interface Actions {
   select: (id: number) => void;
   removeMissing: (ids: number[]) => void;
   openPreview: (a: Asset) => void;
+  findSimilar: (a: Asset) => void;
+  copyColor: (hex: string) => void;
 }
 
 export const LICENCES = ['CC0-1.0', 'CC-BY-4.0', 'CC-BY-SA-4.0', 'CC-BY-NC-4.0', 'MIT', 'Apache-2.0', 'OFL-1.1', 'Public domain', 'Proprietary'];
@@ -133,6 +135,7 @@ export function SingleInspector({ d, thumb, t, tErr, locale, a, allTags, collect
       <div className="oa-actions">
         <button className="ou-btn" onClick={() => a.openPreview(x)} disabled={x.status === 'missing'} title="Space"><Icon name="open" />{t('openPreview')}</button>
         <button className="ou-btn" onClick={() => void navigator.clipboard?.writeText(x.path)}><Icon name="copy" />{t('copyPath')}</button>
+        {x.kind === 'image' && x.status === 'ok' && <button className="ou-btn" onClick={() => a.findSimilar(x)}><Icon name="search" />{t('findSimilar')}</button>}
         {x.status === 'missing' && <button className="ou-btn ou-danger" onClick={() => a.removeMissing([x.id])}><Icon name="trash" />{t('removeFromCatalogue')}</button>}
       </div>
       {x.error && <p className="ou-inline-msg ou-error" data-testid="asset-error">{t(x.status === 'unreadable' ? 'unreadableReason' : 'parseReason', { e: x.error })}</p>}
@@ -174,6 +177,16 @@ export function SingleInspector({ d, thumb, t, tErr, locale, a, allTags, collect
         </>}
         <Prop k={t('field.hash')} mono><span title={x.hash ?? ''}>{x.hash ? `${x.hash.slice(0, 16)}…` : t('notHashed')}</span></Prop>
       </div>
+      {x.kind === 'image' && d.colors.length > 0 && <>
+        <h4>{t('mainColors')}</h4>
+        <div className="oa-swatches" data-testid="swatches">
+          {d.colors.map((c) => (
+            <button key={c.hex} className="oa-swatch" title={t('copyColor', { c: c.hex, n: t(`color.${c.name}` as Key) })} aria-label={t('copyColor', { c: c.hex, n: t(`color.${c.name}` as Key) })} onClick={() => a.copyColor(c.hex)}>
+              <span style={{ background: c.hex }} /><code>{c.hex}</code><small>{fmtNumber(c.share * 100, locale)} %</small>
+            </button>
+          ))}
+        </div>
+      </>}
       {x.kind === 'model' && <>
         <h4>{t('materials')}</h4>
         {m.materials?.length ? <ul className="oa-reflist">{m.materials.map((v) => <li key={v}>{v}</li>)}</ul> : <span className="ou-muted">{t('none')}</span>}

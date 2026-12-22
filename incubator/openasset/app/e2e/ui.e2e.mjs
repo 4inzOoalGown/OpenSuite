@@ -1,10 +1,10 @@
 import { createServer } from 'vite';
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { makeLibrary, snapshot, SUPPORTED } from './fixture.mjs';
+import { makeLibrary, plain, scene, snapshot, SUPPORTED } from './fixture.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -44,7 +44,7 @@ async function eventually(cond, msg, ms = 10000) {
 }
 
 const browser = await chromium.launch();
-const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-GB' });
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-GB', permissions: ['clipboard-read', 'clipboard-write'] });
 await ctx.addInitScript(() => { if (!localStorage.getItem('openasset.theme')) localStorage.setItem('openasset.theme', 'light'); });
 const page = await ctx.newPage();
 const errors = [];
@@ -276,7 +276,166 @@ await check('list view, German formats and settings', async () => {
   await page.keyboard.press('Control+1');
 });
 
+const pics = join(dir, 'Pictures');
+const vault = join(dir, 'Vault');
+const bridge = (cmd, args = {}) => page.evaluate(([c, a]) => fetch('/__bridge/call', { method: 'POST', body: JSON.stringify({ cmd: c, args: a }) }).then((r) => r.json()), [cmd, args]).then((r) => { if ('err' in r) throw new Error(r.err); return r.ok; });
+const reopen = async (lang, theme) => {
+  await page.evaluate(([l, t]) => { localStorage.setItem('openasset.lang', l); localStorage.setItem('openasset.theme', t); localStorage.setItem('openasset.mode', 'grid'); }, [lang, theme]);
+  await page.reload();
+  await page.locator('.oa-tile').first().waitFor();
+};
+const headCount = (text) => eventually(async () => (await count()).trim() === text, async () => `count: ${await count()}, wanted ${text}`, 20000);
+const groupNames = () => page.getByTestId('similar-group').evaluateAll((l) => l.map((g) => [...g.querySelectorAll('.oa-tname')].map((n) => n.textContent)));
+const rescan = async (text) => { await page.locator('button[aria-label="Rescan"], button[aria-label="Neu einlesen"]').first().click(); await eventually(async () => (await sbScan()).includes(text), async () => `${await sbScan()}, wanted ${text}`, 30000); };
+let picsBefore;
+
+await check('images that look similar are grouped side by side, apart from exact copies', async () => {
+  for (const d of [pics, vault]) mkdirSync(d);
+  writeFileSync(join(pics, 'lake.png'), scene('lake', 600, 400));
+  writeFileSync(join(pics, 'lake copy.png'), scene('lake', 600, 400));
+  writeFileSync(join(pics, 'lake small.png'), scene('lake', 180, 120));
+  writeFileSync(join(pics, 'barn.png'), scene('barn', 600, 400));
+  writeFileSync(join(pics, 'red.png'), plain(80, 80, [200, 20, 20]));
+  writeFileSync(join(pics, 'blue.png'), plain(80, 80, [20, 20, 200]));
+  const jpeg = await page.evaluate(async (src) => {
+    const img = await createImageBitmap(await (await fetch(src)).blob());
+    const c = document.createElement('canvas');
+    c.width = 450; c.height = 300;
+    c.getContext('2d').drawImage(img, 0, 0, 450, 300);
+    return c.toDataURL('image/jpeg', 0.4).split(',')[1];
+  }, `data:image/png;base64,${scene('lake', 600, 400).toString('base64')}`);
+  writeFileSync(join(pics, 'lake web.jpg'), Buffer.from(jpeg, 'base64'));
+  await reopen('en', 'light');
+  await bridge('add_library', { path: pics });
+  await bridge('add_library', { path: vault });
+  await reopen('en', 'light');
+  await rescan('Indexing finished: 7 new');
+  await nav('Similar images').click();
+  await eventually(async () => (await groupNames()).some((g) => g[0].startsWith('lake')), 'lake group', 20000);
+  const g = (await groupNames()).find((x) => x[0].startsWith('lake'));
+  assert(JSON.stringify([...g].slice(1).sort()) === JSON.stringify(['lake small.png', 'lake web.jpg']), JSON.stringify(g));
+  assert(!(await groupNames()).flat().some((n) => ['red.png', 'blue.png', 'barn.png'].includes(n)), JSON.stringify(await groupNames()));
+  const card = page.locator('.oa-simcard', { has: page.locator('.oa-tname', { hasText: 'lake web.jpg' }) });
+  const facts = await card.innerText();
+  assert(facts.includes('JPEG') && facts.includes('450 × 300 px') && facts.includes('KiB'), facts);
+  await eventually(async () => (await card.locator('img').count()) === 1, 'thumbnail');
+  await page.locator('select[aria-label="Strictness"]').selectOption('strict');
+  await eventually(async () => (await groupNames()).some((x) => x.includes('lake web.jpg')), 'strict');
+  await card.click();
+  await waitInspector('lake web.jpg');
+  await insp().locator('button', { hasText: 'Find similar' }).click();
+  await headCount('2 images look similar');
+  assert((await page.locator('.oa-head b').innerText()) === 'Looks similar to lake web.jpg', 'title');
+  await bridge('similar_to', { id: (await bridge('search', { query: { q: 'red' } })).items[0].id }).then((r) => assert(r.state === 'plain', r.state));
+  await page.locator('.oa-head button', { hasText: 'All similar images' }).click();
+  await page.getByTestId('similar-group').first().waitFor();
+});
+
+await check('main colours are shown, copied and searched', async () => {
+  await nav('All assets').click();
+  await search('barn');
+  await waitCount(1);
+  await select('barn.png');
+  const sw = page.getByTestId('swatches').locator('button');
+  await eventually(async () => (await sw.allInnerTexts()).join().includes('#BE2823'), async () => (await sw.allInnerTexts()).join());
+  await sw.filter({ hasText: '#BE2823' }).click();
+  await page.locator('.ou-toast', { hasText: '#BE2823 copied' }).waitFor();
+  assert((await page.evaluate(() => navigator.clipboard.readText())) === '#BE2823', 'clipboard');
+  await search('color:red barn');
+  await waitCount(1);
+  await search('color:blue barn');
+  await page.locator('.ou-empty', { hasText: 'No asset matches' }).waitFor();
+  await search('lake');
+  await page.locator('button[aria-label="Filters"]').first().click();
+  await page.locator('select[aria-label="Colour"]').selectOption('blue');
+  await waitCount(4);
+  await page.locator('select[aria-label="Colour"]').selectOption('pink');
+  await page.locator('.ou-empty', { hasText: 'No asset matches' }).waitFor();
+  await page.locator('.oa-filters button', { hasText: 'Reset filters' }).click();
+  await page.locator('button[aria-label="Filters"]').first().click();
+  await search('');
+});
+
+await check('a moved file keeps its tags; an unclear one is decided by hand', async () => {
+  const find = async (q) => (await bridge('search', { query: { q, status: 'all' } })).items;
+  const barn = (await find('barn'))[0].id;
+  await bridge('set_tags', { ids: [barn], add: ['farm'] });
+  await bridge('set_rating', { ids: [barn], rating: 5 });
+  const lake = (await find('lake')).find((a) => a.name === 'lake.png').id;
+  await bridge('set_tags', { ids: [lake], add: ['holiday'] });
+  renameSync(join(pics, 'barn.png'), join(vault, 'red barn.png'));
+  renameSync(join(pics, 'lake.png'), join(vault, 'lake one.png'));
+  writeFileSync(join(vault, 'lake two.png'), scene('lake', 600, 400));
+  picsBefore = JSON.stringify([snapshot(pics), snapshot(vault)]);
+  await rescan('Indexing finished: 2 new, 0 changed, 1 missing, 3 problems · 1 moved file recognised again');
+  await page.locator('.ou-toast', { hasText: 'Moved files recognised' }).waitFor();
+  const moved = (await find('farm'))[0];
+  assert(moved.id === barn && moved.name === 'red barn.png' && moved.rating === 5 && moved.status === 'ok', JSON.stringify(moved));
+  await nav('Moved files').click();
+  await headCount('1 to decide');
+  const open = page.getByTestId('move-open');
+  assert((await open.innerText()).includes('holiday') && (await open.locator('li').count()) === 3, await open.innerText());
+  assert((await page.getByTestId('move-recent').innerText()).includes('red barn.png'), 'recent');
+  await open.locator('li', { hasText: 'lake one.png' }).locator('button').click();
+  await page.locator('dialog.ou-dialog[open]', { hasText: 'No file is changed' }).locator('button', { hasText: 'This is the same file' }).click();
+  await headCount('0 to decide');
+  await page.getByTestId('moved-none').waitFor();
+  await waitInspector('lake one.png');
+  const one = (await find('holiday'))[0];
+  assert(one.id === lake && one.name === 'lake one.png', JSON.stringify(one));
+  await rescan('Indexing finished: 0 new, 0 changed, 0 missing, 3 problems');
+});
+
+await check('German, dark, 960 px: new pages fit and are translated', async () => {
+  const shot = async (n) => { if (shots) await page.screenshot({ path: join(shots, `openasset-de-dark-${n}.png`) }); };
+  const fits = async (what) => {
+    const bad = await page.evaluate(() => {
+      const out = [];
+      if (document.documentElement.scrollWidth > innerWidth) out.push(`page ${document.documentElement.scrollWidth}`);
+      for (const s of ['.oa-toolbar', '.ou-statusbar', '.oa-head', '.oa-filters', '.oa-content', '.oa-inspector .ou-panel-body']) {
+        const e = document.querySelector(s);
+        if (e && e.scrollWidth > e.clientWidth + 1) out.push(`${s} ${e.scrollWidth} > ${e.clientWidth}`);
+      }
+      if (document.querySelector('.oa-head-text').offsetHeight > 44) out.push('title wraps');
+      return out;
+    });
+    assert(!bad.length, `${what}: ${bad.join(', ')}`);
+  };
+  for (const n of ['a', 'b']) renameSync(join(vault, n === 'a' ? 'lake one.png' : 'lake two.png'), join(pics, `See ${n}.png`));
+  renameSync(join(vault, 'red barn.png'), join(pics, 'Scheune.png'));
+  picsBefore = JSON.stringify([snapshot(pics), snapshot(vault)]);
+  await reopen('de', 'dark');
+  await page.setViewportSize({ width: 960, height: 720 });
+  await rescan('1 verschobene Datei wiedererkannt');
+  await fits('grid');
+  await nav('Verschobene Dateien').click();
+  await headCount('2 zu entscheiden');
+  await page.getByTestId('move-open').first().locator('.oa-movehead').click();
+  await fits('moved');
+  await shot('moved-960');
+  await nav('Ähnliche Bilder').click();
+  await page.locator('.oa-simcard', { hasText: 'lake web.jpg' }).click();
+  await waitInspector('lake web.jpg');
+  await page.getByTestId('swatches').waitFor();
+  await fits('similar');
+  await insp().locator('button', { hasText: 'Ähnliche suchen' }).click();
+  await headCount('2 Bilder sehen ähnlich aus');
+  await fits('find similar');
+  await shot('similar-960');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByTestId('swatches').scrollIntoViewIfNeeded();
+  await page.waitForFunction(() => [...document.querySelectorAll('.oa-simcard img')].length === 3);
+  await shot('similar-1280');
+  await nav('Alle Assets').click();
+  await page.locator('button[aria-label="Filter"]').first().click();
+  await page.locator('select[aria-label="Farbe"]').selectOption('blue');
+  await page.setViewportSize({ width: 960, height: 720 });
+  await fits('filters');
+  await page.setViewportSize({ width: 1280, height: 720 });
+});
+
 await check('originals were never modified and no console errors', async () => {
+  assert(JSON.stringify([snapshot(pics), snapshot(vault)]) === picsBefore, 'picture files changed');
   const after = snapshot(lib);
   delete before['photos/gone.png'];
   assert(JSON.stringify(after) === JSON.stringify(before), 'library files changed');
@@ -284,6 +443,7 @@ await check('originals were never modified and no console errors', async () => {
 });
 
 if (shots) {
+  for (const l of await bridge('libraries')) if (l.path !== lib) await bridge('remove_library', { id: l.id });
   await page.evaluate(() => { localStorage.setItem('openasset.lang', 'en'); localStorage.setItem('openasset.theme', 'light'); localStorage.setItem('openasset.mode', 'grid'); });
   await page.reload();
   await waitCount(SUPPORTED - 1);

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { dicts, translate, translateError, type Key } from './i18n';
 import { parseError } from './api';
+import { COLORS } from './model';
+import { LEVELS } from './Similar';
 
 const raw = (m: Record<string, unknown>) => Object.values(m as Record<string, string>).join('\n');
 const src = raw(import.meta.glob(['./*.tsx', '!./*.test.*'], { query: '?raw', import: 'default', eager: true }));
@@ -30,6 +32,26 @@ describe('i18n', () => {
     for (const k of ['image', 'audio', 'model']) expect(`kind.${k}` in dicts.en, k).toBe(true);
     for (const s of ['ok', 'error', 'unreadable', 'missing']) expect(`status.${s}` in dicts.en, s).toBe(true);
     for (const s of ['done', 'cancelled', 'failed', 'running']) expect(`scanState.${s}` in dicts.en, s).toBe(true);
+  });
+
+  it('every colour, strictness and move reason of the core has a translation', () => {
+    const similar = core.slice(core.indexOf('pub const COLORS'), core.indexOf('pub fn color_key'));
+    const colors = [...similar.matchAll(/^\s+\("([a-z]+)"/gm)].map((m) => m[1]);
+    expect(colors).toEqual([...COLORS]);
+    for (const c of COLORS) expect(`color.${c}` in dicts.en, c).toBe(true);
+    for (const l of LEVELS) expect(core.includes(`"${l}" =>`) && `level.${l}` in dicts.en, l).toBe(true);
+    const why = [...core.matchAll(/Verdict::\w+(?:\(_\))? => "([a-z]+)"/g)].map((m) => m[1]);
+    expect(why.length).toBe(5);
+    for (const w of why) expect(`moveWhy.${w}` in dicts.en, w).toBe(true);
+  });
+
+  it('never calls similar images the same', () => {
+    for (const k of ['similarHelp', 'groupLooksSimilar', 'likeN', 'similarN', 'empty.similar'] as Key[]) {
+      expect(dicts.en[k]).toMatch(/look(s)? similar/i);
+      expect(dicts.en[k]).not.toMatch(/\bsame\b/i);
+      expect(dicts.de[k]).toMatch(/ähnlich/);
+      expect(dicts.de[k]).not.toMatch(/gleich|dasselbe/);
+    }
   });
 
   it('every error code and issue code of the core has a translation', () => {

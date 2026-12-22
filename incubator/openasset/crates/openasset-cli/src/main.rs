@@ -28,7 +28,7 @@ enum Cmd {
         #[arg(long)]
         library: Option<i64>,
     },
-    /// Search assets (text, tag:x, type:image|audio|model|texture, ext:png)
+    /// Search assets (text, tag:x, type:image|audio|model|texture, ext:png, color:blue)
     Search {
         #[arg(default_value = "")]
         q: String,
@@ -48,6 +48,19 @@ enum Cmd {
     },
     /// Duplicate groups (same BLAKE3 hash of the full file)
     Duplicates,
+    /// Images that look similar: groups, or the ones similar to asset <id>
+    Similar {
+        id: Option<i64>,
+        /// strict, normal or loose
+        #[arg(long, default_value = "normal")]
+        level: String,
+        #[arg(long, default_value_t = 100)]
+        limit: usize,
+    },
+    /// Missing files whose content was found elsewhere, and files recognised again
+    Moved,
+    /// Say that a missing asset and a present one are the same file
+    Same { missing: i64, present: i64 },
     /// Hash the files of a duplicate group again
     Verify { hash: String },
     /// Problems found by the last scan (unreadable files and folders, parse errors)
@@ -104,6 +117,17 @@ fn info(a: &Value) -> String {
         p.push(format!("{t} tris"));
     }
     p.join(" ")
+}
+
+fn line(a: &Value) -> String {
+    format!(
+        "{:>6}  {:<6} {:>10}  {:<12} {}",
+        a["id"],
+        a["format"].as_str().unwrap_or(""),
+        size(a["size"].as_i64().unwrap_or(0)),
+        info(a),
+        a["path"].as_str().unwrap_or("")
+    )
 }
 
 fn main() -> anyhow::Result<()> {
@@ -167,6 +191,9 @@ fn main() -> anyhow::Result<()> {
                 p["errors"],
                 t.elapsed().as_secs_f64()
             );
+            if p["moved"].as_u64().unwrap_or(0) > 0 {
+                println!("{} moved files recognised again", p["moved"]);
+            }
             if let Some(m) = p["message"].as_str() {
                 println!("error: {m}");
             }
@@ -233,6 +260,71 @@ fn main() -> anyhow::Result<()> {
                     println!("    {}", a["path"].as_str().unwrap_or(""));
                 }
             }
+        }
+        Cmd::Similar {
+            id: Some(id),
+            level,
+            ..
+        } => {
+            let v = call(&h, "similar_to", json!({ "id": id, "level": level }))?;
+            match v["state"].as_str() {
+                Some("plain") => {
+                    println!("the image has almost only one colour; nothing to compare")
+                }
+                Some("pending") => println!("the image has not been compared yet; scan first"),
+                Some("failed") => println!("not compared: {}", v["error"].as_str().unwrap_or("")),
+                _ => {}
+            }
+            for a in v["items"].as_array().into_iter().flatten() {
+                println!("{}", line(a));
+            }
+            println!("{} images look similar", v["total"]);
+        }
+        Cmd::Similar { level, limit, .. } => {
+            let v = call(
+                &h,
+                "similar_groups",
+                json!({ "level": level, "limit": limit }),
+            )?;
+            for g in v["groups"].as_array().into_iter().flatten() {
+                println!("{} images look similar", g["count"]);
+                for a in g["items"].as_array().into_iter().flatten() {
+                    println!("{}", line(a));
+                }
+            }
+            println!(
+                "{} of {} groups shown",
+                v["groups"].as_array().map_or(0, |g| g.len()),
+                v["total"]
+            );
+        }
+        Cmd::Moved => {
+            let v = call(&h, "moved", json!({}))?;
+            for o in v["open"].as_array().into_iter().flatten() {
+                println!("missing ({}):", o["reason"].as_str().unwrap_or(""));
+                println!("{}", line(&o["missing"]));
+                println!("  same content now at:");
+                for a in o["present"].as_array().into_iter().flatten() {
+                    println!("{}", line(a));
+                }
+            }
+            println!("{} to decide", v["total"]);
+            for m in v["recent"].as_array().into_iter().flatten() {
+                println!(
+                    "recognised again: {} -> {}",
+                    m["from"].as_str().unwrap_or(""),
+                    m["to"].as_str().unwrap_or("")
+                );
+            }
+        }
+        Cmd::Same { missing, present } => {
+            call(
+                &h,
+                "same_file",
+                json!({ "missing": missing, "present": present }),
+            )?;
+            let a = call(&h, "asset", json!({ "id": missing }))?;
+            println!("{}", line(&a["asset"]));
         }
         Cmd::Verify { hash } => {
             let v = call(&h, "verify_duplicates", json!({ "hash": hash }))?;

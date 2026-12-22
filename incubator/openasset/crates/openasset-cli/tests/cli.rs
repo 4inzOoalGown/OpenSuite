@@ -65,3 +65,47 @@ fn add_scan_search_tag_and_ipc() {
     assert!(!ok && out.contains("not an absolute path"), "{out}");
     assert_eq!(std::fs::read_to_string(lib.join("m/tri.stl")).unwrap(), stl);
 }
+
+#[test]
+fn moved_and_similar() {
+    let d = tempfile::tempdir().unwrap();
+    let lib = d.path().join("lib");
+    std::fs::create_dir_all(lib.join("new")).unwrap();
+    let stl = |x: u8| {
+        format!("solid t\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex {x} 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid t\n")
+    };
+    std::fs::write(lib.join("one.stl"), stl(1)).unwrap();
+    std::fs::write(lib.join("two.stl"), stl(2)).unwrap();
+    std::fs::write(lib.join("keep.stl"), stl(2)).unwrap();
+    let data = d.path().join("data");
+    run(&data, &["add", lib.to_str().unwrap()]);
+    run(&data, &["scan"]);
+    std::fs::rename(lib.join("one.stl"), lib.join("new/uno.stl")).unwrap();
+    std::fs::remove_file(lib.join("two.stl")).unwrap();
+    let (ok, out) = run(&data, &["scan"]);
+    assert!(
+        ok && out.contains("0 new")
+            && out.contains("1 missing")
+            && out.contains("1 moved files recognised again"),
+        "{out}"
+    );
+    let (ok, out) = run(&data, &["moved"]);
+    assert!(
+        ok && out.contains("1 to decide")
+            && out.contains("missing (known)")
+            && out.contains("uno.stl"),
+        "{out}"
+    );
+    let id = |name: &str| {
+        let q = format!(r#"{{"query":{{"status":"all","q":"{name}"}}}}"#);
+        let v: serde_json::Value =
+            serde_json::from_str(&run(&data, &["ipc", "search", &q]).1).unwrap();
+        v["ok"]["items"][0]["id"].to_string()
+    };
+    let (ok, out) = run(&data, &["same", &id("two"), &id("keep")]);
+    assert!(ok && out.contains("keep.stl"), "{out}");
+    let (ok, out) = run(&data, &["similar", "--level", "strict"]);
+    assert!(ok && out.contains("0 of 0 groups shown"), "{out}");
+    let (ok, out) = run(&data, &["similar", "--level", "odd"]);
+    assert!(!ok && out.contains("strict, normal or loose"), "{out}");
+}

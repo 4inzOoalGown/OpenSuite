@@ -65,8 +65,8 @@ describe('queries', () => {
     expect(buildQuery({ k: 'tag', tag: 'wood' }, 'q', NO_FILTERS, sort, 10)).toMatchObject({ tag: 'wood', q: 'q', limit: 10 });
   });
   it('passes filters', () => {
-    const q = buildQuery({ k: 'all' }, '', { ...NO_FILTERS, format: 'png', minW: '100', minSize: '1 MB', rating: 3 }, sort, 500);
-    expect(q).toMatchObject({ format: 'png', min_width: 100, min_height: null, min_size: 1048576, max_size: null, min_rating: 3 });
+    const q = buildQuery({ k: 'all' }, '', { ...NO_FILTERS, format: 'png', minW: '100', minSize: '1 MB', rating: 3, color: 'blue' }, sort, 500);
+    expect(q).toMatchObject({ format: 'png', min_width: 100, min_height: null, min_size: 1048576, max_size: null, min_rating: 3, color: 'blue' });
   });
   it('compares views', () => {
     expect(sameView({ k: 'collection', id: 1 }, { k: 'collection', id: 1 })).toBe(true);

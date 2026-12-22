@@ -1,8 +1,10 @@
 use crate::db::{self, Query, Settings};
 use crate::meta::{self, mesh};
+use crate::moves;
 use crate::scan::{self, Ctl, Progress};
+use crate::similar::{self, Subject};
 use crate::thumbs::{self, Cache};
-use crate::{hash_file, now_ms, Error, Result};
+use crate::{hash_file, now_ms, plain_canonical, Error, Result};
 use base64::Engine;
 use rusqlite::{params, Connection};
 use serde::de::DeserializeOwned;
@@ -13,6 +15,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 pub const PREVIEW_LIMIT: u64 = 32 * 1024 * 1024;
 pub const MODEL_PREVIEW_LIMIT: u64 = 64 * 1024 * 1024;
+const GROUP_LIMIT: usize = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wait {
@@ -166,6 +169,7 @@ impl Host {
                     "audio": q("SELECT COUNT(*) FROM assets WHERE status != 'missing' AND kind = 'audio'")?,
                     "models": q("SELECT COUNT(*) FROM assets WHERE status != 'missing' AND kind = 'model'")?,
                     "textures": q("SELECT COUNT(*) FROM assets WHERE status != 'missing' AND kind = 'image' AND COALESCE(texture_override, auto_texture) = 1")?,
+                    "moved": moves::open_count(c)?,
                     "duplicate_groups": q("SELECT COUNT(*) FROM (SELECT hash FROM assets WHERE hash IS NOT NULL AND status != 'missing' GROUP BY hash HAVING COUNT(*) > 1)")?,
                     "duplicate_files": q("SELECT COALESCE(SUM(n), 0) FROM (SELECT COUNT(*) AS n FROM assets WHERE hash IS NOT NULL AND status != 'missing' GROUP BY hash HAVING COUNT(*) > 1)")?,
                 }))
@@ -182,6 +186,7 @@ impl Host {
                         return Err(Error::not_found("library", id));
                     }
                     c.execute("DELETE FROM asset_fts WHERE rowid NOT IN (SELECT id FROM assets)", [])?;
+                    similar::drop_unused(c)?;
                     Ok(Value::Null)
                 })
             }
@@ -223,6 +228,10 @@ impl Host {
                         "projects": db::asset_groups(c, "project", id)?,
                         "duplicates": dups,
                         "thumb_error": thumb_error,
+                        "colors": match &a.hash {
+                            Some(h) => similar::colors(c, h)?,
+                            None => Vec::new(),
+                        },
                     }))
                 })
             }
@@ -270,7 +279,7 @@ impl Host {
                     return Err(Error::invalid("rating", "rating must be 0 to 5").with("min", 0).with("max", 5));
                 }
                 self.with(|c| {
-                    let tx = c.transaction()?;
+                    let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
                     for id in &ids {
                         if tx.execute("UPDATE assets SET rating=?2 WHERE id=?1", params![id, r])? == 0 {
                             return Err(Error::not_found("asset", id));
@@ -303,7 +312,7 @@ impl Host {
                 let ids: Vec<i64> = need(args, "ids")?;
                 let v: Option<bool> = arg(args, "value")?;
                 self.with(|c| {
-                    let tx = c.transaction()?;
+                    let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
                     for id in &ids {
                         tx.execute(
                             "UPDATE assets SET texture_override=?2 WHERE id=?1 AND kind='image'",
@@ -374,6 +383,54 @@ impl Host {
                 let all = !out.is_empty() && out.iter().all(|v| v["same"] == json!(true));
                 Ok(json!({ "hash": hash, "files": out, "verified": all, "at": now_ms() }))
             }
+            "moved" => self.with(|c| Ok(to(&moves::overview(c)?))),
+            "same_file" => {
+                let missing: i64 = need(args, "missing")?;
+                let present: i64 = need(args, "present")?;
+                self.ensure_idle()?;
+                self.with(|c| moves::join_by_hand(c, missing, present).map(|_| Value::Null))
+            }
+            "similar_groups" => {
+                let level = similar::level(&arg::<String>(args, "level")?.unwrap_or_else(|| "normal".into()))?;
+                let limit = arg::<usize>(args, "limit")?.unwrap_or(100).clamp(1, 1000);
+                let mut items = self.with(|c| similar::load(c))?;
+                let groups = similar::groups(&mut items, &level);
+                self.with(|c| {
+                    let mut out = Vec::new();
+                    for g in groups.iter().take(limit) {
+                        let ids: Vec<i64> = g.iter().take(GROUP_LIMIT).map(|i| items[*i].id).collect();
+                        out.push(json!({ "count": g.len(), "items": db::assets(c, &ids)? }));
+                    }
+                    Ok(json!({ "total": groups.len(), "groups": out }))
+                })
+            }
+            "similar_to" => {
+                let id: i64 = need(args, "id")?;
+                let level = similar::level(&arg::<String>(args, "level")?.unwrap_or_else(|| "normal".into()))?;
+                let (asset, subject) = self.with(|c| {
+                    let a = db::asset(c, id)?;
+                    let s = similar::subject(c, a.hash.as_deref())?;
+                    Ok((a, s))
+                })?;
+                let (state, error) = match subject {
+                    Subject::Ready => ("ok", None),
+                    Subject::Plain => ("plain", None),
+                    Subject::Pending => ("pending", None),
+                    Subject::Failed(e) => ("failed", Some(e)),
+                };
+                let mut ids = Vec::new();
+                if state == "ok" {
+                    let hash = asset.hash.clone().unwrap_or_default();
+                    let (items, own) = self.with(|c| Ok((similar::load(c)?, similar::item(c, &hash)?)))?;
+                    if let Some(own) = own {
+                        ids = similar::like(&items, &own, &level);
+                    }
+                }
+                self.with(|c| {
+                    let items = db::assets(c, &ids[..ids.len().min(GROUP_LIMIT)])?;
+                    Ok(json!({ "asset": asset, "state": state, "error": error, "total": ids.len(), "items": items }))
+                })
+            }
             "folders" => {
                 let id: i64 = need(args, "library_id")?;
                 self.with(|c| Ok(to(&db::folders(c, id)?)))
@@ -385,7 +442,7 @@ impl Host {
             "remove_missing" => {
                 let ids: Option<Vec<i64>> = arg(args, "ids")?;
                 self.with(|c| {
-                    let tx = c.transaction()?;
+                    let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
                     let n = match &ids {
                         Some(ids) => {
                             let mut n = 0;
@@ -397,6 +454,7 @@ impl Host {
                         None => tx.execute("DELETE FROM assets WHERE status='missing'", [])?,
                     };
                     tx.execute("DELETE FROM asset_fts WHERE rowid NOT IN (SELECT id FROM assets)", [])?;
+                    similar::drop_unused(&tx)?;
                     tx.commit()?;
                     Ok(json!({ "removed": n }))
                 })
@@ -431,7 +489,7 @@ impl Host {
                             .collect::<std::result::Result<_, _>>()?;
                         r
                     };
-                    let tx = c.transaction()?;
+                    let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
                     for (id, rel) in rows {
                         let t = meta::texture_rule(&rel, &s.texture_folders, &s.texture_suffixes);
                         tx.execute("UPDATE assets SET auto_texture=?2 WHERE id=?1", params![id, t])?;
@@ -556,12 +614,23 @@ impl Host {
         let job = move || {
             let mut state = "done".to_string();
             let mut message = None;
+            let mut sum = Progress::default();
+            let prepared =
+                db::open(&db_path).and_then(|c| Ok((db::next_run(&c)?, moves::missing_ids(&c)?)));
+            let (libs, run, before) = match prepared {
+                Ok((run, before)) => (libs, run, before),
+                Err(e) => {
+                    state = "failed".into();
+                    message = Some(e.message);
+                    Default::default()
+                }
+            };
             for (i, id) in libs.iter().enumerate() {
                 if ctl.cancel.load(Ordering::Relaxed) {
                     state = "cancelled".into();
                     break;
                 }
-                match scan::scan_library(&db_path, *id, &ctl, &exclude, threads) {
+                match scan::scan_library(&db_path, *id, run, &ctl, &exclude, threads) {
                     Ok(s) if s.state == "cancelled" => {
                         state = "cancelled".into();
                         break;
@@ -575,8 +644,30 @@ impl Host {
                 }
                 let mut p = ctl.progress.lock().unwrap_or_else(|e| e.into_inner());
                 p.libraries_done = i + 1;
+                sum.add(&p);
+            }
+            if state != "cancelled" && message.is_none() {
+                let joined = db::open(&db_path).and_then(|mut c| {
+                    let j = moves::join_clear(&mut c, &before, run)?;
+                    similar::drop_unused(&c)?;
+                    Ok(j)
+                });
+                match joined {
+                    Ok(j) => {
+                        sum.moved = j.moved;
+                        sum.new = sum.new.saturating_sub(j.was_new);
+                        sum.missing = sum.missing.saturating_sub(j.was_missing);
+                    }
+                    Err(e) => {
+                        state = "failed".into();
+                        message = Some(e.message);
+                    }
+                }
             }
             let mut p = ctl.progress.lock().unwrap_or_else(|e| e.into_inner());
+            if state != "cancelled" {
+                p.take_totals(&sum);
+            }
             p.running = false;
             p.state = state;
             p.message = message;
@@ -653,11 +744,4 @@ impl Host {
             k => Err(Error::new("preview_failed", format!("no preview for {k}"))),
         }
     }
-}
-
-fn plain_canonical(p: &std::path::Path) -> std::io::Result<PathBuf> {
-    let c = std::fs::canonicalize(p)?;
-    Ok(PathBuf::from(
-        c.display().to_string().trim_start_matches(r"\\?\"),
-    ))
 }

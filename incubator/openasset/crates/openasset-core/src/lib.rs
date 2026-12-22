@@ -1,8 +1,10 @@
 pub mod db;
 pub mod meta;
+pub mod moves;
 pub mod raster;
 pub mod scan;
 pub mod service;
+pub mod similar;
 pub mod thumbs;
 
 use serde_json::{json, Map, Value};
@@ -88,4 +90,11 @@ pub fn hash_file(path: &Path) -> std::io::Result<String> {
 
 pub fn hash_bytes(b: &[u8]) -> String {
     blake3::hash(b).to_hex().to_string()
+}
+
+pub(crate) fn plain_canonical(p: &Path) -> std::io::Result<std::path::PathBuf> {
+    let c = std::fs::canonicalize(p)?;
+    Ok(std::path::PathBuf::from(
+        c.display().to_string().trim_start_matches(r"\\?\"),
+    ))
 }

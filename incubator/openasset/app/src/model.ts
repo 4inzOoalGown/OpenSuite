@@ -2,13 +2,16 @@ import type { Asset, Query } from './api';
 
 export type Locale = 'de-CH' | 'en-GB';
 export type View =
-  | { k: 'all' } | { k: 'missing' } | { k: 'problems' } | { k: 'duplicates' } | { k: 'textures' }
+  | { k: 'all' } | { k: 'missing' } | { k: 'problems' } | { k: 'duplicates' } | { k: 'textures' } | { k: 'similar' } | { k: 'moved' }
+  | { k: 'like'; id: number; name: string }
   | { k: 'kind'; kind: 'image' | 'audio' | 'model' }
   | { k: 'folder'; library: number; path: string }
   | { k: 'collection'; id: number } | { k: 'project'; id: number } | { k: 'tag'; tag: string };
 
-export interface Filters { format: string; minW: string; minH: string; minSize: string; maxSize: string; rating: number }
-export const NO_FILTERS: Filters = { format: '', minW: '', minH: '', minSize: '', maxSize: '', rating: 0 };
+export interface Filters { format: string; minW: string; minH: string; minSize: string; maxSize: string; rating: number; color: string }
+export const NO_FILTERS: Filters = { format: '', minW: '', minH: '', minSize: '', maxSize: '', rating: 0, color: '' };
+export const COLORS = ['red', 'orange', 'brown', 'yellow', 'green', 'cyan', 'blue', 'purple', 'pink', 'black', 'grey', 'white'] as const;
+export type Level = 'strict' | 'normal' | 'loose';
 export type SortKey = 'name' | 'size' | 'mtime' | 'rating' | 'kind' | 'dimensions' | 'path';
 export interface Sort { key: SortKey; desc: boolean }
 
@@ -80,7 +83,7 @@ export function buildQuery(view: View, q: string, f: Filters, sort: Sort, limit:
     format: f.format || null,
     min_width: parseIntOrNull(f.minW), min_height: parseIntOrNull(f.minH),
     min_size: parseSize(f.minSize), max_size: parseSize(f.maxSize),
-    min_rating: f.rating > 0 ? f.rating : null,
+    min_rating: f.rating > 0 ? f.rating : null, color: f.color || null,
   };
   switch (view.k) {
     case 'missing': return { ...base, status: 'missing' };

@@ -10,6 +10,7 @@ use std::sync::OnceLock;
 
 pub const SIZE: u32 = 256;
 const VERSION: &str = "v1";
+const DECODE_LIMIT: u64 = 512 * 1024 * 1024;
 
 #[derive(Debug, Clone)]
 pub struct Thumb {
@@ -40,11 +41,26 @@ fn err_thumb(e: impl Into<String>, cached: bool) -> Thumb {
     }
 }
 
-fn decode_image(bytes: &[u8]) -> std::result::Result<DynamicImage, String> {
+fn decoder(bytes: &[u8]) -> std::result::Result<impl ImageDecoder + '_, String> {
     let r = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|e| e.to_string())?;
-    let mut dec = r.into_decoder().map_err(|e| e.to_string())?;
+    let dec = r.into_decoder().map_err(|e| e.to_string())?;
+    if dec.total_bytes() > DECODE_LIMIT {
+        return Err(format!(
+            "image needs more than {} MiB when decoded",
+            DECODE_LIMIT >> 20
+        ));
+    }
+    Ok(dec)
+}
+
+pub(crate) fn decoded_size(bytes: &[u8]) -> std::result::Result<u64, String> {
+    Ok(decoder(bytes)?.total_bytes())
+}
+
+pub(crate) fn decode_image(bytes: &[u8]) -> std::result::Result<DynamicImage, String> {
+    let mut dec = decoder(bytes)?;
     let o = dec.orientation().map_err(|e| e.to_string())?;
     let mut img = DynamicImage::from_decoder(dec).map_err(|e| e.to_string())?;
     img.apply_orientation(o);
