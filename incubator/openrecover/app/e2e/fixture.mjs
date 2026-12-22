@@ -134,6 +134,26 @@ export function makeImage(dir, jpeg = syntheticJpeg()) {
   return { path, placed, size: len };
 }
 
+const box = (type, ...body) => { const b = Buffer.concat(body); return Buffer.concat([u32be(b.length + 8), Buffer.from(type), b]); };
+
+export function mp4(media) {
+  const ftyp = box('ftyp', Buffer.from('mp42\0\0\0\0mp42isom', 'latin1'));
+  const mvhd = Buffer.alloc(100);
+  mvhd.writeUInt32BE(3_800_000_000, 4); mvhd.writeUInt32BE(1000, 12); mvhd.writeUInt32BE(65_000, 16);
+  const stco = box('stco', u32be(0), u32be(1), u32be(ftyp.length + 8));
+  return Buffer.concat([ftyp, box('mdat', rnd(media)), box('moov', box('mvhd', mvhd), box('trak', box('mdia', box('minf', box('stbl', stco)))))]);
+}
+
+export function makeMedia(dir, jpeg, size) {
+  const parts = [rnd(4096), jpeg, rnd(4096), mp4(300_000), rnd(4096),
+    zip([['[Content_Types].xml', Buffer.from('<Types/>')], ['_rels/.rels', Buffer.from('<Relationships/>')], ['word/document.xml', rnd(3000)]]), rnd(4096), png(200, 100), rnd(4096)];
+  const path = join(dir, size ? 'media-large.img' : 'media.img');
+  writeFileSync(path, Buffer.concat(parts));
+  if (size) { const fd = openSync(path, 'r+'); ftruncateSync(fd, size); closeSync(fd); }
+  const at = (i) => parts.slice(0, i).reduce((a, b) => a + b.length, 0);
+  return { path, files: ['jpeg', 'mp4', 'docx', 'png'].map((type, i) => ({ type, offset: at(i * 2 + 1), length: parts[i * 2 + 1].length, sha256: sha256(parts[i * 2 + 1]) })) };
+}
+
 export function makeSparse(dir, bytes) {
   const path = join(dir, 'large-sparse.img');
   const fd = openSync(path, 'w');

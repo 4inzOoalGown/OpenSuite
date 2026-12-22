@@ -1,4 +1,5 @@
-import type { Confidence, FsEntry, HistoryEntry, Kind, Overwrite, Progress, Recovered, Status } from './api';
+import { KINDS } from './api';
+import type { Confidence, FsEntry, HistoryEntry, Integrity, Kind, Overwrite, Progress, Recovered, Status } from './api';
 
 const nf = (v: number, d: number, locale: string) => v.toLocaleString(locale, { minimumFractionDigits: d, maximumFractionDigits: d });
 
@@ -73,8 +74,50 @@ export function hexRows(hex: string, base: number, perRow: number): HexRow[] {
 export type TypeFilter = Kind | 'all';
 export type StatusFilter = Status | 'all';
 
-export function filterFiles(files: Recovered[], type: TypeFilter, status: StatusFilter): Recovered[] {
-  return files.filter((f) => (type === 'all' || f.type === type) && (status === 'all' || f.status === status));
+export const SIZE_BANDS = ['tiny', 'small', 'medium', 'large'] as const;
+export type SizeBand = (typeof SIZE_BANDS)[number];
+
+export function sizeBand(n: number): SizeBand {
+  if (n < 100 * 1024) return 'tiny';
+  if (n < 1024 * 1024) return 'small';
+  return n < 20 * 1024 * 1024 ? 'medium' : 'large';
+}
+
+const fits = (e: { integrity?: Integrity | null }, bytes: number, size?: SizeBand | 'all', integrity?: Integrity | 'all') =>
+  (!size || size === 'all' || sizeBand(bytes) === size) && (!integrity || integrity === 'all' || e.integrity === integrity);
+
+export function filterFiles(files: Recovered[], type: TypeFilter, status: StatusFilter, size?: SizeBand | 'all', integrity?: Integrity | 'all'): Recovered[] {
+  return files.filter((f) => (type === 'all' || f.type === type) && (status === 'all' || f.status === status) && fits(f, f.length, size, integrity));
+}
+
+export function countIntegrity(list: { integrity?: Integrity | null }[]): Partial<Record<Integrity, number>> {
+  const out: Partial<Record<Integrity, number>> = {};
+  for (const x of list) if (x.integrity) out[x.integrity] = (out[x.integrity] ?? 0) + 1;
+  return out;
+}
+
+export function toggleAll<T>(checked: Set<T>, shown: T[], on: boolean): Set<T> {
+  const n = new Set(checked);
+  for (const x of shown) if (on) n.add(x); else n.delete(x);
+  return n;
+}
+
+const FIRST_KINDS: Kind[] = ['jpeg', 'png', 'gif', 'pdf', 'zip', 'bmp', 'wav'];
+const FROM_ZIP: Kind[] = ['docx', 'xlsx', 'pptx', 'odt', 'epub'];
+
+// saved choice from a version that knew fewer types
+export function migrateKinds(saved: Kind[] | null, known: Kind[] | null): Kind[] {
+  if (!saved) return KINDS;
+  const old = known ?? FIRST_KINDS;
+  const all = old.every((k) => saved.includes(k));
+  return KINDS.filter((k) => saved.includes(k) || (!old.includes(k) && (all || (saved.includes('zip') && FROM_ZIP.includes(k)))));
+}
+
+export function formatClock(ms: number): string {
+  const s = Math.round(ms / 1000);
+  const two = (n: number) => String(n).padStart(2, '0');
+  const h = Math.floor(s / 3600);
+  return `${h ? `${h}:${two(Math.floor((s % 3600) / 60))}` : Math.floor(s / 60)}:${two(s % 60)}`;
 }
 
 export function counts(files: Recovered[]) {
@@ -110,7 +153,31 @@ export function formatStamp(sec: number | null | undefined, local: boolean, loca
   return new Date(sec * 1000).toLocaleString(locale, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: seconds ? '2-digit' : undefined, timeZone: local ? 'UTC' : undefined });
 }
 
-export interface EntryFilter { query: string; confidence: Confidence | 'all'; overwrite: Overwrite | 'all'; folders: boolean; live?: boolean }
+export interface EntryFilter { query: string; confidence: Confidence | 'all'; overwrite: Overwrite | 'all'; folders: boolean; live?: boolean; type?: string; size?: SizeBand | 'all'; integrity?: Integrity | 'all'; from?: string; to?: string }
+
+export function extOf(name: string): string {
+  const m = /^.+\.([A-Za-z0-9]{1,10})$/.exec(name);
+  return m ? m[1].toLowerCase() : '';
+}
+
+export function extCounts(entries: FsEntry[], max = 60): [string, number][] {
+  const c = new Map<string, number>();
+  for (const e of entries) if (!e.dir) c.set(extOf(e.name), (c.get(extOf(e.name)) ?? 0) + 1);
+  return [...c].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, max);
+}
+
+export function dayOf(sec: number, local: boolean): string {
+  const d = new Date(sec * 1000);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return local ? `${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}-${two(d.getUTCDate())}` : `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
+
+function inDays(e: FsEntry, from?: string, to?: string): boolean {
+  if (!from && !to) return true;
+  if (e.modified === null) return false;
+  const day = dayOf(e.modified, e.local_time);
+  return (!from || day >= from) && (!to || day <= to);
+}
 
 export function filterEntries(entries: FsEntry[], f: EntryFilter): FsEntry[] {
   const q = f.query.trim().toLowerCase();
@@ -118,6 +185,10 @@ export function filterEntries(entries: FsEntry[], f: EntryFilter): FsEntry[] {
     && (f.live || !e.live)
     && (f.confidence === 'all' || e.confidence === f.confidence)
     && (f.overwrite === 'all' || e.overwritten === f.overwrite)
+    && (f.type === undefined || f.type === 'all' || (!e.dir && extOf(e.name) === f.type))
+    && (!e.dir || !f.size || f.size === 'all')
+    && fits(e, e.size, f.size, f.integrity)
+    && inDays(e, f.from, f.to)
     && (!q || (e.path ?? e.name).toLowerCase().includes(q)));
 }
 

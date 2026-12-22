@@ -4,15 +4,20 @@ const BIN = process.env.OPENRECOVER_BIN;
 const DATA = process.env.OPENRECOVER_BRIDGE_DATA;
 const running = new Set();
 let progress = null;
+let fresh = [];
 
 export function handle(cmd, args) {
   if (cmd === 'cancel') {
     for (const c of running) c.stdin.write('cancel\n');
     return Promise.resolve(null);
   }
-  if (cmd === 'progress') return Promise.resolve(progress);
+  if (cmd === 'progress') {
+    const p = progress && { ...progress, fresh };
+    fresh = [];
+    return Promise.resolve(p);
+  }
   if (cmd.startsWith('pick_')) return Promise.reject(new Error('Only available in the desktop app'));
-  if (cmd === 'recover' || cmd === 'fs_analyze' || cmd === 'fs_recover' || cmd === 'image_create') progress = null;
+  if (cmd === 'recover' || cmd === 'scan' || cmd === 'recover_selected' || cmd === 'fs_analyze' || cmd === 'fs_recover' || cmd === 'image_create') { progress = null; fresh = []; }
   return new Promise((resolve, reject) => {
     const c = spawn(BIN, ['--data', DATA, 'ipc', cmd, JSON.stringify(args ?? {})], { stdio: ['pipe', 'pipe', 'pipe'] });
     running.add(c);
@@ -25,7 +30,7 @@ export function handle(cmd, args) {
       const parts = line.split('\n');
       line = parts.pop();
       for (const l of parts) {
-        try { progress = JSON.parse(l).progress ?? progress; } catch { err += `${l}\n`; }
+        try { progress = JSON.parse(l).progress ?? progress; fresh.push(...(progress?.fresh ?? [])); } catch { err += `${l}\n`; }
       }
     });
     c.on('error', reject);

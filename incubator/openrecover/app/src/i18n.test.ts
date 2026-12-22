@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { INTEGRITY, KINDS } from './api';
+import { HINTS, INTEGRITY, KINDS } from './api';
 import { dicts, translate } from './i18n';
+import { SIZE_BANDS } from './model';
 
 const vars = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
@@ -22,6 +23,8 @@ describe('i18n', () => {
   it('labels every type, status, end and outcome the core emits', () => {
     const keys = Object.keys(dicts.en);
     for (const k of KINDS) expect(keys).toContain(`kind.${k}`);
+    for (const h of HINTS) expect(keys).toContain(`hint.${h}`);
+    for (const b of SIZE_BANDS) expect(keys).toContain(`size.${b}`);
     for (const s of ['complete', 'truncated']) expect(keys).toContain(`status.${s}`);
     for (const e of ['footer', 'length_field', 'max_size', 'end_of_image', 'invalid_data', 'next_header']) expect(keys).toContain(`end.${e}`);
     for (const o of ['completed', 'cancelled', 'no_space', 'failed']) expect(keys).toContain(`outcome.${o}`);
@@ -45,6 +48,7 @@ describe('i18n', () => {
   it('never calls a file intact and explains the disabled device imaging, TRIM and encryption in both languages', () => {
     for (const lang of ['en', 'de'] as const) {
       const all = Object.values(dicts[lang]).join('\n');
+      expect(all).not.toMatch(/ß/);
       expect(all).not.toMatch(/\bintakt?\b(?!»|")/i);
       expect(dicts[lang].imgTrim).toMatch(/TRIM/);
       expect(dicts[lang].imgEncryption).toMatch(/BitLocker/);

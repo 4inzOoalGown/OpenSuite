@@ -77,7 +77,7 @@ fn recovery_history_preview_and_thumbnail() {
             .as_array()
             .unwrap()
             .len(),
-        7
+        15
     );
     let s = call(w, "check_source", json!({ "path": a.fx.image })).unwrap();
     assert_eq!(s["size"], a.img.data.len());
@@ -273,4 +273,47 @@ fn imaging_copies_verifies_and_refuses_devices_and_overwrites() {
         "{e}"
     );
     assert_eq!(sha(&std::fs::read(&a.fx.image).unwrap()), sha(&a.img.data));
+}
+
+#[test]
+fn scan_preview_and_selected_recovery() {
+    let a = app(None);
+    let w = &a.win;
+    let s = call(
+        w,
+        "scan",
+        json!({ "source": a.fx.image, "kinds": ["png", "pdf"], "caps": null }),
+    )
+    .unwrap();
+    assert_eq!(s["files"].as_array().unwrap().len(), 2);
+    assert!(std::fs::read_dir(&a.fx.out).unwrap().next().is_none());
+    let f = &s["files"][0];
+    let p = call(
+        w,
+        "preview_file",
+        json!({ "source": a.fx.image, "offset": f["offset"], "length": f["length"] }),
+    )
+    .unwrap();
+    assert!(p["image"].as_str().unwrap().starts_with("data:image/png"));
+    let r = call(
+        w,
+        "recover_selected",
+        json!({ "source": a.fx.image, "output": a.fx.out, "kinds": s["kinds"], "caps": s["caps"], "by_type": true,
+            "items": [{ "offset": f["offset"], "length": f["length"], "type": f["type"] }] }),
+    )
+    .unwrap();
+    assert_eq!(r["outcome"], "completed");
+    assert_eq!(r["files"].as_array().unwrap().len(), 1);
+    assert!(r["files"][0]["file"].as_str().unwrap().starts_with("png/"));
+    assert_eq!(r["files"][0]["sha256"], sha(&a.img.placed[0].2));
+    assert_eq!(r["selection"]["files"], 1);
+    let e = call(
+        w,
+        "scan",
+        json!({ "source": "/dev/sda", "kinds": ["png"], "caps": null }),
+    )
+    .unwrap_err();
+    assert!(e.as_str().unwrap().contains("raw device"), "{e}");
+    let h = call(w, "history", json!({})).unwrap();
+    assert_eq!(h.as_array().unwrap().len(), 1);
 }

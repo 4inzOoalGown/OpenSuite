@@ -6,10 +6,13 @@ pub mod imaging;
 pub mod integrity;
 pub mod manifest;
 pub mod output;
+pub mod preview;
 pub mod service;
 pub mod source;
 
-pub use carve::{recover, Options, Outcome, Progress, Recovered, Report, Status};
+pub use carve::{
+    recover, recover_selected, scan, Options, Outcome, Progress, Recovered, Report, Status,
+};
 pub use formats::{End, Kind};
 pub use integrity::Integrity;
 

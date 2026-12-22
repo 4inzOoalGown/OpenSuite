@@ -1,4 +1,5 @@
 use crate::formats::{self, End, Kind, LOOKAHEAD, SIGNATURES};
+use crate::manifest::{Item, Selection};
 use crate::output::{self, FreeSpace};
 use crate::source::{self, read_full_at, Reader};
 use crate::{manifest, now_secs, stamp, Error, Result};
@@ -40,6 +41,28 @@ impl Options {
             .filter(|&c| c > 0)
             .unwrap_or(k.default_cap())
     }
+
+    fn wants(&self, sig: Kind) -> bool {
+        sig.family().iter().any(|k| self.kinds.contains(k))
+    }
+}
+
+fn carve_at(r: &mut Reader, sig: Kind, at: u64, opts: &Options) -> Result<Option<formats::Found>> {
+    let wanted = sig.family().iter().filter(|k| opts.kinds.contains(k));
+    let Some(cap) = wanted.map(|k| opts.cap(*k)).max() else {
+        return Ok(None);
+    };
+    let Some(mut f) = formats::carve(sig, r, at, cap)? else {
+        return Ok(None);
+    };
+    let own = opts.cap(f.kind);
+    if f.len > own && opts.kinds.contains(&f.kind) {
+        f.len = own;
+        f.end = End::MaxSize;
+        f.complete = false;
+        f.skip = false;
+    }
+    Ok(Some(f))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,6 +94,8 @@ pub struct Recovered {
     pub file: String,
     #[serde(default)]
     pub integrity: Option<crate::Integrity>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -87,6 +112,8 @@ pub struct Report {
     pub error: Option<String>,
     pub kinds: Vec<Kind>,
     pub caps: BTreeMap<Kind, u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection: Option<Selection>,
     pub files: Vec<Recovered>,
 }
 
@@ -108,6 +135,9 @@ pub struct Progress {
     pub elapsed_ms: u64,
     pub copying: Option<u64>,
     pub done: bool,
+    // files found since the last report
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fresh: Vec<Recovered>,
 }
 
 pub fn name_for(off: u64, ext: &str) -> String {
@@ -117,7 +147,9 @@ pub fn name_for(off: u64, ext: &str) -> String {
 struct Run<'a> {
     file: &'a File,
     len: u64,
-    dir: &'a Path,
+    // None: only list
+    dir: Option<&'a Path>,
+    by_type: bool,
     opts: &'a Options,
     cancel: &'a AtomicBool,
     free: &'a FreeSpace,
@@ -135,21 +167,23 @@ impl Run<'_> {
             self.p.found = self.files.len();
             self.last = Instant::now();
             (self.tick)(&self.p);
+            self.p.fresh.clear();
         }
     }
 
     fn scan(&mut self) -> Result<()> {
         let opts = self.opts;
-        let kinds = &opts.kinds;
-        let finders: Vec<(Kind, Finder)> = SIGNATURES
+        let finders: Vec<(Kind, usize, Finder)> = SIGNATURES
             .iter()
-            .filter(|(k, _)| kinds.contains(k))
-            .map(|(k, s)| (*k, Finder::new(s)))
+            .filter(|(k, _, _)| opts.wants(*k))
+            .map(|(k, at, s)| (*k, *at, Finder::new(s)))
             .collect();
         let chunk = opts.chunk.max(64) as u64;
         let mut buf = vec![0u8; chunk as usize + LOOKAHEAD];
         let mut reader = Reader::new(self.file, self.len, self.cancel);
         let mut skip_to = 0u64;
+        // inside a complete file of a type that was not chosen
+        let mut unwanted: Option<(Kind, u64)> = None;
         let mut pos = 0u64;
         let mut cands: Vec<(usize, Kind)> = Vec::new();
         while pos < self.len {
@@ -160,9 +194,10 @@ impl Run<'_> {
             let n = read_full_at(self.file, &mut buf[..want], pos)?;
             let main = (chunk.min(self.len - pos) as usize).min(n);
             cands.clear();
-            for (k, f) in &finders {
+            for (k, at, f) in &finders {
                 cands.extend(
                     f.find_iter(&buf[..n])
+                        .filter_map(|i| i.checked_sub(*at))
                         .take_while(|&i| i < main)
                         .filter(|&i| formats::plausible(*k, &buf[i..n.min(i + LOOKAHEAD)]))
                         .map(|i| (i, *k)),
@@ -171,13 +206,19 @@ impl Run<'_> {
             cands.sort_unstable();
             for &(i, k) in &cands {
                 let at = pos + i as u64;
-                if at < skip_to {
+                if at < skip_to || unwanted.is_some_and(|(s, to)| s == k && at < to) {
                     continue;
                 }
-                let Some(found) = formats::carve(k, &mut reader, at, opts.cap(k))? else {
+                let Some(found) = carve_at(&mut reader, k, at, opts)? else {
                     continue;
                 };
-                self.save(at, k, &found)?;
+                if !opts.kinds.contains(&found.kind) {
+                    if found.skip {
+                        unwanted = Some((k, at + found.len));
+                    }
+                    continue;
+                }
+                self.save(at, &found)?;
                 if found.skip {
                     skip_to = at + found.len;
                 }
@@ -189,25 +230,11 @@ impl Run<'_> {
         Ok(())
     }
 
-    fn save(&mut self, at: u64, k: Kind, f: &formats::Found) -> Result<()> {
-        output::ensure_space(self.free, self.dir, f.len)?;
-        let name = name_for(at, f.ext);
-        self.p.copying = Some(at);
-        self.emit(true);
-        let base = self.p.written;
-        let (cancel, file, dir) = (self.cancel, self.file, self.dir);
-        let sha = {
-            let mut tick = |n: u64| {
-                self.p.written = base + n;
-                self.emit(false);
-            };
-            output::copy_out(file, at, f.len, dir, &name, cancel, &mut tick)?
-        };
-        self.p.copying = None;
-        self.files.push(Recovered {
+    fn save(&mut self, at: u64, f: &formats::Found) -> Result<()> {
+        let mut item = Recovered {
             offset: at,
             length: f.len,
-            kind: k,
+            kind: f.kind,
             ext: f.ext.into(),
             status: if f.complete {
                 Status::Complete
@@ -215,12 +242,85 @@ impl Run<'_> {
                 Status::Truncated
             },
             end: f.end,
-            sha256: sha,
-            file: name,
-            integrity: Some(crate::integrity::carved(k, f.complete)),
-        });
+            sha256: String::new(),
+            file: String::new(),
+            integrity: Some(crate::integrity::carved(f.kind, f.complete)),
+            error: None,
+        };
+        if let Some(dir) = self.dir {
+            output::ensure_space(self.free, dir, f.len)?;
+            item.file = name_for(at, f.ext);
+            if self.by_type {
+                item.file = format!("{}/{}", f.ext, item.file);
+            }
+            self.p.copying = Some(at);
+            self.emit(true);
+            let base = self.p.written;
+            let (cancel, file) = (self.cancel, self.file);
+            let mut tick = |n: u64| {
+                self.p.written = base + n;
+                self.emit(false);
+            };
+            item.sha256 = output::copy_out(file, at, f.len, dir, &item.file, cancel, &mut tick)?;
+            self.p.copying = None;
+        }
+        self.add(item);
         Ok(())
     }
+
+    fn add(&mut self, item: Recovered) {
+        self.p.fresh.push(item.clone());
+        self.files.push(item);
+        self.emit(false);
+    }
+
+    fn selected(&mut self, items: &[Item]) -> Result<()> {
+        let mut reader = Reader::new(self.file, self.len, self.cancel);
+        for x in items {
+            if self.cancel.load(Ordering::Relaxed) {
+                return Err(Error::Cancelled);
+            }
+            let sig = match reader.get(x.offset, LOOKAHEAD.min((self.len - x.offset) as usize))? {
+                Some(h) => formats::identify(h),
+                None => None,
+            };
+            let found = match sig {
+                Some(k) => carve_at(&mut reader, k, x.offset, self.opts)?,
+                None => None,
+            };
+            match found {
+                Some(f)
+                    if f.kind == x.kind
+                        && f.len == x.length
+                        && self.opts.kinds.contains(&f.kind) =>
+                {
+                    self.save(x.offset, &f)?
+                }
+                _ => self.add(Recovered {
+                    offset: x.offset,
+                    length: x.length,
+                    kind: x.kind,
+                    ext: String::new(),
+                    status: Status::Truncated,
+                    end: End::InvalidData,
+                    sha256: String::new(),
+                    file: String::new(),
+                    integrity: None,
+                    error: Some(NOT_AS_SCANNED.into()),
+                }),
+            }
+            self.p.scanned = self.p.written;
+        }
+        Ok(())
+    }
+}
+
+pub const NOT_AS_SCANNED: &str = "the image no longer holds this file as it was found; scan again";
+
+enum Job<'a> {
+    All,
+    List,
+    Selected { items: &'a [Item], by_type: bool },
 }
 
 pub fn recover(
@@ -231,40 +331,105 @@ pub fn recover(
     free: &FreeSpace,
     tick: &mut dyn FnMut(&Progress),
 ) -> Result<Report> {
+    run(source, Some(output), opts, Job::All, cancel, free, tick)
+}
+
+pub fn scan(
+    source: &Path,
+    opts: &Options,
+    cancel: &AtomicBool,
+    tick: &mut dyn FnMut(&Progress),
+) -> Result<Report> {
+    run(source, None, opts, Job::List, cancel, &|_| Ok(0), tick)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn recover_selected(
+    source: &Path,
+    output: &Path,
+    opts: &Options,
+    items: &[Item],
+    by_type: bool,
+    cancel: &AtomicBool,
+    free: &FreeSpace,
+    tick: &mut dyn FnMut(&Progress),
+) -> Result<Report> {
+    if items.is_empty() {
+        return Err(Error::Refused("choose at least one found file".into()));
+    }
+    let job = Job::Selected { items, by_type };
+    run(source, Some(output), opts, job, cancel, free, tick)
+}
+
+fn run(
+    source: &Path,
+    output: Option<&Path>,
+    opts: &Options,
+    job: Job,
+    cancel: &AtomicBool,
+    free: &FreeSpace,
+    tick: &mut dyn FnMut(&Progress),
+) -> Result<Report> {
     if opts.kinds.is_empty() {
         return Err(Error::Refused("choose at least one file type".into()));
     }
     let (file, info) = source::open(source)?;
-    let out = output::check_output(output, Some(&info.path))?;
-    output::ensure_space(free, &out, 0)?;
+    let mut selection = None;
+    let mut total = info.size;
+    if let Job::Selected { items, by_type } = &job {
+        let mut list = items.to_vec();
+        list.sort_by_key(|x| (x.offset, x.kind));
+        list.dedup_by_key(|x| (x.offset, x.kind));
+        if list.iter().any(|x| x.offset >= info.size) {
+            return Err(Error::Refused(NOT_AS_SCANNED.into()));
+        }
+        total = list.iter().fold(0, |a: u64, x| a.saturating_add(x.length));
+        selection = Some(Selection {
+            by_type: *by_type,
+            files: list.len(),
+            bytes: total,
+            items: list,
+            ids: vec![],
+        });
+    }
+    let out = match output {
+        Some(o) => Some(output::check_output(o, Some(&info.path))?),
+        None => None,
+    };
+    if let Some(out) = &out {
+        output::ensure_space(free, out, if selection.is_some() { total } else { 0 })?;
+    }
     let started = now_secs();
-    let id = format!(
-        "{}-{:09}",
-        started,
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.subsec_nanos())
-            .unwrap_or(0)
-    );
-    let dir = output::make_run_dir(&out, &stamp(started))?;
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos())
+        .unwrap_or(0);
+    let dir = match &out {
+        Some(out) => Some(output::make_run_dir(out, &stamp(started))?),
+        None => None,
+    };
     let t0 = Instant::now();
     let mut run = Run {
         file: &file,
         len: info.size,
-        dir: &dir,
+        dir: dir.as_deref(),
+        by_type: selection.as_ref().is_some_and(|s| s.by_type),
         opts,
         cancel,
         free,
         tick,
         p: Progress {
-            total: info.size,
+            total,
             ..Progress::default()
         },
         t0,
         last: t0,
         files: Vec::new(),
     };
-    let res = run.scan();
+    let res = match &selection {
+        Some(s) => run.selected(&s.items),
+        None => run.scan(),
+    };
     run.p.copying = None;
     let (outcome, error) = match res {
         Ok(()) => (Outcome::Completed, None),
@@ -276,11 +441,15 @@ pub fn recover(
     kinds.sort();
     kinds.dedup();
     let caps = kinds.iter().map(|&k| (k, opts.cap(k))).collect();
+    let shown = |p: &Path| p.display().to_string();
     let mut rep = Report {
-        id,
-        source: info.path.display().to_string(),
+        id: match &dir {
+            Some(_) => format!("{started}-{nanos:09}"),
+            None => String::new(),
+        },
+        source: shown(&info.path),
         source_size: info.size,
-        output: dir.display().to_string(),
+        output: dir.as_deref().map(shown).unwrap_or_default(),
         started,
         finished: now_secs(),
         duration_ms: t0.elapsed().as_millis() as u64,
@@ -289,9 +458,10 @@ pub fn recover(
         error,
         kinds,
         caps,
+        selection,
         files: std::mem::take(&mut run.files),
     };
-    if let Err(e) = manifest::write(&dir, &rep) {
+    if let Some(Err(e)) = dir.as_deref().map(|d| manifest::write(d, &rep)) {
         rep.outcome = Outcome::Failed;
         rep.error = Some(match rep.error.take() {
             Some(x) => format!("{x}; manifest not written: {e}"),
@@ -299,7 +469,8 @@ pub fn recover(
         });
     }
     run.p.done = true;
-    run.files = rep.files.clone();
-    run.emit(true);
+    run.p.found = rep.files.len();
+    run.p.elapsed_ms = t0.elapsed().as_millis() as u64;
+    (run.tick)(&run.p);
     Ok(rep)
 }

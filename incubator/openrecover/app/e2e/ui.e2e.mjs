@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { makeImage, makeSparse, sha256 } from './fixture.mjs';
+import { makeImage, makeMedia, makeSparse, sha256 } from './fixture.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -72,8 +72,8 @@ await check('start screen explains the safety model and Start is disabled', asyn
   await page.locator('.or-intro').waitFor();
   let s;
   await eventually(async () => { s = await page.locator('.or-safety').innerText(); return s.includes('only read') && s.includes('Make an image first') && s.includes('never overwritten'); }, async () => s);
-  assert(await page.locator('button:has-text("Start")').isDisabled(), 'start disabled');
-  assert((await page.locator('.or-kinds input:checked').count()) === 7, 'all types checked');
+  assert(await page.locator('.or-scan').isDisabled() && await page.locator('.or-action').isDisabled(), 'both start buttons disabled');
+  assert((await page.locator('.or-kinds input:checked').count()) === 15, 'all types checked');
 });
 
 await check('a raw device path is refused with a clear message', async () => {
@@ -89,12 +89,12 @@ await check('image and output folder are validated', async () => {
   await page.waitForFunction(() => !document.querySelector('.or-msg'));
   let sb;
   await eventually(async () => { sb = await page.locator('.ou-statusbar').innerText(); return sb.includes(`Image: ${fx.path}`) && sb.includes('MiB') && sb.includes(`Output: ${out}`) && sb.includes('free'); }, async () => sb);
-  assert(!(await page.locator('button:has-text("Start")').isDisabled()), 'start enabled');
+  assert(!(await page.locator('.or-scan').isDisabled()) && !(await page.locator('.or-action').isDisabled()), 'start enabled');
 });
 
 let report;
 await check('recovery lists every embedded file with status, end and hash', async () => {
-  await page.click('button:has-text("Start")');
+  await page.click('.or-action');
   await page.locator('.ou-toast:has-text("Recovery finished")').waitFor({ timeout: 30000 });
   assert(await rows().count() === fx.placed.length, `rows ${await rows().count()}`);
   const runs = readdirSync(out);
@@ -159,9 +159,13 @@ await check('details: hex preview from the image and thumbnails from the recover
   await eventually(async () => (await page.locator('.or-results tr[aria-selected="true"]').innerText()).includes('PNG'), 'arrow key selection');
 });
 
+const setOthers = async (on) => {
+  for (const l of await page.locator('.or-kinds label').filter({ hasNotText: 'PNG' }).all()) await l.locator('input').setChecked(on);
+};
+
 await check('a second run and the history of runs', async () => {
-  for (const k of ['JPEG', 'GIF', 'PDF', 'ZIP', 'BMP', 'WAV/RIFF']) await page.locator('.or-kinds label', { hasText: k }).locator('input').uncheck();
-  await page.click('button:has-text("Start")');
+  await setOthers(false);
+  await page.click('.or-action');
   await page.locator('.ou-toast:has-text("Recovery finished")').nth(1).waitFor({ timeout: 30000 });
   assert(await rows().count() === 2, `png only: ${await rows().count()}`);
   assert(readdirSync(out).length === 2, 'second run folder');
@@ -170,13 +174,13 @@ await check('a second run and the history of runs', async () => {
   await runs.nth(1).click();
   await page.waitForFunction(() => document.querySelectorAll('.or-results tbody tr').length === 8);
   assert((await runs.nth(1).getAttribute('aria-current')) === 'page', 'selected run');
-  for (const k of ['JPEG', 'GIF', 'PDF', 'ZIP', 'BMP', 'WAV/RIFF']) await page.locator('.or-kinds label', { hasText: k }).locator('input').check();
+  await setOthers(true);
 });
 
 await check('cancel stops a long scan and leaves no partial file', async () => {
   const big = makeSparse(dir, 40 * 1024 ** 3);
   await setPath('Image', big);
-  await page.click('button:has-text("Start")');
+  await page.click('.or-action');
   await page.locator('button:has-text("Cancel")').waitFor();
   await page.waitForFunction(() => Number(document.querySelector('.or-bar')?.getAttribute('aria-valuenow')) >= 1, null, { timeout: 30000 });
   assert(await page.locator('.or-intro .ou-spinner').count() === 1, 'scanning state shown');
@@ -199,6 +203,92 @@ await check('the image was not modified', async () => {
   const s = statSync(fx.path);
   assert(s.mtimeMs === imgStat.mtimeMs && s.size === imgStat.size, 'mtime/size');
   assert(sha256(readFileSync(fx.path)) === imgHash, 'hash');
+});
+
+const media = makeMedia(dir, jpeg);
+const mediaHash = sha256(readFileSync(media.path));
+const pickOut = join(dir, 'pick-out');
+mkdirSync(pickOut);
+const selText = () => page.locator('.or-seltext').innerText();
+const preview = page.locator('.or-preview');
+
+await check('search first: files are listed, nothing is written and no run is recorded', async () => {
+  const runs = await page.locator('.or-run').count();
+  await setPath('Output', '');
+  await setPath('Image', media.path);
+  await page.click('.or-scan');
+  await page.locator('.ou-toast:has-text("Search finished")').waitFor({ timeout: 30000 });
+  await eventually(async () => await rows().count() === 4, async () => `rows ${await rows().count()}`);
+  const text = await rows().allInnerTexts();
+  for (const [i, k] of ['JPEG', 'MP4/MOV', 'DOCX', 'PNG'].entries()) assert(text[i].includes(k), text[i]);
+  assert(await page.locator('.or-run').count() === runs, 'no run recorded');
+  assert(readdirSync(pickOut).length === 0, 'nothing written');
+  assert((await selText()).includes('Choose an output folder'), await selText());
+  assert(await page.locator('button.or-recover').isDisabled(), 'recover needs a folder');
+});
+
+await check('preview from the image: picture, video facts, document content and integrity', async () => {
+  await pick('PNG');
+  await page.waitForFunction(() => document.querySelector('.or-thumb img')?.naturalWidth === 200);
+  let t;
+  await eventually(async () => { t = await preview.innerText(); return t.includes('Verified') && t.includes('200 × 100'); }, async () => t);
+  await pick('MP4');
+  await eventually(async () => { t = await preview.innerText(); return t.includes('Structure valid') && t.includes('1:05') && t.includes('mp42'); }, async () => t);
+  await eventually(async () => await page.locator('.or-thumb').count() === 0, 'no picture for a video');
+  await pick('DOCX');
+  await eventually(async () => { t = await preview.innerText(); return t.includes('word/document.xml') && t.includes('Files inside'); }, async () => t);
+  await eventually(async () => (await page.locator('.or-hex').innerText()).includes('50 4b 03 04'), 'hex');
+  assert(readdirSync(pickOut).length === 0, 'preview writes nothing');
+});
+
+await check('filter, tick and recover only the chosen files into folders by type', async () => {
+  await setPath('Output', pickOut);
+  await eventually(async () => (await selText()).includes('free'), selText);
+  await page.selectOption('select[aria-label="Filter by size"]', 'small');
+  await eventually(async () => await rows().count() === 1 && (await rows().first().innerText()).includes('MP4'), 'size filter');
+  await page.locator('input[aria-label="Select all shown files"]').check();
+  await page.selectOption('select[aria-label="Filter by size"]', 'all');
+  await page.selectOption('select[aria-label="Filter by integrity"]', 'verified');
+  await eventually(async () => await rows().count() === 1 && (await rows().first().innerText()).includes('PNG'), 'integrity filter');
+  await page.selectOption('select[aria-label="Filter by integrity"]', 'all');
+  await rows().filter({ hasText: 'DOCX' }).locator('input').check();
+  const want = media.files.filter((f) => f.type === 'mp4' || f.type === 'docx');
+  let s;
+  await eventually(async () => { s = await selText(); return s.includes('2 selected') && s.includes('KiB') && s.includes('free'); }, async () => s);
+  await page.locator('.or-selbar label', { hasText: 'Folders by type' }).locator('input').check();
+  await page.click('button.or-recover');
+  await page.locator('.or-back').waitFor({ timeout: 30000 });
+  await eventually(async () => await rows().count() === 2, 'only two rows in the run');
+  const run = join(pickOut, readdirSync(pickOut)[0]);
+  assert(readdirSync(run).sort().join() === 'docx,manifest.csv,manifest.json,mp4', readdirSync(run).join());
+  const m = JSON.parse(readFileSync(join(run, 'manifest.json'), 'utf8'));
+  assert(m.selection.files === 2 && m.selection.by_type && m.selection.items.length === 2, JSON.stringify(m.selection));
+  for (const w of want) {
+    const f = m.files.find((x) => x.offset === w.offset);
+    assert(f.type === w.type && sha256(readFileSync(join(run, f.file))) === w.sha256, `${w.type} content`);
+  }
+  await eventually(async () => (await page.locator('.or-ptext').innerText()).includes('written in'), 'final text');
+  await page.click('.or-back');
+  await eventually(async () => await rows().count() === 4 && (await selText()).includes('2 selected'), 'found files and ticks are kept');
+  assert(sha256(readFileSync(media.path)) === mediaHash, 'image unchanged');
+});
+
+await check('found files appear while the search is still running and survive a cancel', async () => {
+  const big = makeMedia(dir, jpeg, 40 * 1024 ** 3);
+  await setPath('Image', big.path);
+  await page.click('.or-scan');
+  await eventually(async () => await rows().count() === 4 && await page.locator('button:has-text("Cancel")').count() === 1, 'live rows', 30000);
+  await rows().filter({ hasText: 'JPEG' }).click();
+  await page.waitForFunction(() => document.querySelector('.or-thumb img')?.naturalWidth === 80);
+  await rows().filter({ hasText: 'JPEG' }).locator('input').check();
+  assert(await page.locator('button.or-recover').isDisabled(), 'no recovery during the search');
+  await page.click('button:has-text("Cancel")');
+  await page.locator('.ou-toast:has-text("Search cancelled")').waitFor({ timeout: 30000 });
+  await eventually(async () => await rows().count() === 4 && (await selText()).includes('1 selected'), 'rows and tick stay');
+  await setPath('Image', fx.path);
+  await setPath('Output', out);
+  await page.locator('.or-run').nth(3).click();
+  await eventually(async () => await rows().count() === 8, 'first run again');
 });
 
 const imagesDir = resolve(app, '../crates/openrecover-core/tests/images');
@@ -269,8 +359,28 @@ await check('file system view: recovery of the selected files writes the origina
     assert((sha256(b) === hash) === (state === 'intact'), `${img} ${path} ${state}`);
   }
   assert(!readdirSync(join(fsOut, runs[0])).some((n) => n.endsWith('.part')), 'no .part');
-  assert((await page.locator('.or-fsrun').count()) === 1, 'run listed');
+  await eventually(async () => (await page.locator('.or-fsrun').count()) === 1, 'run listed');
   assert((await page.locator('.ou-statusbar').innerText()).includes('6 of 6 files written'), 'status bar');
+});
+
+await check('file system view: text preview and filters by type, size, integrity and date', async () => {
+  await page.click('button:has-text("Back to deleted files")');
+  await fsRows().filter({ hasText: 'frag.txt' }).click();
+  let t;
+  await eventually(async () => { t = await preview.innerText(); return t.includes('nfrag') && t.includes('UTF-8') && t.includes('Unverified'); }, async () => t.slice(0, 200));
+  await page.selectOption('select[aria-label="Filter by integrity"]', 'partial');
+  await eventually(async () => await fsRows().count() === 1 && (await fsRows().first().innerText()).includes('victim.txt'), 'integrity filter');
+  await page.selectOption('select[aria-label="Filter by integrity"]', 'all');
+  const types = await page.locator('select[aria-label="Filter by file type"]').innerText();
+  assert(types.includes('.txt ('), types);
+  await page.selectOption('select[aria-label="Filter by file type"]', 'txt');
+  await eventually(async () => (await fsRows().allInnerTexts()).every((r) => r.includes('.txt')), 'type filter');
+  await page.getByLabel('Modified from').fill('2099-01-01');
+  await eventually(async () => await fsRows().count() === 0, 'date filter');
+  await page.getByLabel('Modified from').fill('');
+  await page.selectOption('select[aria-label="Filter by file type"]', 'all');
+  await eventually(async () => await fsRows().count() === 6, 'all rows');
+  await eventually(async () => (await selText()).includes('6 selected') && (await selText()).includes('free'), selText);
 });
 
 await check('file system view: MBR with FAT32 and a logical FAT16 partition', async () => {
@@ -528,6 +638,48 @@ await check('imaging view in German at every size', async () => {
       assert(o.s <= o.c, `${sel} overflows at ${w}: ${JSON.stringify(o)}`);
     }
     if (shots) await page.screenshot({ path: join(shots, `openrecover-imaging-dark-${w}.png`) });
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+});
+
+await check('search and selection in German at 960 px and up', async () => {
+  await page.click('[role="tab"]:has-text("Signatursuche")');
+  await setPath('Abbild', media.path);
+  await setPath('Ziel', pickOut);
+  await page.click('.or-scan');
+  await eventually(async () => await rows().count() === 4 && await page.locator('button.or-recover').count() === 1, 'found files');
+  await rows().filter({ hasText: 'JPEG' }).click();
+  await page.waitForFunction(() => document.querySelector('.or-thumb img')?.naturalWidth === 80);
+  await page.locator('input[aria-label="Alle angezeigten Dateien wählen"]').check();
+  for (const view of ['Signatursuche', 'Dateisystem']) {
+    if (view === 'Dateisystem') {
+      await page.click('[role="tab"]:has-text("Dateisystem")');
+      await setPath('Abbild', ntfsImg);
+      await page.click('button.or-analyse');
+      await fsRows().filter({ hasText: 'frag.txt' }).click();
+      await page.locator('.or-text').waitFor();
+    }
+    for (const [w, h] of [[960, 720], [1280, 720], [1920, 1080]]) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.waitForTimeout(200);
+      for (const sel of ['html', '.or-toolbar', '.or-optbar', '.or-head', '.or-filters', '.or-selbar', '.or-tablewrap', '.or-details .ou-panel-body', '.or-preview', '.ou-statusbar']) {
+        const o = await page.locator(sel).first().evaluate((e) => ({ s: e.scrollWidth, c: e.clientWidth }));
+        assert(o.s <= o.c, `${view}: ${sel} overflows at ${w}: ${JSON.stringify(o)}`);
+      }
+      const tb = await page.locator('.or-toolbar').evaluate((e) => e.getBoundingClientRect().height);
+      assert(tb < 48, `toolbar wraps at ${w}: ${tb}`);
+      assert(await page.locator('.or-tablewrap').evaluate((e) => e.clientHeight) > 150, `${view}: table too low at ${w}`);
+      const hidden = await page.evaluate(() => {
+        const r = document.querySelector('button.or-recover').getBoundingClientRect();
+        return !document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('button.or-recover');
+      });
+      assert(!hidden, `${view}: recover button is covered at ${w}`);
+      if (view === 'Signatursuche') {
+        const cut = await rows().first().locator('td.ou-mono').first().evaluate((e) => e.scrollWidth > e.clientWidth);
+        assert(!cut, `offset is cut at ${w}`);
+      }
+      if (shots) await page.screenshot({ path: join(shots, `openrecover-select-${view === 'Dateisystem' ? 'fs-' : ''}dark-${w}.png`) });
+    }
   }
   await page.setViewportSize({ width: 1280, height: 720 });
 });

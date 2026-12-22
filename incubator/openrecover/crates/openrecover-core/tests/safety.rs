@@ -436,7 +436,7 @@ fn service_records_history_and_serves_previews() {
         service::dispatch(&data, cmd, &args, &no, PLENTY, &mut |_| {})
     };
     let defaults = d("defaults", json!({})).unwrap();
-    assert_eq!(defaults["kinds"].as_array().unwrap().len(), 7);
+    assert_eq!(defaults["kinds"].as_array().unwrap().len(), 15);
     assert_eq!(defaults["margin"], MARGIN);
     let s = d("check_source", json!({ "path": fx.image })).unwrap();
     assert_eq!(s["size"], img.data.len());

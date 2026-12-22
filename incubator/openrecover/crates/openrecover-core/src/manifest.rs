@@ -1,10 +1,31 @@
 use crate::carve::{Report, Status};
 use crate::output::write_new;
-use crate::{Error, Result};
+use crate::{Error, Kind, Result};
+use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 pub const JSON: &str = "manifest.json";
 pub const CSV: &str = "manifest.csv";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Item {
+    pub offset: u64,
+    pub length: u64,
+    #[serde(rename = "type")]
+    pub kind: Kind,
+}
+
+// what the user chose before the recovery
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Selection {
+    pub by_type: bool,
+    pub files: usize,
+    pub bytes: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<Item>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ids: Vec<u64>,
+}
 
 pub fn csv(r: &Report) -> String {
     let mut s = String::from("offset,offset_hex,length,type,status,end,sha256,file,integrity\n");

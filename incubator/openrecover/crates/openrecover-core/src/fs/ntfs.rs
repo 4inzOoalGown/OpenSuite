@@ -463,6 +463,7 @@ impl<'a> Ntfs<'a> {
             resident: None,
             init_size: None,
             live: false,
+            integrity: None,
             inode: None,
         };
         if let Some(d) = first.filter(|_| !r.dir) {

@@ -68,7 +68,7 @@ await check('recovery through Tauri IPC writes verified files', async () => {
   await (await field('Output')).type(`${out}${TAB}`);
   await waitFor("return !document.querySelector('.or-msg') && !document.querySelector('.or-action').disabled");
   await (await s.find('button.or-action')).click();
-  await waitFor("return document.querySelectorAll('.or-results tbody tr').length > 0");
+  await waitFor("return !!document.querySelector('.or-sb-outcome') && document.querySelectorAll('.or-results tbody tr').length > 0");
   const n = await s.exec("return document.querySelectorAll('.or-results tbody tr').length");
   assert(n === fx.placed.length, `rows ${n}`);
   const runs = readdirSync(out);
@@ -87,6 +87,25 @@ await check('details show the hex preview and the PNG thumbnail', async () => {
   await s.exec("[...document.querySelectorAll('.or-results tbody tr')].find((r) => r.innerText.includes('PNG')).click(); return null");
   await waitFor("return document.querySelector('.or-hex')?.innerText.includes('89 50 4e 47')");
   await waitFor("return document.querySelector('.or-thumb img')?.naturalWidth === 96");
+});
+
+await check('search, preview and recovery of one selected file through Tauri IPC', async () => {
+  await (await s.find('button.or-scan')).click();
+  await waitFor("return !!document.querySelector('.or-selbar') && !!document.querySelector('.or-sb-outcome')");
+  assert(readdirSync(out).length === 1, 'the search writes nothing');
+  await s.exec("[...document.querySelectorAll('.or-results tbody tr')].find((r) => r.innerText.includes('PNG')).click(); return null");
+  await waitFor("return document.querySelector('.or-thumb img')?.naturalWidth === 96 && !!document.querySelector('.or-preview [data-integrity=verified]')");
+  await s.exec("document.querySelector('.or-selbar input').click(); return null");
+  await waitFor("return document.querySelector('.or-selbar input').checked && !document.querySelector('button.or-recover').disabled");
+  await (await s.find('button.or-recover')).click();
+  await waitFor("return !!document.querySelector('.or-back')");
+  const run = join(out, readdirSync(out).sort().at(-1));
+  assert(readdirSync(run).sort().join() === 'manifest.csv,manifest.json,png', readdirSync(run).join());
+  const m = JSON.parse(readFileSync(join(run, 'manifest.json'), 'utf8'));
+  assert(m.files.length === 1 && m.selection.by_type === true && sha256(readFileSync(join(run, m.files[0].file))) === fx.placed[1].sha256, JSON.stringify(m.selection));
+  await s.exec("document.querySelector('.or-back').click(); return null");
+  await waitFor("return !!document.querySelector('.or-selbar')");
+  await s.exec("document.querySelector('.or-selbar input').click(); return null");
 });
 
 const ntfsImg = join(dir, 'gpt-ntfs.img');

@@ -4,6 +4,7 @@ use super::{
 };
 use crate::carve::Outcome;
 use crate::integrity::{self, FormatCheck, Integrity};
+use crate::manifest::Selection;
 use crate::output::{self, write_new, FreeSpace};
 use crate::{now_secs, source, stamp, Error, Result};
 use serde::{Deserialize, Serialize};
@@ -53,6 +54,8 @@ pub struct FsReport {
     pub duration_ms: u64,
     pub outcome: Outcome,
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection: Option<Selection>,
     pub files: Vec<FsRecovered>,
 }
 
@@ -88,6 +91,19 @@ pub fn clean_component(s: &str) -> String {
         out.insert(0, '_');
     }
     out
+}
+
+pub fn type_folder(name: &str) -> String {
+    match name.rsplit_once('.') {
+        Some((stem, x))
+            if !stem.is_empty()
+                && (1..=10).contains(&x.len())
+                && x.bytes().all(|b| b.is_ascii_alphanumeric()) =>
+        {
+            clean_component(&x.to_ascii_lowercase())
+        }
+        _ => "_other".into(),
+    }
 }
 
 pub fn relative_name(partition: u32, e: &Entry) -> String {
@@ -189,6 +205,20 @@ pub fn fs_recover(
     free: &FreeSpace,
     tick: &mut dyn FnMut(&FsProgress),
 ) -> Result<FsReport> {
+    fs_recover_selected(src, output_dir, partition, ids, false, cancel, free, tick)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn fs_recover_selected(
+    src: &Path,
+    output_dir: &Path,
+    partition: u32,
+    ids: &[u64],
+    by_type: bool,
+    cancel: &AtomicBool,
+    free: &FreeSpace,
+    tick: &mut dyn FnMut(&FsProgress),
+) -> Result<FsReport> {
     if ids.is_empty() {
         return Err(Error::Refused("choose at least one deleted file".into()));
     }
@@ -273,6 +303,10 @@ pub fn fs_recover(
             break;
         }
         let mut rel = relative_name(partition, e);
+        if by_type {
+            let top = format!("partition-{partition}/");
+            rel = rel.replacen(&top, &format!("{top}{}/", type_folder(&e.name)), 1);
+        }
         if used.contains(&rel.to_lowercase()) || dir.join(&rel).exists() {
             rel = with_id(&rel, e.id);
         }
@@ -301,6 +335,13 @@ pub fn fs_recover(
         Some(e @ Error::NoSpace { .. }) => (Outcome::NoSpace, Some(e.to_string())),
         Some(e) => (Outcome::Failed, Some(e.to_string())),
     };
+    let mut seen = HashSet::new();
+    let chosen: Vec<u64> = ids.iter().copied().filter(|i| seen.insert(*i)).collect();
+    let bytes = vol
+        .entries
+        .iter()
+        .filter(|e| seen.contains(&e.id))
+        .fold(0u64, |a, e| a.saturating_add(e.size));
     let mut rep = FsReport {
         id,
         mode: MODE.into(),
@@ -314,6 +355,13 @@ pub fn fs_recover(
         duration_ms: t0.elapsed().as_millis() as u64,
         outcome,
         error,
+        selection: Some(Selection {
+            by_type,
+            files: chosen.len(),
+            bytes,
+            items: vec![],
+            ids: chosen,
+        }),
         files,
     };
     let manifest = serde_json::to_vec_pretty(&rep).map_err(|e| Error::Io(e.to_string()));

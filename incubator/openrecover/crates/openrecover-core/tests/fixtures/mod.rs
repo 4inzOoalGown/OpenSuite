@@ -164,6 +164,167 @@ pub fn zip(rng: &mut Rng, sizes: &[usize]) -> Vec<u8> {
     z
 }
 
+pub fn named_zip(files: &[(&str, Vec<u8>)], zip64: bool) -> Vec<u8> {
+    let mut z = vec![];
+    let mut central = vec![];
+    for (name, body) in files {
+        let off = z.len() as u64;
+        let n = if zip64 { u32::MAX } else { body.len() as u32 };
+        let mut local = vec![];
+        let mut far = vec![];
+        if zip64 {
+            local.extend([1, 0, 16, 0]);
+            local.extend((body.len() as u64).to_le_bytes());
+            local.extend((body.len() as u64).to_le_bytes());
+            far = local.clone();
+            far[2] = 24;
+            far.extend(off.to_le_bytes());
+        }
+        let mut h = vec![];
+        h.extend(if zip64 { 45u16 } else { 20 }.to_le_bytes());
+        h.extend([0, 0, 0, 0, 0, 0, 0x21, 0x5A]);
+        h.extend(crc32fast::hash(body).to_le_bytes());
+        h.extend(n.to_le_bytes());
+        h.extend(n.to_le_bytes());
+        h.extend((name.len() as u16).to_le_bytes());
+        z.extend(b"PK\x03\x04");
+        z.extend(&h);
+        z.extend((local.len() as u16).to_le_bytes());
+        z.extend(name.as_bytes());
+        z.extend(&local);
+        z.extend(body);
+        central.extend(b"PK\x01\x02\x2D\0");
+        central.extend(&h);
+        central.extend((far.len() as u16).to_le_bytes());
+        central.extend([0u8; 10]);
+        central.extend(if zip64 { u32::MAX } else { off as u32 }.to_le_bytes());
+        central.extend(name.as_bytes());
+        central.extend(&far);
+    }
+    let cd = z.len() as u64;
+    let n = files.len() as u64;
+    z.extend(&central);
+    if zip64 {
+        let at = z.len() as u64;
+        z.extend(b"PK\x06\x06");
+        z.extend(44u64.to_le_bytes());
+        z.extend([45, 0, 45, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        for v in [n, n, central.len() as u64, cd] {
+            z.extend(v.to_le_bytes());
+        }
+        z.extend(b"PK\x06\x07\0\0\0\0");
+        z.extend(at.to_le_bytes());
+        z.extend(1u32.to_le_bytes());
+    }
+    z.extend(b"PK\x05\x06\0\0\0\0");
+    for _ in 0..2 {
+        z.extend(if zip64 { u16::MAX } else { n as u16 }.to_le_bytes());
+    }
+    for v in [central.len() as u32, cd as u32] {
+        z.extend(if zip64 { u32::MAX } else { v }.to_le_bytes());
+    }
+    z.extend([0, 0]);
+    z
+}
+
+pub fn office(rng: &mut Rng, k: Kind, n: usize) -> Vec<u8> {
+    let main = match k {
+        Kind::Docx => "word/document.xml",
+        Kind::Xlsx => "xl/workbook.xml",
+        Kind::Pptx => "ppt/presentation.xml",
+        _ => "content.xml",
+    };
+    let mut files = match k {
+        Kind::Odt => vec![(
+            "mimetype",
+            b"application/vnd.oasis.opendocument.text".to_vec(),
+        )],
+        Kind::Epub => vec![("mimetype", b"application/epub+zip".to_vec())],
+        _ => vec![("[Content_Types].xml", b"<Types/>".to_vec())],
+    };
+    files.push((main, rng.bytes(n)));
+    files.push(("docProps/thumbnail.jpeg", jpeg(rng, 700)));
+    named_zip(&files, false)
+}
+
+fn atom(ty: &[u8; 4], body: &[u8]) -> Vec<u8> {
+    let mut b = (body.len() as u32 + 8).to_be_bytes().to_vec();
+    b.extend(ty);
+    b.extend(body);
+    b
+}
+
+fn moov(chunks: &[u32]) -> Vec<u8> {
+    let mut mvhd = vec![0u8; 100];
+    mvhd[4..8].copy_from_slice(&3_800_000_000u32.to_be_bytes());
+    mvhd[12..16].copy_from_slice(&1000u32.to_be_bytes());
+    mvhd[16..20].copy_from_slice(&12_500u32.to_be_bytes());
+    let mut stco = vec![0u8; 4];
+    stco.extend((chunks.len() as u32).to_be_bytes());
+    chunks.iter().for_each(|c| stco.extend(c.to_be_bytes()));
+    let mut trak = atom(b"stbl", &atom(b"stco", &stco));
+    for ty in [b"minf", b"mdia", b"trak"] {
+        trak = atom(ty, &trak);
+    }
+    atom(b"moov", &[atom(b"mvhd", &mvhd), trak].concat())
+}
+
+pub fn mp4(rng: &mut Rng, media: usize, brand: &[u8; 4], moov_first: bool) -> Vec<u8> {
+    let ftyp = atom(
+        b"ftyp",
+        &[&brand[..], &[0, 0, 2, 0], b"isom", &brand[..]].concat(),
+    );
+    let data = atom(b"mdat", &rng.bytes(media));
+    let base = ftyp.len() + 8 + if moov_first { moov(&[0; 2]).len() } else { 0 };
+    let index = moov(&[base as u32, (base + media / 2) as u32]);
+    let free = atom(b"free", &[0; 24]);
+    if moov_first {
+        [ftyp, index, data, free].concat()
+    } else {
+        [ftyp, data, index, free].concat()
+    }
+}
+
+pub fn heic(rng: &mut Rng, media: usize) -> Vec<u8> {
+    let ftyp = atom(b"ftyp", b"heic\0\0\0\0mif1heic");
+    let meta = |at: u32| {
+        let mut iloc = vec![1, 0, 0, 0, 0x44, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1];
+        iloc.extend(at.to_be_bytes());
+        iloc.extend((media as u32).to_be_bytes());
+        let hdlr = atom(b"hdlr", b"\0\0\0\0\0\0\0\0pict\0\0\0\0\0\0\0\0\0\0\0\0\0");
+        atom(b"meta", &[vec![0; 4], hdlr, atom(b"iloc", &iloc)].concat())
+    };
+    let at = (ftyp.len() + meta(0).len() + 8) as u32;
+    [ftyp, meta(at), atom(b"mdat", &rng.bytes(media))].concat()
+}
+
+pub fn mp3(rng: &mut Rng, frames: usize, info: bool, tag: bool) -> Vec<u8> {
+    let mut m = b"ID3\x03\0\0\0\0\x02\x00".to_vec();
+    m.resize(10 + 256, 0);
+    let frame = |rng: &mut Rng| {
+        let mut f = vec![0xFF, 0xFB, 0x90, 0x00];
+        f.extend(rng.bytes(413));
+        f
+    };
+    if info {
+        let mut f = frame(rng);
+        f[4..].fill(0);
+        f[36..40].copy_from_slice(b"Info");
+        f[43] = 1;
+        f[44..48].copy_from_slice(&(frames as u32).to_be_bytes());
+        m.extend(f);
+    }
+    for _ in 0..frames {
+        m.extend(frame(rng));
+    }
+    if tag {
+        let mut t = b"TAG".to_vec();
+        t.resize(128, b' ');
+        m.extend(t);
+    }
+    m
+}
+
 pub fn bmp(rng: &mut Rng, w: u32, h: u32) -> Vec<u8> {
     let row = (w * 3).div_ceil(4) * 4;
     let size = 54 + row * h;

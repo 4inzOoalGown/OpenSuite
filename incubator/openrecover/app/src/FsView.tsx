@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, watchFsProgress, type Analysis, type FsEntry, type Integrity, type FsProgress, type FsRecovered, type FsReport, type HistoryEntry, type OutputInfo, type Partition, type SourceInfo } from './api';
-import { errText, type Key } from './i18n';
-import { basename, entryCounts, filterEntries, folderOf, formatBytes, formatCount, formatOffset, formatStamp, formatTime, hexRows, joinPath, percent, shortHash, type EntryFilter } from './model';
+import { api, watchFsProgress, type Analysis, type FsEntry, type FsProgress, type FsRecovered, type FsReport, type HistoryEntry, type OutputInfo, type Partition, type SourceInfo } from './api';
+import { type Key } from './i18n';
+import { basename, countIntegrity, entryCounts, extCounts, filterEntries, folderOf, formatBytes, formatCount, formatOffset, formatStamp, formatTime, joinPath, percent, shortHash, toggleAll, type EntryFilter } from './model';
+import { IntegrityBadge, IntegritySelect, PreviewPane, SelectBar, SizeSelect } from './Preview';
 import { Icon, useSplitter, type Toast } from './ui';
 
 type Tr = (k: Key, v?: Record<string, string | number>) => string;
@@ -22,6 +23,10 @@ export interface FsViewProps {
   history: HistoryEntry[];
   refreshHistory: () => Promise<void>;
   onStatus: (s: string) => void;
+  free: number | null;
+  margin: number;
+  byType: boolean;
+  setByType: (v: boolean) => void;
   toasts: React.ReactNode;
 }
 
@@ -33,12 +38,6 @@ const layoutText = (e: { layout: FsEntry['layout']; runs: unknown[] }, t: Tr) =>
   e.layout === 'runs' ? (e.runs.length === 1 ? t('layout.run') : t('layout.runs', { n: e.runs.length })) : t(`layout.${e.layout}` as Key);
 
 const owText = (e: { overwritten: FsEntry['overwritten']; live?: boolean }, t: Tr) => (e.live ? '–' : t(`ow.${e.overwritten}` as Key));
-const integClass: Record<Integrity, string> = { verified: 'ou-ok', structure_valid: 'ou-info', unverified: '', partial: 'ou-warn', fragmented_unknown: 'ou-warn' };
-
-export function IntegrityBadge({ i, t }: { i: Integrity | null | undefined; t: Tr }) {
-  if (!i) return <span>–</span>;
-  return <span className={`ou-badge ${integClass[i]} or-integ`} data-integrity={i} title={t(`integ.${i}.why` as Key)}>{t(`integ.${i}` as Key)}</span>;
-}
 
 function entryText(e: FsEntry, fs: Partition['fs'], t: Tr) {
   if (fs === 'ntfs') return t('entry.ntfs', { n: e.id });
@@ -56,20 +55,13 @@ function partHint(p: Partition, t: Tr) {
 }
 
 function EntryDetails({ e, part, source, fsName, t, locale, width }: { e: FsEntry; part: Partition; source: string; fsName: string; t: Tr; locale: string; width: number }) {
-  const [hex, setHex] = useState<{ key: string; hex: string; err?: string } | null>(null);
   const key = `${source}:${part.index}:${e.id}`;
   const readable = e.recoverable && !e.dir && e.size > 0;
-  useEffect(() => {
-    let live = true;
-    if (readable) api.fsPreview(source, part.index, e.id).then((p) => live && setHex({ key, hex: p.hex }), (x) => live && setHex({ key, hex: '', err: errText(x) }));
-    else setHex(null);
-    return () => { live = false; };
-  }, [key, readable, source, part.index, e.id]);
-  const rows = hex?.key === key ? hexRows(hex.hex, 0, width >= 560 ? 16 : 8) : [];
   const cs = e.cluster_size;
   const tz = e.local_time ? ` (${t('localTime')})` : '';
   return (
     <div className="or-details-body">
+      {readable && <PreviewPane id={key} load={() => api.previewEntry(source, part.index, e.id)} name={e.name} base={0} width={width} hexTitle={t('fsHex')} t={t} locale={locale} />}
       <div className="ou-props or-props">
         <span className="ou-key">{t('file')}</span><span className="ou-val">{e.name}</span>
         <span className="ou-key">{t('fullPath')}</span><span className="ou-val ou-mono">{e.path ?? `?/${e.name}`}</span>
@@ -110,14 +102,6 @@ function EntryDetails({ e, part, source, fsName, t, locale, width }: { e: FsEntr
           </table>
         </section>
       )}
-      {readable && (
-        <section className="or-hexwrap" aria-label={t('fsHex')}>
-          <h4>{t('fsHex')}</h4>
-          {hex?.key === key && hex.err ? <p className="or-muted">{hex.err}</p> : (
-            <pre className="or-hex ou-mono">{rows.map((r) => <div key={r.addr}><span className="or-addr">{r.addr}</span>  {r.hex}  <span className="or-ascii">{r.ascii}</span></div>)}</pre>
-          )}
-        </section>
-      )}
     </div>
   );
 }
@@ -149,7 +133,7 @@ function RunDetails({ f, report, t, locale }: { f: FsRecovered; report: FsReport
 }
 
 export function FsView(props: FsViewProps) {
-  const { t, locale, source, output, checkSrc, checkOut, busy, setBusy, toast, fail, history, refreshHistory, onStatus, toasts } = props;
+  const { t, locale, source, output, checkSrc, checkOut, busy, setBusy, toast, fail, history, refreshHistory, onStatus, toasts, free, margin, byType, setByType } = props;
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [part, setPart] = useState<number | null>(null);
   const [filter, setFilter] = useState<EntryFilter>({ query: '', confidence: 'all', overwrite: 'all', folders: false, live: false });
@@ -165,20 +149,24 @@ export function FsView(props: FsViewProps) {
   const partition = analysis?.table.partitions.find((p) => p.index === part) ?? null;
   const volume = analysis?.volumes.find((v) => v.partition === part) ?? null;
   const all = useMemo(() => volume?.entries ?? [], [volume]);
-  const shown = useMemo(() => filterEntries(all, filter).slice(0, 5000), [all, filter]);
+  const matching = useMemo(() => filterEntries(all, filter), [all, filter]);
+  const shown = matching.slice(0, 5000);
+  const exts = useMemo(() => extCounts(filter.live ? all : all.filter((e) => !e.live)), [all, filter.live]);
+  const levels = useMemo(() => countIntegrity(filter.live ? all : all.filter((e) => !e.live)), [all, filter.live]);
   const cnt = useMemo(() => entryCounts(all), [all]);
   const selected = all.find((e) => e.id === sel) ?? null;
-  const pickable = shown.filter((e) => e.recoverable && !e.dir);
+  const pickable = matching.filter((e) => e.recoverable && !e.dir);
   const allChecked = pickable.length > 0 && pickable.every((e) => checked.has(e.id));
   const fsRuns = history.filter((h) => h.mode === 'filesystem');
   const runFile = run?.files.find((f) => f.id === runSel) ?? null;
 
+  const nChosen = checked.size || (selected?.recoverable && !selected.dir ? 1 : 0);
   useEffect(() => {
     onStatus(run ? t('recoveredOf', { n: formatCount(run.files.filter((f) => f.sha256).length, locale), m: formatCount(run.files.length, locale), name: basename(run.output) })
-      : volume ? `${t('fsCounts', { f: formatCount(cnt.files, locale), o: formatCount(cnt.overwritten, locale) })} · ${t('selected', { n: formatCount(checked.size, locale) })}` : '');
-  }, [run, volume, cnt, checked, locale, t, onStatus]);
+      : volume ? `${t('fsCounts', { f: formatCount(cnt.files, locale), o: formatCount(cnt.overwritten, locale) })} · ${t('selected', { n: formatCount(nChosen, locale) })}` : '');
+  }, [run, volume, cnt, nChosen, locale, t, onStatus]);
 
-  const choosePart = (p: number) => { setPart(p); setChecked(new Set()); setSel(null); setRun(null); };
+  const choosePart = (p: number) => { setPart(p); setFilter((f) => ({ ...f, type: 'all', integrity: 'all' })); setChecked(new Set()); setSel(null); setRun(null); };
 
   const analyse = async () => {
     const s = await checkSrc(source);
@@ -191,7 +179,7 @@ export function FsView(props: FsViewProps) {
       setAnalysis(a);
       const first = a.table.partitions.find((p) => a.volumes.some((v) => v.partition === p.index && !v.error)) ?? a.table.partitions[0];
       setPart(first?.index ?? null); setChecked(new Set()); setSel(null);
-      setFilter((f) => ({ ...f, query: '' }));
+      setFilter((f) => ({ ...f, query: '', type: 'all', size: 'all', integrity: 'all', from: '', to: '' }));
     } catch (e) { fail(e); } finally { stop(); setBusy(false); setProgress(null); }
   };
 
@@ -205,7 +193,7 @@ export function FsView(props: FsViewProps) {
     setProgress({ stage: 'copy', partition: partition.index, done: 0, total: ids.length, found: 0 });
     const stop = await watchFsProgress((p) => setProgress(p));
     try {
-      const r = await api.fsRecover(analysis.source, o.path, partition.index, ids);
+      const r = await api.fsRecover(analysis.source, o.path, partition.index, ids, byType);
       const n = r.files.filter((f) => f.sha256).length;
       if (r.outcome === 'completed') toast({ kind: n === r.files.length ? 'ok' : 'warn', title: t('fsRecovered'), text: t('recoveredOf', { n, m: r.files.length, name: basename(r.output) }) });
       else if (r.outcome === 'cancelled') toast({ kind: 'warn', title: t('cancelled'), text: t('recoveredOf', { n, m: r.files.length, name: basename(r.output) }) });
@@ -239,13 +227,12 @@ export function FsView(props: FsViewProps) {
   const ptext = progress ? (progress.total > 0
     ? t('stage', { s: t(`stage.${progress.stage}` as Key), d: formatCount(progress.done, locale), t: formatCount(progress.total, locale) })
     : `${t(`stage.${progress.stage}` as Key)} ${formatCount(progress.done, locale)}`) : '';
-  const nSel = checked.size || (selected?.recoverable && !selected.dir ? 1 : 0);
+  const chosen = checked.size ? all.filter((e) => checked.has(e.id)) : selected?.recoverable && !selected.dir ? [selected] : [];
 
   return (
     <>
       <div className="or-optbar or-fsbar">
         <button className="ou-btn ou-primary or-analyse" disabled={busy || !source.trim()} onClick={() => void analyse()}><Icon name="search" />{t('analyse')}</button>
-        <button className="ou-btn or-recover" disabled={busy || !analysis || !nSel || !output.trim()} onClick={() => void recover()}><Icon name="download" />{t('recoverSel', { n: formatCount(nSel, locale) })}</button>
         {busy && <button className="ou-btn" onClick={() => void api.cancel()}><Icon name="stop" />{t('cancel')}</button>}
         <span className="ou-grow" />
         {progress && (
@@ -341,7 +328,7 @@ export function FsView(props: FsViewProps) {
               <div className="or-head or-fs-head">
                 <div className="or-head-text">
                   <b>{t('deletedFiles')}</b>
-                  <span>{t('deletedOf', { n: formatCount(shown.length, locale), m: formatCount(all.length, locale), p: partTitle(partition, t) })}</span>
+                  <span>{t('deletedOf', { n: formatCount(matching.length, locale), m: formatCount(all.length, locale), p: partTitle(partition, t) })}</span>
                 </div>
                 <label className="ou-search or-search">
                   <Icon name="search" />
@@ -358,6 +345,16 @@ export function FsView(props: FsViewProps) {
                 <label className="ou-check or-folders"><input type="checkbox" checked={filter.folders} onChange={(e) => setFilter({ ...filter, folders: e.target.checked })} />{t('showFolders')}</label>
                 <label className="ou-check or-live" title={t('filterLive')}><input type="checkbox" aria-label={t('filterLive')} checked={!!filter.live} onChange={(e) => setFilter({ ...filter, live: e.target.checked })} />{t('showLive')} ({formatCount(cnt.live, locale)})</label>
               </div>
+              <div className="or-filters">
+                <select className="ou-select" aria-label={t('filterExt')} value={filter.type ?? 'all'} onChange={(e) => setFilter({ ...filter, type: e.target.value })}>
+                  <option value="all">{t('allTypes')}</option>
+                  {exts.map(([x, n]) => <option key={x} value={x}>{x ? `.${x}` : t('noExt')} ({n})</option>)}
+                </select>
+                <SizeSelect value={filter.size ?? 'all'} onChange={(size) => setFilter({ ...filter, size })} t={t} />
+                <IntegritySelect value={filter.integrity ?? 'all'} onChange={(integrity) => setFilter({ ...filter, integrity })} count={levels} t={t} />
+                <label className="or-date"><span>{t('dateFrom')}</span><input className="ou-input" type="date" value={filter.from ?? ''} onChange={(e) => setFilter({ ...filter, from: e.target.value })} /></label>
+                <label className="or-date"><span>{t('dateTo')}</span><input className="ou-input" type="date" value={filter.to ?? ''} onChange={(e) => setFilter({ ...filter, to: e.target.value })} /></label>
+              </div>
               {!partition.supported && <div className="ou-inline-msg ou-warn or-msg"><Icon name="alert" /><span>{t('partitionNote', { r: partition.note ?? '' })}</span></div>}
               {volume?.error && <div className="ou-inline-msg ou-error or-msg" role="alert"><Icon name="alert" /><span>{t('volumeError', { e: volume.error })}</span></div>}
               {volume?.warnings?.map((w) => <div key={w} className="ou-inline-msg ou-warn or-msg or-volwarn"><Icon name="alert" /><span>{w}</span></div>)}
@@ -367,7 +364,7 @@ export function FsView(props: FsViewProps) {
                   <table className="ou-table or-results or-fs-table">
                     <colgroup><col className="or-c-chk" /><col className="or-c-name" /><col /><col className="or-c-size" /><col className="or-c-time" /><col className="or-c-conf" /><col className="or-c-ow" /><col className="or-c-layout" /></colgroup>
                     <thead><tr>
-                      <th><input type="checkbox" aria-label={t('selectAll')} checked={allChecked} disabled={!pickable.length} onChange={(e) => setChecked(e.target.checked ? new Set(pickable.map((x) => x.id)) : new Set())} /></th>
+                      <th><input type="checkbox" aria-label={t('selectAll')} checked={allChecked} disabled={!pickable.length} onChange={(e) => setChecked((c) => toggleAll(c, pickable.map((x) => x.id), e.target.checked))} /></th>
                       <th>{t('colName')}</th><th>{t('colFolder')}</th><th className="ou-num">{t('colSize')}</th><th>{t('colModified')}</th><th>{t('colConfidence')}</th><th>{t('colOverwritten')}</th><th>{t('colLayout')}</th>
                     </tr></thead>
                     <tbody>
@@ -387,7 +384,8 @@ export function FsView(props: FsViewProps) {
                   </table>
                 )}
               </div>
-              <p className="or-note">{t('fsNote')}</p>
+              <SelectBar n={chosen.length} bytes={chosen.reduce((a, e) => a + e.size, 0)} free={free} margin={margin} byType={byType} setByType={setByType} busy={busy} onRecover={() => void recover()} t={t} locale={locale} />
+              <p className="or-note">{matching.length > shown.length ? t('rowsCut', { n: formatCount(shown.length, locale), m: formatCount(matching.length, locale) }) : t('fsNote')}</p>
             </>
           )}
           {toasts}

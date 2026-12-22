@@ -27,7 +27,7 @@ enum Cmd {
         image: PathBuf,
         #[arg(long, short)]
         out: PathBuf,
-        /// Comma separated: jpeg,png,gif,pdf,zip,bmp,wav (default: all)
+        /// Comma separated: jpeg,png,gif,pdf,zip,bmp,wav,mp4,heic,docx,xlsx,pptx,odt,epub,mp3 (default: all; zip does not include the document types)
         #[arg(long, value_delimiter = ',')]
         types: Vec<String>,
         /// Maximum size per type, for example --max-size jpeg=16M --max-size zip=1G

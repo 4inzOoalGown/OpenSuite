@@ -414,6 +414,7 @@ impl<'a> Ext<'a> {
             recoverable: true,
             notes: vec![],
             live,
+            integrity: None,
             inode: Some(n),
             resident: None,
             init_size: None,

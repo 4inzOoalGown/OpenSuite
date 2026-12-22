@@ -101,6 +101,53 @@ async fn recover<R: Runtime>(
 }
 
 #[tauri::command]
+async fn scan<R: Runtime>(
+    app: AppHandle<R>,
+    ctx: State<'_, Ctx>,
+    source: String,
+    kinds: Value,
+    caps: Option<Value>,
+) -> Result<Value, String> {
+    let args = json!({ "source": source, "kinds": kinds, "caps": caps });
+    job(app, &ctx, "scan", args, "progress").await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+#[allow(clippy::too_many_arguments)]
+async fn recover_selected<R: Runtime>(
+    app: AppHandle<R>,
+    ctx: State<'_, Ctx>,
+    source: String,
+    output: String,
+    kinds: Value,
+    caps: Option<Value>,
+    items: Value,
+    by_type: bool,
+) -> Result<Value, String> {
+    let args = json!({ "source": source, "output": output, "kinds": kinds, "caps": caps, "items": items, "by_type": by_type });
+    job(app, &ctx, "recover_selected", args, "progress").await
+}
+
+#[tauri::command]
+async fn preview_file(
+    ctx: State<'_, Ctx>,
+    source: String,
+    offset: Option<u64>,
+    length: Option<u64>,
+    partition: Option<u32>,
+    id: Option<u64>,
+) -> Result<Value, String> {
+    let args = json!({ "source": source, "offset": offset, "length": length, "partition": partition, "id": id });
+    let data = ctx.data.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let no = AtomicBool::new(false);
+        service::dispatch(&data, "preview_file", &args, &no, &system_free, &mut |_| {})
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn fs_analyze<R: Runtime>(
     app: AppHandle<R>,
     ctx: State<'_, Ctx>,
@@ -116,7 +163,7 @@ async fn fs_analyze<R: Runtime>(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(rename_all = "snake_case")]
 async fn fs_recover<R: Runtime>(
     app: AppHandle<R>,
     ctx: State<'_, Ctx>,
@@ -124,8 +171,9 @@ async fn fs_recover<R: Runtime>(
     output: String,
     partition: u32,
     ids: Vec<u64>,
+    by_type: Option<bool>,
 ) -> Result<Value, String> {
-    let args = json!({ "source": source, "output": output, "partition": partition, "ids": ids });
+    let args = json!({ "source": source, "output": output, "partition": partition, "ids": ids, "by_type": by_type });
     job(app, &ctx, "fs_recover", args, "fs_progress").await
 }
 
@@ -237,6 +285,9 @@ pub fn with_commands<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         check_source,
         check_output,
         recover,
+        scan,
+        recover_selected,
+        preview_file,
         cancel,
         history,
         load_run,

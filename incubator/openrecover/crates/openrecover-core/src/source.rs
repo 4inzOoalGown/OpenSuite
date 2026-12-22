@@ -1,3 +1,4 @@
+use crate::output::Seg;
 use crate::{Error, Result};
 use serde::Serialize;
 use std::fs::File;
@@ -123,6 +124,7 @@ const WIN: usize = 1 << 20;
 
 pub struct Reader<'a> {
     f: &'a File,
+    segs: Option<&'a [Seg]>,
     pub len: u64,
     buf: Vec<u8>,
     start: u64,
@@ -133,11 +135,49 @@ impl<'a> Reader<'a> {
     pub fn new(f: &'a File, len: u64, cancel: &'a AtomicBool) -> Self {
         Reader {
             f,
+            segs: None,
             len,
             buf: Vec::with_capacity(WIN),
             start: 0,
             cancel,
         }
+    }
+
+    // file content spread over the image
+    pub fn over(f: &'a File, segs: &'a [Seg], cancel: &'a AtomicBool) -> Self {
+        Reader {
+            segs: Some(segs),
+            ..Reader::new(f, segs.iter().map(Seg::len).sum(), cancel)
+        }
+    }
+
+    fn fill(&mut self, at: u64) -> io::Result<usize> {
+        let Some(segs) = self.segs else {
+            return read_full_at(self.f, &mut self.buf, at);
+        };
+        let (mut pos, mut n) = (0u64, 0usize);
+        for s in segs {
+            let end = pos + s.len();
+            let from = at + n as u64;
+            if n < self.buf.len() && from < end {
+                let skip = from - pos;
+                let want = (s.len() - skip).min((self.buf.len() - n) as u64) as usize;
+                let out = &mut self.buf[n..n + want];
+                match s {
+                    Seg::Zero(_) => out.fill(0),
+                    Seg::Bytes(b) => out.copy_from_slice(&b[skip as usize..skip as usize + want]),
+                    Seg::Disk { off, .. } => {
+                        let got = read_full_at(self.f, out, off + skip)?;
+                        if got < want {
+                            return Ok(n + got);
+                        }
+                    }
+                }
+                n += want;
+            }
+            pos = end;
+        }
+        Ok(n)
     }
 
     fn end(&self) -> u64 {
@@ -150,14 +190,14 @@ impl<'a> Reader<'a> {
         }
         let n = (WIN as u64).min(self.len.saturating_sub(at)) as usize;
         self.buf.resize(n, 0);
-        let got = read_full_at(self.f, &mut self.buf, at)?;
+        let got = self.fill(at)?;
         self.buf.truncate(got);
         self.start = at;
         Ok(())
     }
 
     pub fn get(&mut self, at: u64, n: usize) -> Result<Option<&[u8]>> {
-        if n > WIN || at + n as u64 > self.len {
+        if n > WIN || at.checked_add(n as u64).is_none_or(|e| e > self.len) {
             return Ok(None);
         }
         if at < self.start || at + n as u64 > self.end() {

@@ -14,7 +14,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub use part::{Found, FsType, Partition, Scheme, Table};
-pub use recover::{fs_recover, FsRecovered, FsReport};
+pub use recover::{fs_recover, fs_recover_selected, FsRecovered, FsReport};
 
 pub const MAX_ENTRIES: usize = 200_000;
 pub const MAX_TABLE: u64 = 512 << 20;
@@ -137,6 +137,9 @@ pub struct Entry {
     pub notes: Vec<Note>,
     #[serde(default)]
     pub live: bool,
+    // from the metadata only
+    #[serde(default)]
+    pub integrity: Option<crate::Integrity>,
     #[serde(default)]
     pub inode: Option<u64>,
     #[serde(skip)]
@@ -404,12 +407,30 @@ pub fn scan_partition(
     p: &Partition,
     tick: &mut dyn FnMut(&FsProgress),
 ) -> Result<Volume> {
-    match p.fs {
+    let mut v = match p.fs {
         FsType::Fat12 | FsType::Fat16 | FsType::Fat32 => fat::scan(disk, p, tick),
         FsType::Ntfs => ntfs::scan(disk, p, tick),
         FsType::Exfat => exfat::scan(disk, p, tick),
         FsType::Ext => ext4::scan(disk, p, tick),
         _ => Err(Error::Refused("file system not supported".into())),
+    }?;
+    for e in v.entries.iter_mut().filter(|e| e.recoverable && !e.dir) {
+        e.integrity = Some(crate::integrity::fs_file(e, None));
+    }
+    Ok(v)
+}
+
+pub fn find_entry(disk: &Disk, p: &Partition, id: u64) -> Result<Entry> {
+    match p.fs {
+        FsType::Ntfs => ntfs::entry_at(disk, p, id),
+        FsType::Fat12 | FsType::Fat16 | FsType::Fat32 => fat::entry_at(disk, p, id),
+        _ => scan_partition(disk, p, &mut |_| {})?
+            .entries
+            .into_iter()
+            .find(|e| e.id == id)
+            .ok_or_else(|| {
+                Error::Refused(format!("no deleted entry {id} in partition {}", p.index))
+            }),
     }
 }
 
@@ -422,17 +443,7 @@ pub fn preview(
 ) -> Result<Vec<u8>> {
     let (file, info) = source::open(path)?;
     let (disk, p) = open_partition(&file, &info, partition, cancel)?;
-    let e = match p.fs {
-        FsType::Ntfs => ntfs::entry_at(&disk, &p, id)?,
-        FsType::Fat12 | FsType::Fat16 | FsType::Fat32 => fat::entry_at(&disk, &p, id)?,
-        _ => scan_partition(&disk, &p, &mut |_| {})?
-            .entries
-            .into_iter()
-            .find(|e| e.id == id)
-            .ok_or_else(|| {
-                Error::Refused(format!("no deleted entry {id} in partition {partition}"))
-            })?,
-    };
+    let e = find_entry(&disk, &p, id)?;
     if !e.recoverable || e.dir {
         return Ok(vec![]);
     }

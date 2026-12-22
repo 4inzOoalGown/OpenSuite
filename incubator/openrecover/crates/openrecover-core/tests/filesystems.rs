@@ -1085,3 +1085,76 @@ fn ntfs_data_split_over_an_extension_record() {
     .unwrap();
     assert_eq!(pv["length"], 256);
 }
+
+#[test]
+fn a_file_preview_reads_only_the_image_and_names_the_integrity_level() {
+    let img = image("gpt-ntfs.img");
+    let image = img.path.clone();
+    let before = std::fs::read(&image).unwrap();
+    let no = AtomicBool::new(false);
+    let a = fs::analyze(&image, Some(1), &no, &mut |_| {}).unwrap();
+    let find = |n: &str| a.volumes[0].entries.iter().find(|e| e.name == n).unwrap();
+    let frag = find("frag.txt");
+    assert_eq!(
+        frag.integrity,
+        Some(openrecover_core::Integrity::Unverified)
+    );
+    let p = openrecover_core::preview::entry(&image, 1, frag.id, &no).unwrap();
+    assert!(p.text.unwrap().starts_with("nfrag"));
+    assert_eq!((p.length, p.cut), (38_500, false));
+    assert_eq!(p.integrity, Some(openrecover_core::Integrity::Unverified));
+    let lost = find("victim.txt");
+    assert_eq!(lost.integrity, Some(openrecover_core::Integrity::Partial));
+    let p = openrecover_core::preview::entry(&image, 1, lost.id, &no).unwrap();
+    assert_eq!(p.integrity, Some(openrecover_core::Integrity::Partial));
+    let folder = a.volumes[0].entries.iter().find(|e| e.dir).unwrap();
+    let p = openrecover_core::preview::entry(&image, 1, folder.id, &no).unwrap();
+    assert!(p.hint.is_some() && p.hex.is_empty() && p.integrity.is_none());
+    assert_eq!(std::fs::read(&image).unwrap(), before);
+    assert_eq!(all_files(&img.out).len(), 0);
+}
+
+#[test]
+fn a_selection_is_recorded_and_sorted_by_type() {
+    let img = image("gpt-ntfs.img");
+    let image = img.path.clone();
+    let no = AtomicBool::new(false);
+    let a = fs::analyze(&image, Some(1), &no, &mut |_| {}).unwrap();
+    let e = a.volumes[0]
+        .entries
+        .iter()
+        .find(|e| e.name == "frag.txt")
+        .unwrap();
+    let r = fs::fs_recover_selected(
+        &image,
+        &img.out,
+        1,
+        &[e.id, e.id],
+        true,
+        &no,
+        PLENTY,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(r.files.len(), 1);
+    assert_eq!(r.files[0].file.as_deref(), Some("partition-1/txt/frag.txt"));
+    let m: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(std::path::Path::new(&r.output).join("manifest.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        m["selection"],
+        serde_json::json!({ "by_type": true, "files": 1, "bytes": 38_500, "ids": [e.id] })
+    );
+    for (name, folder) in [
+        ("a.JPG", "jpg"),
+        ("archive.tar.gz", "gz"),
+        (".profile", "_other"),
+        ("no", "_other"),
+        ("x.../..", "_other"),
+        ("a.con", "_con"),
+        ("a.b c", "_other"),
+    ] {
+        assert_eq!(fs::recover::type_folder(name), folder, "{name}");
+    }
+}

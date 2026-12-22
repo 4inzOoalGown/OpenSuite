@@ -423,6 +423,7 @@ impl<'a> Exfat<'a> {
             resident: None,
             init_size: Some(s.valid.min(s.size)),
             live: false,
+            integrity: None,
             inode: None,
         };
         x.finish(false);

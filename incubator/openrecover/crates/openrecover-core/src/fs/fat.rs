@@ -245,6 +245,7 @@ impl<'a> Fat<'a> {
             resident: None,
             init_size: None,
             live: false,
+            integrity: None,
             inode: None,
         };
         x.finish(true);

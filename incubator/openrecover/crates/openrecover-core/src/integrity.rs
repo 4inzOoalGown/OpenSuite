@@ -1,6 +1,6 @@
-use crate::formats::{self, Kind, LOOKAHEAD, SIGNATURES};
+use crate::formats::{self, Kind, LOOKAHEAD};
 use crate::fs::{Entry, Layout, Note, Overwrite};
-use crate::source::{read_full_at, Reader};
+use crate::source::Reader;
 use crate::Result;
 use serde::{Deserialize, Serialize};
 use std::fs::File;
@@ -51,23 +51,23 @@ pub fn carved(kind: Kind, complete: bool) -> Integrity {
 pub fn check_file(path: &Path, cancel: &AtomicBool) -> Result<Option<FormatCheck>> {
     let f = File::open(path)?;
     let len = f.metadata()?.len();
-    let mut head = vec![0u8; LOOKAHEAD];
-    let n = read_full_at(&f, &mut head, 0)?;
-    head.truncate(n);
-    let Some(kind) = SIGNATURES
-        .iter()
-        .find(|(k, sig)| head.starts_with(sig) && formats::plausible(*k, &head))
-        .map(|(k, _)| *k)
-    else {
+    check(&mut Reader::new(&f, len, cancel))
+}
+
+pub fn check(r: &mut Reader) -> Result<Option<FormatCheck>> {
+    let len = r.len;
+    let head = r.get(0, LOOKAHEAD.min(len as usize))?.unwrap_or(&[]);
+    let Some(kind) = formats::identify(head) else {
         return Ok(None);
     };
-    let mut r = Reader::new(&f, len, cancel);
-    Ok(Some(match formats::carve(kind, &mut r, 0, len)? {
+    Ok(Some(match formats::carve(kind, r, 0, len)? {
         Some(found) => FormatCheck {
-            kind,
-            complete: found.complete,
+            kind: found.kind,
+            complete: found.complete || (found.open && found.len == len),
             length: found.len,
         },
+        // variants of these containers that are not known here
+        None if matches!(kind, Kind::Mp4 | Kind::Mp3) => return Ok(None),
         None => FormatCheck {
             kind,
             complete: false,

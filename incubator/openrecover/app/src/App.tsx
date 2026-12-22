@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, KINDS, watchProgress, type HistoryEntry, type Kind, type OutputInfo, type Progress, type Recovered, type Report, type SourceInfo } from './api';
+import { api, KINDS, watchProgress, type HistoryEntry, type Integrity, type Kind, type OutputInfo, type Progress, type Recovered, type Report, type SourceInfo } from './api';
 import { errText, initialLang, translate, type Key, type Lang } from './i18n';
 import {
-  basename, capsToBytes, clampMiB, counts, filterFiles, formatBytes, formatCount, formatDuration, formatOffset, formatTime, hexRows, joinPath, MIB, newestFirst,
-  percent, PREVIEWABLE, shortHash, speed, type StatusFilter, type TypeFilter,
+  basename, capsToBytes, clampMiB, countIntegrity, counts, filterFiles, formatBytes, formatCount, formatDuration, formatOffset, formatTime, joinPath, MIB, migrateKinds, newestFirst,
+  percent, PREVIEWABLE, shortHash, speed, toggleAll, type SizeBand, type StatusFilter, type TypeFilter,
 } from './model';
 import { Icon, Toasts, useSplitter, type Toast } from './ui';
-import { FsView, IntegrityBadge } from './FsView';
+import { FsView } from './FsView';
+import { IntegrityBadge, IntegritySelect, PreviewPane, SelectBar, SizeSelect, type Tr } from './Preview';
 import { ImagingView } from './ImagingView';
 
-type Tr = (k: Key, v?: Record<string, string | number>) => string;
 type Caps = Partial<Record<Kind, number>>;
 type View = 'carve' | 'fs' | 'image';
 const VIEWS: View[] = ['carve', 'fs', 'image'];
@@ -38,43 +38,22 @@ function StatusBadge({ f, t, long }: { f: Recovered; t: Tr; long?: boolean }) {
 }
 
 function Details({ report, f, t, locale, width }: { report: Report; f: Recovered; t: Tr; locale: string; width: number }) {
-  const [hex, setHex] = useState<{ key: string; hex: string; err?: string } | null>(null);
-  const [thumb, setThumb] = useState<{ key: string; url: string | null; broken?: boolean } | null>(null);
-  const key = `${report.id}:${f.offset}`;
-  useEffect(() => {
-    let live = true;
-    api.preview(report.id, f.offset).then((p) => live && setHex({ key, hex: p.hex }), (e) => live && setHex({ key, hex: '', err: errText(e) }));
-    if (PREVIEWABLE.includes(f.type)) api.thumbnail(report.id, f.offset).then((u) => live && setThumb({ key, url: u }), () => live && setThumb({ key, url: null }));
-    else setThumb(null);
-    return () => { live = false; };
-  }, [report.id, f.offset, f.type, key]);
-  const rows = hex?.key === key ? hexRows(hex.hex, f.offset, width >= 560 ? 16 : 8) : [];
   return (
     <div className="or-details-body">
+      <PreviewPane id={`${report.id}:${report.source}:${f.offset}:${f.length}`} load={() => api.previewFound(report.source, f.offset, f.length)} integrity={f.integrity}
+        fallback={report.id && PREVIEWABLE.includes(f.type) ? () => api.thumbnail(report.id, f.offset) : undefined}
+        name={f.file || formatOffset(f.offset)} base={f.offset} width={width} hexTitle={t('hexPreview')} t={t} locale={locale} />
       <div className="ou-props or-props">
-        <span className="ou-key">{t('file')}</span><span className="ou-val ou-mono" title={joinPath(report.output, f.file)}>{f.file}</span>
+        {f.file && <><span className="ou-key">{t('file')}</span><span className="ou-val ou-mono" title={joinPath(report.output, f.file)}>{f.file}</span></>}
+        {f.error && <><span className="ou-key">{t('colResult')}</span><span className="ou-val or-bad">{errText(f.error)}</span></>}
         <span className="ou-key">{t('offset')}</span><span className="ou-val ou-mono">{formatOffset(f.offset)} ({formatCount(f.offset, locale)})</span>
         <span className="ou-key">{t('length')}</span><span className="ou-val">{formatBytes(f.length, locale)} ({formatCount(f.length, locale)} B)</span>
-        <span className="ou-key">{t('type')}</span><span className="ou-val">{t(`kind.${f.type}` as Key)} (.{f.ext})</span>
+        <span className="ou-key">{t('type')}</span><span className="ou-val">{t(`kind.${f.type}` as Key)}{f.ext && ` (.${f.ext})`}</span>
         <span className="ou-key">{t('status')}</span><span className="ou-val"><StatusBadge f={f} t={t} long /></span>
         <span className="ou-key">{t('end')}</span><span className="ou-val">{t(`end.${f.end}` as Key)}</span>
-        <span className="ou-key">{t('integrity')}</span><span className="ou-val"><span className="or-conf"><IntegrityBadge i={f.integrity} t={t} />{f.integrity ? t(`integ.${f.integrity}.why` as Key) : ''}</span></span>
+        <span className="ou-key">{t('integrity')}</span><span className="ou-val"><IntegrityBadge i={f.integrity} t={t} /></span>
       </div>
-      <div className="or-hash"><span>{t('sha256')}</span><code className="ou-mono">{f.sha256}</code></div>
-      {PREVIEWABLE.includes(f.type) && (
-        <section className="or-thumb" aria-label={t('thumbnail')}>
-          <h4>{t('thumbnail')}</h4>
-          {thumb?.key === key && (thumb.url && !thumb.broken
-            ? <img src={thumb.url} alt={f.file} onError={() => setThumb({ ...thumb, broken: true })} />
-            : <p className="or-muted">{t('noThumb')}</p>)}
-        </section>
-      )}
-      <section className="or-hexwrap" aria-label={t('hexPreview')}>
-        <h4>{t('hexPreview')}</h4>
-        {hex?.key === key && hex.err ? <p className="or-muted">{hex.err}</p> : (
-          <pre className="or-hex ou-mono">{rows.map((r) => <div key={r.addr}><span className="or-addr">{r.addr}</span>  {r.hex}  <span className="or-ascii">{r.ascii}</span></div>)}</pre>
-        )}
-      </section>
+      {f.sha256 && <div className="or-hash"><span>{t('sha256')}</span><code className="ou-mono">{f.sha256}</code></div>}
     </div>
   );
 }
@@ -86,17 +65,25 @@ export function App() {
   const locale = lang === 'de' ? 'de-CH' : 'en-GB';
   const [defaultCaps, setDefaultCaps] = useState<Caps>({});
   const [caps, setCaps] = useState<Caps>(() => load('openrecover.caps', {}));
-  const [kinds, setKinds] = useState<Kind[]>(() => load('openrecover.kinds', KINDS));
+  const [kinds, setKinds] = useState<Kind[]>(() => migrateKinds(load('openrecover.kinds', null), load('openrecover.knownKinds', null)));
+  const [margin, setMargin] = useState(64 * MIB);
   const [source, setSource] = useState(() => localStorage.getItem('openrecover.source') ?? '');
   const [output, setOutput] = useState(() => localStorage.getItem('openrecover.output') ?? '');
   const [srcInfo, setSrcInfo] = useState<SourceInfo | null>(null);
   const [srcErr, setSrcErr] = useState<string | null>(null);
   const [outInfo, setOutInfo] = useState<OutputInfo | null>(null);
   const [outErr, setOutErr] = useState<string | null>(null);
-  const [running, setRunning] = useState(false);
+  const [job, setJob] = useState<'scan' | 'all' | 'copy' | null>(null);
+  const running = job !== null;
   const [progress, setProgress] = useState<Progress | null>(null);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [report, setReport] = useState<Report | null>(null);
+  const [found, setFound] = useState<Report | null>(null);
+  const [live, setLive] = useState<Report | null>(null);
+  const [checked, setChecked] = useState<Set<number>>(new Set());
+  const [byType, setByType] = useState(() => load('openrecover.byType', false));
+  const [sizeFilter, setSizeFilter] = useState<SizeBand | 'all'>('all');
+  const [integFilter, setIntegFilter] = useState<Integrity | 'all'>('all');
   const [sel, setSel] = useState<number | null>(null);
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
@@ -132,7 +119,7 @@ export function App() {
   }, [fail]);
 
   useEffect(() => {
-    api.defaults().then((d) => setDefaultCaps(Object.fromEntries(d.kinds.map((k) => [k.id, Math.round(k.cap / MIB)])))).catch(fail);
+    api.defaults().then((d) => { setDefaultCaps(Object.fromEntries(d.kinds.map((k) => [k.id, Math.round(k.cap / MIB)]))); setMargin(d.margin); }).catch(fail);
     void refreshHistory();
     if (source) void checkSrc(source);
     if (output) void checkOut(output, source);
@@ -140,7 +127,8 @@ export function App() {
   useEffect(() => { applyTheme(theme); localStorage.setItem('openrecover.theme', theme); }, [theme]);
   useEffect(() => { document.documentElement.lang = lang; localStorage.setItem('openrecover.lang', lang); }, [lang]);
   useEffect(() => { localStorage.setItem('openrecover.caps', JSON.stringify(caps)); }, [caps]);
-  useEffect(() => { localStorage.setItem('openrecover.kinds', JSON.stringify(kinds)); }, [kinds]);
+  useEffect(() => { localStorage.setItem('openrecover.kinds', JSON.stringify(kinds)); localStorage.setItem('openrecover.knownKinds', JSON.stringify(KINDS)); }, [kinds]);
+  useEffect(() => { localStorage.setItem('openrecover.byType', JSON.stringify(byType)); }, [byType]);
   useEffect(() => { localStorage.setItem('openrecover.source', source); }, [source]);
   useEffect(() => { localStorage.setItem('openrecover.output', output); }, [output]);
   useEffect(() => { localStorage.setItem('openrecover.view', view); }, [view]);
@@ -154,39 +142,75 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [running, fsBusy, imgBusy]);
 
-  const files = useMemo(() => (report ? filterFiles(report.files, typeFilter, statusFilter) : []), [report, typeFilter, statusFilter]);
+  const current = running ? live : report ?? found;
+  const picking = !!current && (running ? job === 'scan' : !current.id);
+  const files = useMemo(() => (current ? filterFiles(current.files, typeFilter, statusFilter, sizeFilter, integFilter) : []), [current, typeFilter, statusFilter, sizeFilter, integFilter]);
   const shown = files.slice(0, 5000);
-  const cnt = useMemo(() => counts(report?.files ?? []), [report]);
-  const selected = report?.files.find((f) => f.offset === sel) ?? null;
+  const cnt = useMemo(() => counts(current?.files ?? []), [current]);
+  const levels = useMemo(() => countIntegrity(current?.files ?? []), [current]);
+  const selected = current?.files.find((f) => f.offset === sel) ?? null;
+  const chosen = !picking ? [] : checked.size ? current.files.filter((f) => checked.has(f.offset)) : selected ? [selected] : [];
+  const allChecked = files.length > 0 && files.every((f) => checked.has(f.offset));
+  const resetFilters = () => { setTypeFilter('all'); setStatusFilter('all'); setSizeFilter('all'); setIntegFilter('all'); };
 
   const open = async (id: string) => {
     try {
       const r = await api.loadRun(id);
-      setReport(r); setSel(r.files[0]?.offset ?? null); setTypeFilter('all'); setStatusFilter('all');
+      setReport(r); setSel(r.files[0]?.offset ?? null); resetFilters();
     } catch (e) { fail(e); }
   };
 
-  const start = async () => {
-    if (!kinds.length) { toast({ kind: 'warn', title: t('chooseTypes') }); return; }
-    const s = await checkSrc(source);
-    const o = await checkOut(output, s?.path);
-    if (!s || !o) return;
-    setRunning(true);
-    setReport(null); setSel(null);
-    setProgress({ scanned: 0, total: s.size, found: 0, written: 0, elapsed_ms: 0, copying: null, done: false });
-    const stop = await watchProgress((p) => { if (!p.done && p.total === s.size) setProgress(p); });
+  const work = async (kind: 'scan' | 'all' | 'copy', src: string, total: number, size: number, call: () => Promise<Report>) => {
+    setJob(kind); setSel(null); resetFilters();
+    setLive(null);
+    setProgress({ scanned: 0, total, found: 0, written: 0, elapsed_ms: 0, copying: null, done: false });
+    const stop = await watchProgress((p) => {
+      if (p.done || p.total !== total) return;
+      setProgress(p);
+      const fresh = p.fresh;
+      if (fresh?.length) {
+        setLive((l) => ({
+          id: '', source: src, source_size: size, output: '', started: 0, finished: 0, duration_ms: 0, scanned: 0, outcome: 'completed', error: null, kinds: [], caps: {},
+          files: [...(l?.files ?? []), ...fresh],
+        }));
+      }
+    });
     try {
-      const r = await api.recover(s.path, o.path, kinds, capsToBytes({ ...defaultCaps, ...caps }));
-      setReport(r); setSel(r.files[0]?.offset ?? null); setTypeFilter('all'); setStatusFilter('all');
-      if (r.outcome === 'completed') toast({ kind: 'ok', title: t('recovered'), text: t('counts', { n: r.files.length, c: counts(r.files).complete, t: counts(r.files).truncated }) });
-      else if (r.outcome === 'cancelled') toast({ kind: 'warn', title: t('cancelled'), text: t('counts', { n: r.files.length, c: counts(r.files).complete, t: counts(r.files).truncated }) });
-      else toast({ kind: 'error', title: r.outcome === 'no_space' ? t('noSpace') : t('failed'), text: r.error ?? '' });
+      const r = await call();
+      const n = r.files.length;
+      const c = counts(r.files);
+      const list = kind === 'scan';
+      if (list) { setFound(r); setReport(null); } else setReport(r);
+      setSel((s) => s ?? r.files[0]?.offset ?? null);
+      const lost = r.files.filter((f) => f.error).length;
+      const text = lost ? `${t('notWritten')}: ${lost}` : t('counts', { n, c: c.complete, t: c.truncated });
+      if (r.outcome === 'completed') toast({ kind: lost ? 'warn' : 'ok', title: t(list ? 'scanDone' : 'recovered'), text });
+      else if (r.outcome === 'cancelled') toast({ kind: 'warn', title: t(list ? 'scanCancelled' : 'cancelled'), text });
+      else toast({ kind: 'error', title: r.outcome === 'no_space' ? t('noSpace') : t('failed'), text: r.error ? errText(r.error) : '' });
       if (r.history_error) toast({ kind: 'warn', title: t('historyFailed'), text: r.history_error });
-      void checkOut(output, s.path);
-      await refreshHistory();
     } catch (e) {
       fail(e);
-    } finally { stop(); setRunning(false); setProgress(null); }
+    } finally { stop(); setJob(null); setProgress(null); setLive(null); }
+    if (kind !== 'scan') { void checkOut(output, src); await refreshHistory(); }
+  };
+
+  const start = async (kind: 'scan' | 'all') => {
+    if (!kinds.length) { toast({ kind: 'warn', title: t('chooseTypes') }); return; }
+    const s = await checkSrc(source);
+    const o = kind === 'all' ? await checkOut(output, s?.path) : null;
+    if (!s || (kind === 'all' && !o)) return;
+    const max = capsToBytes({ ...defaultCaps, ...caps });
+    setReport(null); setFound(null); setChecked(new Set());
+    await work(kind, s.path, s.size, s.size, () => (o ? api.recover(s.path, o.path, kinds, max) : api.scan(s.path, kinds, max)));
+  };
+
+  const recoverChosen = async () => {
+    if (!found || !chosen.length) return;
+    const o = await checkOut(output, found.source);
+    if (!o) return;
+    const items = chosen.map((f) => ({ offset: f.offset, length: f.length, type: f.type }));
+    const bytes = items.reduce((a, x) => a + x.length, 0);
+    await work('copy', found.source, bytes, found.source_size, () => api.recoverSelected(found.source, o.path, found.kinds, found.caps, items, byType));
   };
 
   const browse = async (what: 'image' | 'folder') => {
@@ -197,7 +221,10 @@ export function App() {
     } catch (e) { fail(e); }
   };
 
+  const toggle = (off: number) => setChecked((c) => toggleAll(c, [off], !c.has(off)));
+
   const onTableKey = (e: React.KeyboardEvent) => {
+    if (e.key === ' ' && picking && selected && e.target === e.currentTarget) { e.preventDefault(); toggle(selected.offset); return; }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     e.preventDefault();
     const i = shown.findIndex((f) => f.offset === sel);
@@ -208,15 +235,14 @@ export function App() {
     }
   };
 
-  const p: Progress | null = running ? progress : report ? { scanned: report.scanned, total: report.source_size, found: report.files.length, written: 0, elapsed_ms: report.duration_ms, copying: null, done: true } : null;
-  const progressText = p
-    ? (p.done ? t('finished', { a: formatBytes(p.scanned, locale), d: formatDuration(p.elapsed_ms, locale), s: formatBytes(speed(p), locale) })
-      : t('progress', { a: formatBytes(p.scanned, locale), b: formatBytes(p.total, locale), s: formatBytes(speed(p), locale), n: formatCount(p.found, locale) }))
-    : '';
+  const copied = job === 'copy' || (!running && !!current?.selection);
+  const p: Progress | null = running ? progress : current ? { scanned: current.scanned, total: current.selection?.bytes ?? current.source_size, found: current.files.length, written: 0, elapsed_ms: current.duration_ms, copying: null, done: true } : null;
+  const amounts = p && { a: formatBytes(p.scanned, locale), b: formatBytes(p.total, locale), s: formatBytes(speed(p), locale), n: formatCount(p.found, locale), d: formatDuration(p.elapsed_ms, locale) };
+  const progressText = p && amounts ? t(p.done ? (copied ? 'finishedCopy' : 'finished') : copied ? 'progressCopy' : 'progress', amounts) : '';
   const busy = running || fsBusy || imgBusy;
   const carveRuns = history.filter((h) => h.mode !== 'filesystem');
   const toastsNode = <Toasts items={toasts} dismiss={(id) => setToasts((l) => l.filter((x) => x.id !== id))} />;
-  const canStart = !running && !!source.trim() && !!output.trim() && kinds.length > 0;
+  const canScan = !busy && !!source.trim() && kinds.length > 0;
   const message = srcErr ?? outErr;
 
   return (
@@ -243,7 +269,10 @@ export function App() {
         <span className="ou-grow" />
         {view === 'carve' && (running
           ? <button className="ou-btn or-action" onClick={() => void api.cancel()}><Icon name="stop" />{t('cancel')}</button>
-          : <button className="ou-btn ou-primary or-action" disabled={!canStart || fsBusy} onClick={() => void start()}><Icon name="play" />{t('start')}</button>)}
+          : <>
+            <button className="ou-btn ou-primary or-scan" title={t('scanHint')} disabled={!canScan} onClick={() => void start('scan')}><Icon name="search" />{t('scan')}</button>
+            <button className="ou-btn or-action" title={t('recoverAllHint')} disabled={!canScan || !output.trim()} onClick={() => void start('all')}><Icon name="download" />{t('recoverAll')}</button>
+          </>)}
         <button className="ou-icon-btn" aria-label={t('settings')} title={t('settings')} onClick={() => setSettings(true)}><Icon name="gear" /></button>
       </div>
       <div className="ou-tabs or-tabs" role="tablist" aria-label={t('viewsLabel')}>
@@ -255,7 +284,8 @@ export function App() {
         <ImagingView t={t} locale={locale} busy={imgBusy} setBusy={setImgBusy} toast={toast} fail={fail} onStatus={setImgStatus} toasts={toastsNode} />
       ) : view === 'fs' ? (
         <FsView t={t} locale={locale} source={source} output={output} checkSrc={checkSrc} checkOut={checkOut} busy={fsBusy} setBusy={setFsBusy}
-          toast={toast} fail={fail} history={history} refreshHistory={refreshHistory} onStatus={setFsStatus} toasts={toastsNode} />
+          toast={toast} fail={fail} history={history} refreshHistory={refreshHistory} onStatus={setFsStatus} toasts={toastsNode}
+          free={outInfo?.free ?? null} margin={margin} byType={byType} setByType={setByType} />
       ) : (<>
       <div className="or-optbar">
         <span className="or-label">{t('types')}</span>
@@ -297,7 +327,7 @@ export function App() {
         <div {...sideHandle} aria-label="Resize runs" />
         <main className="ou-panel or-main">
           {message && <div className="ou-inline-msg ou-error or-msg" role="alert"><Icon name="alert" /><span>{message}</span></div>}
-          {!report ? (
+          {!current ? (
             <div className="ou-empty or-intro">
               {running ? <><span className="ou-spinner" /><b>{t('scanning')}</b><span>{t('scanningHint')}</span></> : (
                 <>
@@ -314,11 +344,12 @@ export function App() {
             </div>
           ) : (
             <>
-              <div className="or-head">
+              <div className="or-head or-carve-head">
                 <div className="or-head-text">
-                  <b>{t('results')}</b>
-                  <span title={report.source}>{t('resultsOf', { n: formatCount(report.files.length, locale), name: basename(report.source) })}</span>
+                  <b>{t(picking ? 'foundFiles' : 'results')}</b>
+                  <span title={current.source}>{t('resultsOf', { n: formatCount(current.files.length, locale), name: basename(current.source) })}</span>
                 </div>
+                {report && found && !running && <button className="ou-btn or-back" onClick={() => { setReport(null); setSel(found.files[0]?.offset ?? null); resetFilters(); }}>{t('backFound')}</button>}
                 <select className="ou-select" aria-label={t('filterType')} value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as TypeFilter)}>
                   <option value="all">{t('allTypes')} ({cnt.total})</option>
                   {KINDS.filter((k) => cnt.byType[k]).map((k) => <option key={k} value={k}>{t(`kind.${k}` as Key)} ({cnt.byType[k]})</option>)}
@@ -329,28 +360,37 @@ export function App() {
                   <option value="truncated">{t('status.truncated')} ({cnt.truncated})</option>
                 </select>
               </div>
+              <div className="or-filters">
+                <SizeSelect value={sizeFilter} onChange={setSizeFilter} t={t} />
+                <IntegritySelect value={integFilter} onChange={setIntegFilter} count={levels} t={t} />
+              </div>
               <div className="ou-panel-body or-tablewrap" ref={tableRef} tabIndex={0} onKeyDown={onTableKey} aria-label={t('results')}>
-                {!shown.length ? <div className="ou-empty"><Icon name="filter" /><b>{report.files.length ? t('noMatches') : t('noneFound')}</b></div> : (
+                {!shown.length ? <div className="ou-empty"><Icon name="filter" /><b>{current.files.length ? t('noMatches') : t('noneFound')}</b></div> : (
                   <table className="ou-table or-results or-carve-table">
-                    <colgroup><col className="or-c-off" /><col className="or-c-type" /><col className="or-c-size" /><col className="or-c-status" /><col className="or-c-integ" /><col className="or-c-end" /><col /></colgroup>
-                    <thead><tr><th>{t('colOffset')}</th><th>{t('colType')}</th><th className="ou-num">{t('colSize')}</th><th>{t('colStatus')}</th><th>{t('colIntegrity')}</th><th>{t('colEnd')}</th><th>{t('colHash')}</th></tr></thead>
+                    <colgroup>{picking && <col className="or-c-chk" />}<col className="or-c-off" /><col className="or-c-type" /><col className="or-c-size" /><col className="or-c-status" /><col className="or-c-integ" />{picking ? <col /> : <><col className="or-c-end" /><col /></>}</colgroup>
+                    <thead><tr>
+                      {picking && <th className="or-chk"><input type="checkbox" aria-label={t('selectAll')} checked={allChecked} disabled={!files.length} onChange={(e) => setChecked((c) => toggleAll(c, files.map((f) => f.offset), e.target.checked))} /></th>}
+                      <th>{t('colOffset')}</th><th>{t('colType')}</th><th className="ou-num">{t('colSize')}</th><th className="or-statuscell">{t('colStatus')}</th><th>{t('colIntegrity')}</th><th className={picking ? 'or-endpick' : 'or-endcell'}>{t('colEnd')}</th>{!picking && <th>{t('colHash')}</th>}
+                    </tr></thead>
                     <tbody>
                       {shown.map((f) => (
-                        <tr key={f.offset} data-off={f.offset} aria-selected={f.offset === sel} onClick={() => setSel(f.offset)}>
+                        <tr key={`${f.offset}:${f.type}`} data-off={f.offset} aria-selected={f.offset === sel} onClick={() => setSel(f.offset)}>
+                          {picking && <td className="or-chk"><input type="checkbox" aria-label={`${t(`kind.${f.type}` as Key)} ${formatOffset(f.offset)}`} checked={checked.has(f.offset)} onClick={(e) => e.stopPropagation()} onChange={() => toggle(f.offset)} /></td>}
                           <td className="ou-mono">{formatOffset(f.offset)}</td>
                           <td>{t(`kind.${f.type}` as Key)}</td>
                           <td className="ou-num">{formatBytes(f.length, locale)}</td>
-                          <td><StatusBadge f={f} t={t} /></td>
+                          <td className="or-statuscell"><StatusBadge f={f} t={t} /></td>
                           <td><IntegrityBadge i={f.integrity} t={t} /></td>
-                          <td>{t(`end.${f.end}` as Key)}</td>
-                          <td className="ou-mono" title={f.sha256}>{shortHash(f.sha256)}</td>
+                          <td className={picking ? 'or-endpick' : 'or-endcell'}>{t(`end.${f.end}` as Key)}</td>
+                          {!picking && <td className={f.error ? 'or-bad' : 'ou-mono'} title={f.error ? errText(f.error) : f.sha256}>{f.error ? t('notWritten') : shortHash(f.sha256)}</td>}
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 )}
               </div>
-              <p className="or-note">{t('completeNote')} {t('integrityNote')}</p>
+              {picking && <SelectBar n={chosen.length} bytes={chosen.reduce((a, f) => a + f.length, 0)} free={outInfo?.free ?? null} margin={margin} byType={byType} setByType={setByType} busy={busy} onRecover={() => void recoverChosen()} t={t} locale={locale} />}
+              <p className="or-note">{files.length > shown.length ? t('rowsCut', { n: formatCount(shown.length, locale), m: formatCount(files.length, locale) }) : picking ? t('listNote') : `${t('completeNote')} ${t('integrityNote')}`}</p>
             </>
           )}
           {toastsNode}
@@ -359,7 +399,7 @@ export function App() {
         <aside className="ou-panel or-details" style={{ flex: `0 0 ${detW}px` }} aria-label={t('details')}>
           <div className="ou-panel-head">{t('details')}</div>
           <div className="ou-panel-body">
-            {report && selected ? <Details report={report} f={selected} t={t} locale={locale} width={detW} /> : <p className="or-side-note">{t('selectFile')}</p>}
+            {current && selected ? <Details report={current} f={selected} t={t} locale={locale} width={detW} /> : <p className="or-side-note">{t(picking ? 'chooseFound' : 'selectFile')}</p>}
           </div>
         </aside>
       </div>
@@ -370,9 +410,9 @@ export function App() {
         <span className="or-sb-path" title={report?.output ?? outInfo?.path ?? output}>{report && view === 'carve' ? t('outputInfo', { p: report.output }) : outInfo ? t('outputInfo', { p: `${outInfo.path} (${t('freeSpace', { f: formatBytes(outInfo.free, locale) })})` }) : output ? t('outputInfo', { p: output }) : t('noOutput')}</span>
         </>)}
         {view === 'fs' && fsStatus && <span className="or-sb-counts">{fsStatus}</span>}
-        {view === 'carve' && report && <span className="or-sb-counts">{t('counts', { n: formatCount(cnt.total, locale), c: formatCount(cnt.complete, locale), t: formatCount(cnt.truncated, locale) })}</span>}
+        {view === 'carve' && current && <span className="or-sb-counts">{t('counts', { n: formatCount(cnt.total, locale), c: formatCount(cnt.complete, locale), t: formatCount(cnt.truncated, locale) })}</span>}
         <span className="ou-grow" />
-        {view === 'carve' && report && <span className={`or-sb-outcome ${report.outcome === 'completed' ? '' : report.outcome === 'cancelled' ? 'or-warn' : 'or-bad'}`}>{t(`outcome.${report.outcome}` as Key)}</span>}
+        {view === 'carve' && !running && current && <span className={`or-sb-outcome ${current.outcome === 'completed' ? '' : current.outcome === 'cancelled' ? 'or-warn' : 'or-bad'}`}>{t(`outcome.${current.outcome}` as Key)}</span>}
       </footer>
       {settings && (
         <dialog className="ou-dialog or-settings" ref={(d) => { if (d && !d.open) d.showModal(); }} onClose={() => setSettings(false)} aria-labelledby="set-title">

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { HistoryEntry, Recovered } from './api';
-import { basename, capsToBytes, clampMiB, counts, filterFiles, formatBytes, formatDuration, formatOffset, hexRows, joinPath, newestFirst, percent, shortHash, speed, entryCounts, filterEntries, folderOf, formatStamp, imagingSummary } from './model';
+import { KINDS } from './api';
+import type { FsEntry, HistoryEntry, Recovered } from './api';
+import { basename, capsToBytes, clampMiB, counts, filterFiles, formatBytes, formatDuration, formatOffset, hexRows, joinPath, newestFirst, percent, shortHash, speed, entryCounts, filterEntries, folderOf, formatStamp, imagingSummary, countIntegrity, dayOf, extCounts, extOf, formatClock, migrateKinds, sizeBand, toggleAll } from './model';
 
 const f = (offset: number, type: Recovered['type'], status: Recovered['status']): Recovered => ({
   offset, length: 10, type, ext: type, status, end: 'footer', sha256: 'ab'.repeat(32), file: `${offset}.${type}`,
@@ -116,5 +117,55 @@ describe('file system entries', () => {
     expect(formatStamp(1796826645, true, 'en-GB')).toBe('09/12/2026, 14:30:45');
     expect(formatStamp(1796826645, false, 'de-CH', false)).toMatch(/^09\.12\.2026, \d\d:30$/);
     expect(formatStamp(null, false, 'de-CH')).toBe('–');
+  });
+});
+
+describe('choosing what to recover', () => {
+  const list = [
+    { ...f(1, 'jpeg', 'complete'), length: 50_000, integrity: 'structure_valid' as const },
+    { ...f(2, 'png', 'complete'), length: 500_000, integrity: 'verified' as const },
+    { ...f(3, 'mp4', 'truncated'), length: 90 * 1024 ** 2, integrity: 'partial' as const },
+  ];
+  it('filters by size and integrity', () => {
+    expect(list.map((x) => sizeBand(x.length))).toEqual(['tiny', 'small', 'large']);
+    expect(sizeBand(1024 * 1024)).toBe('medium');
+    expect(filterFiles(list, 'all', 'all', 'large').map((x) => x.offset)).toEqual([3]);
+    expect(filterFiles(list, 'all', 'all', 'all', 'verified').map((x) => x.offset)).toEqual([2]);
+    expect(filterFiles(list, 'jpeg', 'all', 'small')).toEqual([]);
+    expect(countIntegrity(list)).toEqual({ structure_valid: 1, verified: 1, partial: 1 });
+  });
+  it('keeps earlier ticks when a filtered list is ticked', () => {
+    const a = toggleAll(new Set([1]), [2, 3], true);
+    expect([...a]).toEqual([1, 2, 3]);
+    expect([...toggleAll(a, [2], false)]).toEqual([1, 3]);
+  });
+  it('filters entries by extension, size, integrity and day', () => {
+    const e = (id: number, name: string, modified: number | null, dir = false) => ({
+      id, name, path: `/${name}`, dir, size: id * 60_000, modified, local_time: true, confidence: 'high', overwritten: 'none', integrity: id === 2 ? 'partial' : 'unverified',
+    }) as FsEntry;
+    const all = [e(1, 'a.TXT', 1796826645), e(2, 'b.jpg', 1796740245), e(3, 'c', null), e(4, 'd.txt', 1796740245, true)];
+    const base = { query: '', confidence: 'all' as const, overwrite: 'all' as const, folders: true };
+    const ids = (x: object) => filterEntries(all, { ...base, ...x }).map((y) => y.id);
+    expect(ids({ type: 'txt' })).toEqual([1]);
+    expect(ids({ type: '' })).toEqual([3]);
+    expect(ids({ type: 'all' })).toEqual([1, 2, 3, 4]);
+    expect(ids({ size: 'small' })).toEqual([2, 3]);
+    expect(ids({ integrity: 'partial' })).toEqual([2]);
+    expect(dayOf(1796826645, true)).toBe('2026-12-09');
+    expect(ids({ from: '2026-12-09' })).toEqual([1]);
+    expect(ids({ from: '2026-12-08', to: '2026-12-08' })).toEqual([2, 4]);
+    expect(extCounts(all)).toEqual([['', 1], ['jpg', 1], ['txt', 1]]);
+    expect([extOf('x.tar.GZ'), extOf('.bashrc'), extOf('a.b c')]).toEqual(['gz', '', '']);
+  });
+  it('keeps a saved choice of file types from an earlier version', () => {
+    const first = KINDS.slice(0, 7);
+    expect(migrateKinds(null, null)).toEqual(KINDS);
+    expect(migrateKinds(first, null)).toEqual(KINDS);
+    expect(migrateKinds(['jpeg'], null)).toEqual(['jpeg']);
+    expect(migrateKinds(['zip'], null)).toEqual(['zip', 'docx', 'xlsx', 'pptx', 'odt', 'epub']);
+    expect(migrateKinds(['zip'], KINDS)).toEqual(['zip']);
+  });
+  it('formats a playing time', () => {
+    expect([formatClock(12_500), formatClock(65_000), formatClock(3_725_000)]).toEqual(['0:13', '1:05', '1:02:05']);
   });
 });
