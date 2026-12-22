@@ -1,3 +1,5 @@
+use crate::clipboard::{self, LocalTime};
+use crate::docx;
 use crate::engine::{self, EngineInfo};
 use crate::export::{self, ExportPage};
 use crate::jobs::{self, JobCtx, Progress, Runner};
@@ -242,13 +244,10 @@ impl Host {
         path: &Path,
         opts: &DocOptions,
         settings: &Settings,
+        clipboard: bool,
     ) -> Result<(i64, bool)> {
         let meta = std::fs::metadata(path).map_err(|e| Error::io(path, &e))?;
-        let mtime = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_millis() as i64);
+        let mtime = clipboard::mtime_ms(&meta);
         let ps = path.display().to_string();
         if let Some(id) = self.inner.store.find_same(&ps, meta.len() as i64, mtime)? {
             return Ok((id, true));
@@ -279,8 +278,32 @@ impl Host {
             opts,
             &np,
             settings.default_dpi,
+            clipboard,
         )?;
         Ok((id, false))
+    }
+
+    fn import_clipboard(
+        &self,
+        image: &str,
+        base: &str,
+        opts: &DocOptions,
+        settings: &Settings,
+    ) -> Result<(i64, bool)> {
+        let (kind, bytes) = clipboard::decode(image)?;
+        let size = bytes.len() as u64;
+        for (id, path) in self.inner.store.clipboard_documents(size as i64)? {
+            if std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() == size)
+                && std::fs::read(&path).is_ok_and(|b| b == bytes)
+            {
+                return Ok((id, true));
+            }
+        }
+        let path = clipboard::store(&self.inner.data, base, kind, &bytes)?;
+        self.import_one(&path, opts, settings, true)
+            .inspect_err(|_| {
+                let _ = std::fs::remove_file(&path);
+            })
     }
 
     fn after_enqueue(&self, progress: ProgressFn) -> Result<Value> {
@@ -537,7 +560,7 @@ impl Host {
                 let queue = arg::<bool>(args, "queue")?.unwrap_or(false);
                 let (mut added, mut existing, mut rejected) = (Vec::new(), Vec::new(), Vec::new());
                 for f in &files {
-                    match self.import_one(f, &opts, &settings) {
+                    match self.import_one(f, &opts, &settings, false) {
                         Ok((id, old)) => {
                             if old {
                                 existing.push(id);
@@ -562,6 +585,25 @@ impl Host {
                 Ok(
                     json!({ "added": added, "existing": existing, "rejected": rejected, "run": run }),
                 )
+            }
+            "import_image" => {
+                let settings = st.settings()?;
+                let opts = self.merged_options(self.default_options(&settings)?, args)?;
+                let time = need::<LocalTime>(args, "time")?;
+                let lang = arg::<String>(args, "lang")?.unwrap_or_default();
+                let base = clipboard::base_name(&lang, time)?;
+                let image = args
+                    .get("image")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| Error::required("image"))?;
+                let (id, old) = self.import_clipboard(image, &base, &opts, &settings)?;
+                let run = if !old && arg::<bool>(args, "queue")?.unwrap_or(false) {
+                    st.enqueue(id)?;
+                    Some(self.after_enqueue(progress)?)
+                } else {
+                    None
+                };
+                Ok(json!({ "id": id, "existing": old, "run": run }))
             }
             "documents" => {
                 let q = arg::<String>(args, "q")?.unwrap_or_default();
@@ -668,6 +710,26 @@ impl Host {
                 st.set_edits(id, idx, &Default::default(), &text)?;
                 self.page_view(id, idx)
             }
+            "text" => {
+                let id = need::<i64>(args, "id")?;
+                st.document(id)?;
+                let mut pages = self.export_pages(id)?;
+                let total = pages.len();
+                pages.retain(|p| p.ocr.is_some());
+                if pages.is_empty() {
+                    return Err(Error::new(
+                        "nothing_to_export",
+                        "the document has no recognised page",
+                    )
+                    .with("id", id));
+                }
+                let texts: Vec<String> = pages
+                    .iter()
+                    .map(export::page_text)
+                    .filter(|t| !t.is_empty())
+                    .collect();
+                Ok(json!({ "text": texts.join("\n\n"), "pages": total, "recognised": pages.len() }))
+            }
             "export" => {
                 let id = need::<i64>(args, "id")?;
                 let format = need::<String>(args, "format")?;
@@ -690,7 +752,8 @@ impl Host {
                         "json",
                     ),
                     "pdf" => (self.build_pdf(&doc, &pages)?, "pdf"),
-                    _ => return Err(Error::invalid("format", "format is txt, json or pdf")),
+                    "docx" => (docx::write(&doc, &pages)?, "docx"),
+                    _ => return Err(Error::invalid("format", "format is txt, json, pdf or docx")),
                 };
                 let path = export::write_new(&dir, &base, ext, &bytes)?;
                 Ok(
@@ -699,8 +762,13 @@ impl Host {
             }
             "delete" => {
                 let id = need::<i64>(args, "id")?;
+                let doc = st.document(id)?;
                 st.delete(id)?;
-                Ok(Value::Null)
+                let stored_copy = doc.clipboard.then(|| {
+                    let shared = st.path_in_use(&doc.path).unwrap_or(true);
+                    clipboard::remove(&self.inner.data, &doc, shared)
+                });
+                Ok(json!({ "stored_copy": stored_copy, "path": doc.path }))
             }
             _ => Err(
                 Error::new("unknown_command", format!("unknown command {cmd}")).with("cmd", cmd),

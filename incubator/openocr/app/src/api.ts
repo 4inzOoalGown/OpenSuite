@@ -13,7 +13,7 @@ export type DocStatus = 'new' | 'queued' | 'running' | 'done' | 'partial' | 'fai
 export interface Doc {
   id: number; name: string; path: string; kind: 'png' | 'jpeg' | 'tiff' | 'pdf'; size: number; mtime: number | null; page_count: number; added_at: number;
   status: DocStatus; error: ErrorJson | null; options: DocOptions; started_at: number | null; finished_at: number | null; duration_ms: number | null;
-  engine: string | null; mean_conf: number | null; words: number; low_words: number; pages_done: number; edited_words: number;
+  engine: string | null; mean_conf: number | null; words: number; low_words: number; pages_done: number; edited_words: number; clipboard: boolean;
 }
 export interface PrepReport {
   rotation: number; osd_rotation: number | null; osd_confidence: number | null; osd_note: string | null; skew: number | null; threshold: number | null;
@@ -34,7 +34,11 @@ export interface Jobs { current: Progress | null; queued: number[] }
 export interface Info { version: string; data: string; db: string; os: 'linux' | 'windows' | 'macos'; background: boolean; extensions: string[]; env_tesseract: string | null }
 export interface Imported { added: number[]; existing: number[]; rejected: { path: string; error: ErrorJson }[]; run: { background: boolean; finished?: { id: number; status: string }[] } | null }
 export interface Exported { path: string; bytes: number; pages: number; recognised: number }
-export type ExportFormat = 'pdf' | 'txt' | 'json';
+export interface Pasted { id: number; existing: boolean; run: { background: boolean } | null }
+export interface LocalTime { year: number; month: number; day: number; hour: number; minute: number }
+export interface DocText { text: string; pages: number; recognised: number }
+export interface Removed { stored_copy: 'removed' | 'missing' | 'kept' | null; path: string }
+export type ExportFormat = 'pdf' | 'docx' | 'txt' | 'json';
 
 export class ApiError extends Error {
   code: string;
@@ -90,6 +94,7 @@ export const api = {
   settings: () => call<Settings>('settings'),
   saveSettings: (settings: Partial<Settings>) => call<Settings>('save_settings', { settings }),
   importFiles: (paths: string[], folder: string | null, queue: boolean, options?: Partial<DocOptions>) => call<Imported>('import', { paths, folder, queue, options }),
+  importImage: (image: string, time: LocalTime, lang: string, queue: boolean) => call<Pasted>('import_image', { image, time, lang, queue }),
   documents: (q = '', status = '') => call<Doc[]>('documents', { q, status }),
   document: (id: number) => call<DocDetail>('document', { id }),
   page: (id: number, page: number) => call<PageView>('page', { id, page }),
@@ -100,7 +105,8 @@ export const api = {
   saveWord: (id: number, page: number, word: number, text: string | null) => call<PageView>('save_word', { id, page, word, text }),
   revertPage: (id: number, page: number) => call<PageView>('revert_page', { id, page }),
   exportDoc: (id: number, format: ExportFormat, dir: string) => call<Exported>('export', { id, format, dir }),
-  remove: (id: number) => call<null>('delete', { id }),
+  text: (id: number) => call<DocText>('text', { id }),
+  remove: (id: number) => call<Removed>('delete', { id }),
   pickFiles: () => pick<string[] | null>('pick_files'),
   pickFolder: () => pick<string | null>('pick_folder'),
   pickFile: () => pick<string | null>('pick_file'),

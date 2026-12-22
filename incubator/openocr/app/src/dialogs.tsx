@@ -113,7 +113,7 @@ export function ExportDialog({ t, tErr, name, initial, onClose, onDone }: {
       localStorage.setItem('openocr.exportDir', dir.trim());
     } catch (e) { setErr(parseError(e)); } finally { setBusy(false); }
   };
-  const formats: ExportFormat[] = ['pdf', 'txt', 'json'];
+  const formats: ExportFormat[] = ['pdf', 'docx', 'txt', 'json'];
   return (
     <Modal id="export" title={t('exportTitle', { n: name })} onClose={onClose} onSubmit={() => void submit()} footer={<>
       <button type="button" className="ou-btn" onClick={onClose}>{t('cancel')}</button>

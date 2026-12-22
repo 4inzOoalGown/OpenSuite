@@ -3,9 +3,12 @@ use clap::{Args, Parser, Subcommand};
 use openocr_core::metrics;
 use openocr_core::service::{Host, Mode};
 use serde_json::{json, Value};
+use std::io::Read;
 use std::path::PathBuf;
 
-/// Local document recognition with Tesseract: import images and scanned PDFs, recognise them and export searchable PDF, TXT or JSON
+const MAX_IPC_BYTES: u64 = 128 * 1024 * 1024;
+
+/// Local document recognition with Tesseract: import images and scanned PDFs, recognise them and export searchable PDF, DOCX, TXT or JSON
 #[derive(Parser)]
 #[command(name = "openocr", version)]
 struct Cli {
@@ -107,15 +110,15 @@ enum Cmd {
         #[arg(long)]
         page: Option<i64>,
     },
-    /// Write a searchable PDF, TXT or JSON into a folder; existing files are never overwritten
+    /// Write a searchable PDF, DOCX, TXT or JSON into a folder; existing files are never overwritten
     Export {
         id: i64,
-        #[arg(long, value_parser = ["pdf", "txt", "json"])]
+        #[arg(long, value_parser = ["pdf", "docx", "txt", "json"])]
         format: String,
         #[arg(long)]
         dir: PathBuf,
     },
-    /// Remove a document from the history (the source file is not touched)
+    /// Remove a document from the history (the source file is not touched; a stored clipboard picture is deleted)
     Delete { id: i64 },
     /// Recognise a file and compare it with reference text files (one per page): character and word error rate
     Eval {
@@ -192,7 +195,14 @@ fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     let data = cli.data.unwrap_or_else(default_data);
     if let Cmd::Ipc { cmd, args } = &cli.cmd {
-        let args: Value = serde_json::from_str(args).context("ipc arguments must be JSON")?;
+        let mut text = args.clone();
+        if text == "-" {
+            text.clear();
+            std::io::stdin()
+                .take(MAX_IPC_BYTES)
+                .read_to_string(&mut text)?;
+        }
+        let args: Value = serde_json::from_str(&text).context("ipc arguments must be JSON")?;
         let host = Host::system(data, Mode::Inline);
         let out = match host {
             Ok(h) => match h.dispatch(cmd, &args, None) {

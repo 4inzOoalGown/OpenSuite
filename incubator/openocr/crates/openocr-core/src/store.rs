@@ -79,6 +79,7 @@ pub struct DocRow {
     pub low_words: i64,
     pub pages_done: i64,
     pub edited_words: i64,
+    pub clipboard: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -118,7 +119,8 @@ const DOC_COLS: &str = "d.id, d.name, d.path, d.kind, d.size, d.mtime, d.page_co
   (SELECT COALESCE(SUM(p.words), 0) FROM pages p WHERE p.doc_id = d.id),
   (SELECT COALESCE(SUM(p.low_words), 0) FROM pages p WHERE p.doc_id = d.id),
   (SELECT COUNT(*) FROM pages p WHERE p.doc_id = d.id AND p.status = 'done'),
-  (SELECT COALESCE(SUM(json_array_length(json(COALESCE(p.edit_ids, '[]')))), 0) FROM pages p WHERE p.doc_id = d.id)";
+  (SELECT COALESCE(SUM(json_array_length(json(COALESCE(p.edit_ids, '[]')))), 0) FROM pages p WHERE p.doc_id = d.id),
+  EXISTS (SELECT 1 FROM clipboard_files f WHERE f.doc_id = d.id)";
 
 fn doc_row(r: &rusqlite::Row) -> rusqlite::Result<DocRow> {
     let err: Option<String> = r.get(9)?;
@@ -144,6 +146,7 @@ fn doc_row(r: &rusqlite::Row) -> rusqlite::Result<DocRow> {
         low_words: r.get(17)?,
         pages_done: r.get(18)?,
         edited_words: r.get(19)?,
+        clipboard: r.get(20)?,
     })
 }
 
@@ -183,6 +186,8 @@ impl Store {
                status TEXT NOT NULL, error TEXT, prep TEXT, ocr TEXT, text TEXT, edits TEXT, edit_ids TEXT,
                mean_conf REAL, words INTEGER NOT NULL DEFAULT 0, low_words INTEGER NOT NULL DEFAULT 0,
                duration_ms INTEGER, edited_at INTEGER, PRIMARY KEY(doc_id, idx));
+             CREATE TABLE IF NOT EXISTS clipboard_files(
+               doc_id INTEGER PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE);
              CREATE INDEX IF NOT EXISTS documents_status ON documents(status, queued_at);",
         )?;
         let v: Option<String> = conn
@@ -253,6 +258,25 @@ impl Store {
             .optional()?)
     }
 
+    pub fn clipboard_documents(&self, size: i64) -> Result<Vec<(i64, String)>> {
+        let c = self.c();
+        let mut st = c.prepare(
+            "SELECT d.id, d.path FROM documents d JOIN clipboard_files f ON f.doc_id = d.id WHERE d.size = ?1 ORDER BY d.id DESC",
+        )?;
+        let v = st
+            .query_map([size], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(v)
+    }
+
+    pub fn path_in_use(&self, path: &str) -> Result<bool> {
+        Ok(self.c().query_row(
+            "SELECT EXISTS (SELECT 1 FROM documents WHERE path = ?1)",
+            [path],
+            |r| r.get(0),
+        )?)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn add_document(
         &self,
@@ -264,6 +288,7 @@ impl Store {
         opts: &DocOptions,
         pages: &[NewPage],
         default_dpi: u32,
+        clipboard: bool,
     ) -> Result<i64> {
         let mut c = self.c();
         let tx = c.transaction()?;
@@ -272,6 +297,9 @@ impl Store {
             params![name, path, kind, size, mtime, pages.len() as i64, now_ms(), serde_json::to_string(opts).unwrap_or_default()],
         )?;
         let id = tx.last_insert_rowid();
+        if clipboard {
+            tx.execute("INSERT INTO clipboard_files(doc_id) VALUES(?1)", [id])?;
+        }
         for (i, p) in pages.iter().enumerate() {
             let (dpi, src) = match p.dpi {
                 Some(d) => (d as f64, "file"),

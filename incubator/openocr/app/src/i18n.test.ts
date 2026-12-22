@@ -30,8 +30,8 @@ describe('i18n', () => {
       viewHint: ['original', 'aligned', 'ocr'],
       psm: [1, 3, 4, 5, 6, 7, 11, 12, 13],
       prep: ['auto_rotate', 'deskew', 'binarize', 'despeckle'],
-      fmt: ['pdf', 'txt', 'json'],
-      fmtHint: ['pdf', 'txt', 'json'],
+      fmt: ['pdf', 'docx', 'txt', 'json'],
+      fmtHint: ['pdf', 'docx', 'txt', 'json'],
       install: ['linux', 'windows', 'macos'],
     };
     for (const [f, vs] of Object.entries(fam)) for (const v of vs) expect(`${f}.${v}` in dicts.en, `${f}.${v}`).toBe(true);

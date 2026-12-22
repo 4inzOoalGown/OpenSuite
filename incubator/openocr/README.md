@@ -1,6 +1,6 @@
 # OpenOCR (working name)
 
-Local document recognition. OpenOCR imports images and scanned PDFs, prepares each page (rotation, deskew, black and white), runs the Tesseract OCR engine on it, shows the page and the recognised text side by side with per-word confidence, lets you correct words, and exports a searchable PDF, plain text or structured JSON. Everything runs on this computer.
+Local document recognition. OpenOCR imports images and scanned PDFs, prepares each page (rotation, deskew, black and white), runs the Tesseract OCR engine on it, shows the page and the recognised text side by side with per-word confidence, lets you correct words, and exports a searchable PDF, a Word document, plain text or structured JSON. Everything runs on this computer.
 
 Incubating inside OpenSuite (registry id F04); not released. Command line plus a desktop app (Tauri 2 + React).
 
@@ -8,6 +8,11 @@ Incubating inside OpenSuite (registry id F04); not released. Command line plus a
 
 - **Uses a real OCR engine.** Recognition is done by Tesseract 4 or 5, called as an external program. OpenOCR finds it, shows its version and installed languages, and says clearly when it is missing. It never shows invented text.
 - **Imports** PNG, JPEG, TIFF (one or many pages) and scanned PDFs (details below). You can add single files, a list of paths, or a whole folder (not recursive, at most 10'000 files per import). The same file (same path, size and modification time) is not added twice.
+- **Pastes images:** Ctrl+V or "Paste image" adds the image in the clipboard, for example a screenshot, and recognises it right away with the default options if Tesseract is available.
+  - The image (PNG, JPEG or TIFF; at most 64 MiB and 120 megapixels) is stored in the `clipboard` folder of the data folder as `Clipboard 22.12.2026 14.05.png` (German UI: `Zwischenablage …`).
+  - Pasting an image that is already stored selects the existing document.
+  - Removing the document from the history also deletes this stored image (see Security considerations). The confirmation says so.
+  - Inside a text field, Ctrl+V pastes text as usual.
 - **Prepares every page** before recognition. The original file is never modified, and all intermediate images live in a temporary folder.
   - Turn the page by 90°, 180° or 270° by hand.
   - Automatic orientation using Tesseract OSD (`--psm 0`). The suggested rotation is applied only when Tesseract reports a confidence of at least 2.0; otherwise the reason is shown.
@@ -28,8 +33,10 @@ Incubating inside OpenSuite (registry id F04); not released. Command line plus a
   - Double-click a word (or press F2 or Enter) to correct it. An empty text deletes the word.
   - Corrections are saved immediately. The original OCR result is kept next to them, so a word or a whole page can be reverted.
   - Recognising a document again replaces its corrections, and the app warns about this first.
+- **Copy text:** copies the recognised text with your corrections, from the toolbar or the context menu. Ctrl+Shift+C copies the current page, Ctrl+Shift+D the whole document (a blank line between pages). Pages without a result are left out, and the app says how many were copied.
 - **Export** (a document must have at least one recognised page):
   - Searchable PDF: the page image plus an invisible text layer containing your corrections.
+  - DOCX: a plain Word document (A4) with your corrections. Each recognised paragraph becomes one paragraph, with its lines joined by spaces; hyphens at line ends stay as recognised. Every page of the source starts on a new page. The document language is the first recognition language with a known mapping (German is set to de-CH, English to en-GB).
   - TXT: UTF-8, pages separated by a form feed.
   - JSON: `"format": "openocr-result", "version": 1`, with pages, lines, words, boxes in the aligned image, boxes mapped back to the original image (`quad`), confidence, corrected text and original text.
   - Existing files are never overwritten: the file name is `<name>-ocr.<ext>`, and `<name>-ocr (2).<ext>` and so on if that name is taken.
@@ -38,7 +45,7 @@ Incubating inside OpenSuite (registry id F04); not released. Command line plus a
 ## What it does not do
 
 - No network access, no cloud OCR, no downloads. Language data and the engine are installed by you.
-- It does not modify, move or delete the imported files. "Remove from history" only removes the database entry.
+- It does not modify, move or delete the imported files. "Remove from history" only removes the database entry; the one exception is the copy that OpenOCR itself stored for a pasted image.
 - No handwriting recognition, no table or form structure, no layout editing (moving, merging or splitting lines or blocks). Corrections are per word.
 - It does not render born-digital PDF pages (pages without a scanned image) and does not reuse an existing text layer; such pages are reported as not supported (see PDF import).
 
@@ -170,6 +177,7 @@ CLI options for `add`, `recognize` and `eval`:
 Data folder: `%LOCALAPPDATA%\org.openecosystem.openocr` on Windows, `$XDG_DATA_HOME` or `~/.local/share/org.openecosystem.openocr` elsewhere. Override it with `--data` or `OPENOCR_DATA`. It contains:
 
 - `openocr.sqlite3`
+- `clipboard/` for pasted images.
 - `tmp/` for per-page work folders. These are removed after each page; stale ones are removed when the desktop app starts.
 
 ### Tests
@@ -178,11 +186,13 @@ Data folder: `%LOCALAPPDATA%\org.openecosystem.openocr` on Windows, `$XDG_DATA_H
 |---|---|---|
 | Unit | `cargo test -p openocr-core --lib` | Levenshtein / CER / WER, TSV and hOCR parsing (entities, nested tags, garbage), OSD output, version and language parsing, deskew angle on synthetic lines, rotation maps, Otsu, despeckle, TIFF/PNG/JPEG resolution, multi-page TIFF, export TXT/JSON, never-overwrite naming, searchable PDF text extraction with `lopdf` |
 | Offline fixtures | `cargo test -p openocr-core --test fixtures_offline` | probe and decode every fixture (pages, dpi), deskew angle of the generated skewed pages, Group 4 PDF polarity against the source PNG |
-| Integration (real Tesseract) | `cargo test -p openocr-core --test real` | every fixture against its reference text with a CER budget; OSD on the rotated page; deskew applied; multi-page TIFF and PDFs; a PDF written by Tesseract imported; hOCR vs TSV from the same run; PDF/TXT/JSON export with corrections, `pdftotext`, `pdfinfo`, never-overwrite; missing engine. If Tesseract with `eng`+`deu` is not installed, 7 of the 8 tests print `SKIPPED (Tesseract with eng and deu not installed)` and return (Rust's test harness still counts them as passed); the missing-engine test always runs |
-| CLI | `cargo test -p openocr-cli` | help, missing engine exit code 2, add/list/delete without engine, export refused without result, folder import, ipc errors, `eval` (skips without Tesseract) |
+| Pasted images | `cargo test -p openocr-core --test clipboard` | storing, naming, duplicate paste, rejected data (PDF, GIF, broken, too large, bad time) leaves no file, stored copy removed with its document, foreign, changed, renamed or linked files are never deleted, a history database from before this feature. No Tesseract needed |
+| DOCX and text | `cargo test -p openocr-core --test docx` | the file is unzipped and parsed again: paragraphs, corrections, escaping, page breaks, language; `text` command; never-overwrite. If LibreOffice is installed, it converts the file to TXT and PDF and the text and page count are checked; otherwise that test prints `SKIPPED`. No Tesseract needed |
+| Integration (real Tesseract) | `cargo test -p openocr-core --test real` | every fixture against its reference text with a CER budget; OSD on the rotated page; deskew applied; multi-page TIFF and PDFs; a PDF written by Tesseract imported; hOCR vs TSV from the same run; PDF/TXT/JSON/DOCX export with corrections, a pasted image, `pdftotext`, `pdfinfo`, never-overwrite; missing engine. If Tesseract with `eng`+`deu` is not installed, 8 of the 9 tests print `SKIPPED (Tesseract with eng and deu not installed)` and return (Rust's test harness still counts them as passed); the missing-engine test always runs |
+| CLI | `cargo test -p openocr-cli` | help, missing engine exit code 2, add/list/delete without engine, export refused without result, folder import, ipc errors and long ipc arguments from standard input, `eval` (skips without Tesseract) |
 | Mock runtime | `cargo test -p openocr-app` | Tauri's mock runtime with the real command handler: missing engine, recognise + correct + export, cancel kills Tesseract and removes the temporary folder. These are **not GUI tests** |
-| Vitest | `cd app && npm test` | German has every key with the same placeholders; every key used in the UI and every core error code / engine problem / note has a translation; de-CH / en-GB number and date formats; word box mapping; uncertain-word navigation; path list parsing |
-| Browser e2e | `cd app && node e2e/ui.e2e.mjs` (build the CLI first; `SHOTS=<dir>` writes screenshots) | Vite dev server on port 5250 with a dev-only bridge (`/__bridge`, enabled only when `OPENOCR_BRIDGE_DATA` is set) that runs `openocr ipc`. Steps: add files, recognise, check text, confidence and box count, click word ↔ box, correct a word and check the database, export TXT twice (second file gets `(2)`), PDF text via `pdftotext`, JSON content, German document queued with `deu`, OSD rotation, multi-page TIFF paging, PDF pages, text search, missing engine banner and disabled Recognise, German UI with Swiss formats, remove with confirmation, sources unchanged, no console errors |
+| Vitest | `cd app && npm test` | German has every key with the same placeholders; every key used in the UI and every core error code / engine problem / note has a translation; de-CH / en-GB number and date formats; word box mapping; uncertain-word navigation; path list parsing; choice, size limit and local time of pasted images |
+| Browser e2e | `cd app && node e2e/ui.e2e.mjs` (build the CLI first; `SHOTS=<dir>` writes screenshots) | Vite dev server on port 5250 with a dev-only bridge (`/__bridge`, enabled only when `OPENOCR_BRIDGE_DATA` is set) that runs `openocr ipc`. Steps: add files, recognise, check text, confidence and box count, click word ↔ box, correct a word and check the database, export TXT twice (second file gets `(2)`), PDF text via `pdftotext`, JSON content, DOCX content, page and document text on the clipboard, pasting an image with Ctrl+V and with the button, pasting text, removing a pasted image, German document queued with `deu`, OSD rotation, multi-page TIFF paging, PDF pages, text search, missing engine banner and disabled Recognise, German UI with Swiss formats, remove with confirmation, sources unchanged, no console errors |
 | Native GUI | `cd app && npx tauri build --debug --no-bundle && xvfb-run -a -s "-screen 0 1280x800x24" node e2e/native.e2e.mjs` (`NATIVE_APP=<binary>` to point at another build) | the built app through WebDriver (`tauri-driver`, port 4540). Steps: engine detected, fixture image imported through the add dialog, recognition in the background worker, text and confidence shown, word click highlights the box, TXT export written and its content checked, source unchanged. Without Tesseract (`OPENOCR_TESSERACT=/nonexistent`) it checks the engine banner and skips the recognition steps |
 
 The fixture paths are set into the add dialog's text field through an input event, not typed key by key. This is an automation workaround that avoids WebDriver typing differences; a user would type or paste the path, or use "Browse…".
@@ -205,6 +215,15 @@ Environment:
 | native GUI under Xvfb (WebKitGTK) | 6 passed, 0 failed; with `OPENOCR_TESSERACT=/nonexistent/tesseract`: 3 passed, 0 failed (recognition steps skipped) |
 | `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`, `npm run typecheck` | clean |
 | `cargo check` and `cargo clippy -- -D warnings` with `--target x86_64-pc-windows-msvc` for `openocr-core`, `openocr-cli`, `openocr-app` | clean, but only with a stub C compiler for the bundled SQLite (no Windows SDK here), so the C code was not compiled for Windows. Nothing was run on Windows |
+
+After pasted images, "Copy text" and DOCX export were added (22.12.2026, Linux, Tesseract 5.3.4 from the Ubuntu packages, LibreOffice installed):
+
+| Suite | Result |
+|---|---|
+| `cargo test --locked --workspace` | unit 29, pasted images 6, DOCX and text 4 (LibreOffice opened the file), offline fixtures 4, concurrent open 1, integration with Tesseract 9 (none skipped), CLI 7, mock runtime 3; 0 failed |
+| `npx vitest run` | 15 passed |
+| `node e2e/ui.e2e.mjs` | 24 passed, 0 failed |
+| native GUI, Windows, Microsoft Word | not run |
 
 ## Measurements
 
@@ -379,15 +398,16 @@ These are **browser screenshots** (Chromium through Playwright, desktop UI with 
 - `openocr-light-1280.png`: light theme, 1280×720
 - `openocr-dark-1280.png`, `-1920.png`, `-2560.png`, `-3440.png`, `-3840.png`: dark theme at 1280×720, 1920×1080, 2560×1440, 3440×1440 and 3840×2160
 - `openocr-de-properties-1280.png`: German UI, properties of a two-page PDF
+- `openocr-de-copy-1280.png`: German UI, dark theme, "Copy text" menu
 - `openocr-export-1280.png`: export dialog
-- native window under Xvfb (WebKitGTK), from the native test:
+- native window under Xvfb (WebKitGTK), from the native test (taken before "Paste image" and "Copy text" were added):
   - `openocr-native-linux-webdriver.png` (WebDriver screenshot)
   - `openocr-native-linux-xvfb.png` (screen grab)
 
 ### Layout
 
-- **Toolbar:** Add documents (Ctrl+O), Recognise (F5), Cancel (Esc), Export (Ctrl+E), search (Ctrl+F), settings.
-- **Left pane:** document table with pages, status and mean confidence. It has a status filter and a context menu (recognise, cancel, export as PDF/TXT/JSON, copy path, remove; Delete key).
+- **Toolbar:** Add documents (Ctrl+O), Paste image (Ctrl+V), Recognise (F5), Cancel (Esc), Export (Ctrl+E), Copy text (Ctrl+Shift+C; a small menu if the document has several pages), search (Ctrl+F), settings.
+- **Left pane:** document table with pages, status and mean confidence. It has a status filter and a context menu (recognise, cancel, export as PDF/DOCX/TXT/JSON, copy text, copy path, remove; Delete key).
 - **Centre:** the page viewer.
   - Page navigation: PgUp/PgDn.
   - Image choice: Original / Aligned / OCR input.
@@ -419,6 +439,8 @@ Values that are not available are shown as "–" or with the reason, for example
   - Decoding errors are reported per page, and the other pages continue.
 - **Files:**
   - Imported files are only read.
+  - The only image files OpenOCR deletes are its own copies of pasted images. A copy is deleted only if the document was created by pasting, the file is a regular file (no link) directly in the `clipboard` folder, its name has the form OpenOCR writes, its size and modification time are unchanged and no other document uses it. Otherwise it is kept and the app shows its path.
+  - A pasted image is decoded completely before it is stored; its name is built by the core from checked numbers, not taken from the clipboard.
   - Exports use create-new semantics: an existing file is never replaced, and the target folder must be absolute and exist.
   - Temporary page folders are created with `tempfile` in the data folder and deleted after each page, on cancel and at start-up.
 - **Database:**
@@ -437,6 +459,8 @@ Values that are not available are shown as "–" or with the reason, for example
 - Recognising a document again discards its corrections.
 - Deskew covers ±15°. Pages with several differently skewed regions get one angle.
 - Search in recognised text is a plain substring match (no stemming, no fuzzy search).
+- "Paste image" (the button) needs the permission of the web view to read the clipboard; if it is refused, the app points to Ctrl+V. Pasting was tested in Chromium only, not in the WebView2 or WebKitGTK window.
+- Pasted images are not cleaned up if the history database is deleted by hand or the document is removed with an older OpenOCR.
 - **Accuracy:** only measured on generated fixtures (above). No real scans, photos, old typefaces or Fraktur were tested.
 - **Windows:**
   - Code paths are compile-checked only (see Results).
@@ -459,7 +483,8 @@ OpenOCR is licensed under Apache-2.0 (see `LICENSE`).
 | tiff 0.11, fax | MIT | TIFF and CCITT G4 decoding |
 | lopdf 0.48 | MIT | PDF reading |
 | pdf-writer 0.15 | MIT OR Apache-2.0 | searchable PDF writing |
-| quick-xml 0.42 | MIT | hOCR parsing |
+| quick-xml 0.42 | MIT | hOCR parsing, escaping in DOCX files |
+| zip 9.10 | MIT | DOCX writing |
 | flate2, weezl, base64, serde, serde_json, clap, anyhow, tempfile | MIT OR Apache-2.0 | |
 | ab_glyph 0.2 (dev only) | Apache-2.0 | fixture generator |
 | Tauri 2.13, tauri-plugin-dialog | Apache-2.0 OR MIT | desktop shell |

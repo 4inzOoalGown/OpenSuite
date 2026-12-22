@@ -1,6 +1,6 @@
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -200,4 +200,32 @@ fn a_folder_is_imported_once_with_supported_files_only() {
             .all(|n| !n.ends_with(".txt") && !n.ends_with(".json")),
         "{names:?}"
     );
+}
+
+#[test]
+fn ipc_reads_long_arguments_from_standard_input() {
+    use std::io::Write;
+    let d = tempfile::tempdir().unwrap();
+    let ipc = |body: &[u8]| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_openocr"))
+            .env("OPENOCR_DATA", d.path())
+            .args(["ipc", "import_image", "-"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        c.stdin.take().unwrap().write_all(body).unwrap();
+        let o = c.wait_with_output().unwrap();
+        (
+            o.status.success(),
+            String::from_utf8_lossy(&o.stdout).into_owned(),
+        )
+    };
+    let time = r#"{"year":2026,"month":12,"day":22,"hour":14,"minute":5}"#;
+    let long = "A".repeat(400_000);
+    let (ok, out) = ipc(format!(r#"{{"image":"{long}","time":{time}}}"#).as_bytes());
+    assert!(ok && out.contains("clipboard_format"), "{out}");
+    let (ok, _) = ipc(b"no json");
+    assert!(!ok);
 }

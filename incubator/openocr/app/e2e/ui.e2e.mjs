@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { inflateRawSync } from 'node:zlib';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -99,6 +100,31 @@ async function addFiles(files, langs, recognise) {
   await dlg.locator('button[type="submit"]').click();
   await dlg.waitFor({ state: 'detached', timeout: 120_000 });
 }
+
+function zipPart(file, name) {
+  const b = readFileSync(file);
+  let at = b.readUInt32LE(b.lastIndexOf('PK\x05\x06', undefined, 'latin1') + 16);
+  while (b.readUInt32LE(at) === 0x02014b50) {
+    const n = b.readUInt16LE(at + 28);
+    if (b.toString('utf8', at + 46, at + 46 + n) === name) {
+      const local = b.readUInt32LE(at + 42);
+      const start = local + 30 + b.readUInt16LE(local + 26) + b.readUInt16LE(local + 28);
+      const body = b.subarray(start, start + b.readUInt32LE(at + 20));
+      return (b.readUInt16LE(at + 10) === 8 ? inflateRawSync(body) : body).toString('utf8');
+    }
+    at += 46 + n + b.readUInt16LE(at + 30) + b.readUInt16LE(at + 32);
+  }
+  throw new Error(`${name} not in ${file}`);
+}
+
+const clipboardText = () => page.evaluate(() => navigator.clipboard.readText());
+const setClipboardText = (s) => page.evaluate((x) => navigator.clipboard.writeText(x), s);
+const setClipboardImage = (name) => page.evaluate(async (b64) => {
+  const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  await navigator.clipboard.write([new ClipboardItem({ 'image/png': new Blob([bytes], { type: 'image/png' }) })]);
+}, readFileSync(join(fixtures, name)).toString('base64'));
+const storedImages = () => (existsSync(join(data, 'clipboard')) ? readdirSync(join(data, 'clipboard')).sort() : []);
+const pastedRows = () => page.locator('.oc-doctable tbody tr', { hasText: /Clipboard \d\d\.\d\d\.\d{4} \d\d\.\d\d/ });
 
 async function exportAs(format, label) {
   await page.keyboard.press('Control+e');
@@ -205,6 +231,27 @@ await check('JSON export contains words, confidences, corrections and the origin
   assert(e && e.text === 'INVOICE' && e.ocr_text === 'Invoice' && typeof e.conf === 'number' && e.bbox.length === 4, JSON.stringify(e));
 });
 
+await check('DOCX export contains the corrected text and the language', async () => {
+  await exportAs('docx', 'Word (DOCX)');
+  const f = join(out, 'en-sans-ocr.docx');
+  const xml = zipPart(f, 'word/document.xml');
+  assert(xml.includes('INVOICE 2026-0412') && xml.includes('north gate') && !xml.includes('Invoice 2026'), xml.slice(0, 300));
+  assert(zipPart(f, 'word/styles.xml').includes('w:lang w:val="en-GB"'), 'language');
+});
+
+await check('the page text is copied with its corrections by shortcut and from the toolbar', async () => {
+  const copied = async (press) => {
+    await setClipboardText('before');
+    await press();
+    let t;
+    await eventually(async () => { t = await clipboardText(); return t.startsWith('INVOICE 2026-0412') && t.includes('north gate'); }, async () => t);
+  };
+  await copied(() => page.keyboard.press('Control+Shift+c'));
+  await toastHas('Text of page 1 copied');
+  await copied(() => tool('Copy text').click());
+  await copied(() => page.keyboard.press('Control+Shift+d'));
+});
+
 await check('German documents are queued and recognised with the German model', async () => {
   await addFiles(['de-scan.jpg'], ['deu'], true);
   await waitStatus('de-scan.jpg', 'done');
@@ -240,6 +287,21 @@ await check('multi-page TIFF pages can be browsed after recognition', async () =
   await eventually(async () => { p2 = await textPane().innerText(); return p1.includes('Invoice') && p2.includes('Protokoll'); }, async () => `${p1.slice(0, 30)} | ${p2.slice(0, 30)}`);
 });
 
+await check('the text of one page or of the whole document is copied', async () => {
+  let t;
+  await tool('Copy text').click();
+  await page.locator('[data-testid="copy-menu"] [role="menuitem"]', { hasText: 'whole document' }).click();
+  await eventually(async () => { t = await clipboardText(); return t.includes('Invoice') && t.includes('Protokoll'); }, async () => t);
+  await page.locator('[data-testid="copy-menu"]').waitFor({ state: 'detached' });
+  await tool('Copy text').click();
+  await page.locator('[data-testid="copy-menu"] [role="menuitem"]', { hasText: 'this page' }).click();
+  await eventually(async () => { t = await clipboardText(); return !t.includes('Invoice') && t.includes('Protokoll'); }, async () => t);
+  await tool('Copy text').click();
+  await page.locator('[data-testid="copy-menu"]').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('[data-testid="copy-menu"]').waitFor({ state: 'detached' });
+});
+
 await check('a scanned PDF is recognised page by page', async () => {
   await row('scan.pdf').click();
   await tool('Recognise').click();
@@ -257,6 +319,52 @@ await check('search filters by name and by recognised text', async () => {
   assert(names.every((n) => !n.includes('en-sans.png')), names.join('|'));
   await page.locator('.oc-search input').fill('');
   await page.waitForFunction(() => document.querySelectorAll('.oc-doctable tbody tr').length === 5);
+});
+
+await check('a pasted image becomes a recognised document', async () => {
+  await setClipboardImage('en-mono.png');
+  await page.locator('.oc-canvas').focus();
+  await page.keyboard.press('Control+v');
+  await toastHas('Image added');
+  await eventually(async () => await pastedRows().count() === 1 && await pastedRows().locator('[data-status="done"]').count() === 1, async () => row('Clipboard').allInnerTexts());
+  let text;
+  await eventually(async () => { text = await textPane().innerText().catch(() => ''); return text.includes('north gate'); }, async () => text);
+  assert(storedImages().length === 1 && /^Clipboard .*\.png$/.test(storedImages()[0]), storedImages().join('|'));
+});
+
+await check('the button pastes too, and the same image is not added twice', async () => {
+  await tool('Paste image').click();
+  await toastHas('already in the history');
+  assert(storedImages().length === 1 && ipc('documents', {}).length === 6, storedImages().join('|'));
+  await setClipboardImage('en-serif.png');
+  await tool('Paste image').click();
+  await eventually(async () => await pastedRows().count() === 2, async () => String(await pastedRows().count()));
+  await eventually(() => storedImages().length === 2, () => storedImages().join('|'));
+});
+
+await check('pasting text adds no document and still works in text fields', async () => {
+  await setClipboardText('gate');
+  await page.locator('.oc-canvas').focus();
+  await page.keyboard.press('Control+v');
+  await toastHas('no image in the clipboard');
+  await page.locator('.oc-search input').focus();
+  await page.keyboard.press('Control+v');
+  await eventually(async () => await page.locator('.oc-search input').inputValue() === 'gate', 'text not pasted');
+  await page.locator('.oc-search input').fill('');
+  assert(ipc('documents', {}).length === 7, 'document count changed');
+});
+
+await check('removing a pasted image deletes its stored copy after confirmation', async () => {
+  for (const left of [1, 0]) {
+    await pastedRows().first().click({ button: 'right' });
+    await page.locator('.oc-menu [role="menuitem"]', { hasText: 'Remove from history' }).click();
+    await page.locator('dialog[open]', { hasText: 'stored image are deleted' }).waitFor();
+    assert(storedImages().length === left + 1, 'deleted before the confirmation');
+    await page.locator('dialog[open] button', { hasText: 'Remove' }).click();
+    await eventually(() => storedImages().length === left, () => storedImages().join('|'));
+    await eventually(async () => await pastedRows().count() === left, 'row still listed');
+  }
+  assert(ipc('documents', {}).length === 5, 'other documents changed');
 });
 
 await check('a missing engine is reported with install instructions and recognition is blocked', async () => {
@@ -297,7 +405,7 @@ await check('German UI uses Swiss number and date formats', async () => {
   let sb;
   await eventually(async () => { sb = await page.locator('.ou-statusbar').innerText(); return sb.includes('5 Dokumente'); }, async () => sb);
   const labels = await page.locator('.oc-toolbar button, .ou-tabs [role="tab"], .oc-sidehead > span, .oc-head [role="radio"]').evaluateAll((els) => els.map((e) => (e.getAttribute('aria-label') ?? e.textContent ?? '').trim()));
-  for (const en of ['Add documents', 'Recognise', 'Cancel', 'Export', 'Settings', 'Documents', 'Properties', 'Aligned', 'OCR input']) assert(!labels.includes(en), `untranslated: ${en} in ${labels.join('|')}`);
+  for (const en of ['Add documents', 'Paste image', 'Copy text', 'Recognise', 'Cancel', 'Export', 'Settings', 'Documents', 'Properties', 'Aligned', 'OCR input']) assert(!labels.includes(en), `untranslated: ${en} in ${labels.join('|')}`);
   await page.locator('.oc-toolbar button[aria-label="Einstellungen"]').click();
   await dlg.locator('select[aria-label="Sprache"]').selectOption('en');
   await dlg.locator('button[type="submit"]').click();
@@ -344,7 +452,19 @@ if (shots) {
   await page.locator('.ou-tabs [role="tab"]', { hasText: 'Eigenschaften' }).click();
   await page.locator('.oc-sheet img').waitFor();
   await page.screenshot({ path: join(shots, 'openocr-de-properties-1280.png') });
-  await page.evaluate(() => { localStorage.setItem('openocr.lang', 'en'); });
+  await page.evaluate(() => { localStorage.setItem('openocr.theme', 'dark'); });
+  await page.reload();
+  await row('scan.pdf').click();
+  await page.waitForFunction(() => document.querySelector('[data-testid="text"]')?.innerText.length > 50);
+  await page.locator('.oc-sheet img').waitFor();
+  await tool('Text kopieren').click();
+  await page.locator('[data-testid="copy-menu"]').waitFor();
+  await page.screenshot({ path: join(shots, 'openocr-de-copy-1280.png') });
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+e');
+  await page.locator('dialog[data-dialog="export"]').waitFor();
+  await page.screenshot({ path: join(shots, 'openocr-de-export-1280.png') });
+  await page.evaluate(() => { localStorage.setItem('openocr.lang', 'en'); localStorage.setItem('openocr.theme', 'light'); });
   await page.reload();
   await prep();
   await page.keyboard.press('Control+e');

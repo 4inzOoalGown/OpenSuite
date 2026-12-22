@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import {
   api, parseError, type Doc, type DocDetail, type DocOptions, type Engine, type ExportFormat, type ImageView, type Info, type Jobs, type PageImage, type PageView, type Settings, type Word,
 } from './api';
+import { localTime, pickImage, readClipboardImage, toBase64 } from './clipboard';
 import { AddDialog, ExportDialog, LangChecks, SettingsDialog, type Notify } from './dialogs';
 import { initialLang, noteText, translate, translateError, type Key, type Lang, type Tr } from './i18n';
 import { ACTIVE, confLevel, filterDocs, fmtBytes, fmtConf, fmtCount, fmtDate, fmtMs, fmtNumber, isEditable, nextLow, PSM, wordBox, type Locale } from './model';
@@ -9,6 +10,7 @@ import { Confirm, Icon, Toasts, useSplitter, type ConfirmSpec, type Toast } from
 
 type Dlg = { k: 'add' } | { k: 'export'; format: ExportFormat } | { k: 'settings' } | null;
 type Menu = { x: number; y: number; d: Doc } | null;
+type Point = { x: number; y: number };
 
 function applyTheme(theme: string) {
   if (theme === 'system') document.documentElement.removeAttribute('data-theme');
@@ -22,6 +24,10 @@ function Brand() {
       OpenOCR
     </div>
   );
+}
+
+function PasteIcon() {
+  return <svg className="ou-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3H3v11h10V3h-2.5" /><path d="M5.5 1.8h5v2.7h-5z" /><path d="m4.8 12 2.4-3 1.6 1.8 1.2-1.2 1.4 2.4" /></svg>;
 }
 
 function StatusBadge({ d, t }: { d: Doc; t: Tr }) {
@@ -62,6 +68,8 @@ export function App() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [confirm, setConfirm] = useState<ConfirmSpec | null>(null);
   const [menu, setMenu] = useState<Menu>(null);
+  const [copyMenu, setCopyMenu] = useState<Point | null>(null);
+  const [pasting, setPasting] = useState(false);
   const [dlg, setDlg] = useState<Dlg>(null);
   const [canvasW, setCanvasW] = useState(800);
   const [sideW, sideHandle] = useSplitter(340, 220, 560, 'before', 'openocr.sideWidth');
@@ -70,6 +78,7 @@ export function App() {
   const tableRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
+  const pastingRef = useRef(false);
 
   const toast = useCallback<Notify>((kind, title, text) => {
     const id = Date.now() + Math.random();
@@ -161,6 +170,7 @@ export function App() {
   }, [active, info?.background, sel, detail, loadDetail]);
 
   const selDoc = detail?.doc ?? null;
+  const canExport = !!selDoc && selDoc.pages_done > 0 && !ACTIVE.includes(selDoc.status);
   const shown = useMemo(() => filterDocs(docs ?? [], q, statusFilter, textHits), [docs, q, statusFilter, textHits]);
   const threshold = pv?.low_conf ?? settings?.low_conf ?? 60;
   const words = pv?.words ?? [];
@@ -187,9 +197,45 @@ export function App() {
   }, [fail, loadDocs, t, toast]);
 
   const remove = (d: Doc) => setConfirm({
-    title: t('removeTitle', { n: d.name }), body: t('removeBody'), action: t('remove'), danger: true,
-    run: () => void api.remove(d.id).then(() => { toast('ok', t('removed', { n: d.name })); if (sel === d.id) setSel(null); return loadDocs(); }, fail),
+    title: t('removeTitle', { n: d.name }), body: t(d.clipboard ? 'removeBodyClipboard' : 'removeBody'), action: t('remove'), danger: true,
+    run: () => void api.remove(d.id).then((r) => { toast(r.stored_copy === 'kept' ? 'warn' : 'ok', t('removed', { n: d.name }), r.stored_copy === 'kept' ? t('storedCopyKept', { p: r.path }) : undefined); if (sel === d.id) setSel(null); return loadDocs(); }, fail),
   });
+
+  const pasteImage = async (blob: Blob | null) => {
+    if (!blob) { toast('info', t('pasteNoImage')); return; }
+    if (pastingRef.current) return;
+    pastingRef.current = true;
+    setPasting(true);
+    try {
+      const r = await api.importImage(await toBase64(blob), localTime(new Date()), lang, !!engine?.found);
+      if (r.existing) toast('info', t('pasteExisting'));
+      else toast('ok', t('pasted'), r.run ? (r.run.background ? t('queuedHint') : undefined) : t('engineMissingShort'));
+      await loadDocs();
+      setSel(r.id);
+      void loadDetail(r.id);
+      setJobs(await api.jobs());
+    } catch (e) { fail(e); } finally { pastingRef.current = false; setPasting(false); }
+  };
+
+  const pasteFromButton = () => void readClipboardImage().then(pasteImage, () => toast('info', t('pasteBlocked'), t('pasteHint')));
+
+  const writeText = async (text: string, title: string, note?: string) => {
+    if (!text.trim()) { toast('info', t('nothingToCopy')); return; }
+    await navigator.clipboard.writeText(text);
+    toast('ok', title, note);
+  };
+
+  const copyPage = () => {
+    if (!pv || !recognised) { toast('info', t('nothingToCopy')); return; }
+    void writeText(pv.text, t('copiedPage', { p: pageIdx + 1 })).catch(fail);
+  };
+
+  const copyDoc = async (d: Doc) => {
+    try {
+      const r = await api.text(d.id);
+      await writeText(r.text, t('copiedDoc', { n: d.name }), r.recognised < r.pages ? t('pagesDone', { d: r.recognised, n: r.pages }) : undefined);
+    } catch (e) { fail(e); }
+  };
 
   const doExport = async (format: ExportFormat, dir: string) => {
     if (!selDoc) return;
@@ -235,10 +281,12 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && menu) { setMenu(null); return; }
+      if (e.key === 'Escape' && (menu || copyMenu)) { setMenu(null); setCopyMenu(null); return; }
       if (document.querySelector('dialog[open]')) return;
       const mod = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
+      if (mod && e.shiftKey && !e.altKey && k === 'c') { e.preventDefault(); copyPage(); return; }
+      if (mod && e.shiftKey && !e.altKey && k === 'd') { e.preventDefault(); if (canExport) void copyDoc(selDoc); return; }
       if (mod && k === 'o') { e.preventDefault(); setDlg({ k: 'add' }); return; }
       if (mod && k === 'f') { e.preventDefault(); searchRef.current?.focus(); searchRef.current?.select(); return; }
       if (mod && k === 'e' && selDoc && selDoc.pages_done > 0) { e.preventDefault(); setDlg({ k: 'export', format: 'pdf' }); return; }
@@ -260,15 +308,27 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [menu, selDoc, opts, pageIdx, words, selWord, scale, recognise, cancel]);
+  }, [menu, copyMenu, selDoc, opts, pageIdx, pv, words, selWord, scale, recognise, cancel]);
 
   useEffect(() => {
-    if (!menu) return;
-    const close = () => setMenu(null);
+    const onPaste = (e: ClipboardEvent) => {
+      if (!e.clipboardData || document.querySelector('dialog[open]')) return;
+      const file = pickImage(e.clipboardData.files);
+      if (isEditable(document.activeElement) && (!file || e.clipboardData.types.includes('text/plain'))) return;
+      e.preventDefault();
+      void pasteImage(file);
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  });
+
+  useEffect(() => {
+    if (!menu && !copyMenu) return;
+    const close = () => { setMenu(null); setCopyMenu(null); };
     window.addEventListener('click', close);
     window.addEventListener('blur', close);
     return () => { window.removeEventListener('click', close); window.removeEventListener('blur', close); };
-  }, [menu]);
+  }, [menu, copyMenu]);
 
   const onTableKey = (e: React.KeyboardEvent) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return;
@@ -291,7 +351,7 @@ export function App() {
       <tbody>
         {shown.map((d) => (
           <tr key={d.id} data-id={d.id} aria-selected={d.id === sel} onClick={() => setSel(d.id)} onDoubleClick={() => { if (!ACTIVE.includes(d.status)) void recognise(d); }}
-            onContextMenu={(e) => { e.preventDefault(); setSel(d.id); setMenu({ x: e.clientX, y: e.clientY, d }); }} title={d.path}>
+            onContextMenu={(e) => { e.preventDefault(); setSel(d.id); setCopyMenu(null); setMenu({ x: e.clientX, y: e.clientY, d }); }} title={d.path}>
             <td className="oc-name"><Icon name="file" /><span className="ou-trunc">{d.name}</span></td>
             <td className="ou-num">{fmtCount(d.page_count, locale)}</td>
             <td>{running?.doc === d.id ? <span className="ou-badge ou-info" data-status="running">{t('pageOf', { p: running.page + 1, n: running.pages })}</span> : <StatusBadge d={d} t={t} />}</td>
@@ -427,7 +487,7 @@ export function App() {
             <span className="ou-grow" />
             {selWord != null && words[selWord]?.edited && <button className="ou-btn oc-small" onClick={() => void saveWord(words[selWord], null)}>{t('revertWord')}</button>}
             <button className="ou-btn oc-small" disabled={!editedWords} onClick={() => selDoc && page && void api.revertPage(selDoc.id, page.idx).then(setPv, fail)}>{t('revertPage')}</button>
-            <button className="ou-btn oc-small" onClick={() => void navigator.clipboard.writeText(pv.text).then(() => toast('ok', t('copied')), fail)}><Icon name="copy" />{t('copyText')}</button>
+            <button className="ou-btn oc-small" title={`${t('copyPage')} (Ctrl+Shift+C)`} onClick={copyPage}><Icon name="copy" />{t('copyText')}</button>
           </div>
         </>
       ) : (
@@ -494,20 +554,27 @@ export function App() {
     </div>
   );
 
-  const canExport = !!selDoc && selDoc.pages_done > 0 && !ACTIVE.includes(selDoc.status);
-
   return (
     <div className="ou-app oc-app">
       <div className="ou-toolbar oc-toolbar" role="toolbar" aria-label="OpenOCR">
         <Brand />
         <span className="ou-sep" />
         <button className="ou-btn" title={`${t('addDocs')} (Ctrl+O)`} aria-label={t('addDocs')} onClick={() => setDlg({ k: 'add' })}><Icon name="plus" /><span>{t('addDocs')}</span></button>
+        <button className="ou-btn" title={`${t('pasteImage')} (Ctrl+V)`} aria-label={t('pasteImage')} disabled={pasting} onClick={pasteFromButton}>{pasting ? <span className="ou-spinner" /> : <PasteIcon />}<span>{t('pasteImage')}</span></button>
         <button className="ou-btn ou-primary" aria-label={t('recognise')} title={engine?.found ? `${t('recognise')} (F5)` : t('engineMissingShort')} disabled={!selDoc || !engine?.found || ACTIVE.includes(selDoc.status) || busy != null} onClick={() => selDoc && void recognise(selDoc, opts)}>
           {busy != null && busy === selDoc?.id ? <span className="ou-spinner" /> : <Icon name="play" />}<span>{t('recognise')}</span>
         </button>
         <button className="ou-btn" aria-label={t('cancel')} title={`${t('cancelRec')} (Esc)`} disabled={!selDoc || !ACTIVE.includes(selDoc.status)} onClick={() => selDoc && void cancel(selDoc)}><Icon name="stop" /><span>{t('cancel')}</span></button>
         <span className="ou-sep" />
         <button className="ou-btn" aria-label={t('export')} title={`${t('export')} (Ctrl+E)`} disabled={!canExport} onClick={() => setDlg({ k: 'export', format: 'pdf' })}><Icon name="download" /><span>{t('export')}</span></button>
+        <button className="ou-btn" aria-label={t('copyText')} title={`${t('copyText')} (Ctrl+Shift+C)`} disabled={!canExport} aria-haspopup={selDoc && selDoc.page_count > 1 ? 'menu' : undefined} aria-expanded={selDoc && selDoc.page_count > 1 ? !!copyMenu : undefined}
+          onClick={(e) => {
+            if (selDoc?.page_count === 1) { copyPage(); return; }
+            e.stopPropagation();
+            setMenu(null);
+            const r = e.currentTarget.getBoundingClientRect();
+            setCopyMenu(copyMenu ? null : { x: r.left, y: r.bottom + 2 });
+          }}><Icon name="copy" /><span>{t('copyText')}</span></button>
         <span className="ou-grow" />
         <div className="ou-search oc-search">
           <Icon name="search" />
@@ -564,16 +631,24 @@ export function App() {
         <span className="oc-sb-path" title={info?.db ?? ''}>{info ? t('sbData', { p: info.data }) : ''}</span>
       </footer>
       {menu && (
-        <div className="ou-menu oc-menu" role="menu" style={{ left: Math.min(menu.x, window.innerWidth - 240), top: Math.min(menu.y, window.innerHeight - 240) }} onClick={(e) => e.stopPropagation()}>
+        <div className="ou-menu oc-menu" role="menu" style={{ left: Math.min(menu.x, window.innerWidth - 240), top: Math.min(menu.y, window.innerHeight - 310) }} onClick={(e) => e.stopPropagation()}>
           <button role="menuitem" disabled={!engine?.found || ACTIVE.includes(menu.d.status)} onClick={() => { setMenu(null); void recognise(menu.d); }}>{t('recognise')}<kbd>F5</kbd></button>
           <button role="menuitem" disabled={!ACTIVE.includes(menu.d.status)} onClick={() => { setMenu(null); void cancel(menu.d); }}>{t('cancelRec')}<kbd>Esc</kbd></button>
           <hr />
-          {(['pdf', 'txt', 'json'] as const).map((f) => (
+          {(['pdf', 'docx', 'txt', 'json'] as const).map((f) => (
             <button key={f} role="menuitem" disabled={menu.d.pages_done === 0 || ACTIVE.includes(menu.d.status)} onClick={() => { setMenu(null); setDlg({ k: 'export', format: f }); }}>{t('exportAs', { f: t(`fmt.${f}` as Key) })}</button>
           ))}
+          <hr />
+          <button role="menuitem" disabled={menu.d.pages_done === 0 || ACTIVE.includes(menu.d.status)} onClick={() => { setMenu(null); void copyDoc(menu.d); }}>{t('copyText')}<kbd>Ctrl+Shift+D</kbd></button>
           <button role="menuitem" onClick={() => { setMenu(null); void navigator.clipboard.writeText(menu.d.path).then(() => toast('ok', t('copied'), menu.d.path), fail); }}>{t('copyPath')}</button>
           <hr />
           <button role="menuitem" disabled={menu.d.status === 'running'} onClick={() => { setMenu(null); remove(menu.d); }}>{t('removeFromHistory')}<kbd>Del</kbd></button>
+        </div>
+      )}
+      {copyMenu && selDoc && (
+        <div className="ou-menu oc-menu" role="menu" aria-label={t('copyText')} data-testid="copy-menu" style={{ left: copyMenu.x, top: copyMenu.y }} onClick={(e) => e.stopPropagation()}>
+          <button role="menuitem" autoFocus disabled={!recognised} onClick={() => { setCopyMenu(null); copyPage(); }}>{t('copyPage')}<kbd>Ctrl+Shift+C</kbd></button>
+          <button role="menuitem" onClick={() => { setCopyMenu(null); void copyDoc(selDoc); }}>{t('copyDoc')}<kbd>Ctrl+Shift+D</kbd></button>
         </div>
       )}
       {dlg?.k === 'add' && (

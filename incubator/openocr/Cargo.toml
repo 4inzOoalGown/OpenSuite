@@ -21,6 +21,7 @@ lopdf = { version = "0.48", default-features = false }
 pdf-writer = "0.15"
 quick-xml = "0.42"
 flate2 = "1"
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 base64 = "0.22"
 clap = { version = "4", features = ["derive", "env"] }
 anyhow = "1"

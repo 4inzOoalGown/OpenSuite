@@ -108,7 +108,7 @@ body { background: var(--ou-bg); }
 .oc-dialog .ou-dialog-body { max-height: calc(100vh - 170px); overflow: auto; display: grid; gap: 12px; }
 .oc-dialog .ou-inline-msg { margin: 0; }
 .oc-settings { width: min(640px, calc(100vw - 32px)); }
-.oc-formats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.oc-formats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .oc-format { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding: 8px 10px; border: 1px solid var(--ou-line-strong); border-radius: var(--ou-radius-sm); cursor: default; align-items: start; }
 .oc-format input { margin-top: 2px; }
 .oc-format input { margin: 0; }

@@ -1,3 +1,5 @@
+pub mod clipboard;
+pub mod docx;
 pub mod engine;
 pub mod export;
 pub mod jobs;

@@ -367,6 +367,30 @@ fn exports_are_valid_contain_the_corrections_and_never_overwrite() {
     assert_eq!(e["text"], "Rechnung");
     assert_eq!(e["ocr_text"], "Invoice");
 
+    let d = call(
+        &h,
+        "export",
+        json!({ "id": id, "format": "docx", "dir": out }),
+    );
+    let path = PathBuf::from(d["path"].as_str().unwrap());
+    assert_eq!(path.file_name().unwrap(), "scan-ocr.docx");
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+    let mut xml = String::new();
+    std::io::Read::read_to_string(&mut zip.by_name("word/document.xml").unwrap(), &mut xml)
+        .unwrap();
+    assert!(
+        xml.contains("Größere") && xml.contains("Rechnung 2026-0412") && !xml.contains("Invoice"),
+        "{xml}"
+    );
+    assert_eq!(xml.matches("<w:pageBreakBefore/>").count(), 1);
+
+    let t = call(&h, "text", json!({ "id": id }));
+    let t = t["text"].as_str().unwrap();
+    assert!(
+        t.contains("Gemeindesaal") && t.contains("Rechnung 2026-0412"),
+        "{t}"
+    );
+
     let fresh = call(&h, "page", json!({ "id": id, "page": 1 }));
     assert!(fresh["ocr_text"].as_str().unwrap().starts_with("Invoice"));
 }
@@ -395,4 +419,28 @@ fn a_missing_engine_is_reported_and_nothing_is_recognised() {
         .unwrap()
         .iter()
         .all(|p| p["words"] == 0));
+}
+
+#[test]
+fn a_pasted_picture_is_recognised_like_a_file() {
+    use base64::Engine as _;
+    let _exe = need_engine!();
+    let dir = tempfile::tempdir().unwrap();
+    let h = host(dir.path());
+    let png = std::fs::read(fixtures().join("en-sans.png")).unwrap();
+    let r = call(
+        &h,
+        "import_image",
+        json!({
+            "image": base64::engine::general_purpose::STANDARD.encode(&png),
+            "time": { "year": 2026, "month": 12, "day": 22, "hour": 14, "minute": 5 },
+            "queue": true,
+            "options": { "langs": ["eng"] },
+        }),
+    );
+    assert_eq!(r["existing"], false);
+    let d = call(&h, "document", json!({ "id": r["id"] }));
+    assert_eq!(d["doc"]["status"], "done", "{d}");
+    let t = call(&h, "text", json!({ "id": r["id"] }));
+    assert!(t["text"].as_str().unwrap().contains("hinges"), "{t}");
 }
