@@ -633,7 +633,7 @@ impl Writer {
     }
 
     fn apply(&mut self, list: &[Change], rep: &mut BatchReport) -> Result<()> {
-        let mut jobs: Vec<(i64, i64, Job)> = Vec::new();
+        let mut jobs: Vec<Job> = Vec::new();
         {
             let mut ap = Apply {
                 conn: &self.ix.conn,
@@ -675,16 +675,9 @@ impl Writer {
             }
         }
         let mut c = ContentReport::default();
-        let mut by_max: HashMap<i64, Vec<Job>> = HashMap::new();
-        for (_, max, job) in jobs {
-            by_max.entry(max).or_default().push(job);
-        }
-        for (max, list) in by_max {
-            for chunk in list.chunks(256) {
-                self.ix.store_content(chunk, max, &mut c)?;
-            }
-        }
+        self.ix.store_content(&jobs, &self.shared.stop, &mut c)?;
         rep.content += c.indexed;
+        rep.skipped += c.skipped;
         rep.errors += c.errors;
         for s in c.error_samples {
             self.error(s);
@@ -702,7 +695,7 @@ fn reconcile_report(scan: &ScanReport, c: &ContentReport, started: Instant) -> B
         removed: scan.removed,
         renamed: 0,
         content: c.indexed,
-        skipped: scan.errors,
+        skipped: scan.errors + c.skipped,
         errors: c.errors,
         rescans: 1,
         ms: started.elapsed().as_millis() as u64,
@@ -740,7 +733,7 @@ struct Apply<'a> {
     roots: &'a [Root],
     ex: &'a Excludes,
     rep: &'a mut BatchReport,
-    jobs: &'a mut Vec<(i64, i64, Job)>,
+    jobs: &'a mut Vec<Job>,
     samples: Vec<String>,
     batch: Batch<'a>,
     unavailable: Vec<(i64, String)>,
@@ -790,7 +783,8 @@ impl Apply<'_> {
             return;
         }
         let f = Fields::of(p, kind);
-        if !content::eligible_ext(&f.ext) || size > root.content_max {
+        let limit = content::size_limit(&f.ext, root.content_max).filter(|max| size <= *max);
+        let Some(max) = limit else {
             let _ = self
                 .conn
                 .execute("DELETE FROM content_fts WHERE rowid = ?1", [id]);
@@ -798,17 +792,14 @@ impl Apply<'_> {
                 .conn
                 .execute("DELETE FROM content_state WHERE id = ?1", [id]);
             return;
-        }
-        self.jobs.push((
-            root.id,
-            root.content_max,
-            Job {
-                id,
-                path: path_str(p),
-                size,
-                mtime,
-            },
-        ));
+        };
+        self.jobs.push(Job {
+            id,
+            path: path_str(p),
+            size,
+            mtime,
+            max,
+        });
     }
 
     fn path(&mut self, p: &Path) -> Result<()> {
@@ -943,7 +934,7 @@ impl Apply<'_> {
                 return self.path(parent);
             }
         }
-        let (id, kind, _, _) = old.unwrap();
+        let (id, kind, size, mt) = old.unwrap();
         let to = path_str(b);
         self.delete_tree(b)?;
         let f = Fields::of(b, Kind::from_code(kind));
@@ -960,6 +951,9 @@ impl Apply<'_> {
         )? as u64;
         self.rep.renamed += 1;
         self.batch.wrote(1 + moved)?;
+        if f.ext != Fields::of(a, Kind::from_code(kind)).ext {
+            self.content_job(&root, id, b, Kind::from_code(kind), size, mt);
+        }
         self.path(b)
     }
 }

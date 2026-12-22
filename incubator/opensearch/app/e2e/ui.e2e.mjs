@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { pdf, xlsx } from './fixture.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -22,9 +23,9 @@ const put = (rel, size = 10, age = 0, body = null) => {
   writeFileSync(p, body ?? Buffer.alloc(size, 120));
   if (age) { const t = Date.now() / 1000 - age * 86400; utimesSync(p, t, t); }
 };
-put('Finance/Budget 2027.xlsx', 48_000, 3);
+put('Finance/Budget 2027.xlsx', 0, 3, xlsx('Kosten', ['Solaranlage', 'Montage im April']));
 put('Finance/Invoice 0042.pdf', 220_000, 40);
-put('Finance/Invoice 0043.pdf', 180_000, 2);
+put('Finance/Invoice 0043.pdf', 0, 2, pdf('Zahlungsfrist 30 Tage', 180_000));
 put('Projects/OpenSearch/notes.md', 0, 0, 'Meeting notes\n\nThe steering committee approved the quarterly budget for the archive migration.\nNext review in March.\n');
 put('Projects/OpenSearch/design.pdf', 3_500_000, 400);
 put('Photos/2026/IMG_0001.jpg', 2_400_000, 10);
@@ -341,10 +342,37 @@ await check('content search shows a snippet and works with content:', async () =
   await search('');
 });
 
+await check('content search finds text in documents', async () => {
+  await reset();
+  for (const [word, file] of [['Solaranlage', 'Budget 2027.xlsx'], ['Zahlungsfrist', 'Invoice 0043.pdf']]) {
+    await search(`content:${word}`);
+    await waitCount(1);
+    await waitNames([file]);
+    let mark;
+    await eventually(async () => { mark = await page.locator('.os-body .os-row .os-snippet mark').allInnerTexts(); return mark.join() === word; }, () => `marked: ${mark}`);
+  }
+  await search('budget content:zahlungsfrist');
+  await waitCount(0);
+  await search('');
+});
+
+await check('unreadable documents are counted when contents are turned on', async () => {
+  await page.click('button[aria-label="Settings"]');
+  const sw = page.locator(`dialog[open] input[aria-label="Index contents: ${tree}"]`);
+  await page.locator('dialog[open] .os-set-hint:has-text("PDF, DOCX, XLSX, PPTX, ODT, ODS, ODP")').waitFor();
+  const saved = page.waitForResponse((r) => r.url().endsWith('/set_root_options'));
+  await sw.uncheck();
+  await (await saved).finished();
+  await sw.check();
+  await page.locator('.ou-toast:has-text("2 documents not readable")').waitFor({ timeout: 20000 });
+  await page.keyboard.press('Escape');
+});
+
 await check('settings: German, dark theme', async () => {
   await page.click('button[aria-label="Settings"]');
   await page.selectOption('dialog[open] select[aria-label="Language"]', 'de');
   await page.selectOption('dialog[open] select[aria-label="Darstellung"]', 'dark');
+  await page.locator('dialog[open] .os-set-hint:has-text("Dokumente bis 50 MB (PDF, DOCX")').waitFor();
   await page.keyboard.press('Escape');
   assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'dark');
   await search('');

@@ -124,12 +124,12 @@ enum RootCmd {
     Remove {
         id: i64,
     },
-    /// Turn content indexing on or off for a folder
+    /// Turn content indexing on or off for a folder (text, PDF and Office files)
     Set {
         id: i64,
         #[arg(long, value_parser = ["on", "off"])]
         content: String,
-        /// Largest file whose contents are indexed, in bytes
+        /// Largest text file whose contents are indexed, in bytes
         #[arg(long)]
         max_size: Option<i64>,
     },
@@ -202,10 +202,11 @@ fn run(cli: Cli) -> Result<()> {
                 }) => {
                     let r = ix.set_root_options(id, content == "on", max_size)?;
                     println!(
-                        "{}: content indexing {}, up to {}; run `opensearch index` next",
+                        "{}: content indexing {}, text files up to {}, documents up to {}; run `opensearch index` next",
                         r.path,
                         if r.content { "on" } else { "off" },
-                        human(r.content_max)
+                        human(r.content_max),
+                        human(opensearch_core::extract::MAX_FILE)
                     );
                 }
                 None => {
@@ -268,9 +269,12 @@ fn run(cli: Cli) -> Result<()> {
                 }
                 if let Some(c) = &r.content {
                     println!(
-                        "  contents: {} files read, {} binary skipped, {} removed, {} errors",
-                        c.indexed, c.binary, c.removed, c.errors
+                        "  contents: {} files read, {} binary skipped, {} without text, {} unreadable documents, {} only in the cloud, {} removed, {} errors",
+                        c.indexed, c.binary, c.no_text, c.skipped, c.cloud, c.removed, c.errors
                     );
+                    for e in c.skipped_samples.iter().chain(&c.error_samples).take(5) {
+                        println!("  skipped {e}");
+                    }
                 }
             }
         }

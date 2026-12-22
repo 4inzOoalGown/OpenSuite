@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS roots(id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, added INTEGER NOT NULL,
@@ -270,6 +270,11 @@ fn migrate(conn: &Connection) -> Result<()> {
     let run = || -> Result<()> {
         let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if v >= SCHEMA_VERSION {
+            return Ok(());
+        }
+        if v == 2 {
+            conn.execute("DELETE FROM content_state WHERE indexed = 0", [])?;
+            conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             return Ok(());
         }
         conn.execute_batch(SCHEMA)?;

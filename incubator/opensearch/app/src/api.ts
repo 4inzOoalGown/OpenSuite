@@ -102,10 +102,14 @@ export interface WatchStatus {
 export interface ContentReport {
   indexed: number;
   binary: number;
+  no_text: number;
+  skipped: number;
+  cloud: number;
   removed: number;
   errors: number;
   bytes: number;
   error_samples: string[];
+  skipped_samples: string[];
   cancelled: boolean;
 }
 

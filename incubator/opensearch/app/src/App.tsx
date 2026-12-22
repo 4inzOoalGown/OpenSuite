@@ -150,7 +150,9 @@ export function App() {
       if (reps.some((r) => r.cancelled)) toast({ kind: 'warn', title: t('indexStopped') });
       else {
         const read = reps.reduce((a, r) => a + (r.content?.indexed ?? 0), 0);
-        const notes = [sum('errors') ? t('indexErrors', { n: sum('errors') }) : '', read ? t('contentIndexed', { n: formatCount(read, locale) }) : ''].filter(Boolean).join(' · ');
+        const unread = reps.reduce((a, r) => a + (r.content?.skipped ?? 0), 0);
+        const cloud = reps.reduce((a, r) => a + (r.content?.cloud ?? 0), 0);
+        const notes = [sum('errors') ? t('indexErrors', { n: sum('errors') }) : '', read ? t('contentIndexed', { n: formatCount(read, locale) }) : '', unread ? t('contentSkipped', { n: formatCount(unread, locale) }) : '', cloud ? t('contentCloud', { n: formatCount(cloud, locale) }) : ''].filter(Boolean).join(' · ');
         toast({ kind: 'ok', title: t('indexDone', { n: formatCount(sum('seen'), locale), a: sum('added'), u: sum('updated'), r: sum('removed') }), text: notes || undefined });
       }
     } catch (e) { fail(e); }
@@ -411,7 +413,7 @@ export function App() {
                   <div className="os-content-ctl">
                     <label className="ou-check"><input type="checkbox" className="ou-switch" aria-label={`${t('contentSetting')}: ${r.path}`} checked={r.content} onChange={(e) => setRootOptions(r.id, e.target.checked, r.content_max)} />{t('contentSetting')}</label>
                     <select className="ou-select" aria-label={`${t('contentLimit')}: ${r.path}`} title={t('contentLimit')} value={r.content_max} disabled={!r.content} onChange={(e) => setRootOptions(r.id, true, Number(e.target.value))}>
-                      {[...new Set([...contentLimits, r.content_max])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{`${t('contentLimit')} ${formatSize(n, locale)}`}</option>)}
+                      {[...new Set([...contentLimits, r.content_max])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{t('contentUpTo', { size: formatSize(n, locale) })}</option>)}
                     </select>
                   </div>
                 </div>

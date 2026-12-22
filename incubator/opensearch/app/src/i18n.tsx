@@ -23,9 +23,9 @@ const en = {
   'watch.off': 'Watching off', 'watch.on': 'Watching {n} folders', 'watch.one': 'Watching 1 folder', 'watch.updated': 'updated {t}', 'watch.busy': 'Checking folders for changes',
   'watch.pending': '{n} changes pending', 'watch.problems': '{n} watcher problems', 'watch.unavailable': 'not watched', 'watch.waiting': 'waiting for indexing',
   watchSetting: 'Watch folders for changes', watchSettingHint: 'Keeps the index up to date while OpenSearch is open',
-  contentSection: 'File contents', contentSetting: 'Index contents', contentLimit: 'Largest file', contentFiles: '{n} contents',
-  contentHint: 'Off by default. Only text and source files are read (txt, md, json, xml, csv, code). PDF and Office files are not read. Nothing leaves this computer.',
-  noContent: 'Content indexing is off for all folders', noContentHint: 'Turn it on for a folder in Settings, then search again.', contentIndexed: '{n} file contents indexed',
+  contentSection: 'File contents', contentSetting: 'Index contents', contentLimit: 'Largest text file', contentUpTo: 'Text up to {size}', contentFiles: '{n} contents',
+  contentHint: 'Off by default. Reads text and source files (txt, md, json, xml, csv, code) and documents up to 50 MB (PDF, DOCX, XLSX, PPTX, ODT, ODS, ODP). Scanned pages without text are not recognised. Nothing leaves this computer.',
+  noContent: 'Content indexing is off for all folders', noContentHint: 'Turn it on for a folder in Settings, then search again.', contentIndexed: '{n} file contents indexed', contentSkipped: '{n} documents not readable', contentCloud: '{n} files only in the cloud, not read',
 } as const;
 
 export type Key = keyof typeof en;
@@ -53,9 +53,9 @@ const de: Record<Key, string> = {
   'watch.off': 'Überwachung aus', 'watch.on': '{n} Ordner überwacht', 'watch.one': '1 Ordner überwacht', 'watch.updated': 'aktualisiert {t}', 'watch.busy': 'Ordner werden auf Änderungen geprüft',
   'watch.pending': '{n} Änderungen ausstehend', 'watch.problems': '{n} Probleme bei der Überwachung', 'watch.unavailable': 'nicht überwacht', 'watch.waiting': 'wartet auf Indexierung',
   watchSetting: 'Ordner auf Änderungen überwachen', watchSettingHint: 'Hält den Index aktuell, solange OpenSearch geöffnet ist',
-  contentSection: 'Dateiinhalte', contentSetting: 'Inhalte indexieren', contentLimit: 'Grösste Datei', contentFiles: '{n} Inhalte',
-  contentHint: 'Standardmässig aus. Nur Text- und Quellcodedateien werden gelesen (txt, md, json, xml, csv, Code). PDF- und Office-Dateien werden nicht gelesen. Es verlässt nichts diesen Computer.',
-  noContent: 'Inhaltsindexierung ist für alle Ordner aus', noContentHint: 'Schalten Sie sie in den Einstellungen für einen Ordner ein und suchen Sie erneut.', contentIndexed: '{n} Dateiinhalte indexiert',
+  contentSection: 'Dateiinhalte', contentSetting: 'Inhalte indexieren', contentLimit: 'Grösste Textdatei', contentUpTo: 'Text bis {size}', contentFiles: '{n} Inhalte',
+  contentHint: 'Standardmässig aus. Gelesen werden Text- und Quellcodedateien (txt, md, json, xml, csv, Code) und Dokumente bis 50 MB (PDF, DOCX, XLSX, PPTX, ODT, ODS, ODP). Eingescannte Seiten ohne Text werden nicht erkannt. Es verlässt nichts diesen Computer.',
+  noContent: 'Inhaltsindexierung ist für alle Ordner aus', noContentHint: 'Schalten Sie sie in den Einstellungen für einen Ordner ein und suchen Sie erneut.', contentIndexed: '{n} Dateiinhalte indexiert', contentSkipped: '{n} Dokumente nicht lesbar', contentCloud: '{n} Dateien nur in der Cloud, nicht gelesen',
 };
 
 export const dicts = { en, de };
