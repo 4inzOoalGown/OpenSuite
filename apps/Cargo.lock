@@ -4656,6 +4656,8 @@ dependencies = [
 name = "opencable-core"
 version = "0.1.0"
 dependencies = [
+ "flate2",
+ "qrcode",
  "serde",
  "serde_json",
  "zip",
