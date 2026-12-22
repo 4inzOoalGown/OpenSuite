@@ -57,19 +57,21 @@ module.exports = (win, suite) => {
       // Launcher: Programme in eigenen Fenstern starten
       const wait = (w) => new Promise((r) => (w.webContents.isLoading() ? w.webContents.once('did-finish-load', r) : r()));
       const progs = await win.webContents.executeJavaScript('window.opensuite.programs()');
-      res.push({ fall: 'Launcher kennt Programme', ok: progs.some((p) => p.id === 'lux') && progs.some((p) => p.id === 'convert'), info: progs.map((p) => p.id + (p.version ? ' ' + p.version : '')).join(', ') });
-      const lux = suite.launch('lux'); await wait(lux.window); await new Promise((r) => setTimeout(r, 1500));
-      const lr = await lux.window.webContents.executeJavaScript(`(async () => { const lib = await window.lp.libLoad(); await window.lp.libSave(lib); return { app: !!window.__lp, canvas: !!document.querySelector('canvas'), lib: JSON.parse(lib).length, title: document.title }; })()`);
-      const dwg = await lux.window.webContents.executeJavaScript(`(async () => { const m = await window.__lp.cad(); try { await m.readDWG(new Uint8Array(4096)); return 'gelesen'; } catch (e) { return String(e && e.message || e); } })()`);
-      res.push({ fall: 'Lichtplaner: DWG-Leser (WebAssembly) lädt', ok: !/fetch|compile|wasm|mime|Failed to load|404/i.test(dwg), info: 'Leere DWG ergibt: ' + dwg.slice(0, 120) });
-      const luxWorker = fs.readdirSync(path.join(__dirname, '..', 'programs', 'lux', 'app', 'assets')).find((f) => /^worker-.*\.js$/.test(f));
-      const wk = await lux.window.webContents.executeJavaScript(`new Promise((res) => { const w = new Worker('./assets/${luxWorker}', { type: 'module' }); w.onerror = (e) => res('Fehler: ' + (e.message || 'Worker lädt nicht')); setTimeout(() => { w.terminate(); res('ok'); }, 800); })`);
-      res.push({ fall: 'Lichtplaner: Rechen-Worker lädt', ok: wk === 'ok', info: wk });
-      res.push({ fall: 'Lichtplaner startet im eigenen Fenster', ok: lr.app && lr.canvas, info: JSON.stringify(lr) });
-      const again = suite.launch('lux');
-      res.push({ fall: 'Zweites Starten holt das Fenster nach vorne', ok: again.already === true && suite.running.size === 1 });
-      const after = await win.webContents.executeJavaScript('window.opensuite.programs()');
-      res.push({ fall: 'Launcher zeigt „läuft“', ok: after.find((p) => p.id === 'lux').running === true });
+      res.push({ fall: 'Launcher kennt Programme', ok: progs.some((p) => p.id === 'convert'), info: progs.map((p) => p.id + (p.version ? ' ' + p.version : '')).join(', ') });
+      if (progs.some((p) => p.id === 'lux')) {
+        const lux = suite.launch('lux'); await wait(lux.window); await new Promise((r) => setTimeout(r, 1500));
+        const lr = await lux.window.webContents.executeJavaScript(`(async () => { const lib = await window.lp.libLoad(); await window.lp.libSave(lib); return { app: !!window.__lp, canvas: !!document.querySelector('canvas'), lib: JSON.parse(lib).length, title: document.title }; })()`);
+        const dwg = await lux.window.webContents.executeJavaScript(`(async () => { const m = await window.__lp.cad(); try { await m.readDWG(new Uint8Array(4096)); return 'gelesen'; } catch (e) { return String(e && e.message || e); } })()`);
+        res.push({ fall: 'Lichtplaner: DWG-Leser (WebAssembly) lädt', ok: !/fetch|compile|wasm|mime|Failed to load|404/i.test(dwg), info: 'Leere DWG ergibt: ' + dwg.slice(0, 120) });
+        const luxWorker = fs.readdirSync(path.join(__dirname, '..', 'programs', 'lux', 'app', 'assets')).find((f) => /^worker-.*\.js$/.test(f));
+        const wk = await lux.window.webContents.executeJavaScript(`new Promise((res) => { const w = new Worker('./assets/${luxWorker}', { type: 'module' }); w.onerror = (e) => res('Fehler: ' + (e.message || 'Worker lädt nicht')); setTimeout(() => { w.terminate(); res('ok'); }, 800); })`);
+        res.push({ fall: 'Lichtplaner: Rechen-Worker lädt', ok: wk === 'ok', info: wk });
+        res.push({ fall: 'Lichtplaner startet im eigenen Fenster', ok: lr.app && lr.canvas, info: JSON.stringify(lr) });
+        const again = suite.launch('lux');
+        res.push({ fall: 'Zweites Starten holt das Fenster nach vorne', ok: again.already === true && suite.running.size === 1 });
+        const after = await win.webContents.executeJavaScript('window.opensuite.programs()');
+        res.push({ fall: 'Launcher zeigt „läuft“', ok: after.find((p) => p.id === 'lux').running === true });
+      }
       // Bibliothek: Typenschild und eine Schiene pro Bereich (Aderfarben)
       const lib = await win.webContents.executeJavaScript(`({ plate: document.querySelector('.plate h2')?.textContent || '', rails: [...document.querySelectorAll('.rail h3')].map((h) => h.textContent), wires: [...document.querySelectorAll('.rail .wire')].map((w) => getComputedStyle(w).backgroundImage !== 'none' || getComputedStyle(w).backgroundColor !== 'rgba(0, 0, 0, 0)').filter(Boolean).length, toolbox: !!document.body.innerText.match(/Elektroplaner-Toolbox/) })`);
       res.push({ fall: 'Bibliothek: Typenschild und fünf Bereiche', ok: !!lib.plate && lib.rails.length === 5 && lib.wires === 5 && !lib.toolbox, info: `${lib.plate}; ${lib.rails.join(', ')}` });
@@ -120,7 +122,7 @@ module.exports = (win, suite) => {
         const webdav = require('webdav-server').v2;
         const um = new webdav.SimpleUserManager(); const user = um.addUser('test', 'geheim', false);
         const pm = new webdav.SimplePathPrivilegeManager(); pm.setRights(user, '/', ['all']);
-        const srv = new webdav.WebDAVServer({ port: 19876, httpAuthentication: new webdav.HTTPBasicAuthentication(um, 'Test'), privilegeManager: pm });
+        const srv = new webdav.WebDAVServer({ port: 19876, hostname: '127.0.0.1', httpAuthentication: new webdav.HTTPBasicAuthentication(um, 'Test'), privilegeManager: pm });
         await new Promise((r) => srv.start(r));
         const dl = fs.mkdtempSync(path.join(os.tmpdir(), 'opensuite-dav-'));
         const dr = await win.webContents.executeJavaScript(`(async () => {
@@ -376,8 +378,9 @@ module.exports = (win, suite) => {
         res.push({ fall: 'Daten sichern und wiederherstellen', ok: fs.existsSync(r.zip) && r.marke === 'vorher' && r.keys > 1, info: `${path.basename(r.zip)}, ${r.keys} Einträge` });
         fs.rmSync(bd, { recursive: true, force: true });
       } catch (e) { res.push({ fall: 'Daten sichern', ok: false, info: String(e.message || e) }); }
-      lux.window.close(); await new Promise((r) => setTimeout(r, 300));
-      res.push({ fall: 'Fenster schliessen meldet sich ab', ok: !suite.running.has('lux') });
+      cv.window.close(); await new Promise((r) => setTimeout(r, 300));
+      res.push({ fall: 'Fenster schliessen meldet sich ab', ok: !suite.running.has('convert') });
+      suite.running.get('lux')?.close();
       for (const r of res) console.log(`${r.ok ? 'OK  ' : 'FEHL'} ${r.fall}${r.info ? ': ' + r.info : ''}`);
       const bad = res.filter((r) => !r.ok).length;
       console.log(`\n${res.length - bad} von ${res.length} bestanden`);

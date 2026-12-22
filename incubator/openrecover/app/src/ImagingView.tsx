@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, watchImageProgress, type Identity, type ImagingProgress, type ImagingReport, type ImagingStatus } from './api';
-import type { Key } from './i18n';
+import { errText, type Key } from './i18n';
 import { basename, formatBytes, formatCount, formatDuration, formatOffset, formatTime, imagingSummary, percent, speed } from './model';
 import { Icon, useSplitter, type Toast } from './ui';
 
 type Tr = (k: Key, v?: Record<string, string | number>) => string;
 
-const errText = (e: unknown) => String((e as Error)?.message ?? e);
 
 export interface ImagingViewProps {
   t: Tr;

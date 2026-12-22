@@ -375,11 +375,11 @@ kbd, .ou-kbd {
 .ou-dialog footer { display: flex; justify-content: flex-end; gap: var(--ou-space-4); padding: var(--ou-space-5) var(--ou-space-6); background: var(--ou-surface-2); border-top: 1px solid var(--ou-line); border-radius: 0 0 var(--ou-radius-lg) var(--ou-radius-lg); }
 
 /* notifications */
-.ou-toasts { position: fixed; right: 16px; bottom: 36px; display: grid; gap: var(--ou-space-4); z-index: 60; width: min(360px, calc(100vw - 32px)); }
-.ou-toast { display: grid; grid-template-columns: auto 1fr auto; gap: var(--ou-space-4); align-items: start; padding: var(--ou-space-5); background: var(--ou-surface); border: 1px solid var(--ou-line-strong); border-left: 3px solid var(--ou-info); border-radius: var(--ou-radius-md); box-shadow: var(--ou-shadow); }
+.ou-toasts { position: fixed; right: 16px; bottom: 36px; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ou-space-4); z-index: 60; width: min(360px, calc(100vw - 32px)); }
+.ou-toast { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--ou-space-4); align-items: start; padding: var(--ou-space-5); background: var(--ou-surface); border: 1px solid var(--ou-line-strong); border-left: 3px solid var(--ou-info); border-radius: var(--ou-radius-md); box-shadow: var(--ou-shadow); }
 .ou-toast.ou-ok { border-left-color: var(--ou-ok); } .ou-toast.ou-warn { border-left-color: var(--ou-warn); } .ou-toast.ou-error { border-left-color: var(--ou-error); }
 .ou-toast b { display: block; }
-.ou-toast p { margin: 2px 0 0; color: var(--ou-text-2); }
+.ou-toast p { margin: 2px 0 0; color: var(--ou-text-2); overflow-wrap: anywhere; }
 .ou-inline-msg { display: flex; gap: var(--ou-space-4); align-items: flex-start; padding: var(--ou-space-4) var(--ou-space-5); border-radius: var(--ou-radius-md); background: var(--ou-info-soft); color: var(--ou-text); border: 1px solid transparent; }
 .ou-inline-msg.ou-warn { background: var(--ou-warn-soft); } .ou-inline-msg.ou-error { background: var(--ou-error-soft); } .ou-inline-msg.ou-ok { background: var(--ou-ok-soft); }
 

@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, watchFsProgress, type Analysis, type FsEntry, type Integrity, type FsProgress, type FsRecovered, type FsReport, type HistoryEntry, type OutputInfo, type Partition, type SourceInfo } from './api';
-import type { Key } from './i18n';
+import { errText, type Key } from './i18n';
 import { basename, entryCounts, filterEntries, folderOf, formatBytes, formatCount, formatOffset, formatStamp, formatTime, hexRows, joinPath, percent, shortHash, type EntryFilter } from './model';
 import { Icon, useSplitter, type Toast } from './ui';
 
 type Tr = (k: Key, v?: Record<string, string | number>) => string;
 
-const errText = (e: unknown) => String((e as Error)?.message ?? e);
 const confClass = { high: 'ou-ok', medium: 'ou-info', low: 'ou-warn' } as const;
 
 export interface FsViewProps {

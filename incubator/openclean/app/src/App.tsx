@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, held, isDesktop, onProgress, type Analysis, type Category, type Options, type Progress, type Status } from './api';
-import { initialLang, translate, type Key, type Lang } from './i18n';
+import { errText, initialLang, translate, type Key, type Lang } from './i18n';
 import { baseName, capacity, defaultOptions, formatCount, formatSize, formatTime, GiB, MiB, parseAmount, recommended, remoteSelection, selectDuplicatesKeepingOldest, selectionInfo, sortItems, type SortKey } from './model';
 import { Confirm, Icon, Toasts, useSplitter, type ConfirmSpec, type Toast } from './ui';
 
@@ -68,7 +68,7 @@ export function App() {
     setToasts((l) => [...l.slice(-2), { ...x, id }]);
     if (x.kind !== 'error' && x.kind !== 'warn') setTimeout(() => setToasts((l) => l.filter((y) => y.id !== id)), 5000);
   }, []);
-  const fail = useCallback((e: unknown) => toast({ kind: 'error', title: t('failed2'), text: String((e as Error).message ?? e) }), [t, toast]);
+  const fail = useCallback((e: unknown) => toast({ kind: 'error', title: t('failed2'), text: errText(e) }), [t, toast]);
 
   const load = useCallback(async () => {
     try {
@@ -77,7 +77,7 @@ export function App() {
       setOpts((o) => o ?? loadOptions(st));
       setLoadErr(null);
       return st;
-    } catch (e) { setLoadErr(String((e as Error).message ?? e)); return null; }
+    } catch (e) { setLoadErr(errText(e)); return null; }
   }, []);
   useEffect(() => {
     void load().then((st) => {
@@ -126,7 +126,7 @@ export function App() {
       setFocus(null);
       if (view === 'quarantine' || view === 'history') setView('all');
     } catch (e) {
-      if (String((e as Error).message) === 'cancelled') toast({ kind: 'warn', title: t('analysisStopped') });
+      if (String((e as Error).message ?? e) === 'cancelled') toast({ kind: 'warn', title: t('analysisStopped') });
       else fail(e);
     } finally { setBusy(null); setProgress(null); }
   };

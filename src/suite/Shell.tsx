@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { Component, Suspense, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { GROUPS, MODULES, type Group, type SuiteModule } from './modules';
 import { Icon } from './icons';
 import { applyTheme, getSettings, setSettings, useSettings } from './settings';
@@ -87,7 +87,7 @@ export function Shell() {
         <Top title={standalone.title} sub={standalone.blurb}>
           {isDesktop && <button className="btn ghost sm" onClick={() => desktop!.showLauncher()} title="Launcher zeigen"><Icon name="home" />Launcher</button>}
         </Top>
-        <div className="body"><Suspense fallback={<div className="empty">Wird geladen …</div>}><C /></Suspense></div>
+        <div className="body"><Guard><Suspense fallback={<div className="empty">Wird geladen …</div>}><C /></Suspense></Guard></div>
       </main>
     );
   }
@@ -265,6 +265,22 @@ function ThemeToggle() {
   return <button className="btn ghost sm" title="Hell / Dunkel" onClick={() => setSettings({ theme: dark ? 'hell' : 'dunkel' })}><Icon name={dark ? 'sun' : 'moon'} /></button>;
 }
 
+/** Fehlermeldung statt leerem Fenster */
+class Guard extends Component<{ children: ReactNode }, { error: string }> {
+  state = { error: '' };
+  static getDerivedStateFromError(e: unknown) { return { error: String((e as Error)?.message || e) }; }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="empty">
+        <p>Dieses Programm hat einen Fehler. Deine gespeicherten Daten sind nicht betroffen.</p>
+        <p className="muted">{this.state.error}</p>
+        <button className="btn" onClick={() => location.reload()}>Neu laden</button>
+      </div>
+    );
+  }
+}
+
 /** Open-App im Browser */
 function WebApp({ m }: { m: SuiteModule }) {
   const { theme } = useSettings();
@@ -282,7 +298,7 @@ function ModulePage({ m, back }: { m: SuiteModule; back: () => void }) {
   const C = m.component!;
   return (<>
     <Top title={m.title} sub={m.blurb}><button className="btn ghost sm" onClick={back}><Icon name="grid" />Bibliothek</button></Top>
-    <div className="body"><Suspense fallback={<div className="empty">Wird geladen …</div>}><C /></Suspense></div>
+    <div className="body"><Guard><Suspense fallback={<div className="empty">Wird geladen …</div>}><C /></Suspense></Guard></div>
   </>);
 }
 

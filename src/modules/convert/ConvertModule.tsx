@@ -10,7 +10,7 @@ type Status = 'bereit' | 'läuft' | 'fertig' | 'fehler';
 interface Item { id: string; file: File; ext: string; cat: Cat; to: string; status: Status; progress: number; outs: Out[]; error?: string; ms?: number }
 
 const fmtSize = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(2)} GB`);
-const CAT_CLASS: Record<Cat, string> = { bild: 'bild', media: 'media', dok: 'dok', daten: 'daten', cad: 'cad', d3: 'd3' };
+const CAT_CLASS: Record<Cat, string> = { bild: 'bild', media: 'media', dok: 'dok', daten: 'daten', cad: 'cadf', d3: 'd3' };
 let nextId = 1;
 
 async function saveOuts(outs: Out[], zipName: string) {

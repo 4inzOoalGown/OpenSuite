@@ -124,3 +124,23 @@ export const initialLang = (): Lang => {
   if (saved === 'de' || saved === 'en') return saved;
   return navigator.language.toLowerCase().startsWith('de') ? 'de' : 'en';
 };
+
+const DE_ERRORS: [RegExp, string][] = [
+  [/^busy: another OpenClean operation is running$/, 'Es läuft bereits ein anderer Vorgang'],
+  [/^invalid: nothing selected$/, 'Nichts ausgewählt'],
+  [/^refused: every copy of a duplicate group would be removed \((\d+) files\); keep at least one$/, 'Von einer Duplikatgruppe würden alle Kopien entfernt ($1 Dateien). Behalten Sie mindestens eine.'],
+  [/^refused: the quarantine folder is on a read-only file system \((.+)\)$/, 'Der Quarantäne-Ordner liegt auf einem schreibgeschützten Laufwerk ($1)'],
+  [/^refused: the quarantine would hold (\d+) bytes, more than its limit of (\d+) bytes \((\d+) bytes held now\).*$/, 'Die Quarantäne würde ihre Grenze überschreiten ($1 statt höchstens $2 Bytes, jetzt $3 Bytes). Alte Stapel wiederherstellen oder löschen, oder die Grenze erhöhen.'],
+  [/^refused: not enough free space on the quarantine volume: (\d+) bytes must be copied and (\d+) bytes kept free, (\d+) bytes are free$/, 'Zu wenig Platz auf dem Quarantäne-Laufwerk: $1 Bytes sind zu kopieren, $2 Bytes bleiben reserviert, $3 Bytes sind frei'],
+  [/^refused: /, 'Abgelehnt: '],
+  [/^invalid: /, 'Ungültig: '],
+  [/^not found: /, 'Nicht gefunden: '],
+  [/^busy: /, 'Beschäftigt: '],
+];
+
+export function errText(e: unknown): string {
+  const m = String((e as Error)?.message ?? e);
+  if (initialLang() !== 'de') return m;
+  for (const [re, s] of DE_ERRORS) if (re.test(m)) return m.replace(re, s);
+  return m;
+}

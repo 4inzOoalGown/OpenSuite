@@ -226,3 +226,35 @@ export const initialLang = (): Lang => {
   if (saved === 'de' || saved === 'en') return saved;
   return navigator.language.toLowerCase().startsWith('de') ? 'de' : 'en';
 };
+
+const DE_ERRORS: [RegExp, string][] = [
+  [/^(.+) is not a regular file\. Only disk image files .+$/, '$1 ist keine Datei. Es lassen sich nur Abbilddateien (.img, .dd, .raw, .bin) öffnen.'],
+  [/^(.+) is a raw device\. .*$/, '$1 ist ein physischer Datenträger. OpenRecover liest nur Abbilddateien. Erstellen Sie zuerst mit einem anderen Werkzeug (z. B. ddrescue) ein Abbild und öffnen Sie dieses.'],
+  [/^(.+): Imaging physical devices is disabled: .*$/, '$1: Physische Datenträger lassen sich nicht direkt abbilden. Verwenden Sie dafür ein eigenes Werkzeug wie ddrescue und öffnen Sie die Abbilddatei.'],
+  [/^choose a disk image file$/, 'Wählen Sie eine Abbilddatei'],
+  [/^choose an output folder$/, 'Wählen Sie einen Zielordner'],
+  [/^choose a destination file for the image$/, 'Wählen Sie eine Zieldatei für das Abbild'],
+  [/^the (?:output|destination) folder (.+) does not exist$/, 'Der Zielordner $1 existiert nicht'],
+  [/^the (?:output|destination) folder (.+) is not writable$/, 'In den Zielordner $1 kann nicht geschrieben werden'],
+  [/^the output path is the image itself; choose a folder$/, 'Das Ziel ist das Abbild selbst. Wählen Sie einen Ordner.'],
+  [/^the destination is the source itself; the source is never written$/, 'Das Ziel ist die Quelle selbst. In die Quelle wird nie geschrieben.'],
+  [/^the destination must be a file name$/, 'Das Ziel muss ein Dateiname sein'],
+  [/^(.+) is a device path; .+$/, '$1 ist ein Gerätepfad. Wählen Sie eine normale Datei oder einen Ordner.'],
+  [/^(.+) already exists; OpenRecover never overwrites files$/, '$1 existiert bereits. OpenRecover überschreibt nie Dateien.'],
+  [/^an interrupted image (.+) exists; resume it or choose another name$/, 'Es gibt ein unterbrochenes Abbild $1. Setzen Sie es fort oder wählen Sie einen anderen Namen.'],
+  [/^nothing to resume: (.+) or its log is missing$/, 'Nichts zum Fortsetzen: $1 oder das Protokoll dazu fehlt'],
+  [/^(.+) does not exist$/, '$1 existiert nicht'],
+  [/^(.+) is empty$/, '$1 ist leer'],
+  [/^(.+) is not a folder$/, '$1 ist kein Ordner'],
+  [/^cannot create /, 'Kann nicht erstellt werden: '],
+  [/^cannot open /, 'Kann nicht geöffnet werden: '],
+  [/^cannot read /, 'Kann nicht gelesen werden: '],
+  [/^cannot write /, 'Kann nicht geschrieben werden: '],
+];
+
+export function errText(e: unknown): string {
+  const m = String((e as Error)?.message ?? e);
+  if (initialLang() !== 'de') return m;
+  for (const [re, s] of DE_ERRORS) if (re.test(m)) return m.replace(re, s);
+  return m;
+}

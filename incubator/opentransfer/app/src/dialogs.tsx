@@ -154,7 +154,7 @@ export function PairDialog({ t, tErr, locale, st, onClose }: { t: Tr; tErr: TErr
               <div className="ot-invite-text">
                 <span className="ou-label">{t('pairingCode')}</span>
                 <code className="ot-code" data-testid="pair-code">{invite.code}</code>
-                <div className="ot-actions"><button type="button" className="ou-btn" onClick={() => void navigator.clipboard?.writeText(invite.code)}><Icon name="copy" />{t('copyCode')}</button></div>
+                <div className="ot-actions"><button type="button" className="ou-btn" onClick={() => void navigator.clipboard?.writeText(invite.code).catch((e) => setErr(tErr(e)))}><Icon name="copy" />{t('copyCode')}</button></div>
                 <span className="ot-muted">{t('codeInfo', { a: invite.address, d: fmtTime(invite.expires, locale) })}</span>
                 {invite.attempts > 0 && <span className="ot-warn">{t('wrongAttempts', { n: invite.attempts })}</span>}
                 {!cur && <span className="ot-wait"><span className="ou-spinner" />{t('waitingForDevice')}</span>}

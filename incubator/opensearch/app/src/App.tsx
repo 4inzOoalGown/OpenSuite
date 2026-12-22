@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, isDesktop, onIndexProgress, type Hit, type Query, type ScanProgress, type SortKey, type Status, type WatchStatus } from './api';
-import { LangCtx, initialLang, translate, type Key, type Lang } from './i18n';
+import { LangCtx, errText, initialLang, translate, type Key, type Lang } from './i18n';
 import { PAGE, contentLimits, dateRange, emptyQuery, formatClock, formatCount, formatSize, formatTime, hasContentTerm, pagesFor, parseExts, sizePresetOf, sizePresets, type DatePreset, type SizePreset } from './model';
 import { Results, Snippet } from './Results';
 import { Confirm, Icon, Toasts, useSplitter, type ConfirmSpec, type Toast } from './ui';
@@ -52,10 +52,10 @@ export function App() {
     setToasts((l) => [...l.slice(-2), { ...x, id }]);
     setTimeout(() => setToasts((l) => l.filter((y) => y.id !== id)), x.kind === 'error' ? 9000 : 4000);
   }, []);
-  const fail = useCallback((e: unknown) => toast({ kind: 'error', title: t('failed'), text: String((e as Error).message ?? e) }), [t, toast]);
+  const fail = useCallback((e: unknown) => toast({ kind: 'error', title: t('failed'), text: errText(e) }), [t, toast]);
 
   const load = useCallback(async () => {
-    try { setStatus(await api.status()); setLoadErr(null); } catch (e) { setLoadErr(String((e as Error).message ?? e)); }
+    try { setStatus(await api.status()); setLoadErr(null); } catch (e) { setLoadErr(errText(e)); }
   }, []);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { applyTheme(theme); localStorage.setItem('opensearch.theme', theme); }, [theme]);
@@ -114,7 +114,7 @@ export function App() {
       if (my !== token.current) return;
       const m = String((e as Error).message ?? e);
       if (m === 'cancelled') return;
-      setSearchErr(m);
+      setSearchErr(errText(m));
       setTotal(0);
       setPages(new Map());
     });

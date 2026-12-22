@@ -24,12 +24,19 @@ async fn call<R: Runtime>(
     let args = args.unwrap_or(Value::Null);
     tauri::async_runtime::spawn_blocking(move || {
         let c = cmd.clone();
-        host.dispatch_with(&cmd, &args, &|stage, f| {
+        let r = host.dispatch_with(&cmd, &args, &|stage, f| {
             let _ = app.emit(
                 "progress",
                 json!({ "cmd": c, "stage": stage, "fraction": f }),
             );
-        })
+        });
+        if r.is_err() {
+            let _ = app.emit(
+                "progress",
+                json!({ "cmd": cmd, "stage": "done", "fraction": 1.0 }),
+            );
+        }
+        r
     })
     .await
     .map_err(|e| e.to_string())?

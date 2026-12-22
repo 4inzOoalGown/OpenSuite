@@ -231,7 +231,7 @@ body { background: var(--ou-bg); overflow: hidden; }
 .op-curve-line { fill: none; stroke: #e6e6e6; stroke-width: 1.5; }
 .op-pt { fill: #e6e6e6; stroke: #000; stroke-width: 1; }
 .op-pt-sel { fill: var(--ou-accent); }
-.op-curve-io { display: flex; align-items: center; gap: 6px; font-size: var(--ou-fs-sm); color: var(--ou-text-2); }
+.op-curve-io { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--ou-fs-sm); color: var(--ou-text-2); }
 .op-mini { width: 54px !important; height: 22px !important; padding: 0 4px !important; text-align: right; }
 .op-row-btns { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
 .op-crop-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; margin: 6px 0; }

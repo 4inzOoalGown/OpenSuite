@@ -81,3 +81,24 @@ export function useT() {
   t.locale = lang === 'de' ? 'de-CH' : 'en-GB';
   return t;
 }
+
+const DE_ERRORS: [RegExp, string][] = [
+  [/^invalid: (.+) overlaps the indexed folder (.+)$/, '$1 überschneidet sich mit dem bereits indexierten Ordner $2'],
+  [/^not a folder: (.+)$/, 'Kein Ordner: $1'],
+  [/^busy: another indexing run is active$/, 'Es läuft bereits eine Indexierung'],
+  [/^invalid: regular expression: /, 'Ungültiger regulärer Ausdruck: '],
+  [/^invalid: empty exclusion$/, 'Die Ausnahme ist leer'],
+  [/^invalid: empty name$/, 'Der Name ist leer'],
+  [/^not found: indexed folder (.+)$/, 'Ordner nicht im Index: $1'],
+  [/^not found: (.+) is not in the index$/, '$1 ist nicht im Index'],
+  [/^invalid: /, 'Ungültig: '],
+  [/^not found: /, 'Nicht gefunden: '],
+  [/^database: /, 'Datenbank: '],
+];
+
+export function errText(e: unknown): string {
+  const m = String((e as Error)?.message ?? e);
+  if (initialLang() !== 'de') return m;
+  for (const [re, s] of DE_ERRORS) if (re.test(m)) return m.replace(re, s);
+  return m;
+}

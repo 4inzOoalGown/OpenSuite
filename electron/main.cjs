@@ -13,6 +13,8 @@ const DIST = path.join(ROOT, 'dist');
 const PROGRAMS_DIR = path.join(ROOT, 'programs');
 const DEV = process.argv.includes('--dev');
 const SELFTEST = process.argv.includes('--selftest');
+// 3D auch ohne Grafiktreiber
+app.commandLine.appendSwitch('enable-unsafe-swiftshader');
 const REPORT = process.argv.includes('--report');
 
 // ---------- Portabel: Daten neben der exe ----------

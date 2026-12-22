@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, KINDS, watchProgress, type HistoryEntry, type Kind, type OutputInfo, type Progress, type Recovered, type Report, type SourceInfo } from './api';
-import { initialLang, translate, type Key, type Lang } from './i18n';
+import { errText, initialLang, translate, type Key, type Lang } from './i18n';
 import {
   basename, capsToBytes, clampMiB, counts, filterFiles, formatBytes, formatCount, formatDuration, formatOffset, formatTime, hexRows, joinPath, MIB, newestFirst,
   percent, PREVIEWABLE, shortHash, speed, type StatusFilter, type TypeFilter,
@@ -14,7 +14,6 @@ type Caps = Partial<Record<Kind, number>>;
 type View = 'carve' | 'fs' | 'image';
 const VIEWS: View[] = ['carve', 'fs', 'image'];
 
-const errText = (e: unknown) => String((e as Error)?.message ?? e);
 
 function applyTheme(theme: string) {
   if (theme === 'system') document.documentElement.removeAttribute('data-theme');
