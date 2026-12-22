@@ -123,3 +123,78 @@ fn files_of_a_newer_schema_are_refused() {
         .unwrap();
     assert_eq!(db::open(&data).unwrap_err().code, "newer_schema");
 }
+
+#[test]
+fn a_schema_2_database_of_the_previous_version_upgrades() {
+    let v2 = Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/schema2.sqlite"
+    ));
+    let rows = |c: &rusqlite::Connection| -> Vec<String> {
+        [
+            "articles",
+            "locations",
+            "suppliers",
+            "supplier_articles",
+            "purchase_orders",
+            "order_lines",
+            "order_events",
+            "stock",
+            "attachments",
+            "label_templates",
+        ]
+        .iter()
+        .map(|t| {
+            let mut st = c.prepare(&format!("SELECT * FROM {t}")).unwrap();
+            let n = st.column_count();
+            let r: Vec<String> = st
+                .query_map([], |r| {
+                    Ok((0..n)
+                        .map(|i| format!("{:?}|", r.get_ref(i).unwrap()))
+                        .collect())
+                })
+                .unwrap()
+                .map(|r| r.unwrap())
+                .collect();
+            format!("{t}: {r:?}")
+        })
+        .collect()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    fs::create_dir_all(&data).unwrap();
+    fs::copy(v2, db::path(&data)).unwrap();
+    assert_eq!(version(&db::path(&data)), 2);
+    let before = rows(&rusqlite::Connection::open(db::path(&data)).unwrap());
+    let c = db::open(&data).unwrap();
+    assert_eq!(version(&db::path(&data)), 3);
+    assert_eq!(rows(&c), before);
+    let v = stock::verify(&c).unwrap();
+    assert!(v.ok && v.movements == 4, "{v:?}");
+    let copy = fs::read_dir(data.join("backups"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    assert_eq!(version(&copy), 2);
+    drop(c);
+
+    let run =
+        |cmd: &str, v: serde_json::Value| openparts_core::service::run(&data, cmd, &v).unwrap();
+    let l = run("save_pick_list", serde_json::json!({ "name": "After" }));
+    run(
+        "add_pick_line",
+        serde_json::json!({ "list_id": l["id"], "article_id": 1, "qty": 2 }),
+    );
+    let t = run(
+        "new_stocktake",
+        serde_json::json!({ "category": "Ignition" }),
+    );
+    assert_eq!(t["lines"].as_array().unwrap().len(), 2);
+
+    let other = dir.path().join("other");
+    backup::restore(&other, &copy).unwrap();
+    assert_eq!(version(&db::path(&other)), 3, "an old backup is upgraded");
+    assert_eq!(rows(&db::open(&other).unwrap()), before);
+}

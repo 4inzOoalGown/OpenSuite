@@ -7,12 +7,14 @@ pub mod db;
 pub mod ean;
 pub mod labels;
 pub mod pdf;
+pub mod picking;
 pub mod purchasing;
 pub mod qty;
 pub mod reports;
 pub mod service;
 pub mod sheets;
 pub mod stock;
+pub mod stocktake;
 
 use serde_json::{json, Map, Value};
 use std::fmt;

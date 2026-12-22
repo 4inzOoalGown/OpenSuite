@@ -12,6 +12,8 @@ Parts and spare-parts inventory for a small workshop or a hobbyist: articles wit
 - **Locations** (code, description, notes) and **suppliers** (name, contact, customer number, notes). Per article and supplier: supplier article number, price, currency and the **date of the price** (a price without a date is refused), one main supplier. A location or supplier still in use cannot be deleted.
 - **Purchase orders** (see below): draft, ordered, partially received, received, cancelled; receipts booked into stock; history of every change.
 - **Movements**: receipt, issue, adjustment, transfer. Each movement is one SQLite transaction (`BEGIN IMMEDIATE`). Quantities have up to 3 decimals (stored as integer thousandths), prices 2 decimals (stored as cents).
+- **Pick lists** (see below): articles and quantities for a job, with stock, reserved and missing quantity; take out and return completely or in part.
+- **Stocktaking** (see below): count a location or category by scanning or typing, check the differences, book only the confirmed ones.
 - **Reports**: stock value by location and by category, low stock with open orders, movements in a period, slow movers; as table in the app, CSV, or one PDF with all five.
 - **Attachments**: datasheets, images and other files per article, copied into the data folder with their SHA-256.
 - **Labels**: single labels with a QR code, Code128 or EAN-13/EAN-8 (SVG and PNG), and **label sheets** from templates (A4 or single labels) as PDF, PNG per page or printed from the app.
@@ -26,17 +28,17 @@ Parts and spare-parts inventory for a small workshop or a hobbyist: articles wit
 - **Concurrent bookings**: every movement takes the write lock first (`BEGIN IMMEDIATE`, 10 s busy timeout) and checks the stock inside that transaction. Tested with two connections issuing the last pieces at the same moment (25 rounds): exactly one succeeds, the other gets `insufficient_stock`.
 - **Transfers are atomic**: the journal entry, the decrease at the source and the increase at the destination commit together or not at all (tested by failing the destination update with a temporary trigger).
 - **Adjustments need a reason** (stocktake, damage, loss, …). Blank reasons are refused in the core, in the database (`CHECK`) and in the dialog. An adjustment is entered as the counted quantity; the difference is booked.
-- **Append-only journal**: triggers refuse `UPDATE` and `DELETE` on `movements`. The stock table is a cache of the journal. **Verify** (status bar, `openparts verify`) compares it with the sum of all movements per article and location, checks that no running balance in the journal ever went below zero, checks that the received quantity of every order line equals the receipts booked for it (`order_differences`), and runs `PRAGMA integrity_check` and `foreign_key_check`. It runs on start, after import and after restore.
+- **Append-only journal**: triggers refuse `UPDATE` and `DELETE` on `movements`. The stock table is a cache of the journal. **Verify** (status bar, `openparts verify`) compares it with the sum of all movements per article and location, checks that no running balance in the journal ever went below zero, checks that the received quantity of every order line equals the receipts booked for it (`order_differences`), checks the same for the taken and returned quantities of pick list lines (`pick_differences`), and runs `PRAGMA integrity_check` and `foreign_key_check`. It runs on start, after import and after restore.
 - The database file has its own `application_id` and `user_version`; files of other programs and files written by a newer OpenParts are refused. Creating the schema on first start is safe when several processes start at once (tested with 6 threads, 10 rounds).
 
-## Schema 2 and the upgrade
+## Schema 3 and the upgrade
 
-Schema 2 adds the GTIN column, supplier customer numbers, supplier prices per article, purchase orders (orders, lines, events), label templates and attachments. A schema 1 database is upgraded when it is opened:
+Schema 2 adds the GTIN column, supplier customer numbers, supplier prices per article, purchase orders (orders, lines, events), label templates and attachments. Schema 3 adds pick lists, stocktakings and, on movements, the pick list line or stocktaking line they belong to. An older database is upgraded when it is opened:
 
-1. **Copy first.** `VACUUM INTO` writes `<data>/backups/openparts-schema1-before-upgrade-<stamp>.sqlite`. The name is new every time (`-2`, `-3`, … if the name is taken; an earlier copy is never overwritten). The copy is opened read-only and must report schema 1 and pass `integrity_check`; otherwise it is deleted and the upgrade stops with `upgrade_copy` and the database is untouched.
-2. Then the migration runs in one `BEGIN IMMEDIATE` transaction and sets `user_version = 2`; on any error it rolls back.
+1. **Copy first.** `VACUUM INTO` writes `<data>/backups/openparts-schema<old>-before-upgrade-<stamp>.sqlite`. The name is new every time (`-2`, `-3`, … if the name is taken; an earlier copy is never overwritten). The copy is opened read-only and must report the old schema and pass `integrity_check`; otherwise it is deleted and the upgrade stops with `upgrade_copy` and the database is untouched.
+2. Then the migration runs in one `BEGIN IMMEDIATE` transaction and sets `user_version = 3`; on any error it rolls back.
 
-Restoring a schema 1 backup upgrades the restored data the same way. Tested in `crates/openparts-core/tests/upgrade.rs` with a schema 1 file written by the previous release (`tests/fixtures/schema1.sqlite`, generated data): two opens leave two different copies, the copy still has schema 1 and the original rows, the upgraded file keeps all rows and the journal check passes; a file with a newer schema is refused.
+Restoring an older backup upgrades the restored data the same way. Tested in `crates/openparts-core/tests/upgrade.rs` with a schema 1 file written by the previous release (`tests/fixtures/schema1.sqlite`, generated data): two opens leave two different copies, the copy still has schema 1 and the original rows, the upgraded file keeps all rows and the journal check passes; a file with a newer schema is refused. The step from schema 2 is tested with `tests/fixtures/schema2.sqlite`, written by the version before pick lists (articles, movements, a partly received order, a supplier price, an attachment).
 
 ## Purchase orders
 
@@ -45,6 +47,29 @@ Restoring a schema 1 backup upgrades the restored data the same way. Tested in `
 - **Over-receipt** (more than ordered) is refused with `over_receive` unless confirmed (`--confirm-over`, checkbox in the dialog). A confirmed over-receipt is written as an extra event `over_confirmed` with the article numbers.
 - Every change is an event (`created`, `edited`, `ordered`, `received`, `over_confirmed`, `cancelled`) with time and note, shown as history.
 - **On order**: the open quantity of ordered/partial orders is shown per article and in the low-stock report ("covered" when stock plus open orders reaches the minimum).
+
+## Pick lists
+
+- Numbers `PL-<year>-0001`, … One line per article; adding the same article again raises its quantity. Articles are added by number, by any code the scan finds, or with the scanner while the list is open.
+- **Reserved** is the open quantity on other open lists. It is information only: it does not stop an issue. **Missing** is the open quantity that stock minus reservations does not cover.
+- **Take out** proposes places (default location first, then the location with the most stock) in walking order: location, bin, number, with `B-2` before `B-10`. All lines are issues in one transaction with the reference `PL-2026-0001 · name`; if one line fails, nothing is booked. Never more than the stock or the open quantity. What is not taken stays open.
+- **Return** books receipts with the reason "Returned", never more than was taken. A return does not open the line again.
+- A list with movements cannot be deleted, only closed; the rest is then no longer reserved. A copy starts with the same lines and nothing taken.
+- **Order missing** creates one draft purchase order per main supplier. Quantities already on draft or open orders are deducted; articles without a main supplier are named and not ordered.
+- PDF and CSV in walking order. The bin is known only for the default location of an article.
+
+## Stocktaking
+
+- Numbers `ST-<year>-0001`, … Scope: a location, a category or both. Each article and location is one line. Counts are saved at once, so counting can stop and continue later.
+- A scan adds 1; typing sets the quantity. With "Every scan counts 1" off, a scan jumps to the quantity field. In a category count an article at several locations asks for the location first. A fast code plus Enter in a quantity field is treated as a scan, not as a quantity.
+- **Expected** is the booked stock at the moment of the count and is stored with it. It can be hidden while counting; the check of the differences always shows it.
+- **Movements while counting**: the difference is counted minus expected *at the time of the count*. Booking adds this difference to the stock at the time of booking, so receipts, issues and transfers after the count are kept. Example: 10 booked, 8 counted, then 5 received: −2 is booked and 13 are left. Such lines are marked "moved since" and are left out of "Confirm all".
+  - A scan that would add to a count after a movement is refused; count again and type the total.
+  - After a later *adjustment* of the same stock, or if the difference would take the stock below zero, the line must be counted again and blocks nothing else.
+  - A movement that is physically done but booked only after the count cannot be recognised. Book open issues and receipts before counting.
+- **Recount** marks a line; it cannot be confirmed until it is counted again or the mark is removed.
+- **Booking**: only confirmed differences, as adjustments with the reason "Stocktake" and the reference `ST-2026-0001 · name`, all in one transaction. The stocktaking is then closed. Lines not counted are never treated as zero.
+- Report as PDF and CSV with expected, counted, difference, value and status. The value uses the article price; once booked, the price is fixed in the report.
 
 ## Reports
 
@@ -103,26 +128,40 @@ CSV export: new file `openparts-report-<kind>-<stamp>.csv` (never overwritten), 
 
 ## Command line
 
-`openparts [--data DIR] <command>`: `list`, `add-location`, `add-article [--gtin]`, `scan CODE`, `ean DIGITS`, `suppliers`, `add-supplier [--contact --customer-number --notes]`, `supplier-price NUMBER SUPPLIER [--supplier-number --price --currency --date]`, `order new|line|send|receive|cancel|list|show`, `attach NUMBER FILE`, `attachments NUMBER`, `detach ID`, `verify-attachments`, `report value_location|value_category|low|movements|slow|pdf [--dir --from --to --days --lang --delimiter]` (without `--dir` the CSV is printed), `templates`, `labels TEMPLATE NUMBER[*COPIES]… --dir [--skip --lang]`, `receive`, `issue`, `adjust`, `transfer`, `history`, `verify`, `import [--commit]`, `export`, `label [--format svg|png|code128_png|ean_png] [--code128]`, `backup`, `restore`; hidden `ipc <cmd> <json>` (`-` reads the JSON from stdin). Every function of the app is also reachable through `ipc` (`service::dispatch`).
+`openparts [--data DIR] <command>`: `list`, `add-location`, `add-article [--gtin]`, `scan CODE`, `ean DIGITS`, `suppliers`, `add-supplier [--contact --customer-number --notes]`, `supplier-price NUMBER SUPPLIER [--supplier-number --price --currency --date]`, `order new|line|send|receive|cancel|list|show`, `attach NUMBER FILE`, `attachments NUMBER`, `detach ID`, `verify-attachments`, `report value_location|value_category|low|movements|slow|pdf [--dir --from --to --days --lang --delimiter]` (without `--dir` the CSV is printed), `templates`, `labels TEMPLATE NUMBER[*COPIES]… --dir [--skip --lang]`, `receive`, `issue`, `adjust`, `transfer`, `history`, `verify`, `import [--commit]`, `export`, `label [--format svg|png|code128_png|ean_png] [--code128]`, `backup`, `restore`; hidden `ipc <cmd> <json>` (`-` reads the JSON from stdin). Every function of the app is also reachable through `ipc` (`service::dispatch`); pick lists and stocktaking have no subcommands of their own.
 
 ## Verification
 
 | What | Where | How |
 |---|---|---|
 | Negative stock refused and nothing written; quantities must be positive; two connections issuing at once (25 rounds, only one succeeds); concurrent transfer/issue/adjust never negative; database `CHECK` and journal triggers; transfer atomicity; adjustment needs a reason; verify detects a tampered stock table; decimals, low stock, history balance, totals; archive instead of delete; scan by number and barcode; schema creation by 6 processes at once | Linux | `crates/openparts-core/tests/stock_rules.rs` (12) |
-| Schema 1 → 2 upgrade with a `VACUUM INTO` copy first, a second open never overwrites the first copy, restoring a schema 1 backup upgrades it, newer schema refused | Linux | `crates/openparts-core/tests/upgrade.rs` (3) |
+| Schema 1 and 2 upgrades with a `VACUUM INTO` copy first, a second open never overwrites the first copy, restoring a schema 1 backup upgrades it, newer schema refused | Linux | `crates/openparts-core/tests/upgrade.rs` (4) |
 | Suppliers with customer number and dated prices; order state table; full receipt closes the order; over-receipt only with confirmation (`over_confirmed` event); receipt is one transaction and rolls back | Linux | `crates/openparts-core/tests/purchasing.rs` (5) |
+| Pick lists: reserved and missing, partial and complete take-out and return, one transaction, copy, close, order drafts without ordering twice, walking order, PDF and CSV, backup and restore | Linux | `crates/openparts-core/tests/picking.rs` (5) |
+| Stocktaking: scopes, counting and continuing, movements while counting, recount, adjustment after the count, booking only confirmed differences in one transaction, report, backup and restore | Linux | `crates/openparts-core/tests/stocktake.rs` (7) |
 | Attachments copied with SHA-256, originals untouched, changed/missing copies detected, remove deletes only the copy; backup carries the files and restore verifies them | Linux | `crates/openparts-core/tests/attachments.rs` (2) |
 | GTIN validated, unique and scannable; CSV import checks GTIN check digits; EAN PNG decoded back with quiet zones; templates, sheets, dot-snapped module width, PDF text and PNG pages; reports (values, low with orders, movements in a period, slow movers, CSV and PDF in both languages) | Linux | `crates/openparts-core/tests/gtin_sheets_reports.rs` (5) |
 | CSV: preview writes nothing, bad rows reported per line and nothing written, failure in the middle rolls back, file-level errors, export round trip and formula guard | Linux | `crates/openparts-core/tests/csv_io.rs` (5) |
 | Backup verified and never overwrites; restore with safety copy; damaged, foreign, tampered, newer-schema, same-file and missing files refused and live data unchanged | Linux | `crates/openparts-core/tests/backup_restore.rs` (3) |
 | QR PNG decodes to the article number (rqrr); Code128 PNG decodes back in set B and set C; SVG escaping and bars; non-ASCII numbers have no barcode; structured errors | Linux | `crates/openparts-core/tests/labels.rs` (7) |
-| Unit tests: Code128 table, check values, set C (5); EAN published check digits, wrong digits refused, L/G/R tables, module layout (4); PDF WinAnsi; sheet text wrapping; dates; decimals | Linux | `crates/openparts-core/src/*.rs` (13) |
+| Unit tests: Code128 table, check values, set C (5); EAN published check digits, wrong digits refused, L/G/R tables, module layout (4); PDF WinAnsi; sheet text wrapping; dates; decimals; natural order | Linux | `crates/openparts-core/src/*.rs` (15) |
 | CLI end to end: stock commands, import, `ipc` (also over stdin), Code128 label, EAN, suppliers and prices, order with partial and confirmed over-receipt, reports CSV/PDF, attachments, label sheet PDF | Linux | `crates/openparts-cli/tests/cli.rs` (4) |
 | Tauri commands on the **mock runtime** (not a GUI test), including `open_attachment` with a recording opener (a changed copy and an attached `.bat` are not opened) | Linux | `app/src-tauri/tests/commands.rs` (3) |
-| Formatting, sorting, scan buffer, GTIN check digits, order status table, over-receipt, periods, sheet counts, sizes; every UI string translated in both languages; every core error code translated | Node | `app/src/*.test.ts` (vitest, 20) |
-| Whole UI in Chromium through the CLI bridge: the 23 earlier checks plus GTIN (live check digit message, scan by EAN, wrong check digit), supplier customer number and dated prices, purchase order (lines, total, ordered, partial receipt, over-receipt needs the checkbox, events), open order in the low-stock report and cancelled order with history, reports (totals equal the core, period, slow movers, CSV and PDF files), attachments (SHA-256, tamper detected, open refused, remove, in the backup), label sheets (30 EAN labels with skip 2 → 2 pages, module width = dots × 25.4 / dpi, PDF with 30 EAN texts, PNG 2480 × 3508, too-big template refused, narrow-bar warning), German views at 1280 and 3840 | Linux, Chromium | `app/e2e/ui.e2e.mjs` (31) |
+| Formatting, sorting, scan buffer, GTIN check digits, order status table, over-receipt, periods, sheet counts, sizes, sums of a stocktaking; every UI string translated in both languages; every core error code translated | Node | `app/src/*.test.ts` (vitest, 22) |
+| Whole UI in Chromium through the CLI bridge: the 23 earlier checks plus GTIN (live check digit message, scan by EAN, wrong check digit), supplier customer number and dated prices, purchase order (lines, total, ordered, partial receipt, over-receipt needs the checkbox, events), open order in the low-stock report and cancelled order with history, reports (totals equal the core, period, slow movers, CSV and PDF files), attachments (SHA-256, tamper detected, open refused, remove, in the backup), label sheets (30 EAN labels with skip 2 → 2 pages, module width = dots × 25.4 / dpi, PDF with 30 EAN texts, PNG 2480 × 3508, too-big template refused, narrow-bar warning), pick list (scanner, partial take-out, return, files, order draft), stocktaking (scan, typing, continue, movement while counting, recount, booking), take-out dialog at 390 px, German views at 1280 and 3840 | Linux, Chromium | `app/e2e/ui.e2e.mjs` (34) |
 | Native app through WebDriver (WebKitGTK): the 6 earlier checks plus a purchase order with partial and confirmed over-receipt (stock and events checked through Tauri IPC), an attachment copied in (SHA-256 and the copy checked on disk), a PDF report, an A4 Code128 label sheet PDF with 5 labels | Linux, Xvfb | `app/e2e/native.e2e.mjs` (10) |
+
+### Results on 2026-12-22, pick lists and stocktaking (Linux)
+
+| Command | Result |
+|---|---|
+| `cargo fmt --all --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings` | clean, no warnings |
+| `cargo test --locked`, `cargo test --locked -p openparts-app` | 78 passed, 0 failed (core 71, CLI 4, Tauri mock runtime 3) |
+| `npx tsc --noEmit`, `npx vitest run` | passed; 22 tests |
+| `node e2e/ui.e2e.mjs` | 34 passed, 0 failed |
+| Browser version (wasm) in Chromium at 390 × 780, by hand with a script that is not in the repository | a schema 2 database written by the previous wasm core was upgraded; take-out, PDF, counting, reload and booking worked |
+
+The native test was not run in this round.
 
 ### Results on 2026-12-10, after this round (cloud VM, Linux 6.18, 4 vCPU Intel Xeon 2.30 GHz, 16 GB RAM, rustc 1.97.0 and 1.100.1, Node 22.23.5, Playwright 1.63.0)
 
@@ -158,6 +197,7 @@ Database size after the import: 2.96 MB. The earlier commit time (3.93 s on 2026
 
 - **Windows**: not run in this round. The native e2e test is written to run there (paths with `path.join`, no Linux-only steps outside `process.platform` guards), but the new checks have not run on WebView2.
 - **Scan timing is tested with synthetic key events.** The browser test sends a scan as one burst of `keydown` events inside the page. Keys typed through Playwright get their time stamp only when the renderer accepts them, so a busy renderer (for example 120 ms once) made gaps above 60 ms and the scan check timed out now and then in CI (measured with a probe: 125 ms gap). Whether a real scanner's keys keep their timing in WebView2 and WebKitGTK while the app is busy is not verified. Slow typing is still tested with real Playwright keystrokes.
+- **Pick lists and stocktaking** were not run in the native app (WebDriver) or on a real phone.
 - **No barcode was read by a real scanner and no label was printed.** Check digits, bar patterns and module widths are checked by tests and own decoders only. Whether EAN labels at 0.508 mm or Code128 at 0.339 mm scan reliably after printing on a 203/300 dpi label printer or an office laser printer is not known. The EAN check-digit sources and the 0.264 mm minimum are from memory (see Barcodes).
 - PDF files were checked as text (page count, strings) and not opened in a PDF viewer; the printed size of sheets from the print dialog depends on the printer driver scaling.
 - Opening an attachment with the system program was tested with a recording opener (mock runtime) only; the real `open` call was not run in the native test because it would start an external program.
@@ -171,9 +211,9 @@ Not implemented: camera scanning (out of scope), Code128 code set A and switchin
 
 | Path | |
 |---|---|
-| `crates/openparts-core` | `db` (schema, checks, upgrade), `catalog` (articles, locations, suppliers, supplier prices), `stock` (movements, history, verify), `purchasing` (orders), `reports`, `attachments`, `csvio`, `labels`, `code128`, `ean`, `sheets` (templates, sheet layout), `pdf`, `backup`, `qty`, `service::dispatch` |
+| `crates/openparts-core` | `db` (schema, checks, upgrade), `catalog` (articles, locations, suppliers, supplier prices), `stock` (movements, history, verify), `purchasing` (orders), `picking` (pick lists), `stocktake`, `reports`, `attachments`, `csvio`, `labels`, `code128`, `ean`, `sheets` (templates, sheet layout), `pdf`, `backup`, `qty`, `service::dispatch` |
 | `crates/openparts-cli` | `openparts` binary (see Command line) |
-| `app/` | Tauri 2 + React 19 desktop app with OpenUI (`incubator/openui`); `purchasing.tsx`, `panels.tsx` (supplier prices, files), `reports.tsx`, `labels.tsx` (sheets, templates) |
+| `app/` | Tauri 2 + React 19 desktop app with OpenUI (`incubator/openui`); `purchasing.tsx`, `panels.tsx` (supplier prices, files), `reports.tsx`, `labels.tsx` (sheets, templates), `picking.tsx`, `stocktake.tsx` |
 
 ## Build and test
 

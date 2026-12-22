@@ -10,12 +10,14 @@ import {
   fmtCount, fmtDate, fmtDay, fmtDelta, fmtMoney, fmtNumber, fmtQty, isEditable, isOpenOrder, nextSort, orderAllows, ORDER_STATUSES, place, ScanBuffer, shortfall, sortArticles,
   stockValue, svgDataUrl, type Locale, type Sort, type SortKey,
 } from './model';
+import { usePicks, type WorkCtx } from './picking';
 import { FilesTab, OnOrder, SuppliersTab } from './panels';
 import { LineDialog, LinesTable, OrderDialog, ReceiveDialog, StatusBadge, SupplierArticleDialog } from './purchasing';
 import { ReportBody, ReportHead, ReportSide, useReportState } from './reports';
+import { useStocktakes } from './stocktake';
 import { Confirm, Icon, Toasts, useSplitter, type ConfirmSpec, type Toast } from './ui';
 
-type View = 'articles' | 'low' | 'movements' | 'archived' | 'locations' | 'suppliers' | 'orders' | 'reports' | 'labels';
+type View = 'articles' | 'low' | 'movements' | 'archived' | 'locations' | 'suppliers' | 'orders' | 'reports' | 'labels' | 'picks' | 'stocktakes';
 type Tab = 'details' | 'stock' | 'history' | 'suppliers' | 'files' | 'label';
 type Printing = { svgs: string[]; page?: [number, number] };
 type Menu = { x: number; y: number; a: Article } | null;
@@ -111,6 +113,7 @@ export function App() {
   const searchRef = useRef<HTMLInputElement>(null);
   const tableRef = useRef<HTMLDivElement>(null);
   const scan = useRef(new ScanBuffer());
+  const scanTo = useRef<((code: string) => void) | null>(null);
 
   const toast = useCallback<Notify>((kind, title, text) => {
     const id = Date.now() + Math.random();
@@ -182,7 +185,7 @@ export function App() {
   useEffect(() => { void loadOrder(selOrder); }, [selOrder]);
   useEffect(() => { if (view === 'labels') void loadTemplates(); }, [view]);
   useEffect(() => {
-    if (view !== 'orders' && view !== 'labels') return;
+    if (view !== 'orders' && view !== 'labels' && view !== 'picks') return;
     let live = true;
     api.articles({}).then((l) => live && setAllArticles(l), () => undefined);
     return () => { live = false; };
@@ -267,7 +270,7 @@ export function App() {
       if (e.key === 'F2' && article) { e.preventDefault(); setDlg({ k: 'article', a: article }); return; }
       if (isEditable(document.activeElement) || mod || e.altKey) { scan.current.reset(); return; }
       const code = scan.current.key(e.key, e.timeStamp || performance.now());
-      if (code) { e.preventDefault(); void onScan(code); }
+      if (code) { e.preventDefault(); void (scanTo.current ?? onScan)(code); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -361,6 +364,13 @@ export function App() {
     }, fail),
   });
 
+  const workCtx: WorkCtx = {
+    t, tErr, locale, lang, version, delimiter, dir: outDir, setDir: setOutDir, toast, fail, confirm: setConfirm, articles: allArticles, locations, scanTo, active: view === 'picks',
+    changed: () => { void refresh(); void runCheck(); },
+  };
+  const picks = usePicks(workCtx);
+  const stocktakes = useStocktakes({ ...workCtx, active: view === 'stocktakes', categories });
+
   const totals = info?.totals;
   const nav: { v: View; icon: string; n?: number }[] = [
     { v: 'articles', icon: 'box', n: totals?.articles },
@@ -376,6 +386,10 @@ export function App() {
     { v: 'orders', icon: 'download', n: totals?.open_orders },
     { v: 'reports', icon: 'apps' },
     { v: 'labels', icon: 'copy', n: queue.length || undefined },
+  ];
+  const warehouse: { v: View; icon: string; n?: number }[] = [
+    { v: 'picks', icon: 'check', n: totals?.open_picks },
+    { v: 'stocktakes', icon: 'refresh', n: totals?.open_stocktakes },
   ];
   const go = (v: View) => { setView(v); setMenu(null); if (v !== view) { setSelLoc(null); setSelSup(null); } };
   const order = orderDetail && orderDetail.order.id === selOrder ? orderDetail : null;
@@ -549,6 +563,10 @@ export function App() {
         </div>
       </>
     );
+  } else if (view === 'picks') {
+    mainContent = picks.main;
+  } else if (view === 'stocktakes') {
+    mainContent = stocktakes.main;
   } else if (view === 'reports') {
     mainContent = (
       <>
@@ -651,6 +669,10 @@ export function App() {
         </ol>
       </div>
     ) : <p className="op-side-note">{t('selectOrder')}</p>;
+  } else if (view === 'picks') {
+    details = picks.side;
+  } else if (view === 'stocktakes') {
+    details = stocktakes.side;
   } else if (view === 'reports') {
     details = <ReportSide t={t} tErr={tErr} lang={lang} s={report} delimiter={delimiter} dir={outDir} setDir={setOutDir} toast={toast} />;
   } else if (view === 'labels') {
@@ -827,6 +849,13 @@ export function App() {
                 <button key={n.v} aria-current={view === n.v ? 'page' : undefined} onClick={() => go(n.v)}>
                   <Icon name={n.icon} /><span className="ou-trunc">{t(`view.${n.v}` as Key)}</span>
                   {n.n != null && <span className={`ou-count${n.v === 'low' && n.n > 0 ? ' op-count-warn' : ''}`}>{fmtCount(n.n, locale)}</span>}
+                </button>
+              ))}
+              <h4>{t('nav.warehouse')}</h4>
+              {warehouse.map((n) => (
+                <button key={n.v} aria-current={view === n.v ? 'page' : undefined} onClick={() => go(n.v)}>
+                  <Icon name={n.icon} /><span className="ou-trunc">{t(`view.${n.v}` as Key)}</span>
+                  {n.n != null && n.n > 0 && <span className="ou-count">{fmtCount(n.n, locale)}</span>}
                 </button>
               ))}
               <h4>{t('nav.master')}</h4>

@@ -1,4 +1,4 @@
-import type { Article, Currency, Movement } from './api';
+import type { Article, CountLine, Currency, Movement } from './api';
 
 export type Locale = 'de-CH' | 'en-GB';
 
@@ -204,4 +204,24 @@ export function fmtBytes(n: number, locale: Locale) {
   if (n < 1024) return `${fmtCount(n, locale)} B`;
   if (n < 1024 * 1024) return `${fmtNumber(n / 1024, locale, 0, 1)} KB`;
   return `${fmtNumber(n / 1048576, locale, 0, 1)} MB`;
+}
+
+type Counted = Pick<CountLine, 'counted' | 'difference' | 'value' | 'currency' | 'confirmed' | 'state'>;
+export function countSummary(lines: Counted[]) {
+  const s = { uncounted: 0, differences: 0, confirmed: 0, value: {} as Record<string, number>, confirmedValue: {} as Record<string, number> };
+  const add = (m: Record<string, number>, l: Counted) => { if (l.value != null) m[l.currency] = Math.round(((m[l.currency] ?? 0) + l.value) * 100) / 100; };
+  for (const l of lines) {
+    if (l.counted == null) s.uncounted++;
+    if (!l.difference) continue;
+    s.differences++;
+    add(s.value, l);
+    if (l.confirmed || l.state === 'booked') { s.confirmed++; add(s.confirmedValue, l); }
+  }
+  return s;
+}
+
+export function countPlace(lines: Pick<CountLine, 'article_id' | 'location_id'>[], a: Pick<Article, 'id' | 'location_id'>, chosen: number | null): number | null {
+  if (chosen != null) return chosen;
+  const at = lines.filter((l) => l.article_id === a.id);
+  return at.length === 1 ? at[0].location_id : at.length ? null : a.location_id;
 }

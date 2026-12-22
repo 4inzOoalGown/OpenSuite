@@ -2,8 +2,8 @@ use crate::catalog::{self, Filter};
 use crate::csvio::{self, ExportKind};
 use crate::stock::{self, Kind, MoveFilter, MoveInput};
 use crate::{
-    attachments, backup, code128, db, ean, labels, now_ms, purchasing, reports, sheets, stamp,
-    Error, Result,
+    attachments, backup, code128, db, ean, labels, now_ms, picking, purchasing, reports, sheets,
+    stamp, stocktake, Error, Result,
 };
 use base64::Engine;
 use serde::de::DeserializeOwned;
@@ -536,12 +536,90 @@ fn run2(data: &Path, cmd: &str, args: &Value) -> Result<Value> {
                 f => return Err(Error::invalid("format", format!("unknown format {f}"))),
             }
         }
+        _ => return run3(data, cmd, args),
+    };
+    Ok(v)
+}
+
+fn run3(data: &Path, cmd: &str, args: &Value) -> Result<Value> {
+    let out = || -> Result<crate::picking::Output> {
+        Ok(crate::picking::Output {
+            pdf: match arg::<String>(args, "format")?.as_deref() {
+                Some("pdf") => true,
+                None | Some("csv") => false,
+                Some(f) => return Err(Error::invalid("format", format!("unknown format {f}"))),
+            },
+            dir: path_arg(args, "dir")?,
+            lang: lang(args)?,
+            delimiter: delimiter(args)?,
+            offset_min: arg::<i64>(args, "offset_min")?
+                .unwrap_or(0)
+                .clamp(-14 * 60, 14 * 60),
+        })
+    };
+    if !cmd.contains("pick_li") && !cmd.contains("stocktake") {
+        return Err(
+            Error::new("unknown_command", format!("unknown command {cmd}")).with("command", cmd),
+        );
+    }
+    let mut c = db::open(data)?;
+    let id = || need::<i64>(args, "id");
+    let written =
+        |(p, rows): (PathBuf, usize)| json!({ "path": p.display().to_string(), "rows": rows });
+    Ok(match cmd {
+        "pick_lists" => json!(picking::list(&c)?),
+        "pick_list" => json!(picking::detail(&c, id()?)?),
+        "save_pick_list" => {
+            json!(picking::save(&mut c, args.get("list").unwrap_or(args))?)
+        }
+        "add_pick_line" => json!(picking::add_line(&mut c, args)?),
+        "set_pick_line" => json!(picking::set_line(&mut c, args)?),
+        "delete_pick_line" => json!(picking::delete_line(&mut c, id()?)?),
+        "copy_pick_list" => json!(picking::copy(
+            &mut c,
+            id()?,
+            &need::<String>(args, "name")?
+        )?),
+        "close_pick_list" => json!(picking::close(&mut c, id()?)?),
+        "delete_pick_list" => {
+            picking::delete(&mut c, id()?)?;
+            Value::Null
+        }
+        "take_pick_list" => json!(picking::book(&mut c, args, false, &lang(args)?)?),
+        "return_pick_list" => json!(picking::book(&mut c, args, true, &lang(args)?)?),
+        "order_pick_list" => json!(picking::order_missing(&mut c, id()?)?),
+        "export_pick_list" => written(picking::export(&c, id()?, &out()?)?),
+        "stocktakes" => json!(stocktake::list(&c)?),
+        "stocktake" => json!(stocktake::detail(&c, id()?)?),
+        "new_stocktake" => json!(stocktake::create(
+            &mut c,
+            args.get("stocktake").unwrap_or(args)
+        )?),
+        "set_stocktake_blind" => json!(stocktake::set_blind(&c, id()?, need(args, "blind")?)?),
+        "count_stocktake" => json!(stocktake::count(&mut c, args)?),
+        "clear_stocktake_count" => json!(stocktake::clear(&mut c, need(args, "line_id")?)?),
+        "recount_stocktake" => json!(stocktake::set_recount(
+            &mut c,
+            need(args, "line_id")?,
+            need(args, "recount")?
+        )?),
+        "confirm_stocktake" => json!(stocktake::confirm(
+            &mut c,
+            id()?,
+            &need::<Vec<i64>>(args, "lines")?,
+            need(args, "confirmed")?
+        )?),
+        "book_stocktake" => json!(stocktake::book(&mut c, id()?, &lang(args)?)?),
+        "delete_stocktake" => {
+            stocktake::delete(&mut c, id()?)?;
+            Value::Null
+        }
+        "export_stocktake" => written(stocktake::export(&c, id()?, &out()?)?),
         _ => {
             return Err(
                 Error::new("unknown_command", format!("unknown command {cmd}"))
                     .with("command", cmd),
             )
         }
-    };
-    Ok(v)
+    })
 }

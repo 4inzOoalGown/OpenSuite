@@ -54,6 +54,8 @@ pub struct MoveInput {
     pub unit_price: Option<i64>,
     pub currency: Option<String>,
     pub order_line_id: Option<i64>,
+    pub pick_line_id: Option<i64>,
+    pub stocktake_line_id: Option<i64>,
 }
 
 impl MoveInput {
@@ -70,6 +72,8 @@ impl MoveInput {
             unit_price: None,
             currency: None,
             order_line_id: None,
+            pick_line_id: None,
+            stocktake_line_id: None,
         }
     }
     pub fn from(mut self, l: i64) -> Self {
@@ -155,6 +159,8 @@ impl MoveInput {
             )?,
             currency: None,
             order_line_id: None,
+            pick_line_id: None,
+            stocktake_line_id: None,
         })
     }
 }
@@ -348,9 +354,9 @@ pub fn record_in(tx: &Connection, m: &MoveInput, at: i64) -> Result<i64> {
             .unwrap_or_else(|| article.currency.clone())
     });
     tx.execute(
-        "INSERT INTO movements (at, kind, article_id, from_location_id, to_location_id, qty, reason, reference, note, unit_price, currency, order_line_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
-        params![at, m.kind.id(), m.article_id, from, to, q, m.reason.trim(), m.reference, m.note, m.unit_price, price_cur, m.order_line_id],
+        "INSERT INTO movements (at, kind, article_id, from_location_id, to_location_id, qty, reason, reference, note, unit_price, currency, order_line_id, pick_line_id, stocktake_line_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+        params![at, m.kind.id(), m.article_id, from, to, q, m.reason.trim(), m.reference, m.note, m.unit_price, price_cur, m.order_line_id, m.pick_line_id, m.stocktake_line_id],
     )?;
     let id = tx.last_insert_rowid();
     if let Some(f) = from {
@@ -470,6 +476,7 @@ pub struct Verification {
     pub differences: Vec<Difference>,
     pub negative_steps: i64,
     pub order_differences: i64,
+    pub pick_differences: i64,
     pub movements: i64,
     pub checked_at: i64,
 }
@@ -509,15 +516,22 @@ pub fn verify(c: &Connection) -> Result<Verification> {
     } else {
         0
     };
+    let pick_differences = if db::has_table(c, "pick_lines")? {
+        crate::picking::differences(c)?
+    } else {
+        0
+    };
     Ok(Verification {
         ok: integrity.is_empty()
             && differences.is_empty()
             && negative_steps == 0
-            && order_differences == 0,
+            && order_differences == 0
+            && pick_differences == 0,
         integrity,
         differences,
         negative_steps,
         order_differences,
+        pick_differences,
         movements,
         checked_at: now_ms(),
     })
@@ -534,6 +548,8 @@ pub struct Totals {
     pub value: Vec<(String, f64)>,
     pub unpriced: i64,
     pub open_orders: i64,
+    pub open_picks: i64,
+    pub open_stocktakes: i64,
     pub attachments: i64,
 }
 
@@ -561,6 +577,8 @@ pub fn totals(c: &Connection) -> Result<Totals> {
         unpriced: q("SELECT count(DISTINCT a.id) FROM articles a JOIN stock s ON s.article_id = a.id
                      WHERE a.price IS NULL AND s.qty > 0 AND a.archived = 0")?,
         open_orders: q("SELECT count(*) FROM purchase_orders WHERE status IN ('ordered', 'partial')")?,
+        open_picks: q("SELECT count(*) FROM pick_lists WHERE status IN ('open', 'partial')")?,
+        open_stocktakes: q("SELECT count(*) FROM stocktakes WHERE status = 'counting'")?,
         attachments: q("SELECT count(*) FROM attachments")?,
     })
 }

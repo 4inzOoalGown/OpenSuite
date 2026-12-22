@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub const APP_ID: i32 = 0x4f50_5254;
-pub const SCHEMA: i32 = 2;
+pub const SCHEMA: i32 = 3;
 pub const FILE: &str = "openparts.sqlite";
 
 pub const DDL_V1: &str = r#"
@@ -169,6 +169,66 @@ INSERT INTO label_templates (name, width, height, code, fields, sheet, cols, row
   ('A4 4 x 10, 48.5 x 25.4 mm, Code 128', 48.5, 25.4, 'code128', 'number,name', 'a4', 4, 10, 21.5, 8, 0, 0, 300);
 "#;
 
+pub const MIGRATE_3: &str = r#"
+CREATE TABLE pick_lists (
+  id INTEGER PRIMARY KEY,
+  number TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+  reference TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL CHECK (status IN ('open', 'partial', 'done', 'closed')),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  closed_at INTEGER
+);
+CREATE TABLE pick_lines (
+  id INTEGER PRIMARY KEY,
+  list_id INTEGER NOT NULL REFERENCES pick_lists(id),
+  article_id INTEGER NOT NULL REFERENCES articles(id),
+  qty INTEGER NOT NULL CHECK (qty > 0),
+  taken INTEGER NOT NULL DEFAULT 0 CHECK (taken >= 0),
+  returned INTEGER NOT NULL DEFAULT 0 CHECK (returned >= 0),
+  UNIQUE (list_id, article_id),
+  CHECK (taken <= qty),
+  CHECK (returned <= taken)
+);
+CREATE INDEX pick_lines_article ON pick_lines(article_id);
+CREATE TABLE stocktakes (
+  id INTEGER PRIMARY KEY,
+  number TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  name TEXT NOT NULL DEFAULT '',
+  location_id INTEGER REFERENCES locations(id),
+  category TEXT,
+  blind INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL CHECK (status IN ('counting', 'booked')),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  booked_at INTEGER,
+  CHECK (location_id IS NOT NULL OR category IS NOT NULL)
+);
+CREATE TABLE stocktake_lines (
+  id INTEGER PRIMARY KEY,
+  stocktake_id INTEGER NOT NULL REFERENCES stocktakes(id),
+  article_id INTEGER NOT NULL REFERENCES articles(id),
+  location_id INTEGER NOT NULL REFERENCES locations(id),
+  expected INTEGER NOT NULL CHECK (expected >= 0),
+  counted INTEGER CHECK (counted IS NULL OR counted >= 0),
+  counted_at INTEGER,
+  last_movement INTEGER NOT NULL DEFAULT 0,
+  recount INTEGER NOT NULL DEFAULT 0,
+  confirmed INTEGER NOT NULL DEFAULT 0,
+  price INTEGER,
+  currency TEXT,
+  UNIQUE (stocktake_id, article_id, location_id)
+);
+CREATE INDEX stocktake_lines_article ON stocktake_lines(article_id);
+CREATE INDEX stocktake_lines_location ON stocktake_lines(location_id);
+ALTER TABLE movements ADD COLUMN pick_line_id INTEGER REFERENCES pick_lines(id);
+ALTER TABLE movements ADD COLUMN stocktake_line_id INTEGER REFERENCES stocktake_lines(id);
+CREATE INDEX movements_pick_line ON movements(pick_line_id) WHERE pick_line_id IS NOT NULL;
+CREATE INDEX movements_stocktake_line ON movements(stocktake_line_id) WHERE stocktake_line_id IS NOT NULL;
+"#;
+
 pub fn path(data: &Path) -> PathBuf {
     data.join(FILE)
 }
@@ -263,6 +323,9 @@ fn migrate(c: &Connection, file: &Path, ver: i32) -> Result<()> {
         if now < 2 {
             c.execute_batch(MIGRATE_2)?;
         }
+        if now < 3 {
+            c.execute_batch(MIGRATE_3)?;
+        }
         if now < SCHEMA {
             c.pragma_update(None, "user_version", SCHEMA)?;
         }
@@ -304,7 +367,7 @@ fn create_schema(c: &Connection, file: &Path) -> Result<()> {
         return Err(not_openparts(file));
     }
     c.execute_batch(&format!(
-        "{DDL_V1} {MIGRATE_2} PRAGMA application_id = {APP_ID}; PRAGMA user_version = {SCHEMA};"
+        "{DDL_V1} {MIGRATE_2} {MIGRATE_3} PRAGMA application_id = {APP_ID}; PRAGMA user_version = {SCHEMA};"
     ))?;
     Ok(())
 }

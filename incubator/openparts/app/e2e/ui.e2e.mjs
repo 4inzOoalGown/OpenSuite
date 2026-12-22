@@ -626,7 +626,7 @@ await check('attachments: copied with SHA-256, original untouched, verify, remov
   assert(readFileSync(join(orig, 'NGK BR8ES datasheet.pdf')).equals(pdf), 'original kept');
   await page.locator('.op-details [role="tab"]', { hasText: 'Files (1)' }).waitFor();
   const b = ipc('backup', { dir: out }).ok;
-  assert(b.attachments === 1 && b.attachments_missing === 0 && b.schema === 2, JSON.stringify(b));
+  assert(b.attachments === 1 && b.attachments_missing === 0 && b.schema === 3, JSON.stringify(b));
   if (shots) { await clearToasts(); await page.screenshot({ path: join(shots, 'openparts-files-light-1280.png') }); }
 });
 
@@ -694,6 +694,140 @@ await check('label sheets: A4 EAN template, printed module width, PDF and PNG, n
   await nav('Articles').click();
 });
 
+await check('pick list: add by code and scanner, reserved and missing, take out part, return, export, order draft', async () => {
+  const before = stockOf('F-4001');
+  await nav('Pick lists').click();
+  await page.locator('.ou-empty', { hasText: 'No pick lists yet' }).waitFor();
+  await page.click('.op-head button:has-text("New pick list")');
+  await page.fill('dialog[open] input[aria-label="Name"]', 'Trailer rebuild');
+  await page.click('dialog[open] button:has-text("Save")');
+  await page.locator('.ou-empty', { hasText: 'No articles yet. Scan' }).waitFor();
+  const add = async (code, qty) => {
+    await page.fill('input[aria-label="Article number or code"]', code);
+    await page.fill('.op-addbar input[aria-label="Quantity"]', qty);
+    await page.press('.op-addbar input[aria-label="Quantity"]', 'Enter');
+    await page.locator(`.op-picklines tr[data-line="${code}"]`).waitFor();
+  };
+  await add('F-4001', '20');
+  await add('F-4002', '50');
+  await page.locator('.op-head-text').click();
+  await scanner('T-7001');
+  await page.locator('.op-picklines tr[data-line="T-7001"]').waitFor();
+  await scanner('T-7001');
+  await eventually(async () => await page.inputValue('input[aria-label="Needed quantity of T-7001"]') === '2', 'a second scan adds one');
+  const short = 50 - stockOf('F-4002');
+  await eventually(async () => (await page.locator('.op-picklines tr[data-line="F-4002"] td').nth(5).innerText()) === String(short), 'missing');
+  if (shots) { await clearToasts(); await page.screenshot({ path: join(shots, 'openparts-pick-light-1280.png') }); }
+  await page.click('.op-head button:has-text("Take out")');
+  await dialog('pick-book').locator('.ou-warn', { hasText: 'F-4002' }).waitFor();
+  const order = await page.locator('.op-bookrows li').evaluateAll((l) => l.map((e) => e.dataset.row));
+  assert(order.join() === 'F-4001,F-4002,T-7001', `walking order ${order}`);
+  await page.fill('dialog[open] input[aria-label="Quantity of F-4001 at SHELF-B"]', '5');
+  await page.click('dialog[open] button:has-text("Book take-out")');
+  await toast('Taken out: Trailer rebuild').waitFor();
+  assert(stockOf('F-4001') === before - 5 && stockOf('F-4002') === 0, 'booked');
+  await page.locator('[data-pick-detail] [data-status="partial"]').waitFor();
+  await page.click('.op-head button:has-text("Return")');
+  await page.fill('dialog[open] input[aria-label="Quantity of F-4001 at SHELF-B"]', '2');
+  await page.fill('dialog[open] input[aria-label="Quantity of F-4002 at SHELF-B"]', String(50 - short));
+  await page.click('dialog[open] button:has-text("Book return")');
+  await toast('Returned: Trailer rebuild').waitFor();
+  assert(stockOf('F-4001') === before - 3 && stockOf('F-4002') === 50 - short, 'returned');
+  const lists = join(out, 'lists');
+  mkdirSync(lists);
+  await page.fill('[data-testid="work-dir"]', lists);
+  await page.click('.op-details button:has-text("Save PDF")');
+  await eventually(() => readdirSync(lists).some((n) => n.endsWith('.pdf')), 'PDF');
+  await page.click('.op-details button:has-text("Save CSV")');
+  await eventually(() => readdirSync(lists).some((n) => n.endsWith('.csv')), 'CSV');
+  await page.click('.op-head button:has-text("Copy")');
+  await page.fill('dialog[open] input[aria-label="Name"]', 'Second trailer');
+  await page.click('dialog[open] footer button:has-text("Copy")');
+  await page.locator('.op-head-text', { hasText: 'Second trailer' }).waitFor();
+  await eventually(async () => (await page.locator('.op-picklines tr[data-line="F-4001"] td').nth(4).innerText()) === '15', 'reserved by the first list');
+  const drafts = ipc('orders', { status: 'draft' }).ok.length;
+  await page.click('.op-head button:has-text("Order missing")');
+  await page.locator('.ou-toast', { hasText: 'Order drafts created' }).waitFor();
+  assert(ipc('orders', { status: 'draft' }).ok.length > drafts, 'draft');
+  await page.click('.op-details button:has-text("Delete")');
+  await page.click('dialog[open] footer .ou-danger');
+  await page.locator('.op-picks tr[data-pick]').first().waitFor();
+  await eventually(async () => await page.locator('.op-picks tr[data-pick]').count() === 1, 'copy deleted');
+  assert(ipc('verify').ok.ok, 'journal');
+});
+
+await check('stocktaking: blind count by scan and typing, continue later, movement while counting, recount, book', async () => {
+  const oil = stockOf('L-5001');
+  const spray = stockOf('L-5002');
+  await nav('Stocktaking').click();
+  await page.click('.op-head button:has-text("New stocktaking")');
+  await page.selectOption('dialog[open] select[aria-label="Category"]', { label: 'Lubricants' });
+  await page.click('dialog[open] button:has-text("Start counting")');
+  await page.locator('.op-count tr[data-count="L-5001"]').waitFor();
+  assert(!(await page.locator('.op-count thead').innerText()).includes('Expected'), 'expected hidden');
+  await page.locator('.op-head-text').click();
+  await scanner('L-5001');
+  await page.locator('[data-counted="L-5001"]').waitFor();
+  await scanner('3374650247434');
+  const field = (n) => page.locator(`.op-count tr[data-count="${n}"] input`);
+  await eventually(async () => await field('L-5001').inputValue() === '2', 'two scans');
+  await field('L-5002').fill(String(spray + 3));
+  await field('L-5002').press('Enter');
+  await page.locator('.op-count tr[data-count="L-5002"] [data-state="counted"]').waitFor();
+  await page.click('.op-head button:has-text("Back")');
+  await page.locator('.op-stocktakes tr[data-stocktake]').first().click();
+  await eventually(async () => await field('L-5001').inputValue() === '2', 'continued');
+  const a = ipc('scan', { code: 'L-5001' }).ok;
+  ipc('move', { movement: { kind: 'issue', article_id: a.id, from_location_id: a.location_id, qty: '1' } });
+  await page.locator('.op-head-text').click();
+  await scanner('L-5001');
+  await page.locator('.ou-toast.ou-error', { hasText: 'Count it again' }).waitFor();
+  await clearToasts();
+  await field('L-5001').fill(String(oil - 1));
+  await field('L-5001').press('Enter');
+  await eventually(() => ipc('stocktake', { id: 1 }).ok.lines.find((l) => l.number === 'L-5001').state === 'same', 'matches after the movement');
+  await page.click('.op-head button:has-text("Check differences")');
+  const r = page.locator('.op-check tr[data-check="L-5002"]');
+  await r.waitFor();
+  assert((await r.innerText()).includes(`+3 pcs`), await r.innerText());
+  assert(await page.locator('.op-sumbar button:has-text("Book confirmed differences")').isDisabled(), 'nothing confirmed');
+  await r.locator('button[aria-label="Recount L-5002"]').click();
+  await r.locator('[data-state="recount"]').waitFor();
+  assert(await r.locator('.op-confirm').isDisabled(), 'recount cannot be confirmed');
+  await r.locator('button[aria-label="Keep the count of L-5002"]').click();
+  await page.click('.op-sumbar button:has-text("Confirm all")');
+  await eventually(async () => (await page.locator('[data-testid="count-sum"]').innerText()).includes('Differences: 1, confirmed: 1'), 'confirmed');
+  const fit = await page.locator('.op-tablewrap').evaluate((e) => ({ s: e.scrollWidth, c: e.clientWidth }));
+  assert(fit.s <= fit.c, JSON.stringify(fit));
+  if (shots) { await clearToasts(); await page.screenshot({ path: join(shots, 'openparts-stocktake-light-1280.png') }); }
+  await page.click('.op-sumbar button:has-text("Book confirmed differences")');
+  await page.click('dialog[open] footer button:has-text("Book confirmed differences")');
+  await page.locator('.op-check tr[data-check="L-5002"] [data-state="booked"]').waitFor();
+  assert(stockOf('L-5002') === spray + 3 && stockOf('L-5001') === oil - 1, 'stock');
+  assert(ipc('movements', { limit: 1 }).ok[0].reference.startsWith('ST-'), 'reference');
+  ipc('move', { movement: { kind: 'receipt', article_id: a.id, to_location_id: a.location_id, qty: '1' } });
+  const b = ipc('scan', { code: 'L-5002' }).ok;
+  ipc('move', { movement: { kind: 'issue', article_id: b.id, from_location_id: b.location_id, qty: '3' } });
+  await page.reload();
+  await eventually(async () => (await sb()).includes('6 below minimum'), sb);
+  await nav('Articles').click();
+});
+
+await check('the take-out dialog fits a 390 px wide window', async () => {
+  await nav('Pick lists').click();
+  await page.locator('.op-picklines, .op-picks').first().waitFor();
+  if (await page.locator('.op-picks .op-link').count()) await page.locator('.op-picks .op-link').first().click();
+  await page.locator('.op-picklines tr[data-line="F-4001"]').waitFor();
+  await page.click('.op-head button:has-text("Take out")');
+  await dialog('pick-book').waitFor();
+  await page.setViewportSize({ width: 390, height: 780 });
+  const o = await page.locator('dialog[open] .op-bookrows').evaluate((e) => ({ s: e.scrollWidth, c: e.clientWidth, r: e.getBoundingClientRect().right }));
+  assert(o.s <= o.c && o.r <= 390, JSON.stringify(o));
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await nav('Articles').click();
+});
+
 if (shots) {
   await selectArticle('B-1002');
   await tab('History').click();
@@ -743,7 +877,7 @@ for (const [w, h] of [[1280, 720], [1920, 1080], [2560, 1440], [3440, 1440], [38
 await check('purchase orders, reports and label sheets in German fit at 960x640 (minimum window), 1280x720 and 3840x2160', async () => {
   for (const [w, h] of [[960, 640], [1280, 720], [3840, 2160]]) {
     await page.setViewportSize({ width: w, height: h });
-    for (const v of ['Bestellungen', 'Berichte', 'Etikettenbogen']) {
+    for (const v of ['Entnahmelisten', 'Inventur', 'Bestellungen', 'Berichte', 'Etikettenbogen']) {
       await nav(v).click();
       await page.waitForTimeout(250);
       const m = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight, iw: innerWidth, ih: innerHeight }));
@@ -760,6 +894,17 @@ await check('purchase orders, reports and label sheets in German fit at 960x640 
     }
     const st = await page.locator('.op-head').first().innerText();
     assert(st.includes('Etikettenbogen'), st);
+  }
+  if (shots) {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    for (const [v, n] of [['Entnahmelisten', 'pick'], ['Inventur', 'stocktake']]) {
+      await nav(v).click();
+      await page.waitForTimeout(300);
+      if (await page.locator('.op-main .op-link').count()) await page.locator('.op-main .op-link').first().click();
+      await page.locator('.op-picklines, .op-check').first().waitFor();
+      await clearToasts();
+      await page.screenshot({ path: join(shots, `openparts-${n}-dark-1280.png`) });
+    }
   }
   await nav('Bestellungen').click();
   await page.locator('.op-orders [data-status="received"]', { hasText: 'Geliefert' }).waitFor();

@@ -6,7 +6,7 @@ use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
 use serde::Serialize;
 use serde_json::Value;
 
-fn id_of(v: &Value, key: &str) -> Result<Option<i64>> {
+pub(crate) fn id_of(v: &Value, key: &str) -> Result<Option<i64>> {
     match v.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(s)) if s.trim().is_empty() => Ok(None),
@@ -22,7 +22,7 @@ fn id_of(v: &Value, key: &str) -> Result<Option<i64>> {
     }
 }
 
-fn need_id(v: &Value, key: &str) -> Result<i64> {
+pub(crate) fn need_id(v: &Value, key: &str) -> Result<i64> {
     id_of(v, key)?.ok_or_else(|| Error::required(key))
 }
 
@@ -507,12 +507,12 @@ fn require(o: &Order, a: Action) -> Result<()> {
     }
 }
 
-fn next_number(c: &Connection) -> Result<String> {
+pub(crate) fn next_number(c: &Connection, table: &str, letters: &str) -> Result<String> {
     let year = &iso(now_ms())[..4];
-    let prefix = format!("PO-{year}-");
+    let prefix = format!("{letters}-{year}-");
     let last: Option<String> = c
         .query_row(
-            "SELECT number FROM purchase_orders WHERE number LIKE ?1 || '%' ORDER BY length(number) DESC, number DESC LIMIT 1",
+            &format!("SELECT number FROM {table} WHERE number LIKE ?1 || '%' ORDER BY length(number) DESC, number DESC LIMIT 1"),
             [&prefix],
             |r| r.get(0),
         )
@@ -570,7 +570,7 @@ pub fn save_order(c: &mut Connection, v: &Value) -> Result<Order> {
             id
         }
         None => {
-            let number = next_number(&tx)?;
+            let number = next_number(&tx, "purchase_orders", "PO")?;
             tx.execute(
                 "INSERT INTO purchase_orders (number, supplier_id, status, currency, reference, notes, created_at, updated_at)
                  VALUES (?1, ?2, 'draft', ?3, ?4, ?5, ?6, ?6)",
@@ -666,6 +666,48 @@ pub fn save_line(c: &mut Connection, v: &Value) -> Result<Line> {
         .ok_or_else(|| Error::not_found("order_line", id))?;
     tx.commit()?;
     Ok(l)
+}
+
+pub(crate) fn draft_in(
+    tx: &Connection,
+    supplier: i64,
+    reference: &str,
+    items: &[(i64, i64)],
+) -> Result<Order> {
+    supplier_exists(tx, supplier)?;
+    let mut known: Vec<(String, Option<i64>, String)> = Vec::new();
+    for (article, _) in items {
+        known.push(
+            tx.query_row(
+                "SELECT supplier_number, price, currency FROM supplier_articles WHERE article_id = ?1 AND supplier_id = ?2",
+                params![article, supplier],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?
+            .unwrap_or_default(),
+        );
+    }
+    let currency = known
+        .iter()
+        .find(|k| k.1.is_some())
+        .map_or("CHF", |k| k.2.as_str())
+        .to_string();
+    let now = now_ms();
+    tx.execute(
+        "INSERT INTO purchase_orders (number, supplier_id, status, currency, reference, created_at, updated_at)
+         VALUES (?1, ?2, 'draft', ?3, ?4, ?5, ?5)",
+        params![next_number(tx, "purchase_orders", "PO")?, supplier, currency, reference, now],
+    )?;
+    let id = tx.last_insert_rowid();
+    event(tx, id, "created", reference)?;
+    for ((article, q), (number, price, cur)) in items.iter().zip(&known) {
+        let price = price.filter(|_| *cur == currency);
+        tx.execute(
+            "INSERT INTO order_lines (order_id, article_id, qty, unit_price, supplier_number) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![id, article, q, price, number],
+        )?;
+    }
+    get_order(tx, id)
 }
 
 pub fn delete_line(c: &mut Connection, id: i64) -> Result<()> {

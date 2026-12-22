@@ -524,6 +524,22 @@ pub fn delete_article(c: &mut Connection, id: i64) -> Result<()> {
         .with("orders", lines)
         .with("files", files));
     }
+    let lists: i64 = tx.query_row(
+        "SELECT (SELECT count(*) FROM pick_lines WHERE article_id = ?1) + (SELECT count(*) FROM stocktake_lines WHERE article_id = ?1)",
+        [id],
+        |r| r.get(0),
+    )?;
+    if lists > 0 {
+        return Err(Error::new(
+            "article_in_lists",
+            format!(
+                "{} is on {lists} pick list or stocktaking lines; archive it instead",
+                a.number
+            ),
+        )
+        .with("number", a.number)
+        .with("count", lists));
+    }
     tx.execute("DELETE FROM supplier_articles WHERE article_id = ?1", [id])?;
     tx.execute("DELETE FROM stock WHERE article_id = ?1", [id])?;
     tx.execute("DELETE FROM articles WHERE id = ?1", [id])?;
@@ -630,6 +646,17 @@ pub fn delete_location(c: &mut Connection, id: i64) -> Result<()> {
         )
         .with("movements", moves)
         .with("articles", defaults));
+    }
+    let takes: i64 = tx.query_row(
+        "SELECT (SELECT count(*) FROM stocktakes WHERE location_id = ?1) + (SELECT count(*) FROM stocktake_lines WHERE location_id = ?1)",
+        [id],
+        |r| r.get(0),
+    )?;
+    if takes > 0 {
+        return Err(Error::new(
+            "location_in_stocktake",
+            "the location is used by a stocktaking",
+        ));
     }
     tx.execute("DELETE FROM stock WHERE location_id = ?1 AND qty = 0", [id])?;
     if tx.execute("DELETE FROM locations WHERE id = ?1", [id])? == 0 {

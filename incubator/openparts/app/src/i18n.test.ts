@@ -20,7 +20,7 @@ describe('i18n', () => {
     expect(used.size).toBeGreaterThan(150);
     for (const k of used) expect(k in dicts.en, k).toBe(true);
     for (const prefix of ['kind', 'book', 'keys', 'done']) for (const k of ['receipt', 'issue', 'adjustment', 'transfer']) expect(`${prefix}.${k}` in dicts.en, `${prefix}.${k}`).toBe(true);
-    for (const v of ['articles', 'low', 'movements', 'archived', 'locations', 'suppliers']) expect(`view.${v}` in dicts.en && `empty.${v}` in dicts.en, v).toBe(true);
+    for (const v of ['articles', 'low', 'movements', 'archived', 'locations', 'suppliers', 'picks', 'stocktakes']) expect(`view.${v}` in dicts.en && `empty.${v}` in dicts.en, v).toBe(true);
   });
 
   it('every error code of the core has a translation', () => {

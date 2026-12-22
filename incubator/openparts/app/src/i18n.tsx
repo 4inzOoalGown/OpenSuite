@@ -182,6 +182,38 @@ const en = {
   'err.period': 'The end of the period must be after its start', 'err.price_date_required': 'A price needs the date of the offer',
   'err.supplier_has_orders': 'The supplier has {count} purchase orders and cannot be deleted', 'err.template_too_big': 'The labels need {w} × {h} mm; an A4 sheet is 210 × 297 mm',
   'err.too_many_labels': 'At most {max} labels at once', 'err.upgrade_copy': 'The copy made before the database upgrade failed its check ({path}); nothing was changed',
+  'view.picks': 'Pick lists', 'view.stocktakes': 'Stocktaking', 'nav.warehouse': 'Taking out and counting',
+  'pstatus.open': 'Open', 'pstatus.partial': 'Partly taken', 'pstatus.done': 'Taken out', 'pstatus.closed': 'Closed',
+  newPick: 'New pick list', editPick: 'Edit pick list', copyPickTitle: 'Copy {n}', copyPick: 'Copy', copyPickHint: 'The copy has the same articles and quantities; nothing is taken out yet.',
+  'empty.picks': 'No pick lists yet', emptyPicksHint: 'Collect the articles for a job, then take them out in one step.', pickNameHint: 'Job, project or vehicle', back: 'Back',
+  pickEmpty: 'No articles yet. Scan a code or enter an article number.', pickCode: 'Article number or code', takeOut: 'Take out', putBack: 'Return', orderMissing: 'Order missing',
+  'col.wanted': 'Needed', 'col.taken': 'Taken', 'col.returned': 'Returned', 'col.reserved': 'Reserved', 'col.missing': 'Missing', 'col.openLines': 'Open lines',
+  reservedHint: 'Open quantity on other pick lists', missingHint: 'Open quantity that is not covered by stock minus reservations', wantedFor: 'Needed quantity of {n}',
+  takeTitle: 'Take out: {n}', returnTitle: 'Return: {n}', takeNote: 'All lines are booked together or not at all.', bookTake: 'Book take-out', bookReturn: 'Book return',
+  nowQty: 'Quantity', qtyFrom: 'Quantity of {n} at {l}', nothingInStock: 'Nothing on this list is in stock.', notAllThere: 'Not enough in stock for: {l}. These stay open.',
+  taken: 'Taken out: {n}', returned: 'Returned: {n}', closePick: 'Close list', closePickTitle: 'Close {n}?', closePickBody: 'Open quantities are no longer reserved and can no longer be taken out. Returns stay possible.',
+  deletePickTitle: 'Delete {n}?', deletePickBody: 'The list is deleted. Stock does not change.', orderedMissing: 'Order drafts created: {n}, lines: {l}', noSupplierFor: 'No main supplier, not ordered: {l}',
+  exportWritten: 'File written', pickMovements: 'Booked movements', selectPick: 'Open a pick list.', pickExportHint: 'Sorted by location and bin, in walking order.',
+  newStocktake: 'New stocktaking', 'empty.stocktakes': 'No stocktaking yet', emptyStocktakesHint: 'Choose a location or a category, count, check the differences, then book them.',
+  startCounting: 'Start counting', blindLabel: 'Hide expected quantities while counting', scopeHint: 'Choose a location, a category or both.', noLimit: '(no limit)',
+  'cstatus.counting': 'Counting', 'cstatus.booked': 'Booked', 'col.scope': 'Scope', 'col.counted': 'Counted', 'col.expected': 'Expected', 'col.difference': 'Difference',
+  stepCount: 'Count', stepCheck: 'Check differences', countCode: 'Scan or type a code', eachScan: 'Every scan counts 1', countFor: 'Counted quantity of {n} at {l}', countAt: 'Counting at',
+  countProgress: '{c} of {n} counted', showAll: 'All', showOpen: 'Not counted', showRecount: 'Recount', filterLines: 'Show lines', countedNow: '{n}: {q} {u}', chooseCountPlace: '{n} is at several locations. Choose the location first.',
+  'cstate.uncounted': 'not counted', 'cstate.recount': 'Recount', 'cstate.conflict': 'Recount needed', 'cstate.same': 'matches', 'cstate.moved': 'moved since', 'cstate.difference': 'Difference', 'cstate.booked': 'booked', 'cstate.skipped': 'not booked',
+  movedHint: 'Booked after the count: {q} {u}. The difference stays valid; recount if you are not sure.', conflictHint: 'The stock was corrected after the count or is too low now. Count again.',
+  confirmLine: 'Confirm the difference of {n}', markRecount: 'Recount {n}', recountShort: 'Recount', unmarkRecount: 'Keep the count of {n}', clearCount: 'Remove the count of {n}', confirmAll: 'Confirm all', confirmAllHint: 'Without lines to recount and lines moved since the count',
+  noDifferences: 'No differences so far', diffSummary: 'Differences: {n}, confirmed: {c}', diffValue: 'Value of the differences: {v}', confirmedValue: 'Confirmed: {v}', bookDifferences: 'Book confirmed differences', finishStocktake: 'Finish',
+  bookStocktakeTitle: 'Book {n}?', bookStocktakeBody: 'Booked as adjustments: {c}. Other differences, not booked: {o}. Not counted: {u}. After this the stocktaking is closed.',
+  stocktakeBooked: '{n} booked', deleteStocktake: 'Discard', deleteStocktakeTitle: 'Discard {n}?', deleteStocktakeBody: 'All counts of this stocktaking are deleted. Stock does not change.',
+  stocktakeHelp: 'Expected is the booked stock at the moment of the count. Movements booked later are kept and do not change the difference.', saveReport: 'Report', openStocktake: 'Open a stocktaking.', nothingToShow: 'No lines here.',
+  'what.pick_list': 'Pick list', 'what.pick_line': 'Line', 'what.stocktake': 'Stocktaking', 'what.stocktake_line': 'Count',
+  'err.pick_state': 'Pick list {number} is {status} and can no longer be changed', 'err.pick_archived': '{number} is archived', 'err.too_many_lines': 'At most {max} lines per list',
+  'err.pick_below_taken': '{taken} already taken out', 'err.pick_has_movements': '{number} has movements and cannot be deleted. Close it instead.', 'err.nothing_to_book': 'Enter a quantity for at least one line',
+  'err.over_pick': '{number}: only {available} {unit} open on the list', 'err.over_return': '{number}: only {available} {unit} can be returned', 'err.nothing_missing': 'Nothing is missing, or it is already on an order',
+  'err.article_in_lists': '{number} is on {count} pick list or stocktaking lines; archive it instead', 'err.location_in_stocktake': 'The location is used by a stocktaking',
+  'err.stocktake_state': 'Stocktaking {number} is already booked', 'err.stocktake_scope_required': 'Choose a location or a category', 'err.stocktake_scope': '{number} does not belong to this stocktaking',
+  'err.count_moved': 'Stock of {number} was booked while you were counting. Count it again and type the total.', 'err.stocktake_recount': '{number} must be counted again first',
+  'err.stocktake_empty': 'Nothing has been counted yet', 'err.nothing_confirmed': 'Confirm at least one difference',
 } as const;
 
 export type Key = keyof typeof en;
@@ -368,6 +400,38 @@ const de: Record<Key, string> = {
   'err.period': 'Das Ende des Zeitraums muss nach dem Beginn liegen', 'err.price_date_required': 'Ein Preis braucht das Datum der Offerte',
   'err.supplier_has_orders': 'Der Lieferant hat {count} Bestellungen und kann nicht gelöscht werden', 'err.template_too_big': 'Die Etiketten brauchen {w} × {h} mm; ein A4-Bogen misst 210 × 297 mm',
   'err.too_many_labels': 'Höchstens {max} Etiketten auf einmal', 'err.upgrade_copy': 'Die Kopie vor der Datenbank-Aktualisierung hat die Prüfung nicht bestanden ({path}); nichts wurde verändert',
+  'view.picks': 'Entnahmelisten', 'view.stocktakes': 'Inventur', 'nav.warehouse': 'Entnehmen und zählen',
+  'pstatus.open': 'Offen', 'pstatus.partial': 'Teilweise entnommen', 'pstatus.done': 'Entnommen', 'pstatus.closed': 'Geschlossen',
+  newPick: 'Neue Liste', editPick: 'Liste bearbeiten', copyPickTitle: '{n} kopieren', copyPick: 'Kopieren', copyPickHint: 'Die Kopie hat die gleichen Artikel und Mengen; entnommen ist noch nichts.',
+  'empty.picks': 'Noch keine Entnahmelisten', emptyPicksHint: 'Stellen Sie die Artikel für einen Auftrag zusammen und entnehmen Sie alles auf einmal.', pickNameHint: 'Auftrag, Projekt oder Fahrzeug', back: 'Zurück',
+  pickEmpty: 'Noch keine Artikel. Scannen Sie einen Code oder geben Sie eine Artikelnummer ein.', pickCode: 'Artikelnummer oder Code', takeOut: 'Entnehmen', putBack: 'Zurückgeben', orderMissing: 'Fehlendes bestellen',
+  'col.wanted': 'Benötigt', 'col.taken': 'Entnommen', 'col.returned': 'Zurück', 'col.reserved': 'Reserviert', 'col.missing': 'Fehlt', 'col.openLines': 'Offene Positionen',
+  reservedHint: 'Offene Menge auf anderen Entnahmelisten', missingHint: 'Offene Menge, die der Bestand ohne Reservierungen nicht deckt', wantedFor: 'Benötigte Menge von {n}',
+  takeTitle: 'Entnehmen: {n}', returnTitle: 'Zurückgeben: {n}', takeNote: 'Es wird alles zusammen gebucht oder nichts.', bookTake: 'Entnahme buchen', bookReturn: 'Rückgabe buchen',
+  nowQty: 'Menge', qtyFrom: 'Menge von {n} an {l}', nothingInStock: 'Von dieser Liste ist nichts an Lager.', notAllThere: 'Zu wenig Bestand für: {l}. Diese bleiben offen.',
+  taken: 'Entnommen: {n}', returned: 'Zurückgegeben: {n}', closePick: 'Liste schliessen', closePickTitle: '{n} schliessen?', closePickBody: 'Offene Mengen sind nicht mehr reserviert und können nicht mehr entnommen werden. Rückgaben bleiben möglich.',
+  deletePickTitle: '{n} löschen?', deletePickBody: 'Die Liste wird gelöscht. Der Bestand ändert sich nicht.', orderedMissing: 'Bestellentwürfe erstellt: {n}, Positionen: {l}', noSupplierFor: 'Ohne Hauptlieferant, nicht bestellt: {l}',
+  exportWritten: 'Datei geschrieben', pickMovements: 'Gebuchte Bewegungen', selectPick: 'Öffnen Sie eine Entnahmeliste.', pickExportHint: 'Nach Lagerort und Fach sortiert, in Laufreihenfolge.',
+  newStocktake: 'Neue Inventur', 'empty.stocktakes': 'Noch keine Inventur', emptyStocktakesHint: 'Lagerort oder Kategorie wählen, zählen, Differenzen prüfen und buchen.',
+  startCounting: 'Zählen beginnen', blindLabel: 'Soll-Mengen beim Zählen ausblenden', scopeHint: 'Wählen Sie einen Lagerort, eine Kategorie oder beides.', noLimit: '(keine Einschränkung)',
+  'cstatus.counting': 'Zählung läuft', 'cstatus.booked': 'Gebucht', 'col.scope': 'Bereich', 'col.counted': 'Gezählt', 'col.expected': 'Soll', 'col.difference': 'Differenz',
+  stepCount: 'Zählen', stepCheck: 'Differenzen prüfen', countCode: 'Code scannen oder eingeben', eachScan: 'Jeder Scan zählt 1', countFor: 'Gezählte Menge von {n} an {l}', countAt: 'Zählen an',
+  countProgress: '{c} von {n} gezählt', showAll: 'Alle', showOpen: 'Nicht gezählt', showRecount: 'Nachzählen', filterLines: 'Positionen anzeigen', countedNow: '{n}: {q} {u}', chooseCountPlace: '{n} liegt an mehreren Lagerorten. Wählen Sie zuerst den Lagerort.',
+  'cstate.uncounted': 'nicht gezählt', 'cstate.recount': 'Nachzählen', 'cstate.conflict': 'Neu zählen', 'cstate.same': 'stimmt', 'cstate.moved': 'seither bewegt', 'cstate.difference': 'Differenz', 'cstate.booked': 'gebucht', 'cstate.skipped': 'nicht gebucht',
+  movedHint: 'Nach der Zählung gebucht: {q} {u}. Die Differenz gilt weiterhin; zählen Sie im Zweifel nach.', conflictHint: 'Der Bestand wurde nach der Zählung korrigiert oder ist jetzt zu klein. Zählen Sie neu.',
+  confirmLine: 'Differenz von {n} bestätigen', markRecount: '{n} nachzählen', recountShort: 'Nachzählen', unmarkRecount: 'Zählung von {n} behalten', clearCount: 'Zählung von {n} entfernen', confirmAll: 'Alle bestätigen', confirmAllHint: 'Ohne Positionen zum Nachzählen und ohne seither bewegte',
+  noDifferences: 'Bisher keine Differenzen', diffSummary: 'Differenzen: {n}, bestätigt: {c}', diffValue: 'Wert der Differenzen: {v}', confirmedValue: 'Bestätigt: {v}', bookDifferences: 'Bestätigte Differenzen buchen', finishStocktake: 'Abschliessen',
+  bookStocktakeTitle: '{n} buchen?', bookStocktakeBody: 'Als Korrektur gebucht: {c}. Andere Differenzen, nicht gebucht: {o}. Nicht gezählt: {u}. Danach ist die Inventur abgeschlossen.',
+  stocktakeBooked: '{n} gebucht', deleteStocktake: 'Verwerfen', deleteStocktakeTitle: '{n} verwerfen?', deleteStocktakeBody: 'Alle Zählungen dieser Inventur werden gelöscht. Der Bestand ändert sich nicht.',
+  stocktakeHelp: 'Soll ist der gebuchte Bestand im Moment der Zählung. Spätere Bewegungen bleiben erhalten und ändern die Differenz nicht.', saveReport: 'Bericht', openStocktake: 'Öffnen Sie eine Inventur.', nothingToShow: 'Hier gibt es keine Positionen.',
+  'what.pick_list': 'Entnahmeliste', 'what.pick_line': 'Position', 'what.stocktake': 'Inventur', 'what.stocktake_line': 'Zählung',
+  'err.pick_state': 'Die Entnahmeliste {number} ist {status} und kann nicht mehr geändert werden', 'err.pick_archived': '{number} ist archiviert', 'err.too_many_lines': 'Höchstens {max} Positionen pro Liste',
+  'err.pick_below_taken': '{taken} bereits entnommen', 'err.pick_has_movements': '{number} hat Bewegungen und kann nicht gelöscht werden. Schliessen Sie die Liste.', 'err.nothing_to_book': 'Geben Sie für mindestens eine Position eine Menge ein',
+  'err.over_pick': '{number}: nur {available} {unit} auf der Liste offen', 'err.over_return': '{number}: nur {available} {unit} können zurückgegeben werden', 'err.nothing_missing': 'Es fehlt nichts, oder es ist bereits bestellt',
+  'err.article_in_lists': '{number} ist in {count} Positionen von Entnahmelisten oder Inventuren; archivieren Sie den Artikel', 'err.location_in_stocktake': 'Der Lagerort wird von einer Inventur verwendet',
+  'err.stocktake_state': 'Die Inventur {number} ist bereits gebucht', 'err.stocktake_scope_required': 'Wählen Sie einen Lagerort oder eine Kategorie', 'err.stocktake_scope': '{number} gehört nicht zu dieser Inventur',
+  'err.count_moved': 'Während der Zählung wurde Bestand von {number} gebucht. Zählen Sie neu und geben Sie die ganze Menge ein.', 'err.stocktake_recount': '{number} muss zuerst neu gezählt werden',
+  'err.stocktake_empty': 'Es ist noch nichts gezählt', 'err.nothing_confirmed': 'Bestätigen Sie mindestens eine Differenz',
 };
 
 export const dicts = { en, de };
@@ -384,7 +448,7 @@ export function translateError(lang: Lang, e: Pick<ApiError, 'code' | 'message' 
   if (!(key in en)) return e.message;
   const v: Record<string, string | number> = { message: e.message };
   for (const [k, x] of Object.entries(e.params ?? {})) {
-    if (typeof x === 'number') v[k] = ['available', 'requested', 'ordered', 'received'].includes(k) ? fmtQty(x, locale) : x;
+    if (typeof x === 'number') v[k] = ['available', 'requested', 'ordered', 'received', 'taken'].includes(k) ? fmtQty(x, locale) : x;
     else if (typeof x === 'string') v[k] = x;
   }
   if (typeof e.params?.field === 'string') {
@@ -400,8 +464,8 @@ export function translateError(lang: Lang, e: Pick<ApiError, 'code' | 'message' 
     v.what = w in en ? translate(lang, w) : e.params.what;
   }
   if (e.code === 'integrity' && !v.detail) v.detail = e.message;
-  if (e.code === 'order_state' && typeof e.params?.status === 'string') {
-    const st = `status.${e.params.status}` as Key;
+  if ((e.code === 'order_state' || e.code === 'pick_state') && typeof e.params?.status === 'string') {
+    const st = `${e.code === 'pick_state' ? 'pstatus' : 'status'}.${e.params.status}` as Key;
     if (st in en) v.status = translate(lang, st);
   }
   let s = translate(lang, key, v);

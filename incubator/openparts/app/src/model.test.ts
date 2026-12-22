@@ -11,6 +11,23 @@ const art = (o: Partial<Article>): Article => ({
   location_id: null, location: null, bin: '', min_stock: 0, price: null, currency: 'CHF', barcode: null, gtin: null, on_order: 0, attachments: 0, notes: '', archived: false, created_at: 0, updated_at: 0, stock: 0, low: false, ...o,
 });
 
+import { countPlace, countSummary } from './model';
+
+describe('stocktaking', () => {
+  const l = { counted: 8, difference: -2, value: -0.7, currency: 'CHF' as const, confirmed: true, state: 'difference' as const };
+  it('sums differences and confirmed values per currency', () => {
+    const s = countSummary([l, { ...l, value: 0.1, difference: 1, confirmed: false }, { ...l, currency: 'EUR', value: 4 }, { ...l, counted: null, difference: null, value: null }, { ...l, difference: 0, value: 0 }]);
+    expect(s).toEqual({ uncounted: 1, differences: 3, confirmed: 2, value: { CHF: -0.6, EUR: 4 }, confirmedValue: { CHF: -0.7, EUR: 4 } });
+  });
+  it('finds the place to count at', () => {
+    const lines = [{ article_id: 1, location_id: 5 }, { article_id: 2, location_id: 5 }, { article_id: 2, location_id: 6 }];
+    expect(countPlace(lines, { id: 1, location_id: 9 }, null)).toBe(5);
+    expect(countPlace(lines, { id: 2, location_id: 5 }, null)).toBeNull();
+    expect(countPlace(lines, { id: 2, location_id: 5 }, 6)).toBe(6);
+    expect(countPlace(lines, { id: 3, location_id: 9 }, null)).toBe(9);
+  });
+});
+
 describe('formats', () => {
   it('uses de-CH and en-GB conventions', () => {
     expect(fmtQty(1234.5, 'de-CH')).toBe('1’234.5');

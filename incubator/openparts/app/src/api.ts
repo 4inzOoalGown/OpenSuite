@@ -70,6 +70,8 @@ export interface Totals {
   value: [Currency, number][];
   unpriced: number;
   open_orders: number;
+  open_picks: number;
+  open_stocktakes: number;
   attachments: number;
 }
 
@@ -153,6 +155,31 @@ export interface MoveRow { id: number; number: string; name: string; unit: strin
 export interface MovementReport { from_ms: number; to_ms: number; count: number; by_kind: [MoveKind, number][]; rows: MoveRow[] }
 export interface SlowRow { id: number; number: string; name: string; unit: string; stock: number; last_issue: number | null; last_movement: number | null; value: number | null; currency: Currency }
 export interface ReportParams { from_ms?: number; to_ms?: number; days?: number; offset_min?: number; lang?: string }
+
+export type PickStatus = 'open' | 'partial' | 'done' | 'closed';
+export interface PickList {
+  id: number; number: string; name: string; reference: string; notes: string; status: PickStatus; created_at: number; updated_at: number; closed_at: number | null;
+  lines: number; open_lines: number; taken_lines: number;
+}
+export interface PickLine {
+  id: number; article_id: number; number: string; name: string; unit: string; location: string; bin: string; supplier: string | null;
+  qty: number; taken: number; returned: number; open: number; stock: number; reserved: number; missing: number; to_order: number;
+}
+export interface PickPlace { line_id: number; article_id: number; number: string; name: string; unit: string; location_id: number; location: string; bin: string; qty: number; stock: number }
+export interface PickDetail { list: PickList; lines: PickLine[]; places: PickPlace[]; returns: PickPlace[]; movements: Movement[] }
+
+export type CountState = 'uncounted' | 'recount' | 'conflict' | 'same' | 'moved' | 'difference' | 'booked' | 'skipped';
+export interface Stocktake {
+  id: number; number: string; name: string; location_id: number | null; location: string | null; category: string | null; blind: boolean; status: 'counting' | 'booked';
+  created_at: number; updated_at: number; booked_at: number | null; counted: number;
+}
+export interface CountLine {
+  line_id: number | null; article_id: number; location_id: number; number: string; name: string; unit: string; location: string; bin: string;
+  expected: number; counted: number | null; difference: number | null; value: number | null; currency: Currency; counted_at: number | null;
+  moved: number; moves: number; confirmed: boolean; state: CountState;
+}
+export interface StocktakeDetail { stocktake: Stocktake; lines: CountLine[] }
+export interface OutputParams { format: 'csv' | 'pdf'; dir: string; delimiter: string; lang: string; offset_min: number }
 
 export interface ArticleFilter { q?: string; category?: string | null; location_id?: number | null; supplier_id?: number | null; low?: boolean; archived?: boolean }
 
@@ -270,6 +297,29 @@ export const api = {
   report: <T>(kind: ReportKind, p: ReportParams = {}) => call<T>('report', { kind, ...p }),
   exportReport: (format: 'csv' | 'pdf', kind: ReportKind, dir: string, delimiter: string, p: ReportParams = {}) =>
     call<Written>('export_report', { format, kind, dir, delimiter, ...p }),
+  picks: () => call<PickList[]>('pick_lists'),
+  pick: (id: number) => call<PickDetail>('pick_list', { id }),
+  savePick: (list: Record<string, unknown>) => call<PickList>('save_pick_list', { list }),
+  addPickLine: (list_id: number, article_id: number, qty: string) => call<PickDetail>('add_pick_line', { list_id, article_id, qty }),
+  setPickLine: (id: number, qty: string) => call<PickDetail>('set_pick_line', { id, qty }),
+  deletePickLine: (id: number) => call<PickDetail>('delete_pick_line', { id }),
+  copyPick: (id: number, name: string) => call<PickList>('copy_pick_list', { id, name }),
+  closePick: (id: number) => call<PickList>('close_pick_list', { id }),
+  deletePick: (id: number) => call<null>('delete_pick_list', { id }),
+  bookPick: (id: number, back: boolean, lines: ReceiveLine[], note: string, lang: string) => call<PickDetail>(back ? 'return_pick_list' : 'take_pick_list', { id, lines, note, lang }),
+  orderPick: (id: number) => call<{ orders: Order[]; lines: number; without_supplier: string[] }>('order_pick_list', { id }),
+  exportPick: (id: number, p: OutputParams) => call<Written>('export_pick_list', { id, ...p }),
+  stocktakes: () => call<Stocktake[]>('stocktakes'),
+  stocktake: (id: number) => call<StocktakeDetail>('stocktake', { id }),
+  newStocktake: (stocktake: Record<string, unknown>) => call<StocktakeDetail>('new_stocktake', { stocktake }),
+  setBlind: (id: number, blind: boolean) => call<Stocktake>('set_stocktake_blind', { id, blind }),
+  count: (id: number, article_id: number, location_id: number, qty: string, add: boolean) => call<CountLine>('count_stocktake', { id, article_id, location_id, qty, add }),
+  clearCount: (line_id: number) => call<StocktakeDetail>('clear_stocktake_count', { line_id }),
+  recount: (line_id: number, recount: boolean) => call<StocktakeDetail>('recount_stocktake', { line_id, recount }),
+  confirmCounts: (id: number, lines: number[], confirmed: boolean) => call<StocktakeDetail>('confirm_stocktake', { id, lines, confirmed }),
+  bookStocktake: (id: number, lang: string) => call<StocktakeDetail>('book_stocktake', { id, lang }),
+  deleteStocktake: (id: number) => call<null>('delete_stocktake', { id }),
+  exportStocktake: (id: number, p: OutputParams) => call<Written>('export_stocktake', { id, ...p }),
   pickFile: (kind: 'csv' | 'backup' | 'attachment') => raw<string | null>('pick_file', { kind }).catch((e) => { throw parseError(e); }),
   pickFolder: () => raw<string | null>('pick_folder', {}).catch((e) => { throw parseError(e); }),
 };

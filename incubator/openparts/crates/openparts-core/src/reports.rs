@@ -472,14 +472,14 @@ const BOTTOM: f32 = 60.0;
 const SIZE: f32 = 9.0;
 const ROW: f32 = 13.0;
 
-struct Writer {
+pub(crate) struct Writer {
     pages: Vec<Page>,
     cur: Page,
     y: f32,
 }
 
 impl Writer {
-    fn new() -> Writer {
+    pub(crate) fn new() -> Writer {
         Writer {
             pages: vec![],
             cur: Page::new(W, H),
@@ -499,7 +499,7 @@ impl Writer {
             false
         }
     }
-    fn heading(&mut self, s: &str) {
+    pub(crate) fn heading(&mut self, s: &str) {
         self.ensure(ROW * 4.0);
         self.y -= 10.0;
         self.cur.text(LEFT, self.y, 12.0, true, s);
@@ -507,7 +507,7 @@ impl Writer {
         self.cur.line(LEFT, self.y, RIGHT, self.y, 0.45, 0.8);
         self.y -= ROW;
     }
-    fn note(&mut self, s: &str) {
+    pub(crate) fn note(&mut self, s: &str) {
         self.ensure(ROW);
         self.cur.text(LEFT, self.y, 8.0, false, s);
         self.y -= ROW;
@@ -525,7 +525,13 @@ impl Writer {
             x += w;
         }
     }
-    fn table(&mut self, cols: &[(f32, bool)], header: &[String], rows: &[Vec<String>], none: &str) {
+    pub(crate) fn table(
+        &mut self,
+        cols: &[(f32, bool)],
+        header: &[String],
+        rows: &[Vec<String>],
+        none: &str,
+    ) {
         if rows.is_empty() {
             self.note(none);
             return;
@@ -547,6 +553,49 @@ impl Writer {
             self.y -= ROW;
         }
         self.y -= 6.0;
+    }
+    pub(crate) fn title(&mut self, title: &str, sub: &str) {
+        self.cur.text(
+            LEFT,
+            self.y,
+            17.0,
+            true,
+            &pdf::fit(title, RIGHT - LEFT, 17.0, true),
+        );
+        self.y -= 18.0;
+        self.cur.text(
+            LEFT,
+            self.y,
+            SIZE,
+            false,
+            &pdf::fit(sub, RIGHT - LEFT, SIZE, false),
+        );
+        self.y -= 14.0;
+    }
+    pub(crate) fn finish(mut self, title: &str, lang: &str) -> Vec<u8> {
+        self.page_break();
+        let n = self.pages.len();
+        for (i, pg) in self.pages.iter_mut().enumerate() {
+            pg.line(LEFT, BOTTOM - 18.0, RIGHT, BOTTOM - 18.0, 0.7, 0.5);
+            pg.text(
+                LEFT,
+                BOTTOM - 30.0,
+                8.0,
+                false,
+                &pdf::fit(
+                    &format!(
+                        "OpenParts · {title} · {} {} {} {n}",
+                        tr(lang, "page"),
+                        i + 1,
+                        tr(lang, "of")
+                    ),
+                    RIGHT - LEFT,
+                    8.0,
+                    false,
+                ),
+            );
+        }
+        pdf::finish(self.pages, title, lang)
     }
 }
 
@@ -714,24 +763,7 @@ pub fn pdf_report(c: &Connection, p: &Params) -> Result<Vec<u8>> {
         &rows,
         &t("none"),
     );
-    w.page_break();
-    let n = w.pages.len();
-    for (i, pg) in w.pages.iter_mut().enumerate() {
-        pg.line(LEFT, BOTTOM - 18.0, RIGHT, BOTTOM - 18.0, 0.7, 0.5);
-        pg.text(
-            LEFT,
-            BOTTOM - 30.0,
-            8.0,
-            false,
-            &format!(
-                "OpenParts · {title} · {} {} {} {n}",
-                t("page"),
-                i + 1,
-                t("of")
-            ),
-        );
-    }
-    Ok(pdf::finish(w.pages, &title, lang))
+    Ok(w.finish(&title, lang))
 }
 
 pub fn export_pdf(c: &Connection, p: &Params, dir: &Path) -> Result<PathBuf> {
