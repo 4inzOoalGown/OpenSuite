@@ -157,6 +157,13 @@ await check('a change made on the peer is pushed into the app through its listen
   await waitFor("return document.querySelectorAll('.os-files tbody tr').length === 3");
 });
 
+await check('a change here reaches the peer by itself: the folder is watched', async () => {
+  await waitFor("return (document.querySelector('[data-testid=\"watch-state\"]')?.innerText ?? '').includes('watched, synchronised about 3 s after a change')", 30000);
+  put(docsA, 'by-itself.txt', 'nobody clicked\n');
+  await until('file on peer', async () => existsSync(join(docsB, 'by-itself.txt')), 30000);
+  await waitFor("return document.querySelectorAll('.os-files tbody tr').length === 4", 30000);
+});
+
 await s.exec("document.querySelectorAll('.ou-toast button').forEach((b) => b.click()); return null");
 if (shots) await s.screenshot(join(shots, `opensync-native-${os}-webdriver.png`));
 if (shots && process.platform === 'linux' && process.env.DISPLAY) screenGrab(join(shots, 'opensync-native-linux-xvfb.png'));

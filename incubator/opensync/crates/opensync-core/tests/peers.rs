@@ -472,3 +472,28 @@ fn input_validation() {
         "not_conflict"
     );
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn names_differing_only_in_case_are_reported_on_a_case_insensitive_folder() {
+    let a = Peer::new("A");
+    let b = Peer::new("B");
+    pair(&a, &b);
+    a.write("Readme.txt", b"first");
+    a.write("readme.txt", b"second");
+    a.share("i", &[&b]);
+    b.share("i", &[&a]);
+    std::fs::write(b.root.join(".opensync/FOLDER.JSON"), b"{}").unwrap();
+    let s = b.sync(&a);
+    let r = folder_report(&s, "i");
+    assert_eq!(r.state, "incomplete");
+    assert_eq!(r.failed.len(), 1, "{r:?}");
+    assert_eq!(r.failed[0].path, "readme.txt");
+    assert_eq!(r.failed[0].code, "case_clash");
+    assert_eq!(b.read("Readme.txt").unwrap(), b"first");
+    assert!(b.read("readme.txt").is_none());
+    assert_eq!(a.tree().len(), 2, "nothing is deleted on the other side");
+    std::fs::remove_file(b.root.join(".opensync/FOLDER.JSON")).unwrap();
+    assert!(b.sync(&a).ok);
+    assert_eq!(a.tree(), b.tree());
+}

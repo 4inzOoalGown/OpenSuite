@@ -154,6 +154,8 @@ impl Host {
                 let name: Option<String> = arg(args, "device_name")?;
                 let listen: Option<String> = arg(args, "listen")?;
                 let interval: Option<u64> = arg(args, "interval_secs")?;
+                let watch: Option<bool> = arg(args, "watch")?;
+                let discovery: Option<bool> = arg(args, "discovery")?;
                 let up: Option<u64> = arg(args, "up_kib")?;
                 let down: Option<u64> = arg(args, "down_kib")?;
                 store.update(|c| {
@@ -184,6 +186,12 @@ impl Host {
                         }
                         c.interval_secs = i;
                     }
+                    if let Some(w) = watch {
+                        c.watch = w;
+                    }
+                    if let Some(d) = discovery {
+                        c.discovery = d;
+                    }
                     if let Some(u) = up {
                         c.limits.up_kib = u.min(10_000_000);
                     }
@@ -193,6 +201,7 @@ impl Host {
                     Ok(())
                 })?;
                 self.node.apply_limits()?;
+                self.node.refresh();
                 Ok(self.info())
             }
             "device_add" => {
@@ -362,6 +371,7 @@ impl Host {
                 })?;
                 let scan = self.node.scan_now(&id).ok();
                 self.node.wake();
+                self.node.refresh();
                 Ok(json!({ "id": id, "path": path_s, "scan": scan }))
             }
             "folder_update" => {
@@ -693,6 +703,8 @@ impl Host {
             "listen": c.listen,
             "listening": self.node.listening().map(|a| a.to_string()),
             "interval_secs": c.interval_secs,
+            "watch": c.watch,
+            "discovery": c.discovery,
             "limits": c.limits,
             "data": self.node.data.display().to_string(),
             "mode": if self.mode == Mode::Service { "service" } else { "oneshot" },
@@ -747,6 +759,7 @@ impl Host {
                 let st = states.get(&d.id);
                 let syncing = live.iter().any(|l| l.device == d.id);
                 json!({
+                    "found": self.node.found.addresses(&d.id),
                     "id": d.id, "id_grouped": identity::grouped(&d.id), "name": d.name, "address": d.address, "paused": d.paused,
                     "added_at": d.added_at, "last_seen": d.last_seen, "last_address": d.last_address,
                     "folders": c.folders.iter().filter(|f| f.share(&d.id).is_some()).map(|f| f.id.clone()).collect::<Vec<_>>(),
@@ -785,6 +798,11 @@ impl Host {
                         _ => "waiting",
                     }
                 };
+                let (watch, watch_error) = match self.node.watch_state(&f.id) {
+                    None => (None, None),
+                    Some(Ok(())) => (Some("active"), None),
+                    Some(Err(e)) => (Some(e.code), Some(e.message)),
+                };
                 let mut paused = f.paused.clone();
                 if let Some(p) = paused.as_mut() {
                     p.paths.truncate(200);
@@ -795,6 +813,7 @@ impl Host {
                     "approved": f.approved, "added_at": f.added_at, "state": state, "counts": counts,
                     "last_sync": last.map(|(s, _)| s.end), "last_device": last.map(|(s, _)| s.device.clone()),
                     "last_report": last.map(|(_, r)| r.clone()),
+                    "watch": watch, "watch_error": watch_error,
                 })
             })
             .collect();
@@ -805,6 +824,13 @@ impl Host {
             "pending_devices": c.pending_devices,
             "pending_folders": c.pending_folders,
             "live": live,
+            "discovery": {
+                "status": self.node.discovery(),
+                "devices": self.node.found.devices().iter().map(|f| json!({
+                    "id": f.id, "name": f.name, "addresses": f.addresses,
+                    "paired": c.device(&f.id).is_some(),
+                })).collect::<Vec<_>>(),
+            },
             "now": now_ms(),
         }))
     }

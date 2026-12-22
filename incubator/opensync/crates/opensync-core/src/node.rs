@@ -1,6 +1,7 @@
 use crate::config::{
     Approval, Device, FileLock, Folder, Pause, PausedDelete, PendingFolder, Store,
 };
+use crate::discovery::{Discovery, Registry};
 use crate::identity::Identity;
 use crate::index::{self, Index};
 use crate::journal::{self, Journal};
@@ -10,6 +11,7 @@ use crate::select::{self, Selection};
 use crate::stats::{self, Failure, FolderReport, Session};
 use crate::sync::{self, Action, Applier, Fetcher, Progress};
 use crate::tls::{self, Trust};
+use crate::watch::{Failed, Watches};
 use crate::{now_ms, versions, Error, Result};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -20,10 +22,15 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
+use tokio::task::JoinSet;
 
 pub const MARKER: &str = "folder.json";
 const HELLO_TIMEOUT: Duration = Duration::from_secs(30);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const HEAD_START: Duration = Duration::from_secs(2);
+const STAGGER: Duration = Duration::from_millis(250);
+const RECONCILE: Duration = Duration::from_secs(5);
+const DISCOVERY_RETRY: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, Serialize)]
 pub struct LiveView {
@@ -104,6 +111,20 @@ impl Trust for ConfigTrust {
     }
 }
 
+#[derive(Default)]
+struct DiscoveryState {
+    active: Option<Discovery>,
+    error: Option<String>,
+    tried: Option<Instant>,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct DiscoveryView {
+    pub running: bool,
+    pub announcing: bool,
+    pub error: Option<String>,
+}
+
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -123,6 +144,12 @@ pub struct Node {
     states: Mutex<HashMap<String, DeviceState>>,
     refused: Arc<Mutex<Vec<(String, Instant)>>>,
     wake: tokio::sync::Notify,
+    refresh: tokio::sync::Notify,
+    watching: AtomicBool,
+    watches: Watches,
+    unsent: Mutex<HashMap<String, HashSet<String>>>,
+    discovery: Mutex<DiscoveryState>,
+    pub found: Arc<Registry>,
     stopped: AtomicBool,
     seq: AtomicU64,
 }
@@ -200,6 +227,13 @@ async fn request(conn: &quinn::Connection, req: &Req) -> Result<Resp> {
     proto::read(&mut r).await
 }
 
+fn others<'a>(f: &'a Folder, peer: &'a str) -> impl Iterator<Item = String> + 'a {
+    f.shares
+        .iter()
+        .filter(move |s| s.device != peer)
+        .map(|s| s.device.clone())
+}
+
 fn refuse(code: &str, message: &str) -> Resp {
     Resp::Err {
         code: code.into(),
@@ -234,6 +268,12 @@ impl Node {
             states: Mutex::new(HashMap::new()),
             refused: Arc::new(Mutex::new(vec![])),
             wake: tokio::sync::Notify::new(),
+            refresh: tokio::sync::Notify::new(),
+            watching: AtomicBool::new(false),
+            watches: Watches::default(),
+            unsent: Mutex::new(HashMap::new()),
+            discovery: Mutex::new(DiscoveryState::default()),
+            found: Arc::new(Registry::default()),
             stopped: AtomicBool::new(false),
             seq: AtomicU64::new(0),
         }))
@@ -317,6 +357,25 @@ impl Node {
     pub fn start_background(self: &Arc<Self>) {
         let me = self.clone();
         self.rt().spawn(async move { me.background().await });
+        let me = self.clone();
+        self.rt().spawn(async move { me.attend().await });
+    }
+
+    pub fn refresh(&self) {
+        self.refresh.notify_one();
+    }
+
+    pub fn watch_state(&self, folder: &str) -> Option<std::result::Result<(), Failed>> {
+        self.watches.state(folder)
+    }
+
+    pub fn discovery(&self) -> DiscoveryView {
+        let d = lock(&self.discovery);
+        DiscoveryView {
+            running: d.active.is_some(),
+            announcing: d.active.as_ref().is_some_and(|a| a.announcing),
+            error: d.error.clone(),
+        }
     }
 
     pub fn wake(&self) {
@@ -326,6 +385,10 @@ impl Node {
     pub fn stop(&self) {
         self.stopped.store(true, Ordering::SeqCst);
         self.wake.notify_one();
+        self.refresh.notify_one();
+        if let Some(d) = lock(&self.discovery).active.take() {
+            d.stop();
+        }
         if let Some(ep) = lock(&self.endpoint).take() {
             ep.close(0u32.into(), b"shutdown");
         }
@@ -346,9 +409,7 @@ impl Node {
                 }
             };
             for d in cfg.devices.iter().filter(|d| !d.paused) {
-                if cfg.folders.iter().any(|f| f.share(&d.id).is_some())
-                    && (!d.address.is_empty() || d.last_address.is_some())
-                {
+                if cfg.folders.iter().any(|f| f.share(&d.id).is_some()) && self.reachable(d) {
                     let _ = self.clone().sync_device(d.clone(), None, false).await;
                 }
             }
@@ -358,6 +419,146 @@ impl Node {
                 _ = self.wake.notified() => {}
             }
         }
+    }
+
+    fn reachable(&self, d: &Device) -> bool {
+        !d.address.is_empty() || d.last_address.is_some() || !self.found.addresses(&d.id).is_empty()
+    }
+
+    async fn attend(self: Arc<Self>) {
+        let mut next = Instant::now();
+        loop {
+            if self.stopped.load(Ordering::SeqCst) {
+                self.watching.store(false, Ordering::SeqCst);
+                self.watches.reconcile(vec![]);
+                break;
+            }
+            if Instant::now() >= next {
+                let me = self.clone();
+                let _ = tokio::task::spawn_blocking(move || me.reconcile()).await;
+                next = Instant::now() + RECONCILE;
+            }
+            for folder in self.watches.take_due() {
+                self.folder_changed(&folder).await;
+            }
+            let until = self.watches.next_due().map_or(next, |d| d.min(next));
+            tokio::select! {
+                _ = tokio::time::sleep_until(until.into()) => {}
+                _ = self.watches.changed() => {}
+                _ = self.refresh.notified() => next = Instant::now(),
+            }
+        }
+    }
+
+    fn reconcile(&self) {
+        let Ok(cfg) = self.store.load() else {
+            return;
+        };
+        self.watching.store(cfg.watch, Ordering::SeqCst);
+        let want = if cfg.watch {
+            cfg.folders
+                .iter()
+                .filter(|f| !f.shares.is_empty() && marker_ok(f).is_ok())
+                .map(|f| (f.id.clone(), f.root()))
+                .collect()
+        } else {
+            lock(&self.unsent).clear();
+            vec![]
+        };
+        self.watches.reconcile(want);
+
+        let listening = self.listening();
+        let mut d = lock(&self.discovery);
+        let same = d
+            .active
+            .as_ref()
+            .is_some_and(|a| a.name == cfg.device_name && a.listening == listening);
+        if cfg.discovery && same {
+            return;
+        }
+        if let Some(a) = d.active.take() {
+            a.stop();
+            self.found.clear();
+        }
+        if !cfg.discovery || self.stopped.load(Ordering::SeqCst) {
+            *d = DiscoveryState::default();
+            return;
+        }
+        if d.error.is_some() && d.tried.is_some_and(|t| t.elapsed() < DISCOVERY_RETRY) {
+            return;
+        }
+        d.tried = Some(Instant::now());
+        match Discovery::start(&cfg.device_name, self.id(), listening, self.found.clone()) {
+            Ok(a) => {
+                d.active = Some(a);
+                d.error = None;
+            }
+            Err(e) => d.error = Some(e.chars().take(300).collect()),
+        }
+    }
+
+    fn mark_unsent(&self, folder: &str, devices: impl Iterator<Item = String>) {
+        if !self.watching.load(Ordering::SeqCst) {
+            return;
+        }
+        let mut devices = devices.peekable();
+        if devices.peek().is_some() {
+            lock(&self.unsent)
+                .entry(folder.to_string())
+                .or_default()
+                .extend(devices);
+            self.watches.touch(folder);
+        }
+    }
+
+    async fn folder_changed(self: &Arc<Self>, folder: &str) {
+        let Ok(cfg) = self.store.load() else {
+            return;
+        };
+        let Some(f) = cfg.folders.iter().find(|f| f.id == folder) else {
+            return;
+        };
+        if !cfg.watch || f.paused.is_some() {
+            return;
+        }
+        if self.live().iter().any(|l| l.folder == folder) {
+            self.watches.touch(folder);
+            return;
+        }
+        let changed = self.differs(f).await.unwrap_or(false);
+        let unsent = lock(&self.unsent).remove(folder).unwrap_or_default();
+        let mut sessions = JoinSet::new();
+        for d in cfg.devices.iter().filter(|d| {
+            !d.paused
+                && f.share(&d.id).is_some()
+                && (changed || unsent.contains(&d.id))
+                && self.reachable(d)
+        }) {
+            sessions.spawn(
+                self.clone()
+                    .sync_device(d.clone(), Some(folder.to_string()), false),
+            );
+        }
+        while let Some(r) = sessions.join_next().await {
+            if let Ok(s) = r {
+                if s.error_code.as_deref() == Some("busy") {
+                    self.mark_unsent(folder, std::iter::once(s.device));
+                }
+            }
+        }
+    }
+
+    async fn differs(&self, f: &Folder) -> Result<bool> {
+        marker_ok(f)?;
+        let _g = self.lock_folder(f).await?;
+        let (root, sel) = (f.root(), Selection::new(&f.ignore, &f.include)?);
+        tokio::task::spawn_blocking(move || {
+            let mut idx = Index::load(&root)?;
+            journal::replay(&root, &mut idx)?;
+            index::differs(&root, &idx, &sel)
+        })
+        .await
+        .map_err(|e| Error::new("internal", e.to_string()))?
     }
 
     async fn accept_loop(self: Arc<Self>, ep: quinn::Endpoint) {
@@ -457,6 +658,45 @@ impl Node {
         }
     }
 
+    async fn connect_any(self: &Arc<Self>, d: &Device) -> Result<(quinn::Connection, SocketAddr)> {
+        let own = Self::resolve(d).await;
+        let known = own.as_ref().ok().copied();
+        let mut addrs: Vec<SocketAddr> = known.into_iter().collect();
+        addrs.extend(
+            self.found
+                .addresses(&d.id)
+                .into_iter()
+                .filter(|a| Some(*a) != known),
+        );
+        let mut tries = JoinSet::new();
+        for (i, addr) in addrs.into_iter().enumerate() {
+            let wait = match (i, known) {
+                (0, _) => Duration::ZERO,
+                (_, Some(_)) => HEAD_START + STAGGER * (i as u32 - 1),
+                _ => STAGGER * i as u32,
+            };
+            let (me, id) = (self.clone(), d.id.clone());
+            tries.spawn(async move {
+                tokio::time::sleep(wait).await;
+                me.connect(&id, addr)
+                    .await
+                    .map(|c| (c, addr))
+                    .map_err(|e| (i, e))
+            });
+        }
+        let mut first = own.err();
+        while let Some(r) = tries.join_next().await {
+            match r {
+                Ok(Ok(x)) => return Ok(x),
+                Ok(Err((i, e))) if first.is_none() || (i == 0 && known.is_some()) => {
+                    first = Some(e)
+                }
+                _ => {}
+            }
+        }
+        Err(first.unwrap_or_else(|| Error::new("no_address", "no address known for this device")))
+    }
+
     pub fn sync_now(
         self: &Arc<Self>,
         device: Option<&str>,
@@ -507,13 +747,7 @@ impl Node {
             };
         }
         let start = now_ms();
-        let res = async {
-            let addr = Self::resolve(&d).await?;
-            let conn = self.connect(&d.id, addr).await?;
-            Ok::<_, Error>((conn, addr))
-        }
-        .await;
-        let s = match res {
+        let s = match self.connect_any(&d).await {
             Ok((conn, addr)) => self.session(conn, d.id.clone(), true, addr, only).await,
             Err(e) => {
                 let s = Session {
@@ -719,13 +953,25 @@ impl Node {
             let f = self.store.load()?.folder(fid)?.clone();
             if f.paused.is_some() {
                 fr.state = "paused".into();
-            } else if let Err(e) = self.scan_folder(&f, &mut fr).await {
-                fr.state = "error".into();
-                fr.failed.push(Failure {
-                    path: String::new(),
-                    code: e.code.into(),
-                    message: e.message,
-                });
+            } else {
+                if let Some(u) = lock(&self.unsent).get_mut(fid) {
+                    u.remove(peer);
+                }
+                match self.scan_folder(&f, &mut fr).await {
+                    Ok(r) => {
+                        if r.added + r.changed + r.deleted > 0 {
+                            self.mark_unsent(fid, others(&f, peer));
+                        }
+                    }
+                    Err(e) => {
+                        fr.state = "error".into();
+                        fr.failed.push(Failure {
+                            path: String::new(),
+                            code: e.code.into(),
+                            message: e.message,
+                        });
+                    }
+                }
             }
             reports.insert(fid.clone(), fr);
         }
@@ -772,6 +1018,14 @@ impl Node {
                     }
                 }
                 fr.ms = now_ms() - t0;
+                if fr.files_in + fr.deleted > 0 {
+                    if let Some(f) = self.store.load()?.folders.iter().find(|f| f.id == *fid) {
+                        self.mark_unsent(fid, others(f, peer));
+                    }
+                }
+                if fr.conflicts > 0 {
+                    self.mark_unsent(fid, std::iter::once(peer.to_string()));
+                }
                 live.bytes_in_done
                     .fetch_add(progress.bytes_in.load(Ordering::Relaxed), Ordering::Relaxed);
                 *lock(&live.progress) = Arc::new(Progress::default());
@@ -948,7 +1202,10 @@ impl Node {
         let root = f.root();
         let mut idx = Index::load(&root)?;
         journal::replay(&root, &mut idx)?;
-        let plan = sync::plan(&idx, &files, &sel, &mut fr.failed);
+        let mut plan = sync::plan(&idx, &files, &sel, &mut fr.failed);
+        if sync::case_insensitive(&root) {
+            sync::skip_case_clashes(&mut plan, &idx, &mut fr.failed);
+        }
         fr.remote_files = files.len() as u64;
         fr.needed = plan
             .actions

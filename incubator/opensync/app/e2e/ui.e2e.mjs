@@ -321,6 +321,103 @@ await check('settings: bandwidth limit and German with Swiss formats', async () 
   await toastHas('Settings saved');
 });
 
+await check('settings: search for devices is off, sync after a change is on, both are saved', async () => {
+  await page.locator('.ou-nav button').first().click();
+  await eventually(async () => (await page.locator('[data-testid="me-discovery"]').innerText()) === 'off' && (await page.locator('[data-testid="me-watch"]').innerText()) === 'on', 'defaults');
+  await page.keyboard.press('Control+Shift+N');
+  await eventually(async () => (await page.locator('[data-testid="found"]').innerText()).includes('The search for devices is off'), 'hint in the pairing dialog');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+,');
+  await dialog().waitFor();
+  assert(!(await page.locator('[data-testid="set-discovery"]').isChecked()) && await page.locator('[data-testid="set-watch"]').isChecked(), 'switches');
+  await page.locator('[data-testid="set-discovery"]').check();
+  await page.locator('[data-testid="set-watch"]').uncheck();
+  await dialog().locator('button[type="submit"]').click();
+  await toastHas('Settings saved');
+  await eventually(async () => (await page.locator('[data-testid="me-discovery"]').innerText()) === 'on' && (await page.locator('[data-testid="me-watch"]').innerText()) === 'off', 'values on the device page');
+  let cfg = JSON.parse(readFileSync(join(dataA, 'config.json'), 'utf8'));
+  assert(cfg.discovery === true && cfg.watch === false, JSON.stringify(cfg));
+  await page.keyboard.press('Control+,');
+  await page.locator('[data-testid="set-watch"]').check();
+  await dialog().locator('button[type="submit"]').click();
+  await eventually(async () => (await page.locator('[data-testid="me-watch"]').innerText()) === 'on', 'watch on again');
+  cfg = JSON.parse(readFileSync(join(dataA, 'config.json'), 'utf8'));
+  assert(cfg.discovery === true && cfg.watch === true, JSON.stringify(cfg));
+});
+
+const stranger = `${'Q'.repeat(51)}A`;
+const live = async (route) => {
+  const r = await route.fetch();
+  const body = await r.json();
+  if (route.request().postDataJSON()?.cmd === 'overview' && body.ok) {
+    const o = body.ok;
+    o.discovery = { status: { running: true, announcing: true, error: null }, devices: [
+      { id: stranger, name: '<b>Studio</b> PC', addresses: ['192.168.1.77:22700', '[fd00::7]:22700'], paired: false },
+      { id: plain(idB), name: 'Peer B', addresses: ['192.168.1.42:22700'], paired: true },
+    ] };
+    o.devices[0].found = ['192.168.1.42:22700'];
+    for (const f of o.folders) { f.watch = f.id === 'docs' ? 'limit' : 'active'; f.watch_error = f.id === 'docs' ? 'OS file watch limit reached' : null; }
+  }
+  await route.fulfill({ response: r, json: body });
+};
+
+await check('a found device only fills in the address; the device ID still has to be entered', async () => {
+  await page.route('**/__bridge/call', live);
+  await page.keyboard.press('Control+Shift+N');
+  const found = page.locator('[data-testid="found"]');
+  await eventually(async () => (await found.locator('li').count()) === 1, 'one unpaired device');
+  const row = await found.locator('li').innerText();
+  assert(row.includes('<b>Studio</b> PC') && row.includes('QQQQQQQ') && !row.includes(stranger) && row.includes('192.168.1.77:22700'), row);
+  await found.locator('button').click();
+  await eventually(async () => (await page.locator('[data-testid="device-address"]').inputValue()) === '192.168.1.77:22700', 'address filled in');
+  assert((await page.locator('[data-testid="device-id"]').inputValue()) === '', 'ID stays empty');
+  assert(await dialog().locator('button[type="submit"]').isDisabled(), 'pairing needs the ID');
+  await shot('found-light-1280');
+  await page.keyboard.press('Escape');
+  const devices = JSON.parse(cli(dataA, 'ipc', 'overview', '{}')).ok.devices;
+  assert(devices.length === 1, JSON.stringify(devices));
+});
+
+await check('a paired device shows its found address and keeps the entered one', async () => {
+  await nav('Peer B').click();
+  await eventually(async () => (await page.locator('[data-testid="found-address"]').innerText()) === '192.168.1.42:22700', 'found address');
+  const field = details().getByLabel('Address', { exact: true });
+  assert((await field.inputValue()) === addrB, await field.inputValue());
+  await page.locator('[data-testid="use-found"]').click();
+  await eventually(async () => (await field.inputValue()) === '192.168.1.42:22700', 'offered address');
+  const cfg = JSON.parse(readFileSync(join(dataA, 'config.json'), 'utf8'));
+  assert(cfg.devices[0].address === addrB, 'nothing saved without the user');
+});
+
+await check('a folder that cannot be watched says that the interval is used', async () => {
+  await nav('Docs').click();
+  await eventually(async () => (await page.locator('[data-testid="watch-banner"]').innerText()).includes('system limit for watched folders is reached. Synchronised every 60 s'), 'banner');
+  await nav('Photos').click();
+  await eventually(async () => (await page.locator('[data-testid="watch-state"]').innerText()).includes('about 3 s after a change'), 'watched folder');
+  assert((await page.locator('[data-testid="watch-banner"]').count()) === 0, 'no banner for a watched folder');
+  if (shots) {
+    await page.evaluate(() => { localStorage.setItem('opensync.theme', 'dark'); localStorage.setItem('opensync.lang', 'de'); });
+    await page.reload();
+    await nav('Docs').click();
+    await page.locator('[data-testid="watch-banner"]').waitFor();
+    await shot('watch-de-dark-1280');
+    await page.keyboard.press('Control+,');
+    await dialog().waitFor();
+    await shot('settings-de-dark-1280');
+    await page.keyboard.press('Escape');
+    await nav('Peer B').click();
+    await page.locator('[data-testid="use-found"]').waitFor();
+    await shot('device-de-dark-1280');
+    await page.keyboard.press('Control+Shift+N');
+    await page.locator('[data-testid="found"] li').waitFor();
+    await shot('found-de-dark-1280');
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => { localStorage.setItem('opensync.theme', 'light'); localStorage.setItem('opensync.lang', 'en'); });
+  }
+  await page.unroute('**/__bridge/call', live);
+  await page.reload();
+});
+
 await check('device view lists shared folders and sessions; no console errors', async () => {
   await nav('Peer B').click();
   await until('folders listed', async () => (await rows('os-dev-folders').count()) === 2);

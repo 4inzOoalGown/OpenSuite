@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
-import { api, isDesktop, parseError, type ApiError, type Device, type Info, type PendingFolder } from './api';
+import { api, isDesktop, parseError, type ApiError, type Device, type Discovery, type Info, type PendingFolder } from './api';
 import type { Lang, Tr } from './i18n';
-import { groupId, validId } from './model';
+import { groupId, shortId, validId } from './model';
 import { Icon } from './ui';
 
 export type Notify = (kind: 'ok' | 'warn' | 'error' | 'info', title: string, text?: string) => void;
@@ -55,13 +55,14 @@ function Footer({ t, onClose, busy, valid, action }: { t: Tr; onClose: () => voi
   );
 }
 
-export function DeviceDialog({ t, tErr, info, prefill, onClose, onDone }: {
-  t: Tr; tErr: TErr; info: Info | null; prefill?: { id: string; address?: string | null }; onClose: () => void; onDone: (name: string) => void;
+export function DeviceDialog({ t, tErr, info, discovery, prefill, onClose, onDone }: {
+  t: Tr; tErr: TErr; info: Info | null; discovery: Discovery | null; prefill?: { id: string; address?: string | null }; onClose: () => void; onDone: (name: string) => void;
 }) {
   const [f, setF] = useState({ id: prefill ? groupId(prefill.id) : '', name: '', address: prefill?.address ?? '' });
   const [err, setErr] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
   const valid = validId(f.id);
+  const found = (discovery?.devices ?? []).filter((d) => !d.paired).slice(0, 50);
   const save = async () => {
     if (!valid || busy) return;
     setBusy(true);
@@ -88,6 +89,25 @@ export function DeviceDialog({ t, tErr, info, prefill, onClose, onDone }: {
         <Field label={t('field.address')} error={fieldError(err, 'address', tErr)} hint={t('addressHint')}>
           <input className="ou-input ou-mono" aria-label={t('field.address')} data-testid="device-address" placeholder="192.168.1.20:22700" value={f.address} spellCheck={false} onChange={(e) => setF({ ...f, address: e.target.value })} />
         </Field>
+      </div>
+      <div className="os-found" data-testid="found">
+        <span className="ou-label">{t('foundTitle')}</span>
+        {!info?.discovery ? <span className="ou-hint">{t('foundOff')}</span>
+          : found.length === 0 ? <span className="ou-hint">{discovery?.status.error ? t('discoveryError', { e: discovery.status.error }) : t('foundNone')}</span> : (
+            <>
+              <ul>
+                {found.map((d) => (
+                  <li key={`${d.id}|${d.addresses.join()}`}>
+                    <span className="ou-trunc" title={d.name}>{d.name || t('foundUnnamed')}</span>
+                    <span className="ou-mono os-muted">{shortId(d.id)}</span>
+                    <span className="ou-mono ou-trunc" title={d.addresses.join('\n')}>{d.addresses[0]}</span>
+                    <button type="button" className="ou-btn os-small" onClick={() => setF({ ...f, address: d.addresses[0] })}>{t('useAddress')}</button>
+                  </li>
+                ))}
+              </ul>
+              <span className="ou-hint">{t('foundHint')}</span>
+            </>
+          )}
       </div>
       {valid && <p className="os-verify" data-testid="verify-id">{t('compareId')} <code className="ou-mono">{groupId(f.id)}</code></p>}
     </Modal>
@@ -150,6 +170,7 @@ export function SettingsDialog({ t, tErr, info, lang, setLang, theme, setTheme, 
   const [f, setF] = useState({
     name: info?.name ?? '', listen: info?.listen ?? '', interval: String(info?.interval_secs ?? 60),
     up: String(info?.limits.up_kib ?? 0), down: String(info?.limits.down_kib ?? 0),
+    watch: info?.watch ?? true, discovery: info?.discovery ?? false,
   });
   const [err, setErr] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
@@ -159,7 +180,7 @@ export function SettingsDialog({ t, tErr, info, lang, setLang, theme, setTheme, 
     if (!valid || busy) return;
     setBusy(true);
     try {
-      await api.saveSettings({ device_name: f.name, listen: f.listen, interval_secs: Number(f.interval), up_kib: Number(f.up), down_kib: Number(f.down) });
+      await api.saveSettings({ device_name: f.name, listen: f.listen, interval_secs: Number(f.interval), up_kib: Number(f.up), down_kib: Number(f.down), watch: f.watch, discovery: f.discovery });
       onSaved();
     } catch (x) { setErr(parseError(x)); } finally { setBusy(false); }
   };
@@ -174,6 +195,14 @@ export function SettingsDialog({ t, tErr, info, lang, setLang, theme, setTheme, 
         <Field label={t('field.up')} hint={t('limitHint')} error={num(f.up) ? undefined : t('numberNeeded')}><input className="ou-input" inputMode="numeric" aria-label={t('field.up')} data-testid="limit-up" value={f.up} onChange={(e) => setF({ ...f, up: e.target.value })} /></Field>
         <Field label={t('field.interval')} error={fe('interval_secs')} hint={t('intervalHint')}><input className="ou-input" inputMode="numeric" aria-label={t('field.interval')} value={f.interval} onChange={(e) => setF({ ...f, interval: e.target.value })} /></Field>
         <span />
+        <div className="os-wide os-switch">
+          <label className="ou-check"><input type="checkbox" data-testid="set-watch" checked={f.watch} onChange={(e) => setF({ ...f, watch: e.target.checked })} />{t('field.watch')}</label>
+          <span className="ou-hint">{t('watchHelp')}</span>
+        </div>
+        <div className="os-wide os-switch">
+          <label className="ou-check"><input type="checkbox" data-testid="set-discovery" checked={f.discovery} onChange={(e) => setF({ ...f, discovery: e.target.checked })} />{t('field.discovery')}</label>
+          <span className="ou-hint">{t('discoveryHelp')}</span>
+        </div>
         <Field label={t('language')}>
           <select className="ou-select" aria-label={t('language')} value={lang} onChange={(e) => setLang(e.target.value as Lang)}>
             <option value="en">English</option><option value="de">Deutsch (Schweiz)</option>

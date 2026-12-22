@@ -98,6 +98,12 @@ enum Cmd {
         listen: Option<String>,
         #[arg(long)]
         interval: Option<u64>,
+        /// Synchronise soon after a change: on or off
+        #[arg(long, value_parser = on_off)]
+        watch: Option<bool>,
+        /// Announce and find devices on the local network (mDNS): on or off
+        #[arg(long, value_parser = on_off)]
+        discovery: Option<bool>,
     },
     #[command(hide = true)]
     Ipc {
@@ -168,6 +174,14 @@ enum FolderCmd {
     Resume {
         id: String,
     },
+}
+
+fn on_off(s: &str) -> Result<bool, String> {
+    match s {
+        "on" => Ok(true),
+        "off" => Ok(false),
+        _ => Err("use on or off".into()),
+    }
 }
 
 fn default_data() -> PathBuf {
@@ -517,11 +531,13 @@ fn main() -> anyhow::Result<()> {
             name,
             listen,
             interval,
+            watch,
+            discovery,
         } => {
             print(&call(
                 &h,
                 "settings_save",
-                json!({ "up_kib": up, "down_kib": down, "device_name": name, "listen": listen, "interval_secs": interval }),
+                json!({ "up_kib": up, "down_kib": down, "device_name": name, "listen": listen, "interval_secs": interval, "watch": watch, "discovery": discovery }),
             )?)?;
         }
     }

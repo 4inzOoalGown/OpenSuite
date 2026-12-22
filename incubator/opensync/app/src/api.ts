@@ -1,12 +1,12 @@
 export interface Limits { up_kib: number; down_kib: number }
 export interface Info {
-  version: string; id: string; id_grouped: string; name: string; listen: string; listening: string | null; interval_secs: number;
+  version: string; id: string; id_grouped: string; name: string; listen: string; listening: string | null; interval_secs: number; watch: boolean; discovery: boolean;
   limits: Limits; data: string; mode: 'service' | 'oneshot'; os: 'linux' | 'windows' | 'macos';
 }
 export type DeviceState = 'paused' | 'syncing' | 'error' | 'ok' | 'never';
 export interface Device {
   id: string; id_grouped: string; name: string; address: string; paused: boolean; added_at: number; last_seen: number | null;
-  last_address: string | null; folders: string[]; state: DeviceState; error: string | null; error_code: string | null; last_sync: number | null;
+  last_address: string | null; folders: string[]; state: DeviceState; error: string | null; error_code: string | null; last_sync: number | null; found: string[];
 }
 export interface Share { device: string; include: string[] }
 export interface Versioning { keep: number; days: number }
@@ -22,12 +22,14 @@ export type FolderState = 'missing' | 'marker_missing' | 'needs_decision' | 'pau
 export interface Folder {
   id: string; label: string; path: string; shares: Share[]; ignore: string[]; include: string[]; versioning: Versioning; guard: Guard;
   paused: Pause | null; pause_paths: number | null; approved: unknown; added_at: number; state: FolderState; counts: Counts | null;
-  last_sync: number | null; last_device: string | null; last_report: FolderReport | null;
+  last_sync: number | null; last_device: string | null; last_report: FolderReport | null; watch: 'active' | 'limit' | 'failed' | null; watch_error: string | null;
 }
 export interface PendingDevice { id: string; first: number; last: number; attempts: number; address: string | null }
 export interface PendingFolder { id: string; label: string; device: string; at: number }
 export interface Live { id: string; device: string; outgoing: boolean; started: number; folder: string; file: string; bytes_in: number; bytes_out: number; done_files: number; total_files: number }
-export interface Overview { info: Info; devices: Device[]; folders: Folder[]; pending_devices: PendingDevice[]; pending_folders: PendingFolder[]; live: Live[]; now: number }
+export interface FoundDevice { id: string; name: string; addresses: string[]; paired: boolean }
+export interface Discovery { status: { running: boolean; announcing: boolean; error: string | null }; devices: FoundDevice[] }
+export interface Overview { info: Info; discovery: Discovery; devices: Device[]; folders: Folder[]; pending_devices: PendingDevice[]; pending_folders: PendingFolder[]; live: Live[]; now: number }
 export interface FileRow { path: string; size: number; mtime: number; hash: string; by: string; deleted: boolean; version: string; blocks: number; conflict: boolean }
 export interface Conflict { path: string; original: string; size: number; mtime: number; device: string; original_exists: boolean; original_size: number | null; original_mtime: number | null; same: boolean }
 export interface VersionRow { id: string; path: string; at: number; size: number; mtime: number }
@@ -86,7 +88,7 @@ async function call<T>(cmd: string, args: Record<string, unknown> = {}): Promise
 
 export const api = {
   overview: () => call<Overview>('overview'),
-  saveSettings: (s: Partial<{ device_name: string; listen: string; interval_secs: number; up_kib: number; down_kib: number }>) => call<Info>('settings_save', s),
+  saveSettings: (s: Partial<{ device_name: string; listen: string; interval_secs: number; up_kib: number; down_kib: number; watch: boolean; discovery: boolean }>) => call<Info>('settings_save', s),
   addDevice: (id: string, name: string, address: string) => call<{ id: string }>('device_add', { id, name, address }),
   updateDevice: (id: string, p: Partial<{ name: string; address: string; paused: boolean }>) => call<null>('device_update', { id, ...p }),
   removeDevice: (id: string) => call<null>('device_remove', { id }),

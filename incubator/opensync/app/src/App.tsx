@@ -349,6 +349,10 @@ export function App() {
     </div>
   ) : null;
 
+  const watchBanner = ov && folder && (folder.watch === 'limit' || folder.watch === 'failed') ? (
+    <div className="ou-inline-msg ou-warn os-banner" role="status" title={folder.watch_error ?? undefined} data-testid="watch-banner">{t(`watch.${folder.watch}` as Key, { n: ov.info.interval_secs })}</div>
+  ) : null;
+
   let head: React.ReactNode = null;
   let main: React.ReactNode = null;
   if (!ov) {
@@ -370,6 +374,7 @@ export function App() {
     main = (
       <>
         {pausedBanner}
+        {watchBanner}
         <div className="ou-tabs" role="tablist" aria-label={t('folderViews')}>
           {tabs.map((x, i) => (
             <button key={x.k} role="tab" aria-selected={tab === x.k} title={String(i + 1)} onClick={() => setTab(x.k)}>
@@ -467,6 +472,8 @@ export function App() {
           <span className="ou-key">{t('field.listen')}</span><span className="ou-val ou-mono">{i.listen}</span>
           <span className="ou-key">{t('field.limits')}</span><span className="ou-val">{t('limitsLine', { d: i.limits.down_kib ? `${fmtCount(i.limits.down_kib, locale)} KiB/s` : t('unlimited'), u: i.limits.up_kib ? `${fmtCount(i.limits.up_kib, locale)} KiB/s` : t('unlimited') })}</span>
           <span className="ou-key">{t('field.interval')}</span><span className="ou-val">{t('everyN', { n: i.interval_secs })}</span>
+          <span className="ou-key">{t('field.watch')}</span><span className="ou-val" data-testid="me-watch">{t(i.watch ? 'on' : 'off')}</span>
+          <span className="ou-key">{t('field.discovery')}</span><span className="ou-val" data-testid="me-discovery">{!i.discovery ? t('off') : ov.discovery.status.error ? <span className="os-warn">{t('discoveryError', { e: ov.discovery.status.error })}</span> : ov.discovery.status.running && !ov.discovery.status.announcing ? t('discoveryNotAnnounced') : t('on')}</span>
           <span className="ou-key">{t('field.data')}</span><span className="ou-val ou-mono">{i.data}</span>
           <span className="ou-key">{t('field.version')}</span><span className="ou-val">{i.version}</span>
         </section>
@@ -593,7 +600,7 @@ export function App() {
           {menu.items.map((m) => <button key={m.label} role="menuitem" disabled={m.disabled} onClick={() => { setMenu(null); m.run(); }}>{m.label}</button>)}
         </div>
       )}
-      {dlg?.k === 'device' && <DeviceDialog t={t} tErr={tErr} info={ov?.info ?? null} prefill={dlg.prefill} onClose={() => setDlg(null)} onDone={(n) => { setDlg(null); toast('ok', t('devicePaired', { n })); void load(); }} />}
+      {dlg?.k === 'device' && <DeviceDialog t={t} tErr={tErr} info={ov?.info ?? null} discovery={ov?.discovery ?? null} prefill={dlg.prefill} onClose={() => setDlg(null)} onDone={(n) => { setDlg(null); toast('ok', t('devicePaired', { n })); void load(); }} />}
       {dlg?.k === 'folder' && <FolderDialog t={t} tErr={tErr} devices={ov?.devices ?? []} accept={dlg.accept} onClose={() => setDlg(null)} onDone={(id, label) => { setDlg(null); toast('ok', t('folderAdded', { n: label })); void load().then(() => go({ k: 'folder', id })); }} />}
       {dlg?.k === 'settings' && <SettingsDialog t={t} tErr={tErr} info={ov?.info ?? null} lang={lang} setLang={setLang} theme={theme} setTheme={setTheme} onClose={() => setDlg(null)} onSaved={() => { setDlg(null); toast('ok', t('settingsSaved')); void load(); }} />}
       <Confirm spec={confirm} cancelLabel={t('cancel')} onClose={() => setConfirm(null)} />

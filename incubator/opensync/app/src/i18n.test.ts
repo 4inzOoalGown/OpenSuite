@@ -31,6 +31,7 @@ describe('i18n', () => {
     for (const s of ['missing', 'marker_missing', 'needs_decision', 'paused', 'unshared', 'syncing', 'synced', 'incomplete', 'error', 'remote_unavailable', 'waiting']) expect(`state.${s}` in dicts.en, s).toBe(true);
     for (const s of ['paused', 'syncing', 'error', 'ok', 'never']) expect(`dstate.${s}` in dicts.en, s).toBe(true);
     for (const s of ['synced', 'incomplete', 'error', 'paused', 'remote_unavailable']) expect(`fstate.${s}` in dicts.en, s).toBe(true);
+    for (const s of ['limit', 'failed']) expect(`watch.${s}` in dicts.en, s).toBe(true);
     for (const s of ['files', 'conflicts', 'versions', 'deleted']) expect(`tab.${s}` in dicts.en, s).toBe(true);
   });
 
@@ -66,6 +67,7 @@ describe('i18n', () => {
     expect(codeText(tDe, 'peer_folder_busy', 'x')).toBe('Auf dem anderen Gerät: Ein anderer OpenSync-Prozess arbeitet an diesem Ordner');
     expect(codeText(tDe, 'peer_weird', 'raw')).toBe('Auf dem anderen Gerät: raw');
     expect(codeText(tDe, 'weird', 'raw')).toBe('raw');
+    expect(codeText(tDe, 'case_clash', 'x')).toContain('Gross- und Kleinschreibung');
     expect(skipText(tDe, 'unreadable: denied')).toBe('nicht lesbar');
     expect(skipText(tDe, 'symlink')).toBe('symbolischer Link, wird nicht synchronisiert');
   });

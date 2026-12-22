@@ -159,6 +159,49 @@ pub fn plan(local: &Index, remote: &[Entry], sel: &Selection, failed: &mut Vec<F
     p
 }
 
+pub fn case_insensitive(root: &Path) -> bool {
+    meta_dir(root)
+        .join(crate::node::MARKER.to_uppercase())
+        .exists()
+}
+
+fn prefixes(path: &str) -> impl Iterator<Item = &str> {
+    path.match_indices('/')
+        .map(|(i, _)| &path[..i])
+        .chain([path])
+}
+
+pub fn skip_case_clashes(plan: &mut Plan, local: &Index, failed: &mut Vec<Failure>) {
+    let mut names: HashMap<String, String> = HashMap::new();
+    for e in local.live() {
+        for p in prefixes(&e.path) {
+            names.entry(p.to_lowercase()).or_insert_with(|| p.into());
+        }
+    }
+    plan.actions.retain(|a| {
+        let Action::Download { entry, .. } = a else {
+            return true;
+        };
+        if local.files.get(&entry.path).is_some_and(|l| !l.deleted) {
+            return true;
+        }
+        let clash = prefixes(&entry.path)
+            .find_map(|p| names.get(&p.to_lowercase()).filter(|have| *have != p));
+        if let Some(have) = clash {
+            failed.push(Failure {
+                path: entry.path.clone(),
+                code: "case_clash".into(),
+                message: format!("differs only in upper and lower case from {have}"),
+            });
+            return false;
+        }
+        for p in prefixes(&entry.path) {
+            names.entry(p.to_lowercase()).or_insert_with(|| p.into());
+        }
+        true
+    });
+}
+
 #[derive(Default)]
 pub struct Progress {
     pub file: Mutex<String>,
@@ -564,6 +607,49 @@ mod tests {
             Some("Makefile")
         );
         assert_eq!(conflict_original("plain.txt"), None);
+    }
+
+    #[test]
+    fn names_differing_only_in_case_are_skipped() {
+        let mut local = Index::default();
+        for x in [
+            e("Readme.md", &[("A", 1)], "a", false, 1),
+            e("Docs/a.txt", &[("A", 1)], "a", false, 1),
+            e("gone.txt", &[("A", 1)], "", true, 1),
+        ] {
+            local.files.insert(x.path.clone(), x);
+        }
+        let v = [("B", 1u64)];
+        let remote = vec![
+            e("Docs/b.txt", &v, "b", false, 1),
+            e("GONE.txt", &v, "b", false, 1),
+            e("Neu/Über.txt", &v, "b", false, 1),
+            e("Neu/über.txt", &v, "b", false, 1),
+            e("README.md", &v, "b", false, 1),
+            e("Readme.md", &[("A", 1), ("B", 1)], "b", false, 1),
+            e("docs/c.txt", &v, "b", false, 1),
+        ];
+        let mut failed = vec![];
+        let mut p = plan(&local, &remote, &Selection::default(), &mut failed);
+        assert!(failed.is_empty());
+        skip_case_clashes(&mut p, &local, &mut failed);
+        let left: Vec<&str> = p
+            .actions
+            .iter()
+            .map(|a| match a {
+                Action::Download { entry, .. }
+                | Action::Delete { entry }
+                | Action::Meta { entry } => entry.path.as_str(),
+            })
+            .collect();
+        assert_eq!(
+            left,
+            ["Docs/b.txt", "GONE.txt", "Neu/Über.txt", "Readme.md"]
+        );
+        let skipped: Vec<&str> = failed.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(skipped, ["Neu/über.txt", "README.md", "docs/c.txt"]);
+        assert!(failed.iter().all(|f| f.code == "case_clash"));
+        assert!(failed[2].message.ends_with("from Docs"));
     }
 
     #[test]

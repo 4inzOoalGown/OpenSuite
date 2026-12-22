@@ -1,4 +1,5 @@
 pub mod config;
+pub mod discovery;
 pub mod fault;
 pub mod identity;
 pub mod index;
@@ -12,6 +13,7 @@ pub mod stats;
 pub mod sync;
 pub mod tls;
 pub mod versions;
+pub mod watch;
 
 use serde_json::{json, Map, Value};
 use std::fmt;

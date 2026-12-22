@@ -58,6 +58,7 @@ export function FolderSettings({ f, ov, t, tErr, locale, toast, reload }: P & { 
         <span className="ou-key">{t('field.deletedEntries')}</span><span className="ou-val">{c ? fmtCount(c.deleted, locale) : '–'}</span>
         <span className="ou-key">{t('field.lastSync')}</span><span className="ou-val">{f.last_sync ? `${fmtDate(f.last_sync, locale)} · ${devName(ov, f.last_device)}` : <span className="os-muted">{t('never')}</span>}</span>
         {r && <><span className="ou-key">{t('field.lastResult')}</span><span className="ou-val">{t('reportLine', { i: fmtCount(r.files_in, locale), d: fmtCount(r.deleted, locale), c: fmtCount(r.conflicts, locale), b: fmtBytes(r.bytes_in, locale), u: fmtBytes(r.reused + r.resumed, locale) })}</span></>}
+        {f.watch && <><span className="ou-key">{t('field.changes')}</span><span className={`ou-val${f.watch === 'active' ? '' : ' os-warn'}`} title={f.watch_error ?? undefined} data-testid="watch-state">{f.watch === 'active' ? t('watchActive') : t(`watch.${f.watch}` as Key, { n: ov.info.interval_secs })}</span></>}
         {r && r.failed.length > 0 && <><span className="ou-key">{t('field.failed')}</span><span className="ou-val os-warn">{r.failed.slice(0, 5).map((x) => `${x.path || '–'}: ${codeText(t, x.code, x.message)}`).join('\n')}</span></>}
       </div>
       {err && !err.params.field && <div className="ou-inline-msg ou-error" role="alert">{tErr(err)}</div>}
@@ -119,6 +120,7 @@ export function DeviceSettings({ d, ov, t, tErr, locale, toast, reload, onRemove
         <span className="ou-key">{t('field.state')}</span><span className="ou-val">{t(`dstate.${d.state}` as Key)}</span>
         <span className="ou-key">{t('field.lastSeen')}</span><span className="ou-val">{d.last_seen ? fmtDate(d.last_seen, locale) : <span className="os-muted">{t('never')}</span>}</span>
         <span className="ou-key">{t('field.lastAddress')}</span><span className="ou-val ou-mono">{d.last_address ?? <span className="os-muted">{t('unknown')}</span>}</span>
+        {d.found.length > 0 && <><span className="ou-key">{t('field.found')}</span><span className="ou-val ou-mono" data-testid="found-address">{d.found.join('\n')}</span></>}
         <span className="ou-key">{t('field.sharedFolders')}</span><span className="ou-val">{d.folders.map((id) => ov.folders.find((f) => f.id === id)?.label ?? id).join(', ') || <span className="os-muted">{t('none')}</span>}</span>
         {d.error && <><span className="ou-key">{t('field.lastError')}</span><span className="ou-val os-warn">{d.error_code && codeText(t, d.error_code, '') ? `${codeText(t, d.error_code, '')}: ` : ''}{d.error}</span></>}
       </div>
@@ -128,6 +130,12 @@ export function DeviceSettings({ d, ov, t, tErr, locale, toast, reload, onRemove
         <Field label={t('field.address')} hint={t('addressHint')} error={err?.params.field === 'address' ? tErr(err) : undefined}>
           <input className="ou-input ou-mono" aria-label={t('field.address')} value={s.address} spellCheck={false} onChange={(e) => setS({ ...s, address: e.target.value })} />
         </Field>
+        {d.found.length > 0 && (
+          <div className="os-found">
+            <span className="ou-hint">{t('foundPairedHint')}</span>
+            {!d.found.includes(s.address) && <button type="button" className="ou-btn os-small os-fit" data-testid="use-found" onClick={() => setS({ ...s, address: d.found[0] })}>{t('useAddress')}: <span className="ou-mono">{d.found[0]}</span></button>}
+          </div>
+        )}
         <div className="os-actions">
           <button type="submit" className="ou-btn ou-primary" disabled={!dirty}>{t('save')}</button>
           <button type="button" className="ou-btn" onClick={() => void pause()}><Icon name={d.paused ? 'play' : 'stop'} />{t(d.paused ? 'resumeDevice' : 'pauseDevice')}</button>

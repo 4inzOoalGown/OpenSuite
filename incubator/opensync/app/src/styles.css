@@ -118,6 +118,13 @@ body { background: var(--ou-bg); }
 .os-idbox code { font-size: 13px; overflow-wrap: anywhere; user-select: all; }
 .os-verify { margin: 0; padding: 8px 10px; border: 1px solid var(--ou-line-strong); border-radius: var(--ou-radius-sm); font-size: var(--ou-fs-sm); }
 .os-verify code { display: block; margin-top: 4px; font-size: 13px; overflow-wrap: anywhere; }
+.os-switch { display: grid; gap: 2px; }
+.os-switch .ou-hint { padding-left: 24px; }
+.os-found { display: grid; gap: 4px; min-width: 0; }
+.os-found ul { list-style: none; margin: 0; padding: 0; display: grid; max-height: 132px; overflow: auto; border: 1px solid var(--ou-line); border-radius: var(--ou-radius-sm); }
+.os-found li { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 4px 10px; }
+.os-found li + li { border-top: 1px solid var(--ou-line); }
+.os-fit { justify-self: start; }
 .os-shares { border: 1px solid var(--ou-line); border-radius: var(--ou-radius-sm); margin: 0; padding: 6px 10px 8px; display: grid; gap: 4px; }
 .os-shares legend { padding: 0 4px; }
 .ou-badge.os-state-synced { background: var(--ou-ok-soft); color: var(--ou-ok); }

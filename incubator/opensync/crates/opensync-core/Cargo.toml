@@ -19,6 +19,8 @@ x509-parser.workspace = true
 blake3.workspace = true
 data-encoding.workspace = true
 globset.workspace = true
+mdns-sd.workspace = true
+notify.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

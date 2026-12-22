@@ -15,6 +15,8 @@ pub struct Config {
     pub device_name: String,
     pub listen: String,
     pub interval_secs: u64,
+    pub watch: bool,
+    pub discovery: bool,
     pub limits: Limits,
     pub devices: Vec<Device>,
     pub folders: Vec<Folder>,
@@ -29,6 +31,8 @@ impl Default for Config {
             device_name: default_name(),
             listen: DEFAULT_LISTEN.into(),
             interval_secs: 60,
+            watch: true,
+            discovery: false,
             limits: Limits::default(),
             devices: vec![],
             folders: vec![],
@@ -372,6 +376,32 @@ mod tests {
             min_files: 0,
         };
         assert!(!g.trips(10, 10));
+    }
+
+    #[test]
+    fn older_config_gets_defaults_for_new_settings() {
+        let d = tempfile::tempdir().unwrap();
+        let s = Store::new(d.path());
+        std::fs::write(
+            s.path(),
+            r#"{"format":1,"device_name":"Desk","listen":"0.0.0.0:22700","interval_secs":120,"limits":{"up_kib":7,"down_kib":0},
+                "devices":[{"id":"X","name":"Laptop","address":"10.0.0.5:22700","paused":false,"added_at":5}],
+                "folders":[{"id":"docs","label":"Docs","path":"/tmp/docs","shares":[{"device":"X","include":[]}]}]}"#,
+        )
+        .unwrap();
+        let c = s.load().unwrap();
+        assert!(c.watch && !c.discovery);
+        assert_eq!((c.interval_secs, c.limits.up_kib), (120, 7));
+        s.update(|c| {
+            c.watch = false;
+            c.discovery = true;
+            Ok(())
+        })
+        .unwrap();
+        let c = s.load().unwrap();
+        assert!(!c.watch && c.discovery);
+        assert_eq!(c.devices[0].address, "10.0.0.5:22700");
+        assert_eq!(c.folders[0].shares[0].device, "X");
     }
 
     #[test]

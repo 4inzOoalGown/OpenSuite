@@ -257,6 +257,22 @@ pub fn walk(
     Ok(out)
 }
 
+pub fn differs(root: &Path, idx: &Index, sel: &Selection) -> Result<bool> {
+    let mut skipped = vec![];
+    let found = walk(root, sel, &mut skipped)?;
+    if found.iter().any(|(p, f)| {
+        idx.files
+            .get(p)
+            .is_none_or(|e| e.deleted || e.size != f.size || e.mtime != f.mtime)
+    }) {
+        return Ok(true);
+    }
+    let skipped: BTreeSet<&str> = skipped.iter().map(|s| s.path.as_str()).collect();
+    Ok(idx.live().any(|e| {
+        !found.contains_key(&e.path) && sel.selected(&e.path) && !skipped.contains(e.path.as_str())
+    }))
+}
+
 pub fn scan(
     root: &Path,
     idx: &mut Index,
@@ -414,24 +430,30 @@ mod tests {
         let sel = Selection::new(&["*.skip".into()], &[]).unwrap();
         std::fs::write(root.join("a.skip"), "x").unwrap();
         let mut idx = Index::default();
+        assert!(differs(root, &idx, &sel).unwrap());
         let r = scan(root, &mut idx, &sel, "ME", None).unwrap();
         assert_eq!((r.added, r.files), (12, 12));
+        std::fs::write(root.join("b.skip"), "x").unwrap();
+        assert!(!differs(root, &idx, &sel).unwrap());
         let v1 = idx.files["f1.txt"].version.clone();
         let r = scan(root, &mut idx, &sel, "ME", None).unwrap();
         assert_eq!((r.added, r.changed, r.hashed_bytes), (0, 0, 0));
         std::fs::write(root.join("f1.txt"), "changed content").unwrap();
+        assert!(differs(root, &idx, &sel).unwrap());
         let r = scan(root, &mut idx, &sel, "ME", None).unwrap();
         assert_eq!(r.changed, 1);
         assert_eq!(compare(&idx.files["f1.txt"].version, &v1), Order::Greater);
         for i in 0..8 {
             std::fs::remove_file(root.join(format!("f{i}.txt"))).unwrap();
         }
+        assert!(differs(root, &idx, &sel).unwrap());
         let g = Guard::default();
         let r = scan(root, &mut idx, &sel, "ME", Some(&g)).unwrap();
         assert_eq!((r.deleted, r.blocked_deletes), (0, 8));
         assert_eq!(idx.live().count(), 12);
         let r = scan(root, &mut idx, &sel, "ME", None).unwrap();
         assert_eq!(r.deleted, 8);
+        assert!(!differs(root, &idx, &sel).unwrap());
         assert!(idx.files["f0.txt"].deleted);
         assert_eq!(idx.live().count(), 4);
     }

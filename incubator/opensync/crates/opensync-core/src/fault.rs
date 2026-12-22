@@ -4,6 +4,7 @@ mod imp {
 
     static BLOCKS: AtomicI64 = AtomicI64::new(-1);
     static FILES: AtomicI64 = AtomicI64::new(-1);
+    static WATCH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     static ABORT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
     pub fn arm_blocks(n: i64, abort: bool) {
@@ -13,6 +14,9 @@ mod imp {
     pub fn arm_files(n: i64, abort: bool) {
         ABORT.store(abort, Ordering::SeqCst);
         FILES.store(n, Ordering::SeqCst);
+    }
+    pub fn arm_watch(fail: bool) {
+        WATCH.store(fail, Ordering::SeqCst);
     }
     pub fn disarm() {
         BLOCKS.store(-1, Ordering::SeqCst);
@@ -56,6 +60,9 @@ mod imp {
     pub fn file() -> bool {
         hit(&FILES)
     }
+    pub fn watch() -> bool {
+        WATCH.load(Ordering::SeqCst)
+    }
 }
 
 #[cfg(feature = "fault-injection")]
@@ -68,5 +75,10 @@ pub fn block() -> bool {
 
 #[cfg(not(feature = "fault-injection"))]
 pub fn file() -> bool {
+    false
+}
+
+#[cfg(not(feature = "fault-injection"))]
+pub fn watch() -> bool {
     false
 }

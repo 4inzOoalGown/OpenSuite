@@ -122,6 +122,10 @@ fn two_cli_processes_pair_and_sync() {
     assert!(ok, "{out}");
     let (ok, out) = run(&db, &["ipc", "nope", "{}"]);
     assert!(ok && out.contains("unknown_command"), "{out}");
+    let (ok, out) = run(&db, &["set", "--watch", "off", "--discovery", "on"]);
+    assert!(ok && out.contains("\"watch\": false") && out.contains("\"discovery\": true"));
+    let (ok, out) = run(&db, &["set", "--watch", "maybe"]);
+    assert!(!ok && out.contains("use on or off"), "{out}");
     let (ok, out) = run(&db, &["device", "add", "not-an-id"]);
     assert!(!ok && out.contains("bad_device_id"), "{out}");
 }

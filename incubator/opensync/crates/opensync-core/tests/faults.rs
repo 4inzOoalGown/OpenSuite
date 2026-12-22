@@ -164,3 +164,27 @@ fn killed_process_after_files_replays_journal_without_new_versions() {
     assert_eq!(visible_files_are_complete(&a, &broot), 11);
     drop(bdir);
 }
+
+#[test]
+fn a_folder_that_cannot_be_watched_uses_the_interval() {
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let a = Peer::new("A");
+    let b = Peer::new("B");
+    pair(&a, &b);
+    a.share("f", &[&b]);
+    b.share("f", &[&a]);
+    a.run("settings_save", json!({ "interval_secs": 5 }));
+    fault::arm_watch(true);
+    a.host.node.start_background();
+    wait_until("watch failed", || a.folder("f")["watch"] == "limit");
+    assert!(!a.folder("f")["watch_error"].as_str().unwrap().is_empty());
+    std::thread::sleep(std::time::Duration::from_secs(4));
+    a.write("slow.txt", b"found by the interval");
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while b.read("slow.txt").is_none() {
+        assert!(std::time::Instant::now() < end, "the interval did not run");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    fault::arm_watch(false);
+    a.host.node.stop();
+}
