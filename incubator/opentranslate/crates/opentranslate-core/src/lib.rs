@@ -1,6 +1,7 @@
 pub mod engines;
 pub mod formats;
 pub mod lang;
+pub mod quality;
 pub mod secrets;
 pub mod service;
 pub mod store;

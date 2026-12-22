@@ -152,7 +152,7 @@ export function SettingsView() {
   useEffect(() => setFuzzy(String(settings.fuzzy_min)), [settings.fuzzy_min]);
   const keys: [string, Key][] = [
     ['Ctrl+1 … Ctrl+8', 'key.nav'], ['Ctrl+Enter', 'key.translate'], ['Ctrl+Enter', 'key.approve'], ['Ctrl+S', 'key.save'], ['Ctrl+Insert', 'key.copySource'],
-    ['Alt+↑ / Alt+↓', 'key.move'], ['F2', 'key.edit'], ['Ctrl+F', 'key.search'], ['Ctrl+Shift+C', 'key.copyResult'], ['Ctrl+O', 'key.open'], ['Ctrl+E', 'key.export'],
+    ['Alt+↑ / Alt+↓', 'key.move'], ['F2', 'key.edit'], ['Ctrl+F', 'key.search'], ['Ctrl+Shift+C', 'key.copyResult'], ['Ctrl+O', 'key.open'], ['Ctrl+E', 'key.export'], ['Ctrl+Z', 'key.undo'], ['Ctrl+Shift+K', 'key.quality'],
   ];
   return (
     <Layout head={<div className="ot-head-text"><b>{t('nav.settings')}</b><span>{t('settingsSub')}</span></div>}>

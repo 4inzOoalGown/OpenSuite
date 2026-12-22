@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Seg } from './api';
-import { counts, filterSegs, fmtBytes, fmtDate, fmtDay, fmtNumber, fmtPercent, linesToPaths, markSource, renderParts, tagsOf } from './model';
+import { canJoin, codePoints, counts, filterSegs, fmtBytes, fmtDate, fmtDay, fmtNumber, fmtPercent, linesToPaths, markSource, nearestSplit, renderParts, splitPoints, tagsOf } from './model';
 
 const seg = (n: number, unit: number, source: string, target: string, status: Seg['status'], lead = '', trail = '', issues: string[] = []): Seg =>
   ({ n, unit, lead, source, trail, target, status, engine: '', score: null, context: '', note: '', issues, missing: [], terms: 0 });
@@ -43,6 +43,18 @@ describe('segments', () => {
     expect(m.find((x) => x.term)?.text).toBe('Settings');
     expect(m.find((x) => x.term)?.term?.ok).toBe(false);
     expect(m.filter((x) => x.tag).map((x) => x.text)).toEqual(['⟦1⟧', '⟦2⟧']);
+  });
+
+  it('finds places to split and segments to join', () => {
+    const s = 'Open ⟦1⟧the⟦2⟧ door; then go';
+    const p = splitPoints(s);
+    expect(p.map((i) => s.slice(i).split(' ')[0])).toEqual(['⟦1⟧the⟦2⟧', 'door;', 'then', 'go']);
+    expect(s.slice(nearestSplit(s, p, 0.5))).toBe('then go');
+    expect(splitPoints(' one ')).toEqual([]);
+    expect(splitPoints('你好吗')).toEqual([1, 2]);
+    expect(codePoints('😀 a', 3)).toBe(2);
+    const segs = [seg(1, 0, 'A', '', 'new'), seg(2, 0, 'B', '', 'new'), seg(3, 1, 'C', '', 'new')];
+    expect([1, 2, 3, 9].map((n) => canJoin(segs, n))).toEqual([true, false, false, false]);
   });
 
   it('splits path lists', () => {

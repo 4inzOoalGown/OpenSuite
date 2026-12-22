@@ -45,7 +45,7 @@ async fn pick_file<R: Runtime>(
             "Documents",
             &[
                 "txt", "md", "markdown", "html", "htm", "xhtml", "srt", "vtt", "po", "pot", "xlf",
-                "xliff", "docx",
+                "xliff", "docx", "xlsx", "pptx", "odt",
             ],
         ),
         "tmx" => d.add_filter("TMX", &["tmx"]),

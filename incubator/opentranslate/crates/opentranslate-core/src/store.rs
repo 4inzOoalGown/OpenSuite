@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 pub const DB_FILE: &str = "opentranslate.sqlite";
-const VERSION: i64 = 1;
+const VERSION: i64 = 2;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS history(
@@ -33,6 +33,12 @@ CREATE TABLE IF NOT EXISTS segs(
   doc INTEGER NOT NULL REFERENCES docs(id) ON DELETE CASCADE, n INTEGER NOT NULL, unit INTEGER NOT NULL, lead TEXT NOT NULL,
   source TEXT NOT NULL, trail TEXT NOT NULL, target TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, engine TEXT NOT NULL DEFAULT '',
   score INTEGER, context TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', PRIMARY KEY(doc, n));
+CREATE TABLE IF NOT EXISTS seg_undo(
+  id INTEGER PRIMARY KEY, doc INTEGER NOT NULL REFERENCES docs(id) ON DELETE CASCADE, kind TEXT NOT NULL, n INTEGER NOT NULL,
+  before TEXT NOT NULL, after TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS seg_undo_doc ON seg_undo(doc, id);
+CREATE TABLE IF NOT EXISTS quality_ignored(
+  doc INTEGER NOT NULL REFERENCES docs(id) ON DELETE CASCADE, key TEXT NOT NULL, PRIMARY KEY(doc, key));
 "#;
 
 pub fn open(data: &Path) -> Result<Connection> {
@@ -724,7 +730,9 @@ pub fn doc_insert(
 }
 
 pub fn doc_delete(c: &Connection, id: i64) -> Result<()> {
-    c.execute("DELETE FROM segs WHERE doc=?", [id])?;
+    for t in ["segs", "seg_undo", "quality_ignored"] {
+        c.execute(&format!("DELETE FROM {t} WHERE doc=?"), [id])?;
+    }
     if c.execute("DELETE FROM docs WHERE id=?", [id])? == 0 {
         return Err(Error::not_found("document", id));
     }
@@ -794,6 +802,121 @@ pub fn seg_update(
     {
         return Err(Error::not_found("segment", n));
     }
+    Ok(())
+}
+
+const MAX_UNDO: i64 = 200;
+
+fn segs_replace(c: &Connection, doc: i64, old: &[Seg], new: &[Seg]) -> Result<()> {
+    let (Some(a), Some(b)) = (old.first(), old.last()) else {
+        return Ok(());
+    };
+    c.execute(
+        "DELETE FROM segs WHERE doc=? AND n BETWEEN ? AND ?",
+        params![doc, a.n, b.n],
+    )?;
+    let delta = new.len() as i64 - old.len() as i64;
+    c.execute(
+        "UPDATE segs SET n=-(n+?1) WHERE doc=?2 AND n>?3",
+        params![delta, doc, b.n],
+    )?;
+    c.execute("UPDATE segs SET n=-n WHERE doc=? AND n<0", [doc])?;
+    let mut st = c.prepare_cached("INSERT INTO segs(doc,n,unit,lead,source,trail,target,status,engine,score,context,note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")?;
+    for s in new {
+        st.execute(params![
+            doc, s.n, s.unit, s.lead, s.source, s.trail, s.target, s.status, s.engine, s.score,
+            s.context, s.note
+        ])?;
+    }
+    Ok(())
+}
+
+pub fn segs_change(c: &Connection, doc: i64, kind: &str, old: &[Seg], new: &[Seg]) -> Result<()> {
+    let tx = c.unchecked_transaction()?;
+    segs_replace(&tx, doc, old, new)?;
+    let js = |s: &[Seg]| serde_json::to_string(s).unwrap_or_default();
+    tx.execute(
+        "INSERT INTO seg_undo(doc,kind,n,before,after) VALUES(?,?,?,?,?)",
+        params![doc, kind, old[0].n, js(old), js(new)],
+    )?;
+    tx.execute(
+        "DELETE FROM seg_undo WHERE doc=?1 AND id NOT IN (SELECT id FROM seg_undo WHERE doc=?1 ORDER BY id DESC LIMIT ?2)",
+        params![doc, MAX_UNDO],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Undo {
+    #[serde(skip)]
+    pub id: i64,
+    pub kind: String,
+    pub n: i64,
+}
+
+pub fn undo_last(c: &Connection, doc: i64) -> Result<Option<Undo>> {
+    Ok(c.query_row(
+        "SELECT id,kind,n FROM seg_undo WHERE doc=? ORDER BY id DESC LIMIT 1",
+        [doc],
+        |r| {
+            Ok(Undo {
+                id: r.get(0)?,
+                kind: r.get(1)?,
+                n: r.get(2)?,
+            })
+        },
+    )
+    .optional()?)
+}
+
+pub fn segs_undo(c: &Connection, doc: i64, force: bool) -> Result<Undo> {
+    let u = undo_last(c, doc)?
+        .ok_or_else(|| Error::new("nothing_to_undo", "there is nothing to undo"))?;
+    let (before, after): (String, String) = c.query_row(
+        "SELECT before,after FROM seg_undo WHERE id=?",
+        [u.id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let parse = |s: &str| -> Result<Vec<Seg>> {
+        serde_json::from_str(s).map_err(|e| {
+            Error::new("db", "the undo entry is damaged").with("detail", e.to_string())
+        })
+    };
+    let (before, after) = (parse(&before)?, parse(&after)?);
+    let now: Vec<Seg> = segs(c, doc)?
+        .into_iter()
+        .filter(|s| after.iter().any(|a| a.n == s.n))
+        .collect();
+    if !force && now != after {
+        return Err(
+            Error::new("undo_changed", "the segments were edited after this change").with("n", u.n),
+        );
+    }
+    let tx = c.unchecked_transaction()?;
+    segs_replace(&tx, doc, &after, &before)?;
+    tx.execute("DELETE FROM seg_undo WHERE id=?", [u.id])?;
+    tx.commit()?;
+    Ok(u)
+}
+
+pub fn quality_ignored(c: &Connection, doc: i64) -> Result<std::collections::HashSet<String>> {
+    let mut st = c.prepare_cached("SELECT key FROM quality_ignored WHERE doc=?")?;
+    let rows = st
+        .query_map([doc], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(rows)
+}
+
+pub fn quality_ignore(c: &Connection, doc: i64, key: &str, ignored: bool) -> Result<()> {
+    c.execute(
+        if ignored {
+            "INSERT OR IGNORE INTO quality_ignored(doc,key) VALUES(?,?)"
+        } else {
+            "DELETE FROM quality_ignored WHERE doc=? AND key=?"
+        },
+        params![doc, key],
+    )?;
     Ok(())
 }
 

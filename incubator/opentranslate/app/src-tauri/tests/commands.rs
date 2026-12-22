@@ -66,7 +66,7 @@ fn text_translation_terms_and_memory_through_tauri_ipc() {
     let w = &a.win;
     let info = call(w, "info", json!({})).unwrap();
     assert_eq!(info["version"], "0.1.0");
-    assert_eq!(info["formats"].as_array().unwrap().len(), 9);
+    assert_eq!(info["formats"].as_array().unwrap().len(), 12);
     let engines = call(w, "engines", json!({})).unwrap();
     assert_eq!(engines.as_array().unwrap().len(), 5);
     assert_eq!(engines[0]["available"], true);

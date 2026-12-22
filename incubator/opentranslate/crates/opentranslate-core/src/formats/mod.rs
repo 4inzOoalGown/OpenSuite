@@ -1,9 +1,14 @@
 pub mod docx;
 pub mod html;
 pub mod markdown;
+pub mod odt;
+pub mod package;
 pub mod po;
+pub mod pptx;
+pub mod runs;
 pub mod subtitle;
 pub mod xliff;
+pub mod xlsx;
 
 use crate::text::{self, Part};
 use crate::{Error, Result};
@@ -23,6 +28,9 @@ pub enum Format {
     Xliff12,
     Xliff20,
     Docx,
+    Xlsx,
+    Pptx,
+    Odt,
 }
 
 impl Format {
@@ -37,6 +45,9 @@ impl Format {
             Format::Xliff12 => "xliff12",
             Format::Xliff20 => "xliff20",
             Format::Docx => "docx",
+            Format::Xlsx => "xlsx",
+            Format::Pptx => "pptx",
+            Format::Odt => "odt",
         }
     }
     pub fn parse(s: &str) -> Option<Format> {
@@ -44,7 +55,7 @@ impl Format {
     }
 }
 
-pub const ALL: [Format; 9] = [
+pub const ALL: [Format; 12] = [
     Format::Text,
     Format::Markdown,
     Format::Html,
@@ -54,6 +65,9 @@ pub const ALL: [Format; 9] = [
     Format::Xliff12,
     Format::Xliff20,
     Format::Docx,
+    Format::Xlsx,
+    Format::Pptx,
+    Format::Odt,
 ];
 
 pub fn table() -> Value {
@@ -143,6 +157,46 @@ pub fn table() -> Value {
             ],
             &["comments", "text_boxes_order", "tracked_changes"]
         ),
+        row(
+            Format::Xlsx,
+            &["xlsx"],
+            &[
+                "formulas",
+                "numbers_dates",
+                "runs",
+                "cell_styles",
+                "sheet_names",
+                "images"
+            ],
+            &["table_headers", "charts", "comments"]
+        ),
+        row(
+            Format::Pptx,
+            &["pptx"],
+            &[
+                "runs",
+                "layouts",
+                "tabs_breaks",
+                "fields",
+                "speaker_notes",
+                "images"
+            ],
+            &["charts", "comments"]
+        ),
+        row(
+            Format::Odt,
+            &["odt"],
+            &[
+                "inline_tags",
+                "styles",
+                "tabs_breaks",
+                "fields",
+                "headers_footers",
+                "footnotes",
+                "images"
+            ],
+            &["comments", "tracked_changes"]
+        ),
     ])
 }
 
@@ -161,6 +215,9 @@ pub fn detect(path: &Path, bytes: &[u8]) -> Result<Format> {
         "po" | "pot" => Format::Po,
         "xlf" | "xliff" => xliff::version(bytes)?,
         "docx" => Format::Docx,
+        "xlsx" => Format::Xlsx,
+        "pptx" => Format::Pptx,
+        "odt" => Format::Odt,
         _ => {
             return Err(Error::new(
                 "unsupported_format",
@@ -184,6 +241,7 @@ pub enum Enc {
     Html,
     HtmlAttr,
     Xml,
+    Odf,
 }
 
 impl Enc {
@@ -191,6 +249,7 @@ impl Enc {
         match self {
             Enc::Raw => s.to_string(),
             Enc::Xml => crate::xml::escape_text(s),
+            Enc::Odf => odt::escape(s),
             Enc::Html | Enc::HtmlAttr => {
                 let mut o = String::with_capacity(s.len());
                 for c in s.chars() {
@@ -220,6 +279,7 @@ pub struct Unit {
     pub context: String,
     pub note: String,
     pub raw: Option<String>,
+    pub raw_pieces: Option<Vec<Piece>>,
 }
 
 impl Unit {
@@ -234,6 +294,7 @@ impl Unit {
             context: String::new(),
             note: String::new(),
             raw: None,
+            raw_pieces: None,
         }
     }
     pub fn with_context(mut self, c: impl Into<String>) -> Unit {
@@ -358,9 +419,10 @@ pub fn render_unit(units: &[Unit], i: usize, targets: &[Option<Target>], depth: 
     let u = &units[i];
     match targets.get(i).and_then(|t| t.as_ref()) {
         Some(t) => render_text(units, u, &t.text, targets, depth),
-        None => match &u.raw {
-            Some(r) => r.clone(),
-            None => render_text(units, u, &u.text, targets, depth),
+        None => match (&u.raw, &u.raw_pieces) {
+            (Some(r), _) => r.clone(),
+            (_, Some(p)) => render_pieces(units, p, targets, depth + 1),
+            _ => render_text(units, u, &u.text, targets, depth),
         },
     }
 }
@@ -423,6 +485,9 @@ pub fn extract(format: Format, bytes: &[u8]) -> Result<Doc> {
         Format::Po => po::extract(bytes),
         Format::Xliff12 | Format::Xliff20 => xliff::extract(bytes),
         Format::Docx => docx::extract(bytes),
+        Format::Xlsx => xlsx::extract(bytes),
+        Format::Pptx => pptx::extract(bytes),
+        Format::Odt => odt::extract(bytes),
     }
 }
 
@@ -438,6 +503,18 @@ pub fn check_tags(units: &[Unit], targets: &[Option<Target>]) -> Vec<usize> {
     bad
 }
 
+pub fn check_order(units: &[Unit], targets: &[Option<Target>]) -> Vec<usize> {
+    units
+        .iter()
+        .zip(targets)
+        .enumerate()
+        .filter(|(_, (u, t))| {
+            u.enc == Enc::Odf && t.as_ref().is_some_and(|t| !odt::order_ok(u, &t.text))
+        })
+        .map(|(i, _)| i)
+        .collect()
+}
+
 pub fn rebuild(
     format: Format,
     bytes: &[u8],
@@ -448,6 +525,9 @@ pub fn rebuild(
         Format::Po => po::rebuild(bytes, targets),
         Format::Xliff12 | Format::Xliff20 => xliff::rebuild(bytes, targets, tgt),
         Format::Docx => docx::rebuild(bytes, targets),
+        Format::Xlsx => xlsx::rebuild(bytes, targets),
+        Format::Pptx => pptx::rebuild(bytes, targets),
+        Format::Odt => odt::rebuild(bytes, targets),
         _ => {
             let doc = extract(format, bytes)?;
             if targets.len() != doc.units.len() {

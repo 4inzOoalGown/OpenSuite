@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, onProgress, parseError, type BatchRow, type DocFull, type DocRow, type EngineId, type Seg, type SegStatus, type TextResult } from './api';
+import { api, onProgress, parseError, type BatchRow, type DocFull, type DocRow, type EngineId, type QualityCounts, type Seg, type SegStatus, type TextResult } from './api';
 import type { Key } from './i18n';
-import { baseName, counts, filterSegs, fmtBytes, fmtDate, fmtNumber, fmtPercent, linesToPaths, renderParts, SEG_FILTERS, type SegFilter } from './model';
-import { SegEditor, SegTable, segMenu } from './segments';
+import { baseName, canJoin, counts, filterSegs, fmtBytes, fmtDate, fmtNumber, fmtPercent, linesToPaths, renderParts, SEG_FILTERS, splitPoints, type SegFilter } from './model';
+import { QualityPanel, SplitDialog } from './quality';
+import { SegEditor, SegTable, segMenu, type StructOps } from './segments';
 import { Icon } from './ui';
 import { copyText, Empty, engineName, Field, isCloud, langName, Layout, Modal, pasteText, PathInput, rowKeys, useCtx, useMenu } from './widgets';
 
@@ -200,8 +201,14 @@ function OpenDialog({ onClose, onOpened }: { onClose: () => void; onOpened: (d: 
   );
 }
 
-function ExportDialog({ full, onClose, onDone }: { full: DocFull; onClose: () => void; onDone: (path: string, untranslated: number) => void }) {
+function ExportDialog({ full, onClose, onDone, onShow }: { full: DocFull; onClose: () => void; onDone: (path: string, untranslated: number, quality: QualityCounts | null) => void; onShow: () => void }) {
   const { t, tErr, ask, locale } = useCtx();
+  const [q, setQ] = useState<QualityCounts | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.quality(full.doc.id).then((x) => live && setQ(x.counts)).catch(() => {});
+    return () => { live = false; };
+  }, [full.doc.id]);
   const [path, setPath] = useState(full.suggested);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -211,7 +218,7 @@ function ExportDialog({ full, onClose, onDone }: { full: DocFull; onClose: () =>
     setErr('');
     try {
       const r = await api.exportDocument(full.doc.id, path.trim(), overwrite);
-      onDone(r.path, r.untranslated);
+      onDone(r.path, r.untranslated, r.quality);
     } catch (e) {
       const x = parseError(e);
       if (x.code === 'exists' && !overwrite) {
@@ -230,6 +237,7 @@ function ExportDialog({ full, onClose, onDone }: { full: DocFull; onClose: () =>
       </Field>
       {path.trim() === full.suggested && full.suggested_exists && <p className="ou-inline-msg ou-warn"><Icon name="alert" />{t('existsWarn')}</p>}
       {open > 0 && <p className="ou-inline-msg ou-warn" data-testid="export-open"><Icon name="alert" />{t('exportOpen', { n: fmtNumber(open, locale) })}</p>}
+      {q && q.errors + q.hints > 0 && <p className="ou-inline-msg ou-warn" data-testid="export-quality"><Icon name="alert" /><span>{t('exportQuality', { e: fmtNumber(q.errors, locale), h: fmtNumber(q.hints, locale) })}</span><span className="ou-grow" /><button type="button" className="ou-btn ot-small" data-testid="export-show" onClick={onShow}>{t('showThem')}</button></p>}
     </Modal>
   );
 }
@@ -243,7 +251,8 @@ export function DocumentsView() {
   const [filter, setFilter] = useState<SegFilter>('all');
   const [q, setQ] = useState('');
   const [sel, setSel] = useState<number | null>(null);
-  const [dlg, setDlg] = useState<'open' | 'export' | null>(null);
+  const [dlg, setDlg] = useState<'open' | 'export' | 'split' | null>(null);
+  const [quality, setQuality] = useState(false);
   const [busy, setBusy] = useState(false);
   const [prog, setProg] = useState<{ done: number; total: number } | null>(null);
   const [redo, setRedo] = useState(false);
@@ -253,6 +262,7 @@ export function DocumentsView() {
 
   const loadDocs = useCallback(async () => { try { setDocs(await api.documents()); } catch (e) { fail(e); } }, [fail]);
   const openDoc = useCallback(async (id: number) => {
+    setQuality(false);
     try {
       const f = await api.document(id);
       setFull(f);
@@ -292,6 +302,49 @@ export function DocumentsView() {
     else if (a === 'copySource') void saveSeg(s.n, s.source, 'draft').catch(fail);
     else if (a === 'clear') void saveSeg(s.n, '', 'new').catch(fail);
     else void saveSeg(s.n, s.target, a).catch(fail);
+  };
+  const reload = async (id: number, n: number) => {
+    const f = await api.document(id);
+    setFull(f);
+    setSel(f.segments.some((s) => s.n === n) ? n : f.segments[0]?.n ?? null);
+  };
+  const splitSeg = async (n: number, at: number, target: number | null) => {
+    if (!full) return;
+    try {
+      await api.splitSegment(full.doc.id, n, at, target);
+      setDlg(null);
+      await reload(full.doc.id, n);
+      toast('ok', t('splitDone', { n }));
+    } catch (e) { fail(e); }
+  };
+  const joinSeg = async (n: number) => {
+    if (!full || busy) return;
+    setBusy(true);
+    try {
+      await api.joinSegments(full.doc.id, n);
+      await reload(full.doc.id, n);
+      toast('ok', t('joinDone', { n, m: n + 1 }));
+    } catch (e) { fail(e); } finally { setBusy(false); }
+  };
+  const undo = async () => {
+    if (!full?.undo || busy) return;
+    const id = full.doc.id;
+    const run = async (force: boolean) => { const u = await api.undoSegments(id, force); await reload(id, u.n); };
+    setBusy(true);
+    try { await run(false); } catch (e) {
+      if (parseError(e).code !== 'undo_changed') { fail(e); return; }
+      if (!(await ask({ title: t('undoChangedTitle'), body: t('undoChangedText'), action: t('undoShort'), danger: true, testid: 'undo-changed' }))) return;
+      try { await run(true); } catch (x) { fail(x); }
+    } finally { setBusy(false); }
+  };
+  const struct = (s: Seg): StructOps => ({
+    split: splitPoints(s.source).length > 0, join: canJoin(full?.segments ?? [], s.n),
+    run: (op, n) => { setSel(n); if (op === 'split') setDlg('split'); else void joinSeg(n); },
+  });
+  const jump = (n: number) => {
+    if (!shown.some((s) => s.n === n)) { setFilter('all'); setQ(''); }
+    setSel(n);
+    setTimeout(() => document.querySelector(`[data-testid="segments"] tr[data-n="${n}"]`)?.scrollIntoView({ block: 'nearest' }), 0);
   };
   const pretranslate = async () => {
     if (!full) return;
@@ -378,7 +431,7 @@ export function DocumentsView() {
   const engineOk = engines.find((e) => e.id === settings.engine)?.available ?? false;
   return (
     <Layout inspectorTitle={t('segment')} wide inspector={cur ? (
-      <SegEditor key={`${doc.id}:${cur.n}`} seg={cur} src={doc.src} tgt={doc.tgt} total={full.segments.length} editorRef={edRef}
+      <SegEditor key={`${doc.id}:${cur.n}`} seg={cur} src={doc.src} tgt={doc.tgt} total={full.segments.length} editorRef={edRef} struct={busy ? { ...struct(cur), split: false, join: false } : struct(cur)}
         onSave={(target, status, force) => saveSeg(cur.n, target, status, force)}
         onMove={(d) => { const i = shown.findIndex((s) => s.n === cur.n); const s = shown[i + d]; if (s) setSel(s.n); }} />
     ) : <p className="ot-side-note ot-pad">{t('selectSegment')}</p>} head={<>
@@ -388,6 +441,7 @@ export function DocumentsView() {
         {busy ? <span className="ou-spinner" /> : <Icon name="play" />}{t('pretranslate')}{prog ? ` ${prog.done}/${prog.total}` : ''}
       </button>
       <label className="ou-check ot-redo" title={t('redoDraftsHint')}><input type="checkbox" checked={redo} onChange={(e) => setRedo(e.target.checked)} />{t('redoDrafts')}</label>
+      <button className="ou-btn" data-testid="quality" title={`${t('quality')}: ${t('qualityHint')} (Ctrl+Shift+K)`} aria-label={t('quality')} aria-pressed={quality} onClick={() => setQuality((x) => !x)}><Icon name="check" /><span>{t('quality')}</span></button>
       <button className="ou-btn" data-testid="export" title="Ctrl+E" onClick={() => setDlg('export')}><Icon name="open" /><span>{t('export')}</span></button>
     </>}>
       <div className="ot-filterbar">
@@ -399,6 +453,7 @@ export function DocumentsView() {
           <input className="ou-input" type="search" data-search aria-label={t('searchSegments')} placeholder={t('searchSegments')} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setQ(''); }} />
         </div>
         <span className="ot-muted">{t('shownOf', { n: fmtNumber(shown.length, locale), m: fmtNumber(full.segments.length, locale) })}</span>
+        <button className="ou-icon-btn" data-testid="undo" disabled={busy || !full.undo} aria-label={t('undoShort')} title={full.undo ? `${t(`undo.${full.undo.kind}` as Key, { n: full.undo.n })} (Ctrl+Z)` : t('undoNothing')} onClick={() => void undo()}><Icon name="undo" /></button>
         <span className="ou-grow" />
         <span className="ot-chips">
           <span className="ou-badge" title={t('status.new')}>{t('status.new')} {fmtNumber(c.new, locale)}</span>
@@ -407,21 +462,33 @@ export function DocumentsView() {
           <span className="ou-badge ou-ok">{t('status.approved')} {fmtNumber(c.approved, locale)}</span>
         </span>
       </div>
-      {shown.length ? <SegTable segs={shown} sel={sel} setSel={setSel} label={t('segments')} onOpen={() => edRef.current?.focus()} onMenu={(e, s) => openMenu(e, segMenu(t, s, act(s)))} />
+      {shown.length ? <SegTable segs={shown} sel={sel} setSel={setSel} label={t('segments')} onOpen={() => edRef.current?.focus()} onMenu={(e, s) => openMenu(e, segMenu(t, s, act(s), struct(s)))} />
         : <Empty title={t('noSegMatch')} />}
-      {dlg === 'export' && <ExportDialog full={full} onClose={() => setDlg(null)} onDone={(p, u) => { setDlg(null); toast(u ? 'warn' : 'ok', t('exportedTo', { p }), u ? t('exportedOpen', { n: fmtNumber(u, locale) }) : undefined); void api.document(doc.id).then(setFull); }} />}
+      {quality && <QualityPanel key={doc.id} doc={doc.id} segs={full.segments} onJump={jump} onClose={() => setQuality(false)} />}
+      {dlg === 'split' && cur && <SplitDialog key={cur.n} seg={cur} onClose={() => setDlg(null)} onSplit={(at, target) => splitSeg(cur.n, at, target)} />}
+      {dlg === 'export' && <ExportDialog full={full} onClose={() => setDlg(null)} onShow={() => { setDlg(null); setQuality(true); }} onDone={(p, u, q) => {
+        const notes = [u ? t('exportedOpen', { n: fmtNumber(u, locale) }) : '', q && q.errors + q.hints > 0 ? t('exportedQuality', { e: fmtNumber(q.errors, locale), h: fmtNumber(q.hints, locale) }) : ''].filter(Boolean);
+        setDlg(null);
+        toast(notes.length ? 'warn' : 'ok', t('exportedTo', { p }), notes.join(' · ') || undefined); void api.document(doc.id).then(setFull); }} />}
       {menuNode}
-      <GlobalKeys onOpen={() => setDlg('export')} />
+      <GlobalKeys onExport={() => setDlg('export')} onQuality={() => setQuality((x) => !x)} onUndo={() => void undo()} />
     </Layout>
   );
 }
 
-function GlobalKeys({ onOpen }: { onOpen: () => void }) {
+function GlobalKeys({ onExport, onQuality, onUndo }: { onExport: () => void; onQuality: () => void; onUndo: () => void }) {
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'e' && !document.querySelector('dialog[open]')) { e.preventDefault(); onOpen(); } };
+    const k = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || document.querySelector('dialog[open]')) return;
+      const key = e.key.toLowerCase();
+      const typing = (e.target as HTMLElement | null)?.closest?.('input, textarea, select');
+      if (key === 'e' && !e.shiftKey) { e.preventDefault(); onExport(); }
+      else if (key === 'k' && e.shiftKey) { e.preventDefault(); onQuality(); }
+      else if (key === 'z' && !e.shiftKey && !typing) { e.preventDefault(); onUndo(); }
+    };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
-  }, [onOpen]);
+  }, [onExport, onQuality, onUndo]);
   return null;
 }
 

@@ -55,12 +55,14 @@ export function SegTable({ segs, sel, setSel, onOpen, onMenu, label }: {
   );
 }
 
-export function SegEditor({ seg, src, tgt, total, onSave, onMove, editorRef }: {
+export interface StructOps { split: boolean; join: boolean; run: (op: 'split' | 'join', n: number) => void }
+
+export function SegEditor({ seg, src, tgt, total, onSave, onMove, editorRef, struct }: {
   seg: Seg; src: string; tgt: string; total: number;
   onSave: (target: string, status: SegStatus, force?: boolean) => Promise<boolean>;
-  onMove: (d: number) => void; editorRef: React.RefObject<HTMLTextAreaElement | null>;
+  onMove: (d: number) => void; editorRef: React.RefObject<HTMLTextAreaElement | null>; struct?: StructOps;
 }) {
-  const { t, tErr, locale, ask } = useCtx();
+  const { t, tErr, locale, ask, fail } = useCtx();
   const [text, setText] = useState(seg.target);
   const [info, setInfo] = useState<SegInfo | null>(null);
   const [busy, setBusy] = useState(false);
@@ -92,6 +94,10 @@ export function SegEditor({ seg, src, tgt, total, onSave, onMove, editorRef }: {
   const move = async (d: number) => {
     if (dirty && text.trim()) await save(seg.status === 'approved' ? 'translated' : seg.status === 'new' ? 'translated' : seg.status).catch(() => {});
     onMove(d);
+  };
+  const change = async (op: 'split' | 'join') => {
+    if (dirty && text.trim() && !(await save(seg.status === 'draft' ? 'draft' : 'translated').catch((e) => { fail(e); return false; }))) return;
+    struct?.run(op, seg.n);
   };
   const insert = (s: string) => {
     const el = editorRef.current;
@@ -139,6 +145,12 @@ export function SegEditor({ seg, src, tgt, total, onSave, onMove, editorRef }: {
         <button className="ou-btn" title="Ctrl+Insert" onClick={() => setText(seg.source)}>{t('copySource')}</button>
         <button className="ou-btn" disabled={!text} onClick={() => setText('')}>{t('clear')}</button>
       </div>
+      {struct && (
+        <div className="ot-ed-actions">
+          <button className="ou-btn" disabled={busy || !struct.split} title={struct.split ? t('splitSeg') : t('splitImpossible')} data-testid="split-seg" onClick={() => void change('split')}>{t('splitSegDots')}</button>
+          <button className="ou-btn" disabled={busy || !struct.join} title={struct.join ? t('joinSeg') : t('joinNotSame')} data-testid="join-seg" onClick={() => void change('join')}>{t('joinSeg')}</button>
+        </div>
+      )}
       <h4>{t('tmMatches')}</h4>
       {info?.tm.length ? (
         <ul className="ot-matches" data-testid="tm-matches">
@@ -181,7 +193,7 @@ export function SegEditor({ seg, src, tgt, total, onSave, onMove, editorRef }: {
   );
 }
 
-export function segMenu(t: (k: Key) => string, s: Seg, act: (status: SegStatus | 'copySource' | 'clear' | 'copySrcClip' | 'copyTgtClip') => void): MenuItem[] {
+export function segMenu(t: (k: Key) => string, s: Seg, act: (status: SegStatus | 'copySource' | 'clear' | 'copySrcClip' | 'copyTgtClip') => void, struct?: StructOps): MenuItem[] {
   return [
     { label: t('approve'), kbd: 'Ctrl+Enter', disabled: !s.target, run: () => act('approved') },
     { label: t('markDraft'), disabled: !s.target, run: () => act('draft') },
@@ -190,6 +202,11 @@ export function segMenu(t: (k: Key) => string, s: Seg, act: (status: SegStatus |
     { label: t('copySource'), kbd: 'Ctrl+Insert', run: () => act('copySource') },
     { label: t('clearTarget'), disabled: !s.target, run: () => act('clear') },
     'sep',
+    ...(struct ? [
+      { label: `${t('splitSeg')}…`, disabled: !struct.split, run: () => struct.run('split', s.n) },
+      { label: t('joinSeg'), disabled: !struct.join, run: () => struct.run('join', s.n) },
+      'sep' as const,
+    ] : []),
     { label: t('copySourceClip'), run: () => act('copySrcClip') },
     { label: t('copyTargetClip'), disabled: !s.target, run: () => act('copyTgtClip') },
   ];

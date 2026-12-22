@@ -124,6 +124,32 @@ body { background: var(--ou-bg); }
 .ot-chips { display: flex; gap: 4px; flex-wrap: nowrap; overflow: hidden; }
 @container (max-width: 760px) { .ot-chips { display: none; } }
 
+.ot-qa { flex: 0 1 42%; min-height: 150px; display: flex; flex-direction: column; border-top: 1px solid var(--ou-line-strong); }
+.ot-qa .ot-sub-head > * { white-space: nowrap; }
+.ot-qa .ou-grow, .ou-inline-msg .ou-grow { flex: 1; }
+.ot-filterbar > .ot-muted { white-space: nowrap; }
+.ot-c-rule { width: 230px; }
+.ot-c-ign { width: 118px; }
+.ot-hints td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ot-hints td:last-child { text-align: right; }
+.ot-ignored td:not(:last-child) { color: var(--ou-text-3); }
+@container (max-width: 560px) {
+  .ot-c-rule { width: 130px; }
+  .ot-hints td:nth-child(2), .ot-hints td:nth-child(3) { white-space: normal; overflow-wrap: anywhere; padding-top: 4px; padding-bottom: 4px; }
+  .ot-qa .ot-sub-head > b { display: none; }
+  .ot-head:has(.ot-redo) { flex-wrap: wrap; }
+  .ot-head:has(.ot-redo) .ot-head-text { flex-basis: calc(100% - 44px); }
+}
+.ot-rules { display: grid; }
+.ot-rules label { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; min-height: 30px; border-bottom: 1px solid var(--ou-line); }
+.ot-split-box { display: grid; gap: 4px; }
+.ot-split span { cursor: pointer; padding: 2px 0; }
+.ot-split span:hover { text-decoration: underline; }
+.ot-split:focus-visible { outline: 2px solid var(--ou-focus); outline-offset: 1px; }
+.ot-split-a { background: var(--ou-info-soft); }
+.ot-split-b { background: var(--ou-ok-soft); }
+.ot-split-mark { display: inline-block; width: 2px; height: 1.3em; margin: 0 4px; vertical-align: text-bottom; background: var(--ou-accent); }
+
 .ot-batch { display: grid; gap: 10px; padding: 12px; border-bottom: 1px solid var(--ou-line); flex: none; max-width: 980px; }
 .ot-batch-files { width: 100%; min-height: 110px; }
 .ot-batch-res { flex: 1 1 auto; }

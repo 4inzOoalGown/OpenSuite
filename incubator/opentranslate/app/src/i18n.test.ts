@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { dicts, translate, translateError, type Key } from './i18n';
-import { parseError } from './api';
+import { parseError, type Hint } from './api';
+import { hintText } from './quality';
 
 const raw = (m: Record<string, unknown>) => Object.values(m as Record<string, string>).join('\n');
 const src = raw(import.meta.glob(['./*.tsx', '!./*.test.*'], { query: '?raw', import: 'default', eager: true }));
@@ -49,11 +50,26 @@ describe('i18n', () => {
     for (const o of origins) expect(`origin.${o}` in dicts.en, o).toBe(true);
     const table = core.slice(core.indexOf('pub fn table()'), core.indexOf('pub fn detect('));
     const fmts = [...table.matchAll(/Format::(\w+),\s*&\[/g)].map((m) => m[1].toLowerCase());
-    expect(fmts.length).toBe(9);
+    expect(fmts.length).toBe(12);
     for (const f of fmts) expect(`fmt.${f}` in dicts.en, f).toBe(true);
-    const keeps = [...table.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]).filter((k) => !['txt', 'md', 'markdown', 'html', 'htm', 'xhtml', 'srt', 'vtt', 'po', 'pot', 'xlf', 'xliff', 'docx', 'format', 'extensions', 'keeps', 'not'].includes(k));
+    const keeps = [...table.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]).filter((k) => !['txt', 'md', 'markdown', 'html', 'htm', 'xhtml', 'srt', 'vtt', 'po', 'pot', 'xlf', 'xliff', 'docx', 'xlsx', 'pptx', 'odt', 'format', 'extensions', 'keeps', 'not'].includes(k));
     expect(keeps.length).toBeGreaterThan(40);
     for (const k of keeps) expect(`keep.${k}` in dicts.en, k).toBe(true);
+  });
+
+  it('every quality rule and message has a translation', () => {
+    const rules = core.slice(core.indexOf('pub const RULES'), core.indexOf('const MAX_ITEMS'));
+    const ids = [...rules.matchAll(/\("([a-z_]+)", (?:true|false)\)/g)].map((m) => m[1]);
+    expect(ids.length).toBe(10);
+    for (const r of ids) expect(`rule.${r}` in dicts.en, r).toBe(true);
+    for (const k of ['missing', 'extra', 'doubled', 'differ']) expect(`qa.punct.${k}` in dicts.en, k).toBe(true);
+    for (const k of ['split', 'join']) expect(`undo.${k}` in dicts.en, k).toBe(true);
+    const hint = (rule: string, kind: string, params: Hint['params']): Hint => ({ key: '', n: 1, rule, kind, error: true, ignored: false, params });
+    const de = (h: Hint) => hintText((k, v) => translate('de', k, v), h, 'de-CH');
+    expect(de(hint('numbers', 'differ', { missing: '5', extra: '6' }))).toBe('fehlt: 5 · nur in der Übersetzung: 6');
+    expect(de(hint('punctuation', 'missing', { missing: '.', extra: '' }))).toBe('«.» fehlt am Ende');
+    expect(de(hint('length', 'long', { source: 4, target: 1200 }))).toBe('1’200 Zeichen statt 4');
+    expect(de(hint('terms', 'missing', { term: 'printer', target: 'Drucker' }))).toBe('printer → Drucker fehlt');
   });
 
   it('translates errors with field and engine names and Swiss number formats', () => {

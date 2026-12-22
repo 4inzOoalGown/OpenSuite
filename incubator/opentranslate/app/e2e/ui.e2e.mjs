@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { makeDocs, startFake } from './fakes.mjs';
+import { XLSX, makeDocs, startFake, zip } from './fakes.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -386,6 +386,186 @@ await check('keyboard: Ctrl+number switches views and arrows move the segment se
   await page.locator('.ot-menu').waitFor();
   assert((await page.locator('.ot-menu').innerText()).includes('Copy source to target'), 'context menu');
   await page.keyboard.press('Escape');
+});
+
+const segRows = page.locator('[data-testid="segments"] tbody tr');
+const docList = async () => {
+  await nav('translate').click();
+  await tid('source-text').waitFor();
+  await nav('documents').click();
+  await page.locator('.ot-back, [data-testid="open-doc"]').first().waitFor();
+  if (await page.locator('.ot-back').count()) await page.locator('.ot-back').click();
+  await tid('open-doc').first().waitFor();
+};
+const reopen = async (name) => {
+  await docList();
+  await page.locator('[data-testid="docs"] tbody tr', { hasText: name }).dblclick();
+  await waitText('[data-testid="doc-name"]', name);
+};
+const openDoc = async (name) => {
+  await docList();
+  await tid('open-doc').first().click();
+  await tid('open-path').fill(join(docs, name));
+  await tid('open-doc-ok').click();
+  await waitText('[data-testid="doc-name"]', name);
+  return ipc('documents').find((d) => d.name === name).id;
+};
+const sources = (id) => ipc('document', { id }).segments.map((s) => s.source);
+const hintRows = page.locator('[data-testid="hints"] tbody tr');
+const countsAre = (s) => eventually(async () => (await tid('quality-counts').innerText()) === s, async () => `counts ${await tid('quality-counts').innerText()}, expected ${s}`);
+
+await check('documents: Excel, PowerPoint and ODT are translated and exported', async () => {
+  for (const [name, res] of [['plan.xlsx', 'plan.de.xlsx'], ['talk.pptx', 'talk.de.pptx'], ['letter.odt', 'letter.de.odt']]) {
+    const id = await openDoc(name);
+    assert(sources(id).join('|') === 'Settings|Open the door.', `${name}: ${sources(id).join('|')}`);
+    await tid('pretranslate').click();
+    await toastHas('2 of 2 segments translated');
+    await eventually(async () => (await segRows.nth(1).innerText()).includes('Öffne die Tür.'), 'translated');
+    await tid('export').click();
+    await tid('export-ok').click();
+    await toastHas(`Saved ${join(docs, res)}`);
+    const back = ipc('open_document', { path: join(docs, res), src: 'de', tgt: 'en' }).id;
+    assert(sources(back).join('|') === 'Einstellungen|Öffne die Tür.', `${res}: ${sources(back).join('|')}`);
+    ipc('delete_document', { id: back });
+  }
+  const orig = readFileSync(join(docs, 'plan.xlsx'));
+  assert(orig.equals(zip(XLSX)), 'original untouched');
+});
+
+let report;
+await check('documents: split and join segments with undo', async () => {
+  report = await openDoc('report.txt');
+  assert(sources(report).length === 5, sources(report).join('|'));
+  await segRows.first().click();
+  await eventually(async () => (await tid('ed-source').innerText()).startsWith('Open the red door'), 'editor shows the first segment');
+  await tid('ed-target').fill('Öffne die rote Tür; schliesse sie.');
+  await tid('split-seg').click();
+  await dialog('split').waitFor();
+  assert(ipc('document', { id: report }).segments[0].target.startsWith('Öffne'), 'unsaved text is saved first');
+  assert((await dialog('split').locator('[data-testid="split-source"] .ot-split-b').allInnerTexts()).join('').trim() === 'close it.', 'suggested place');
+  await shot('opentranslate-split-light-1280.png');
+  await tid('split-source').press('ArrowLeft');
+  assert((await dialog('split').locator('[data-testid="split-source"] .ot-split-b').allInnerTexts()).join('').trim().startsWith('door;'), 'arrow moves the place');
+  await tid('split-source').press('ArrowRight');
+  await tid('split-ok').click();
+  await toastHas('Segment 1 split');
+  await eventually(async () => (await segRows.count()) === 6, 'six segments');
+  let s = ipc('document', { id: report }).segments;
+  assert(s[0].source === 'Open the red door;' && s[0].target === 'Öffne die rote Tür;', JSON.stringify(s[0]));
+  assert(s[1].source === 'close it.' && s[1].target === 'schliesse sie.', JSON.stringify(s[1]));
+
+  await tid('join-seg').click();
+  await toastHas('Segments 1 and 2 joined');
+  await eventually(async () => (await segRows.count()) === 5, 'joined');
+  s = ipc('document', { id: report }).segments;
+  assert(s[0].source === 'Open the red door; close it.' && s[0].target === 'Öffne die rote Tür; schliesse sie.', JSON.stringify(s[0]));
+  await page.keyboard.press('Control+z');
+  await eventually(async () => (await segRows.count()) === 6, 'join undone');
+  await segRows.nth(1).click();
+  await eventually(async () => (await tid('ed-target').inputValue()) === 'schliesse sie.', 'second segment open');
+  await tid('ed-target').fill('mach sie zu.');
+  await tid('ed-target').press('Control+s');
+  await eventually(() => ipc('document', { id: report }).segments[1].target === 'mach sie zu.', 'saved');
+  await tid('undo').click();
+  await dialog('undo-changed').waitFor();
+  await dialog('undo-changed').getByRole('button', { name: 'Cancel' }).click();
+  assert(sources(report).length === 6, 'nothing undone after cancel');
+  await tid('undo').click();
+  await dialog('undo-changed').locator('[data-testid="ask-ok"]').click();
+  await eventually(async () => (await segRows.count()) === 5, 'split undone');
+  await eventually(async () => await tid('undo').isDisabled(), 'nothing left to undo');
+  await segRows.nth(1).click();
+  await eventually(async () => (await tid('ed-source').innerText()).startsWith('Pay'), 'last segment of the paragraph');
+  assert(await tid('join-seg').isDisabled(), 'no join across paragraphs');
+});
+
+await check('documents: quality check lists, jumps, ignores and can be configured', async () => {
+  const targets = ['Öffne die rote Tür; schliesse sie.', 'Zahle {name} jetzt  1234.60', 'Besuche heute https://example.com.', 'Speichere die Datei.', 'Sichere die Datei.'];
+  targets.forEach((target, i) => ipc('update_segment', { doc: report, n: i + 1, target, status: 'translated', force: true }));
+  await reopen('report.txt');
+  await tid('quality').click();
+  await countsAre('Errors: 1, hints: 3');
+  const text = await tid('hints').innerText();
+  for (const x of ['Numbers and dates', 'missing: 1,234.50', 'Double spaces', 'Same source, different translation', '«.» is missing at the end']) assert(text.includes(x), `${x} not in ${text}`);
+  await tid('seg-filter').selectOption('approved');
+  await eventually(async () => (await segRows.count()) === 0, 'filtered');
+  await page.locator('[data-testid="hints"] tr[data-rule="numbers"]').click();
+  await eventually(async () => (await page.locator('[data-testid="segments"] tr[aria-selected="true"]').getAttribute('data-n').catch(() => null)) === '2', 'jumped');
+  await shot('opentranslate-quality-light-1280.png');
+  await page.locator('[data-testid="hints"] tr[data-rule="spaces"] button').click();
+  await countsAre('Errors: 1, hints: 2');
+  await reopen('report.txt');
+  await tid('quality').click();
+  await countsAre('Errors: 1, hints: 2');
+  await tid('show-ignored').check();
+  await eventually(async () => (await hintRows.count()) === 4, 'ignored hint shown');
+  await page.locator('[data-testid="hints"] tr[data-rule="spaces"] button').click();
+  await countsAre('Errors: 1, hints: 3');
+  await tid('quality-rules').click();
+  await dialog('quality-rules').locator('[data-rule="inconsistent"]').uncheck();
+  await countsAre('Errors: 1, hints: 2');
+  assert(ipc('settings').quality_off.join() === 'inconsistent', JSON.stringify(ipc('settings').quality_off));
+  await dialog('quality-rules').locator('[data-rule="inconsistent"]').check();
+  await countsAre('Errors: 1, hints: 3');
+  await tid('rules-close').click();
+
+  await tid('export').click();
+  await waitText('[data-testid="export-quality"]', 'errors: 1, hints: 3');
+  await tid('export-ok').click();
+  await toastHas('Quality check – errors: 1, hints: 3');
+  assert(readFileSync(join(docs, 'report.de.txt'), 'utf8').includes('1234.60'), 'export is not blocked');
+  await segRows.nth(1).click();
+  await eventually(async () => (await tid('ed-target').inputValue()).includes('1234.60'), 'segment 2 open');
+  await tid('ed-target').fill('Zahle jetzt 1’234.50 an {name}.');
+  await tid('ed-target').press('Control+s');
+  await countsAre('Errors: 0, hints: 1');
+});
+
+await check('German at 960 px: nothing overflows in the editor, quality check and dialogs', async () => {
+  await page.evaluate(() => { localStorage.setItem('opentranslate.lang', 'de'); localStorage.setItem('opentranslate.theme', 'dark'); });
+  await page.setViewportSize({ width: 960, height: 640 });
+  await page.reload();
+  ipc('update_segment', { doc: report, n: 2, target: 'Zahle {name} jetzt  1234.60', status: 'translated', force: true });
+  const fits = async (where) => {
+    const bad = await page.evaluate(() => [...document.querySelectorAll('.ot-toolbar, [data-testid="statusbar"], .ot-filterbar, .ot-sub-head, .ot-ed-actions, .ot-qa, dialog[open], .ou-dialog-body, .ou-dialog-foot, .ot-rules')].flatMap((el) => {
+      const r = el.getBoundingClientRect();
+      if (!r.width) return [];
+      const over = [...el.querySelectorAll('button, select, input, .ou-check, b')].filter((c) => c.closest('dialog') === el.closest('dialog')).filter((c) => { const x = c.getBoundingClientRect(); return x.width && (x.right > r.right + 1 || x.left < r.left - 1); }).map((c) => c.innerText || c.dataset.testid);
+      return el.scrollWidth > el.clientWidth + 1 || over.length || r.right > innerWidth + 1 ? [`${el.className || el.dataset.testid} ${el.scrollWidth}>${el.clientWidth} ${over.join(',')}`] : [];
+    }));
+    assert(!bad.length, `${where}: ${bad.join(' | ')}`);
+  };
+  await reopen('report.txt');
+  await tid('quality').click();
+  await countsAre('Fehler: 1, Hinweise: 3');
+  await page.locator('[data-testid="hints"] tr[data-rule="spaces"] button').click();
+  await tid('show-ignored').waitFor();
+  await page.locator('[data-testid="hints"] tr[data-rule="numbers"]').click();
+  await tid('ed-target').waitFor();
+  await fits('editor');
+  await shot('opentranslate-quality-de-dark-960.png');
+  await tid('quality-rules').click();
+  await dialog('quality-rules').waitFor();
+  await fits('rules');
+  await shot('opentranslate-rules-de-dark-960.png');
+  await tid('rules-close').click();
+  await tid('split-seg').click();
+  await dialog('split').waitFor();
+  await fits('split');
+  await shot('opentranslate-split-de-dark-960.png');
+  await dialog('split').getByRole('button', { name: 'Abbrechen' }).click();
+  await tid('export').click();
+  await tid('export-quality').waitFor();
+  await fits('export');
+  await shot('opentranslate-export-de-dark-960.png');
+  await tid('export-show').click();
+  await tid('quality-panel').waitFor();
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await fits('1280');
+  await shot('opentranslate-quality-de-dark-1280.png');
+  await page.evaluate(() => { localStorage.setItem('opentranslate.lang', 'en'); localStorage.setItem('opentranslate.theme', 'light'); });
+  await page.reload();
+  await waitText('.ou-nav', 'Translate');
 });
 
 await check('German with Swiss formats', async () => {

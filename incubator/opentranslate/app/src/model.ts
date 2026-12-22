@@ -130,3 +130,30 @@ export function baseName(p: string) {
 export function linesToPaths(s: string): string[] {
   return [...new Set(s.split(/\r?\n/).map((x) => x.trim()).filter(Boolean))];
 }
+
+const CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
+
+export function splitPoints(s: string): number[] {
+  const out: number[] = [];
+  const tags = [...s.matchAll(/⟦\d+⟧/g)].map((m) => [m.index ?? 0, (m.index ?? 0) + m[0].length]);
+  const first = s.length - s.trimStart().length;
+  const last = s.trimEnd().length;
+  for (let i = first + 1; i < last; i++) {
+    if (/\s/.test(s[i]) || tags.some(([a, b]) => i > a && i < b)) continue;
+    if (/\s/.test(s[i - 1]) || (CJK.test(s[i]) && CJK.test(s[i - 1]))) out.push(i);
+  }
+  return out;
+}
+
+export function nearestSplit(s: string, points: number[], ratio: number): number {
+  const at = s.length * ratio;
+  const score = (p: number) => Math.abs(p - at) + (/[.!?;:。！？]$/.test(s.slice(0, p).trimEnd().replace(/⟦\d+⟧$/, '')) ? 0 : s.length / 2);
+  return points.reduce((a, b) => (score(b) < score(a) ? b : a), points[0] ?? 0);
+}
+
+export const codePoints = (s: string, at: number) => [...s.slice(0, at)].length;
+
+export function canJoin(segs: Seg[], n: number): boolean {
+  const i = segs.findIndex((s) => s.n === n);
+  return i >= 0 && i + 1 < segs.length && segs[i].unit === segs[i + 1].unit;
+}

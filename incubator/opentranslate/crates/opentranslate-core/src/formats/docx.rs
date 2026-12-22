@@ -3,7 +3,7 @@ use crate::text::{self, ph, Part};
 use crate::xml::{self, Kind, Tok};
 use crate::{Error, Result};
 use std::collections::BTreeMap;
-use std::io::{Cursor, Read, Write};
+use std::io::{Cursor, Read};
 
 const MAX_PART: u64 = 64 * 1024 * 1024;
 
@@ -259,7 +259,7 @@ pub fn extract(bytes: &[u8]) -> Result<Doc> {
     })
 }
 
-fn split_groups(t: &str, n: usize) -> Vec<String> {
+pub fn split_groups(t: &str, n: usize) -> Vec<String> {
     let mut out = vec![String::new(); n.max(1)];
     let mut cur = 0usize;
     for p in text::parts(t) {
@@ -312,37 +312,14 @@ pub fn rebuild(bytes: &[u8], targets: &[Option<Target>]) -> Result<Vec<u8>> {
         out.push_str(&s[last..]);
         changed.insert(name, out);
     }
-    let mut z = open(bytes)?;
-    let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
-    let zerr = |e: zip::result::ZipError| {
-        Error::new("io", format!("DOCX write: {e}")).with("detail", e.to_string())
-    };
-    for i in 0..z.len() {
-        let f = z
-            .by_index_raw(i)
-            .map_err(|e| Error::bad_file("docx", e.to_string()))?;
-        let name = f
-            .name()
-            .map_err(|e| Error::bad_file("docx", e.to_string()))?
-            .into_owned();
-        if let Some(body) = changed.get(&name) {
-            drop(f);
-            let opts = zip::write::SimpleFileOptions::default()
-                .compression_method(zip::CompressionMethod::Deflated);
-            w.start_file(name.as_str(), opts).map_err(zerr)?;
-            w.write_all(body.as_bytes())
-                .map_err(|e| Error::new("io", e.to_string()))?;
-        } else {
-            w.raw_copy_file(f).map_err(zerr)?;
-        }
-    }
-    Ok(w.finish().map_err(zerr)?.into_inner())
+    super::package::repack(bytes, "docx", &changed)
 }
 
 #[cfg(test)]
 pub mod tests {
     use super::*;
     use crate::formats::{extract as ex, rebuild as rb, State};
+    use std::io::Write;
 
     pub fn make_docx(body: &str) -> Vec<u8> {
         let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));

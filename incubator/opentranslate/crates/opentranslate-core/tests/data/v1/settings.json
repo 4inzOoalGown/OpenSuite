@@ -1,0 +1,17 @@
+{
+  "src": "en",
+  "tgt": "de",
+  "engine": "builtin",
+  "fuzzy_min": 80,
+  "tm_first": true,
+  "engines": {
+    "libre_url": "",
+    "command": {
+      "program": "",
+      "args": [],
+      "timeout_s": 60
+    },
+    "deepl_enabled": false,
+    "google_enabled": false
+  }
+}

@@ -675,5 +675,5 @@ fn settings_are_validated() {
     assert_eq!(code(&h, "frobnicate", json!({})), "unknown_command");
     let info = ok(&h, "info", json!({}));
     assert_eq!(info["test_cloud_base"], false);
-    assert_eq!(info["formats"].as_array().unwrap().len(), 9);
+    assert_eq!(info["formats"].as_array().unwrap().len(), 12);
 }

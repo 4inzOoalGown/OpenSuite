@@ -274,6 +274,14 @@ fn main() -> anyhow::Result<()> {
                 e["untranslated"],
                 e["path"].as_str().unwrap_or("")
             );
+            let q = |k: &str| e["quality"][k].as_u64().unwrap_or(0);
+            if q("errors") + q("hints") > 0 {
+                eprintln!(
+                    "Quality check: {} errors, {} hints. Open the document in the app to review them.",
+                    q("errors"),
+                    q("hints")
+                );
+            }
         }
         Cmd::Batch {
             files,

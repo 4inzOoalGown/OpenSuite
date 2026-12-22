@@ -2,6 +2,7 @@ use crate::engines::command::{self, Local};
 use crate::engines::net::{self, DeepL, Endpoint, Google, Libre};
 use crate::engines::{self, Builtin, Engine, EngineSettings, Request, Status, Suggestion};
 use crate::formats::{self, Format, State, Target};
+use crate::quality;
 use crate::secrets::{Secrets, Where};
 use crate::store::{self, Seg, Term};
 use crate::text::{self, has_words};
@@ -26,6 +27,7 @@ pub struct Settings {
     pub engine: String,
     pub fuzzy_min: u8,
     pub tm_first: bool,
+    pub quality_off: Vec<String>,
     pub engines: EngineSettings,
 }
 
@@ -37,6 +39,7 @@ impl Default for Settings {
             engine: "builtin".into(),
             fuzzy_min: 75,
             tm_first: true,
+            quality_off: Vec::new(),
             engines: EngineSettings::default(),
         }
     }
@@ -230,6 +233,39 @@ fn unit_targets(n_units: usize, segs: &[Seg]) -> Vec<Option<Target>> {
     out
 }
 
+fn quality_counts(h: &[quality::Hint]) -> Value {
+    let count = |f: &dyn Fn(&quality::Hint) -> bool| h.iter().filter(|x| f(x)).count();
+    json!({
+        "errors": count(&|x| x.error && !x.ignored),
+        "hints": count(&|x| !x.error && !x.ignored),
+        "ignored": count(&|x| x.ignored),
+    })
+}
+
+fn cut(s: &str, at: usize) -> Option<usize> {
+    let mut pos = 0;
+    for p in text::parts(s) {
+        let len = match p {
+            text::Part::Text(t) => t.len(),
+            text::Part::Ph(n) => {
+                let len = text::ph(n).len();
+                let inner = pos + 1..pos + len;
+                if let Some((b, _)) = s.char_indices().nth(at) {
+                    if inner.contains(&b) {
+                        return None;
+                    }
+                }
+                len
+            }
+        };
+        pos += len;
+    }
+    match s.char_indices().nth(at) {
+        Some((b, _)) => Some(b),
+        None => (at == s.chars().count()).then_some(s.len()),
+    }
+}
+
 pub fn default_output(path: &Path, tgt: &str) -> PathBuf {
     let stem = path
         .file_stem()
@@ -295,6 +331,11 @@ impl Host {
                 "fuzzy_min",
                 "the fuzzy threshold must be between 50 and 99",
             ));
+        }
+        if s.quality_off.len() > quality::RULES.len()
+            || !s.quality_off.iter().all(|r| quality::known_rule(r))
+        {
+            return Err(Error::invalid("quality_off", "unknown quality rule"));
         }
         if !s.engines.libre_url.trim().is_empty() {
             Endpoint::loopback_only(&s.engines.libre_url)?;
@@ -853,7 +894,7 @@ impl Host {
                     .map(PathBuf::from)
                     .unwrap_or_else(|| default_output(Path::new(&d.path), &d.tgt));
                 Ok(
-                    json!({ "doc": d, "segments": segs, "suggested": out.display().to_string(), "suggested_exists": out.exists() }),
+                    json!({ "doc": d, "segments": segs, "suggested": out.display().to_string(), "suggested_exists": out.exists(), "undo": store::undo_last(&c, id)? }),
                 )
             }
             "delete_document" => {
@@ -861,6 +902,36 @@ impl Host {
                 Ok(Value::Null)
             }
             "update_segment" => self.update_segment(args),
+            "split_segment" => self.split_segment(args),
+            "join_segments" => self.join_segments(args),
+            "undo_segments" => {
+                let c = self.db()?;
+                let doc: i64 = need(args, "doc")?;
+                let u = store::segs_undo(&c, doc, flag(args, "force"))?;
+                store::doc_touch(&c, doc, None)?;
+                Ok(json!(u))
+            }
+            "quality" => {
+                let c = self.db()?;
+                let st = self.settings()?;
+                let hints = self.quality(&c, &st, need(args, "doc")?)?;
+                let rules: Vec<Value> = quality::RULES
+                    .iter()
+                    .map(|(id, error)| json!({ "id": id, "error": error, "on": !st.quality_off.iter().any(|x| x == id) }))
+                    .collect();
+                Ok(json!({ "counts": quality_counts(&hints), "hints": hints, "rules": rules }))
+            }
+            "quality_ignore" => {
+                let c = self.db()?;
+                let doc: i64 = need(args, "doc")?;
+                let key: String = need(args, "key")?;
+                if key.len() != 24 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    return Err(Error::invalid("key", "unknown hint"));
+                }
+                store::doc(&c, doc)?;
+                store::quality_ignore(&c, doc, &key, flag(args, "ignored"))?;
+                Ok(Value::Null)
+            }
             "pretranslate" => self.pretranslate(args, progress),
             "export_document" => self.export_document(args),
             "batch" => self.batch(args, progress),
@@ -1161,6 +1232,136 @@ impl Host {
         Ok(json!(view(seg, &terms)))
     }
 
+    fn split_segment(&self, args: &Value) -> Result<Value> {
+        let c = self.db()?;
+        let doc: i64 = need(args, "doc")?;
+        let n: i64 = need(args, "n")?;
+        store::doc(&c, doc)?;
+        let cur = store::segs(&c, doc)?
+            .into_iter()
+            .find(|s| s.n == n)
+            .ok_or_else(|| Error::not_found("segment", n))?;
+        let bad = || Error::new("split_position", "a segment cannot be split here");
+        let at = cut(&cur.source, need(args, "at")?).ok_or_else(bad)?;
+        let (left, right) = cur.source.split_at(at);
+        let (sl, sr) = (left.trim_end(), right.trim_start());
+        if sl.trim_start().is_empty() || sr.trim_end().is_empty() {
+            return Err(bad());
+        }
+        let gap = &cur.source[sl.len()..cur.source.len() - sr.len()];
+        let (tl, tr) = match arg::<usize>(args, "target_at")? {
+            Some(p) => {
+                let (l, r) = cur.target.split_at(cut(&cur.target, p).ok_or_else(bad)?);
+                if gap.is_empty() {
+                    (l, r)
+                } else {
+                    (l.trim_end(), r.trim_start())
+                }
+            }
+            None => (cur.target.as_str(), ""),
+        };
+        let part = |k: i64, source: &str, target: &str| {
+            let mut s = Seg {
+                n: n + k,
+                source: source.into(),
+                target: target.into(),
+                score: None,
+                ..cur.clone()
+            };
+            if s.target.trim().is_empty() {
+                let copy = !has_words(source);
+                s.target = if copy { source.into() } else { String::new() };
+                s.status = if copy { "translated" } else { "new" }.into();
+                s.engine = if copy { "copy" } else { "" }.into();
+            } else if s.status == "approved" {
+                s.status = "translated".into();
+            }
+            s
+        };
+        let mut a = part(0, sl, tl);
+        let mut b = part(1, sr, tr);
+        a.trail = gap.into();
+        b.lead = String::new();
+        store::segs_change(&c, doc, "split", &[cur], &[a, b])?;
+        store::doc_touch(&c, doc, None)?;
+        Ok(json!({ "n": n }))
+    }
+
+    fn join_segments(&self, args: &Value) -> Result<Value> {
+        let c = self.db()?;
+        let doc: i64 = need(args, "doc")?;
+        let n: i64 = need(args, "n")?;
+        store::doc(&c, doc)?;
+        let mut it = store::segs(&c, doc)?.into_iter().skip_while(|s| s.n != n);
+        let a = it.next().ok_or_else(|| Error::not_found("segment", n))?;
+        let Some(b) = it.next().filter(|b| b.unit == a.unit) else {
+            return Err(Error::new(
+                "join_paragraph",
+                "only segments of the same paragraph can be joined",
+            ));
+        };
+        let gap = format!("{}{}", a.trail, b.lead);
+        let empty = |s: &Seg| s.target.trim().is_empty();
+        let kept = |s: &Seg| {
+            if empty(s) {
+                s.source.clone()
+            } else {
+                s.target.clone()
+            }
+        };
+        let (target, status, engine) = match (empty(&a), empty(&b)) {
+            (true, true) => (String::new(), "new", String::new()),
+            (x, y) => (
+                format!("{}{gap}{}", kept(&a), kept(&b)),
+                if x || y || a.status == "draft" || b.status == "draft" {
+                    "draft"
+                } else {
+                    "translated"
+                },
+                if a.engine == b.engine {
+                    a.engine.clone()
+                } else {
+                    "manual".into()
+                },
+            ),
+        };
+        let joined = Seg {
+            n,
+            unit: a.unit,
+            lead: a.lead.clone(),
+            source: format!("{}{gap}{}", a.source, b.source),
+            trail: b.trail.clone(),
+            target,
+            status: status.into(),
+            engine,
+            score: None,
+            context: a.context.clone(),
+            note: a.note.clone(),
+        };
+        store::segs_change(&c, doc, "join", &[a, b], &[joined])?;
+        store::doc_touch(&c, doc, None)?;
+        Ok(json!({ "n": n }))
+    }
+
+    fn quality(&self, c: &Connection, st: &Settings, doc: i64) -> Result<Vec<quality::Hint>> {
+        let d = store::doc(c, doc)?;
+        let segs = store::segs(c, doc)?;
+        let mut bad_order = Vec::new();
+        if d.format == Format::Odt.as_str() {
+            let x = formats::extract(Format::Odt, &store::doc_original(c, doc)?)?;
+            bad_order = formats::check_order(&x.units, &unit_targets(x.units.len(), &segs));
+        }
+        Ok(quality::check(&quality::Input {
+            segs: &segs,
+            terms: &store::terms(c, &d.src, &d.tgt, "")?,
+            src: &d.src,
+            tgt: &d.tgt,
+            off: &st.quality_off,
+            ignored: &store::quality_ignored(c, doc)?,
+            bad_order: &bad_order,
+        }))
+    }
+
     fn pretranslate(&self, args: &Value, progress: Progress) -> Result<Value> {
         let st = self.settings()?;
         let c = self.db()?;
@@ -1251,8 +1452,12 @@ impl Host {
         let bytes = self.render(&c, doc)?;
         write_new(&p, &bytes.0, flag(args, "overwrite"))?;
         store::doc_touch(&c, doc, Some(&p.display().to_string()))?;
+        let quality = match self.settings().and_then(|st| self.quality(&c, &st, doc)) {
+            Ok(h) => quality_counts(&h),
+            Err(_) => Value::Null,
+        };
         Ok(
-            json!({ "path": p.display().to_string(), "bytes": bytes.0.len(), "untranslated": bytes.1 }),
+            json!({ "path": p.display().to_string(), "bytes": bytes.0.len(), "untranslated": bytes.1, "quality": quality }),
         )
     }
 
@@ -1284,6 +1489,20 @@ impl Host {
                 "some segments do not keep the tags ⟦n⟧ of their source",
             )
             .with("segments", ns));
+        }
+        let bad = formats::check_order(&x.units, &targets);
+        if !bad.is_empty() {
+            let ns: Vec<i64> = segs
+                .iter()
+                .filter(|s| {
+                    bad.contains(&(s.unit as usize)) && !text::placeholders(&s.target).is_empty()
+                })
+                .map(|s| s.n)
+                .collect();
+            return Err(
+                Error::new("tags_order", "the tags ⟦n⟧ are in the wrong order")
+                    .with("segments", ns),
+            );
         }
         let untranslated = segs.iter().filter(|s| s.status == "new").count();
         Ok((

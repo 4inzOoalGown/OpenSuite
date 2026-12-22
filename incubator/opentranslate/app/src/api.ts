@@ -10,7 +10,7 @@ export interface TextResult { segments: Seg[]; target: string; engine: EngineId;
 export interface EngineStatus { id: EngineId; kind: 'offline' | 'local' | 'cloud'; available: boolean; reason: string | null; detail: string; host: string | null; leaves_computer: boolean; key: 'keychain' | 'file' | null }
 export interface CommandConfig { program: string; args: string[]; timeout_s: number }
 export interface Settings {
-  src: string; tgt: string; engine: EngineId; fuzzy_min: number; tm_first: boolean;
+  src: string; tgt: string; engine: EngineId; fuzzy_min: number; tm_first: boolean; quality_off: string[];
   engines: { libre_url: string; command: CommandConfig; deepl_enabled: boolean; google_enabled: boolean };
 }
 export interface FormatInfo { format: string; extensions: string[]; keeps: string[]; not: string[] }
@@ -25,7 +25,10 @@ export interface SegInfo { tm: TmMatch[]; terms: TermHit[]; missing: string[]; d
 export interface Dict { id: number; name: string; src: string; tgt: string; enabled: boolean; entries: number }
 export interface DictEntry { id: number; dict: number; source: string; target: string }
 export interface DocRow { id: number; name: string; path: string; format: string; src: string; tgt: string; created: number; updated: number; exported: string | null; segments: number; done: number; approved: number; bytes: number }
-export interface DocFull { doc: DocRow; segments: Seg[]; suggested: string; suggested_exists: boolean }
+export interface DocFull { doc: DocRow; segments: Seg[]; suggested: string; suggested_exists: boolean; undo: { kind: 'split' | 'join'; n: number } | null }
+export interface QualityCounts { errors: number; hints: number; ignored: number }
+export interface Hint { key: string; n: number; rule: string; kind: string; error: boolean; ignored: boolean; params: Record<string, string | number> }
+export interface Quality { counts: QualityCounts; hints: Hint[]; rules: { id: string; error: boolean; on: boolean }[] }
 export interface BatchRow { path: string; ok: boolean; doc?: number; format?: string; segments?: number; translated?: number; untranslated?: number; output?: string; error?: { code: string; message: string; params: Record<string, unknown> } }
 
 export class ApiError extends Error {
@@ -118,8 +121,13 @@ export const api = {
   document: (id: number) => call<DocFull>('document', { id }),
   deleteDocument: (id: number) => call<null>('delete_document', { id }),
   updateSegment: (doc: number, n: number, target: string, status: SegStatus, force = false) => call<Seg>('update_segment', { doc, n, target, status, force }),
+  splitSegment: (doc: number, n: number, at: number, target_at: number | null) => call<{ n: number }>('split_segment', { doc, n, at, target_at }),
+  joinSegments: (doc: number, n: number) => call<{ n: number }>('join_segments', { doc, n }),
+  undoSegments: (doc: number, force: boolean) => call<{ kind: string; n: number }>('undo_segments', { doc, force }),
+  quality: (doc: number) => call<Quality>('quality', { doc }),
+  qualityIgnore: (doc: number, key: string, ignored: boolean) => call<null>('quality_ignore', { doc, key, ignored }),
   pretranslate: (doc: number, engine: EngineId, confirm: string | null, redo_drafts = false) => call<{ segments: number; translated: number; untranslated: number; engine: string; ms: number }>('pretranslate', { doc, engine, confirm, redo_drafts }),
-  exportDocument: (doc: number, path: string, overwrite: boolean) => call<{ path: string; bytes: number; untranslated: number }>('export_document', { doc, path, overwrite }),
+  exportDocument: (doc: number, path: string, overwrite: boolean) => call<{ path: string; bytes: number; untranslated: number; quality: QualityCounts | null }>('export_document', { doc, path, overwrite }),
   batch: (a: { paths: string[]; src: string; tgt: string; engine: EngineId; out_dir: string; overwrite: boolean; confirm: string | null }) => call<{ results: BatchRow[] }>('batch', a),
   pickFiles: (kind: string, multiple = false) => pick<string[]>('pick_file', { kind, multiple }),
   pickSave: (suggested: string) => pick<string | null>('pick_save', { suggested }),
