@@ -45,7 +45,12 @@ const setField = async (label, value) => {
   await f.type(`${value}${TAB}`);
   await waitFor(`return document.querySelector(${JSON.stringify(sel(label))}).value === ${JSON.stringify(String(value))}`, 5000);
 };
-const tick = async (id) => (await s.find(`.ob-tests tr[data-id="${id}"] input[type="checkbox"]`)).click();
+const tick = async (id) => {
+  const css = `.ob-tests tr[data-id="${id}"] input[type="checkbox"]`;
+  const box = await s.find(css);
+  await s.exec("document.querySelector(arguments[0]).scrollIntoView({ block: 'center', behavior: 'instant' }); return null", [css]);
+  await box.click();
+};
 const nav = async (view) => (await s.find(`.ob-nav button[data-view="${view}"]`)).click();
 const results = () => (existsSync(join(data, 'results')) ? readdirSync(join(data, 'results')) : []);
 
