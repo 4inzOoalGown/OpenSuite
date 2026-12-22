@@ -1,23 +1,54 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { call, type Defaults, type HistoryEntry, type Lock, type Op, type Profile, type RepoInfo, type Report, type SnapshotRow } from './api';
+import { call, type Defaults, type Health, type HistoryEntry, type Lock, type Op, type Profile, type RepoInfo, type Report, type SnapshotRow } from './api';
 import { Inspector, type Layout, type Ops, type Settings } from './App';
 import { Dialog, errText, OutcomeBadge, PathField, ProblemsTable, Row, StatsGrid, statLabel, statValue, useMenu, useUi } from './common';
 import type { Key } from './i18n';
-import { dedupRatio, defaultDestination, defaultSchedule, formatBytes, formatCount, formatDuration, formatTime, newestFirst, num, parseRules, savableSchedule, scheduleIssues, shortId, stat } from './model';
+import { dedupRatio, defaultDestination, defaultSchedule, formatAgo, formatBytes, formatCount, formatDays, formatDuration, formatTime, healthState, MAX_WARN_DAYS, newestFirst, num, parseRules, predecessor, savableSchedule, scheduleIssues, shortId, stat, validWarnDays, WARN_DAYS } from './model';
 import { DestinationFields, intervalText, ScheduleFields } from './schedule';
 import { Icon } from './ui';
 
 interface FolderState { msg?: string; err?: string; repo?: boolean; encrypted?: boolean; missing?: boolean }
 
-const blank = (rules: string[]): Profile => ({ id: '', name: '', source: '', repo: '', excludes: rules, keep_last: null, schedule: defaultSchedule(), destination: defaultDestination() });
+const blank = (rules: string[]): Profile => ({ id: '', name: '', source: '', repo: '', excludes: rules, keep_last: null, schedule: defaultSchedule(), destination: defaultDestination(), warn_days: WARN_DAYS });
 const filled = (p: Profile): Profile => ({
   ...p,
   schedule: { ...defaultSchedule(), ...p.schedule, notify: { ...defaultSchedule().notify, ...p.schedule?.notify } },
   destination: { ...defaultDestination(), ...p.destination },
+  warn_days: p.warn_days === undefined ? WARN_DAYS : p.warn_days,
 });
 
-export function ProfilesView({ layout, profiles, cur, setCur, history, defaults, settings, reload, ops, info }: {
-  layout: Layout; profiles: Profile[]; cur: Profile | null; setCur: (id: string) => void; history: HistoryEntry[]; defaults: Defaults | null; settings: Settings; reload: () => Promise<void>; ops: Ops; info: RepoInfo | null;
+function HealthLine({ h, now }: { h: Health; now: number }) {
+  const { t, locale } = useUi();
+  const s = healthState(h, now);
+  const when = (at: number) => ({ a: formatAgo(now - at, locale) ?? t('healthNow'), t: formatTime(at, locale) });
+  const v = h.verify;
+  const how = v && [v.snapshots !== null ? t('healthSnaps', { n: formatCount(v.snapshots, locale) }) : '', v.scope && (v.outcome === 'completed' || v.outcome === 'warnings') ? t(`scope.${v.scope}`) : ''].filter(Boolean).join(', ');
+  return (
+    <div className="ob-healthline" data-tone={s.tone}>
+      <span className={`ou-dot ou-${s.tone}`} aria-hidden="true" />
+      <p>
+        <b>{h.name}</b> · {h.backup ? t('healthBackup', when(h.backup.at)) : t('healthNever')}{h.backup?.outcome === 'warnings' && ` – ${t('outcome.warnings')}`}
+        {s.old && h.backup && <span className="ob-warn ob-old"> – {t('healthOld', { d: formatDays(h.warn_days!, locale) })}</span>}
+        {' · '}{v ? <>{t('healthVerify', when(v.at))} – <span className={v.outcome === 'completed' ? undefined : v.outcome === 'damaged' ? 'ob-bad' : 'ob-warn'}>{t(`outcome.${v.outcome}`)}</span>{how && ` (${how})`}</> : t('healthNoVerify')}
+      </p>
+    </div>
+  );
+}
+
+function HealthLines({ health }: { health: Health[] }) {
+  const { t } = useUi();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const tick = () => setNow(Date.now());
+    tick();
+    window.addEventListener('focus', tick);
+    return () => window.removeEventListener('focus', tick);
+  }, [health]);
+  return <section className="ob-health" aria-label={t('healthTitle')}>{health.map((h) => <HealthLine key={h.id} h={h} now={now} />)}</section>;
+}
+
+export function ProfilesView({ layout, profiles, cur, setCur, history, defaults, settings, reload, ops, info, health }: {
+  layout: Layout; profiles: Profile[]; cur: Profile | null; setCur: (id: string) => void; history: HistoryEntry[]; defaults: Defaults | null; settings: Settings; reload: () => Promise<void>; ops: Ops; info: RepoInfo | null; health: Health[];
 }) {
   const { t, locale, toast, fail } = useUi();
   const rules = settings.defaultRules.filter((r) => r.trim()).length ? settings.defaultRules.filter((r) => r.trim()) : defaults?.default_excludes ?? [];
@@ -60,6 +91,7 @@ export function ProfilesView({ layout, profiles, cur, setCur, history, defaults,
     run: async () => { try { await call('profile_delete', { id: draft.id }); await reload(); toast({ kind: 'ok', title: t('profileDeleted') }); } catch (e) { fail(e); } },
   });
   const sched = draft.schedule ?? defaultSchedule();
+  const warn = draft.warn_days === undefined ? WARN_DAYS : draft.warn_days;
   const issues = sched.enabled ? scheduleIssues(sched) : [];
   const lastOf = (p: Profile) => newestFirst(history.filter((h) => h.op === 'backup' && h.profile === p.name && h.snapshot))[0];
   const editing = draft.id ? profiles.find((p) => p.id === draft.id) : null;
@@ -71,6 +103,7 @@ export function ProfilesView({ layout, profiles, cur, setCur, history, defaults,
           <div className="ob-head-text"><b>{t('nav.profiles')}</b></div>
           <button className="ou-btn" onClick={() => { const d = blank(rules); setDraft(d); setRulesText(d.excludes.join('\n')); setSrc({}); setDst({}); }}><Icon name="plus" />{t('newProfile')}</button>
         </div>
+        {health.length > 0 && <HealthLines health={health} />}
         <div className="ou-panel-body ob-tablewrap">
           {!profiles.length ? (
             <div className="ou-empty"><Icon name="apps" /><b>{t('profilesEmpty')}</b><span>{t('profilesEmptyText')}</span></div>
@@ -111,10 +144,15 @@ export function ProfilesView({ layout, profiles, cur, setCur, history, defaults,
             <input id="pf-keep" className="ou-input ob-short" type="number" min={1} value={draft.keep_last ?? ''} onChange={(e) => setDraft({ ...draft, keep_last: e.target.value ? Math.max(1, Number(e.target.value)) : null })} />
             <div className="ob-fieldmsg ob-muted">{t('keepLastHint')}</div>
           </div>
+          <div className="ob-field">
+            <label className="ou-check"><input type="checkbox" checked={warn !== null} onChange={(e) => setDraft({ ...draft, warn_days: e.target.checked ? WARN_DAYS : null })} />{t('warnOld')}</label>
+            {warn !== null && <label className="ob-keep"><input className="ou-input" type="number" min={1} max={MAX_WARN_DAYS} aria-label={t('warnDays')} aria-invalid={!validWarnDays(warn)} value={Number.isFinite(warn) ? warn : ''} onChange={(e) => setDraft({ ...draft, warn_days: e.target.value === '' ? NaN : Number(e.target.value) })} /><span>{t('warnDays')}</span></label>}
+            {!validWarnDays(warn) && <div className="ou-error-text" role="alert">{t('issue.warnDays', { max: formatCount(MAX_WARN_DAYS, locale) })}</div>}
+          </div>
           <ScheduleFields s={sched} onChange={(schedule) => setDraft({ ...draft, schedule })} />
           <DestinationFields d={draft.destination ?? defaultDestination()} repo={draft.repo} onChange={(destination) => setDraft({ ...draft, destination })} />
           <div className="ob-formbar">
-            <button type="submit" className="ou-btn ou-primary" disabled={issues.length > 0}><Icon name="check" />{t('save')}</button>
+            <button type="submit" className="ou-btn ou-primary" disabled={issues.length > 0 || !validWarnDays(warn)}><Icon name="check" />{t('save')}</button>
             {editing && <button type="button" className="ou-btn ou-danger" onClick={remove}><Icon name="trash" />{t('deleteProfile')}</button>}
           </div>
         </form>
@@ -308,6 +346,7 @@ export function SnapshotsView({ layout, info, infoErr, snaps, snapsErr, ops, bus
   useEffect(() => { if (!sel && rows.length) setSel(rows[0].id); }, [rows, sel]);
   const actions = (r: SnapshotRow) => [
     { label: t('browseRestore'), run: () => ops.openRestore(r.id), disabled: !!r.error },
+    { label: t('comparePrevious'), run: () => ops.openCompare(r.id), disabled: busy || !!r.error || !predecessor(rows, r.id) },
     { label: t('verifySnapshot'), run: () => void ops.run('verify', { snapshots: [r.id], read_data: true }), disabled: busy },
     { label: t('removeSnapshot'), disabled: busy || r.protected, title: r.protected ? t('keptTitle') : undefined, run: () => ops.confirm({ title: t('removeSnapshot'), body: t('removeSnapshotConfirm', { id: shortId(r.id), time: r.time ? formatTime(r.time, locale) : '' }), action: t('removeSnapshot'), danger: true, run: () => void ops.quick('forget', { snapshots: [r.id] }) }) },
   ];

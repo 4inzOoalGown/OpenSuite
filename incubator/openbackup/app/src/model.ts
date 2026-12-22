@@ -1,4 +1,4 @@
-import type { Child, Destination, Every, HistoryEntry, Op, Outcome, Progress, Report, Schedule, ScheduledRun, ScheduleRow, SnapshotRow, Stat } from './api';
+import type { ChangeKind, Child, CompareRow, Destination, Every, Health, HistoryEntry, Op, Outcome, Progress, Report, Schedule, ScheduledRun, ScheduleRow, SnapshotRow, Stat } from './api';
 
 export type Lang = 'en' | 'de';
 export const localeOf = (l: Lang) => (l === 'de' ? 'de-CH' : 'en-GB');
@@ -195,4 +195,55 @@ export function savableSchedule(s: Schedule): Schedule {
     verify_minutes: issues.includes('verifyMinutes') ? d.verify_minutes : s.verify_minutes,
     sample_percent: Number.isInteger(s.sample_percent) && s.sample_percent >= 1 && s.sample_percent <= 100 ? s.sample_percent : d.sample_percent,
   };
+}
+
+export const WARN_DAYS = 7;
+export const MAX_WARN_DAYS = 3650;
+const DAY = 86_400_000;
+
+export const validWarnDays = (d: number | null) => d === null || (Number.isInteger(d) && d >= 1 && d <= MAX_WARN_DAYS);
+
+export function healthState(h: Health, now: number): { tone: 'ok' | 'warn' | 'error' | 'none'; old: boolean } {
+  const old = h.warn_days !== null && (!h.backup || now - h.backup.at > h.warn_days * DAY);
+  if (h.verify?.outcome === 'damaged') return { tone: 'error', old };
+  if (old || (h.verify && outcomeTone(h.verify.outcome) !== 'ok')) return { tone: 'warn', old };
+  return { tone: h.backup ? 'ok' : 'none', old };
+}
+
+export function formatAgo(ms: number, locale: string): string | null {
+  const min = Math.floor(ms / 60_000);
+  if (min < 1) return null;
+  const f = new Intl.RelativeTimeFormat(locale, { numeric: 'always' });
+  if (min < 60) return f.format(-min, 'minute');
+  if (min < 1440) return f.format(-Math.floor(min / 60), 'hour');
+  return f.format(-Math.floor(min / 1440), 'day').replace(/'/g, '’');
+}
+
+export const formatDays = (n: number, locale: string) => new Intl.NumberFormat(locale, { style: 'unit', unit: 'day', unitDisplay: 'long' }).format(n).replace(/'/g, '’');
+
+export function sameProfile(a: SnapshotRow, b: SnapshotRow): boolean {
+  return a.host === b.host && (a.profile ?? null) === (b.profile ?? null) && ((a.profile ?? null) !== null || a.source === b.source);
+}
+
+export function predecessor(snapshots: SnapshotRow[], id: string): SnapshotRow | null {
+  const rows = newestFirst(snapshots.filter((s) => !s.error));
+  const i = rows.findIndex((r) => r.id === id);
+  if (i < 0) return null;
+  const older = rows.slice(i + 1).filter((r) => sameProfile(r, rows[i]));
+  return older.find((r) => r.source === rows[i].source) ?? older[0] ?? null;
+}
+
+export function filterRows(rows: CompareRow[], kind: ChangeKind | 'all', text: string): CompareRow[] {
+  const q = text.trim().toLowerCase();
+  return rows.filter((r) => (kind === 'all' || r.change === kind) && (!q || r.path.toLowerCase().includes(q) || !!r.from?.toLowerCase().includes(q)));
+}
+
+export function groupByFolder(rows: CompareRow[]): { folder: string; rows: CompareRow[] }[] {
+  const m = new Map<string, CompareRow[]>();
+  for (const r of rows) {
+    const f = parentOf(r.path);
+    const g = m.get(f);
+    if (g) g.push(r); else m.set(f, [r]);
+  }
+  return [...m.entries()].map(([folder, rs]) => ({ folder, rows: rs })).sort((a, b) => (a.folder < b.folder ? -1 : 1));
 }

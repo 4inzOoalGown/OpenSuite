@@ -92,15 +92,44 @@ established engine.
 - **Reports:** every operation writes a JSON and a text report plus a line in
   `history.jsonl` in the app data folder. The app shows them under History
   and Verification, with tabs for statistics, text and JSON.
-- **Progress and cancellation:** for backup, restore, verify and prune.
+- **Find a file** (desktop app): searches all snapshots of the repository by
+  name or part of the path. Upper and lower case are treated alike; `*` and `?`
+  are wildcards.
+  - Without `/`, a pattern such as `*.docx` must match the whole file name.
+    With `/` it may start at any folder (`letters/2026-*`).
+  - Results are grouped per path, with every version (size, modified time,
+    first and last snapshot that holds it), newest first.
+  - "Deleted since …" marks files that the newest snapshot of the same
+    profile, computer and source folder no longer holds. They may also have
+    been moved, excluded or unreadable.
+  - "Restore this version…" opens the normal restore with that one file
+    selected; the conflict rules above apply.
+- **Compare snapshots** (desktop app): two snapshots of the same profile, by
+  default a snapshot with its predecessor.
+  - Lists new, removed, changed and renamed/moved files with totals, a filter
+    by kind and text, and grouping by folder.
+  - A file counts as renamed or moved only if its content is identical and
+    occurs exactly once in both snapshots. Empty files never do.
+  - Files with only another time or other permissions are counted, not listed.
+  - CSV export of the filtered changes into a folder you choose: never
+    overwrites (`… (2).csv`), never into the repository, and cells that a
+    spreadsheet could read as a formula get a leading `'`. It is refused for
+    encrypted repositories, because it would store file names unencrypted.
+- **Backup health:** the Profiles view shows one line per profile with the last
+  successful backup and its age, the last verification of the repository and
+  its result, and a warning when the last success is older than a limit
+  (default 7 days, per profile, can be switched off). It reads the existing
+  `history.jsonl`; there is no background check and no notification.
+- **Progress and cancellation:** for backup, restore, verify, prune, search and
+  compare.
 - **Desktop UI:**
   - toolbar, left navigation, dense tables, inspector and status bar;
   - views for profiles, repository overview, snapshots, restore (folder tree,
     file table with selection, search in snapshot, conflict check),
-    history, verification, schedule and settings;
+    history, verification, schedule, file search, comparison and settings;
   - English and German with en-GB and de-CH formats (`03.12.2026`,
     `1’234.50`), light and dark theme;
-  - shortcuts: Ctrl+B back up, Ctrl+1…7 views, F5 refresh, Ctrl+, settings;
+  - shortcuts: Ctrl+B back up, Ctrl+1…9 views, F5 refresh, Ctrl+, settings;
   - context menu on snapshots.
   - Values that cannot be shown say why, for example "unavailable: unlock
     the repository to read the snapshots".
@@ -128,30 +157,33 @@ established engine.
 | A wrong password fails safely | Nothing is written: no lock, no temporary file, no target folder, no history entry | `wrong_password_fails_without_writing_anything` (9 commands) |
 | Nonces never repeat | A fresh 24-byte nonce from the OS random generator for every encryption | `nonces_are_random_and_never_repeat` (the same chunk encrypted twice differs; 20 000 nonces unique) |
 | Scheduled runs follow the interval and never write to an unavailable destination | The scheduler takes an injectable clock. Before each run it checks the destination: missing folder, read-only folder, another repository, and an unmounted network share (simulated mount table; Unix only, on Windows the drive root or UNC share is checked instead). | `schedule.rs` (11 tests, 10 on Windows), mock-runtime `scheduler_runs_a_due_backup_and_sends_localized_notices`, native e2e (a 1-minute schedule runs a real backup in the app process) |
+| Search and compare only read the repository, and keep no index | Snapshots are read one at a time through the existing checked and decrypting reader. Results stay in memory. Nothing is written to the repository or the app data folder. | `real_backups_can_be_searched_compared_and_restored_from_a_version`, `search_survives_damaged_and_hostile_snapshots_and_can_be_cancelled`, `csv_export_never_overwrites_and_is_refused_for_encrypted_repositories`, mock-runtime `search_compare_and_health_through_ipc` |
 
 ## Test results
 
-Run on 2026-12-10 on a cloud VM (Linux 6.18, 4 vCPU, ext4) as root, rustc
-1.97.0, Node 22.23.5, Playwright 1.63.0. All tests use generated data in
+Run on 2026-12-22 (native GUI and MSVC type check: 2026-12-10, before file
+search, comparison and health were added) on a cloud VM (Linux 6.18, 4 vCPU,
+ext4) as root, rustc 1.97.0, Node 22.24.0, Playwright 1.63.0. All tests use generated data in
 temporary folders.
 
 | Kind | Command | Result |
 |---|---|---|
-| Unit (core) | `cargo test -p openbackup-core --lib` | 13 passed |
+| Unit (core) | `cargo test -p openbackup-core --lib` | 15 passed |
+| Search, compare, CSV and health (core) | `cargo test -p openbackup-core --test browse` | 8 passed |
 | Integration (core) | `cargo test -p openbackup-core --test roundtrip` | 4 passed |
 | Reliability (core, injected IO errors, kills, locks) | `cargo test -p openbackup-core --test reliability` | 16 passed |
 | Security (core: AEAD failures, tampered config, limits, wrong password, concurrent backups) | `cargo test -p openbackup-core --test security` | 6 passed |
 | Scheduling and destinations (core, injected clock) | `cargo test -p openbackup-core --test schedule` | 11 passed |
 | CLI integration incl. process kills and concurrent processes | `cargo test -p openbackup-cli` | 9 passed |
 | Fault injection at every step (CLI crate with feature) | `cargo test -p openbackup-cli --features fault-injection` | 9 + 4 passed |
-| Tauri commands and scheduler on the mock runtime (not a GUI test) | `cargo test -p openbackup-app --test commands` | 6 passed |
-| Frontend unit (vitest) | `npm test` | 16 passed (3 files) |
-| Browser e2e (Chromium via Playwright, Vite + CLI bridge, not the native app) | `node e2e/ui.e2e.mjs` | 23 passed, 0 failed |
-| Native GUI (the built Tauri app, WebKitGTK through tauri-driver, Xvfb) | `npx tauri build --debug --no-bundle` then `xvfb-run -a -s "-screen 0 1280x800x24" node e2e/native.e2e.mjs` | 7 passed, 0 failed |
+| Tauri commands and scheduler on the mock runtime (not a GUI test) | `cargo test -p openbackup-app --test commands` | 7 passed |
+| Frontend unit (vitest) | `npm test` | 22 passed (4 files) |
+| Browser e2e (Chromium via Playwright, Vite + CLI bridge, not the native app) | `node e2e/ui.e2e.mjs` | 27 passed, 0 failed |
+| Native GUI (the built Tauri app, WebKitGTK through tauri-driver, Xvfb) | `npx tauri build --debug --no-bundle` then `xvfb-run -a -s "-screen 0 1280x800x24" node e2e/native.e2e.mjs` | 7 passed, 0 failed (2026-12-10, not run again) |
 | Lint | `cargo clippy --locked --workspace --all-targets -- -D warnings`, the same with `--features openbackup-cli/fault-injection`, `cargo fmt --all --check`, `npm run typecheck` | clean |
-| Windows type check | `CARGO_FEATURE_PURE=1 cargo check --target x86_64-pc-windows-msvc -p openbackup-core -p openbackup-cli -p openbackup-app --all-targets` (with and without `--features openbackup-cli/fault-injection`) | passed. `CARGO_FEATURE_PURE=1` makes blake3's build script skip its C/assembly code, which cannot be cross-compiled here without MSVC. A real Windows build uses the normal blake3 build. |
+| Windows type check | `CARGO_FEATURE_PURE=1 cargo check --target x86_64-pc-windows-msvc -p openbackup-core -p openbackup-cli -p openbackup-app --all-targets` (with and without `--features openbackup-cli/fault-injection`) | passed on 2026-12-10. On 2026-12-22 only core and CLI were checked, with `x86_64-pc-windows-gnu`: passed. `CARGO_FEATURE_PURE=1` makes blake3's build script skip its C/assembly code, which cannot be cross-compiled here without MSVC. A real Windows build uses the normal blake3 build. |
 
-`cargo test --workspace` runs 65 Rust tests; with the fault-injection
+`cargo test --workspace` runs 76 Rust tests; with the fault-injection
 feature, `openbackup-cli` adds the 4 tests in `tests/faults.rs`. Output of
 the fault-injection run (`-- --nocapture`):
 
@@ -186,6 +218,12 @@ The browser e2e test covers:
 - the repository overview;
 - after a page reload, a wrong password is rejected and the right one accepted;
 - German with dark theme and Swiss formats;
+- the health lines: age, verification, the warning for a 9-day-old backup, an
+  invalid limit that blocks saving, and switching the warning off;
+- file search: versions, a deleted file, and restoring an old version next to
+  an existing file that is kept;
+- comparison: totals, a unique rename, filters, folder grouping, no CSV for the
+  encrypted repository, and two CSV files for an unencrypted one;
 - no page overflow at 1280×720, 1920×1080, 2560×1440, 3440×1440 and
   3840×2160;
 - no console errors.
@@ -280,6 +318,19 @@ dataset small: 10000 files, 43331348 bytes (41.3 MiB)
   sha256 compare: 10000 source files, 10000 restored files, mismatches=0
 ```
 
+### Search and compare
+
+`python3 -I bench/search.py target/release/openbackup <temp dir>` generates 50
+snapshots of 20 000 files, with 200 files edited before each further snapshot
+(261.5 MiB of snapshot files). Release build, warm page cache, 2026-12-22:
+
+| Step | Not encrypted | Encrypted (includes the Argon2id unlock) |
+|---|---|---|
+| Open the repository only | 0.00 s, 13.0 MiB peak RSS | 0.13 s, 68.9 MiB |
+| Search all 50 snapshots (5 patterns) | 0.71–0.87 s, 15.5–16.5 MiB | 1.07–1.31 s, 68.8–69.1 MiB |
+| Compare the first with the last | 0.07 s, 40.1 MiB | 0.19 s, 68.7 MiB |
+| Cancel a running search | after 5 ms | after 10 ms |
+
 ## Limits and not verified
 
 - **Windows has not been run at all; it is only type-checked.** The following
@@ -310,6 +361,22 @@ dataset small: 10000 files, 43331348 bytes (41.3 MiB)
     real Linux, Windows or macOS desktop is **not verified**.
   - In the browser setup (Vite bridge) there is no scheduler; the Schedule
     view shows the saved schedule and state only.
+- **Search and compare:**
+  - every snapshot file holds its complete file list and shares no folder data
+    with other snapshots, so a search has to read every snapshot in full.
+    Only one snapshot file is in memory at a time (at most 1 GiB each);
+    identical versions are kept once.
+  - a search returns at most 1000 paths and 20 000 versions, the first ones in
+    name order, and says when it stopped there. It finds files and links, not
+    folders.
+  - a comparison reads at most 2 000 000 entries per snapshot and lists at most
+    50 000 changes; totals and the CSV file are complete.
+  - they run one at a time with backups and the other operations of the app. A
+    scheduled backup that is due meanwhile starts afterwards.
+  - they are not available on the command line.
+- **Backup health** uses the history of this computer. Backups made elsewhere,
+  or by the CLI without the profile, do not count, and a renamed profile starts
+  again at "no successful backup yet".
 - **Not implemented:**
   - compression;
   - scheduling as an OS service or task (scheduled runs need the app open);
@@ -340,10 +407,10 @@ dataset small: 10000 files, 43331348 bytes (41.3 MiB)
 
 | Path | |
 |---|---|
-| `crates/openbackup-core` | `repo` (layout, metadata, locks, index), `pack` (pack writer, trailer), `crypto`, `backup`, `restore`, `verify`, `prune`, `snapshot`, `report`, `profiles`, `schedule` (intervals, missed runs, scheduler tick), `destination` (availability and mount checks), `fault` (fault injection, feature `fault-injection`), `fsutil`, `service::dispatch` |
+| `crates/openbackup-core` | `repo` (layout, metadata, locks, index), `pack` (pack writer, trailer), `crypto`, `backup`, `restore`, `verify`, `prune`, `snapshot`, `report`, `profiles`, `scan` (streams the entries of a snapshot), `search`, `compare` (with CSV export), `health`, `schedule` (intervals, missed runs, scheduler tick), `destination` (availability and mount checks), `fault` (fault injection, feature `fault-injection`), `fsutil`, `service::dispatch` |
 | `crates/openbackup-cli` | `openbackup` binary: `init [--encrypt]`, `backup SOURCE [--exclude … --exclude-file … --full]`, `snapshots`, `ls`, `restore SNAPSHOT --target DIR [--path …] [--conflict skip\|rename\|ask] [--dry-run]`, `verify [--snapshot …] [--metadata-only] [--sample PERCENT]`, `forget [--keep-last N] [IDS]`, `prune`, `unlock [--all] [--yes]`, `info`, `passwd`, `history`, `report`, hidden `ipc` |
 | `app/` | Tauri 2 + React 19 desktop app with OpenUI (`incubator/openui`) |
-| `bench/bench.py` | benchmark script |
+| `bench/bench.py`, `bench/search.py` | benchmark scripts (backup and restore; search and compare) |
 | [FORMAT.md](FORMAT.md) | repository format, cryptography, limits, locks, and why an own format |
 | [docs/REVIEW-S5.md](docs/REVIEW-S5.md) | review of format and code by an AI agent, engine evaluation |
 
@@ -387,7 +454,9 @@ data), from `SHOTS=../docs/screenshots node e2e/ui.e2e.mjs`:
   `openbackup-profile-schedule-light-1280.png` (profile with schedule),
   `openbackup-schedule-light-1280.png` (Schedule view),
   `openbackup-locks-light-1280.png` (lock removal dialog);
-- German, dark: `openbackup-settings-de.png`, and
+- German, dark: `openbackup-search-de.png` (Find a file),
+  `openbackup-compare-de.png` (Compare snapshots),
+  `openbackup-health-de.png` (health lines), `openbackup-settings-de.png`, and
   `openbackup-dark-{1280,1920,2560,3440,3840}.png` (restore view at
   1280×720, 1920×1080, 2560×1440, 3440×1440 and 3840×2160).
 

@@ -32,8 +32,8 @@ function TreeNode({ path, name, depth, open, toggle, load, cache, cur, go }: {
   );
 }
 
-export function RestoreView({ layout, info, snaps, snapsErr, initial, ops, busy, settings }: {
-  layout: Layout; info: RepoInfo | null; snaps: SnapshotRow[] | null; snapsErr: string | null; initial: string | null; ops: Ops; busy: boolean; settings: Settings;
+export function RestoreView({ layout, info, snaps, snapsErr, initial, file, ops, busy, settings }: {
+  layout: Layout; info: RepoInfo | null; snaps: SnapshotRow[] | null; snapsErr: string | null; initial: string | null; file: Found | null; ops: Ops; busy: boolean; settings: Settings;
 }) {
   const { t, locale, fail } = useUi();
   const rows = useMemo(() => newestFirst((snaps ?? []).filter((s) => !s.error)), [snaps]);
@@ -57,7 +57,12 @@ export function RestoreView({ layout, info, snaps, snapsErr, initial, ops, busy,
   useEffect(() => { if (initial) setSnap(initial); }, [initial]);
   useEffect(() => { if (!snap && rows.length) setSnap(rows[0].id); }, [rows, snap]);
   useEffect(() => { localStorage.setItem('openbackup.restoreTarget', target); }, [target]);
-  useEffect(() => { setDir(''); setCache(new Map()); setOpen(new Set([''])); setSelection([]); setFound(null); setPlan(null); setErr(null); known.clear(); }, [snap]);
+  useEffect(() => {
+    setDir(''); setCache(new Map()); setOpen(new Set([''])); setFound(null); setPlan(null); setErr(null); known.clear();
+    const f = snap === initial ? file : null;
+    if (f) known.set(f.path, { ...f, name: f.path, files: f.type === 'file' ? 1 : 0 });
+    setSelection(f ? [f.path] : []);
+  }, [snap]);
 
   const load = useCallback(async (path: string) => {
     if (!snap || cache.has(path)) return;

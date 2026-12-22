@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { call, cancel as cancelOp, isDesktop, setLanguage, watchProgress, watchSchedule, type Conflict, type Defaults, type HistoryEntry, type Profile, type Progress, type RepoInfo, type Report, type ScheduleEvent, type ScheduleRow, type SnapshotRow } from './api';
+import { call, cancel as cancelOp, isDesktop, setLanguage, watchProgress, watchSchedule, type Conflict, type Defaults, type Found, type Health, type HistoryEntry, type Profile, type Progress, type RepoInfo, type Report, type ScheduleEvent, type ScheduleRow, type SnapshotRow } from './api';
+import { CompareView, SearchView, type SearchState } from './browse';
 import { Dialog, errText, UiCtx, useMenu, useUi, type Tr, type Ui } from './common';
 import { initialLang, translate, type Key, type Lang } from './i18n';
 import { formatBytes, formatCount, formatTime, latestByOp, localeOf, newestFirst, nextScheduled, percent, speed } from './model';
@@ -8,10 +9,11 @@ import { ScheduleView } from './schedule';
 import { Icon, Toasts, useSplitter, type Toast } from './ui';
 import { HistoryView, ProfilesView, RepositoryView, SnapshotsView } from './views';
 
-export type View = 'profiles' | 'repository' | 'snapshots' | 'restore' | 'history' | 'verify' | 'schedule';
+export type View = 'profiles' | 'repository' | 'snapshots' | 'restore' | 'history' | 'verify' | 'schedule' | 'search' | 'compare';
 const VIEWS: { id: View; icon: string }[] = [
   { id: 'profiles', icon: 'apps' }, { id: 'repository', icon: 'box' }, { id: 'snapshots', icon: 'clock' },
   { id: 'restore', icon: 'undo' }, { id: 'history', icon: 'file' }, { id: 'verify', icon: 'shield' }, { id: 'schedule', icon: 'play' },
+  { id: 'search', icon: 'search' }, { id: 'compare', icon: 'copy' },
 ];
 
 export interface Settings { conflict: Conflict; verifyAfter: boolean; defaultRules: string[] }
@@ -56,7 +58,9 @@ export interface Ops {
   refresh: () => Promise<void>;
   loadSnaps: () => Promise<void>;
   backup: (full: boolean) => Promise<void>;
-  openRestore: (snapshot: string) => void;
+  scan: <T>(op: 'search' | 'compare', cmd: string, args: Record<string, unknown>) => Promise<T | null>;
+  openRestore: (snapshot: string, file?: Found) => void;
+  openCompare: (snapshot: string) => void;
   confirm: (spec: { title: string; body: string; action: string; danger?: boolean; run: () => void }) => void;
   remember: (repo: string, password: string) => void;
   unlockRepo: (repo: string) => Promise<boolean>;
@@ -78,6 +82,10 @@ export function App() {
   const [progress, setProgress] = useState<Progress | null>(null);
   const [last, setLast] = useState<Report | null>(null);
   const [restoreSnap, setRestoreSnap] = useState<string | null>(null);
+  const [restoreFile, setRestoreFile] = useState<Found | null>(null);
+  const [compareSnap, setCompareSnap] = useState<string | null>(null);
+  const [search, setSearch] = useState<SearchState>({ repo: '', q: '', r: null });
+  const [health, setHealth] = useState<Health[]>([]);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [defaults, setDefaults] = useState<Defaults | null>(null);
   const [sched, setSched] = useState<ScheduleRow[] | null>(null);
@@ -148,6 +156,7 @@ export function App() {
       const ps = await call<Profile[]>('profiles');
       setProfiles(ps);
       setCurId((c) => (ps.some((p) => p.id === c) ? c : ps[0]?.id ?? ''));
+      setHealth(await call<Health[]>('profile_health'));
     } catch (e) { fail(e); }
   }, [fail]);
   const refreshSchedule = useCallback(async () => {
@@ -168,8 +177,9 @@ export function App() {
     void refreshHistory();
     void refreshSchedule();
   }, []);
-  useEffect(() => { setSnaps(null); setSnapsErr(null); void refreshInfo(); }, [cur?.repo]);
-  useEffect(() => { if (info && (view === 'snapshots' || view === 'restore' || view === 'repository') && snaps === null && !snapsErr) void loadSnaps(); }, [info, view, snaps, snapsErr, loadSnaps]);
+  useEffect(() => { setSnaps(null); setSnapsErr(null); setSearch({ repo: '', q: '', r: null }); void refreshInfo(); }, [cur?.repo]);
+  useEffect(() => { if (view !== 'restore') setRestoreFile(null); if (view !== 'compare') setCompareSnap(null); }, [view]);
+  useEffect(() => { if (info && (view === 'snapshots' || view === 'restore' || view === 'repository' || view === 'compare') && snaps === null && !snapsErr) void loadSnaps(); }, [info, view, snaps, snapsErr, loadSnaps]);
 
   const refresh = useCallback(async () => { await Promise.all([refreshInfo(), refreshHistory(), refreshProfiles(), refreshSchedule()]); setSnaps(null); setSnapsErr(null); }, [refreshInfo, refreshHistory, refreshProfiles, refreshSchedule]);
   useEffect(() => { if (view === 'schedule') void refreshSchedule(); }, [view, profiles, refreshSchedule]);
@@ -246,6 +256,17 @@ export function App() {
     try { const r = await repoCall<Report>(cmd, args); finished(r); return r; } catch (e) { fail(e); return null; } finally { await refresh(); }
   }, [repoCall, finished, fail, refresh]);
 
+  const scan = useCallback<Ops['scan']>(async (op, cmd, args) => {
+    if (running) return null;
+    setRunning(op);
+    setProgress(null);
+    const stop = await watchProgress((p) => { if (p.op === op) setProgress(p); });
+    try { return await repoCall(cmd, args); } catch (e) {
+      if (errText(e) === 'cancelled') toast({ kind: 'warn', title: t('cancelled') }); else fail(e);
+      return null;
+    } finally { stop(); setRunning(null); }
+  }, [running, repoCall, toast, t, fail]);
+
   const backup = useCallback(async (full: boolean) => {
     if (!cur) { setView('profiles'); return; }
     const r = await run('backup', { source: cur.source, excludes: cur.excludes, mode: full ? 'full' : 'incremental' });
@@ -253,8 +274,9 @@ export function App() {
   }, [cur, run, settings.verifyAfter]);
 
   const ops: Ops = {
-    repoCall, run, quick, refresh, loadSnaps, backup,
-    openRestore: (s) => { setRestoreSnap(s); setView('restore'); },
+    repoCall, run, quick, scan, refresh, loadSnaps, backup,
+    openRestore: (s, f) => { setRestoreSnap(s); setRestoreFile(f ?? null); setView('restore'); },
+    openCompare: (s) => { setCompareSnap(s); setView('compare'); },
     confirm: setConfirmSpec,
     remember: (repo, pw) => { passwords.current.set(repo, pw); },
     unlockRepo,
@@ -265,7 +287,7 @@ export function App() {
       if (document.querySelector('dialog[open]')) return;
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === 'b') { e.preventDefault(); if (!running) void backup(false); }
-      else if (mod && e.key >= '1' && e.key <= '7') { e.preventDefault(); setView(VIEWS[Number(e.key) - 1].id); }
+      else if (mod && e.key >= '1' && e.key <= '9') { e.preventDefault(); setView(VIEWS[Number(e.key) - 1].id); }
       else if (mod && e.key === ',') { e.preventDefault(); setShowSettings(true); }
       else if (e.key === 'F5') { e.preventDefault(); void refresh(); }
     };
@@ -278,7 +300,7 @@ export function App() {
   const lastVerifiedTime = info?.verified.length ? Math.max(...info.verified.map((v) => v.time)) : null;
   const p = running ? progress : null;
   const nextRun = sched ? nextScheduled(sched) : null;
-  const ptext = p ? t('progressText', { f: formatCount(p.files_done, locale), ft: formatCount(p.files_total, locale), b: formatBytes(p.bytes_done, locale), bt: formatBytes(p.bytes_total, locale), s: formatBytes(speed(p), locale) }) + (p.op === 'backup' ? ` · ${t('progressNew', { n: formatBytes(p.new_bytes, locale) })}` : '') : '';
+  const ptext = p && (p.op === 'search' || p.op === 'compare') ? t('progressSnapshots', { f: formatCount(p.files_done, locale), ft: formatCount(p.files_total, locale), b: formatBytes(p.bytes_done, locale), bt: formatBytes(p.bytes_total, locale) }) : p ? t('progressText', { f: formatCount(p.files_done, locale), ft: formatCount(p.files_total, locale), b: formatBytes(p.bytes_done, locale), bt: formatBytes(p.bytes_total, locale), s: formatBytes(speed(p), locale) }) + (p.op === 'backup' ? ` · ${t('progressNew', { n: formatBytes(p.new_bytes, locale) })}` : '') : '';
 
   return (
     <UiCtx.Provider value={ui}>
@@ -332,11 +354,13 @@ export function App() {
             </div>
           </aside>
           <div {...navHandle} aria-label={t('resizeNav')} />
-          {view === 'profiles' && <ProfilesView layout={layout} profiles={profiles} cur={cur} setCur={setCurId} history={history} defaults={defaults} settings={settings} reload={refreshProfiles} ops={ops} info={info} />}
+          {view === 'profiles' && <ProfilesView layout={layout} profiles={profiles} cur={cur} setCur={setCurId} history={history} defaults={defaults} settings={settings} reload={refreshProfiles} ops={ops} info={info} health={health} />}
           {view === 'repository' && <RepositoryView layout={layout} profile={cur} info={info} infoErr={infoErr} snaps={snaps} ops={ops} busy={!!running} passwords={passwords.current} />}
           {view === 'snapshots' && <SnapshotsView layout={layout} info={info} infoErr={infoErr} snaps={snaps} snapsErr={snapsErr} ops={ops} busy={!!running} />}
-          {view === 'restore' && <RestoreView layout={layout} info={info} snaps={snaps} snapsErr={snapsErr} initial={restoreSnap} ops={ops} busy={!!running} settings={settings} />}
+          {view === 'restore' && <RestoreView layout={layout} info={info} snaps={snaps} snapsErr={snapsErr} initial={restoreSnap} file={restoreFile} ops={ops} busy={!!running} settings={settings} />}
           {view === 'schedule' && <ScheduleView layout={layout} rows={sched} err={schedErr} ops={ops} profiles={profiles} edit={(id) => { setCurId(id); setView('profiles'); }} reload={refreshSchedule} />}
+          {view === 'search' && <SearchView key={cur?.repo} layout={layout} info={info} state={cur && search.repo === cur.repo ? search : { repo: '', q: '', r: null }} setState={(q, r) => setSearch({ repo: cur!.repo, q, r })} ops={ops} busy={!!running} />}
+          {view === 'compare' && <CompareView key={curId} layout={layout} info={info} profile={cur} snaps={snaps} snapsErr={snapsErr} initial={compareSnap} ops={ops} busy={!!running} />}
           {(view === 'history' || view === 'verify') && <HistoryView key={view} layout={layout} history={history} mode={view} info={info} ops={ops} busy={!!running} last={last} />}
         </div>
         <footer className="ou-statusbar">
@@ -370,7 +394,7 @@ export function App() {
                   onChange={(e) => setSettings({ ...settings, defaultRules: e.target.value.split('\n') })} /></div>
               <div className="ob-field"><span className="ou-label">{t('shortcuts')}</span>
                 <div className="ou-props ob-props ob-keys">
-                  {([['Ctrl+B', 'key.backup'], ['Ctrl+1 … Ctrl+7', 'key.views'], ['F5', 'key.refresh'], ['Ctrl+,', 'key.settings']] as const).map(([k, l]) => <span key={k} className="ob-keyrow"><kbd className="ou-kbd">{k}</kbd>{t(l)}</span>)}
+                  {([['Ctrl+B', 'key.backup'], ['Ctrl+1 … Ctrl+9', 'key.views'], ['F5', 'key.refresh'], ['Ctrl+,', 'key.settings']] as const).map(([k, l]) => <span key={k} className="ob-keyrow"><kbd className="ou-kbd">{k}</kbd>{t(l)}</span>)}
                 </div>
               </div>
               <p className="ob-muted">{t('settingsHint')}</p>

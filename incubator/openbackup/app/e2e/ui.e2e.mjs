@@ -1,5 +1,5 @@
 import { createServer } from 'vite';
-import { mkdtempSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -403,6 +403,150 @@ await check('settings: German, dark theme, Swiss number and date formats', async
   await nav('Verlauf');
   await page.locator('.ob-history tbody tr').first().waitFor();
   assert((await page.locator('.ob-history thead').innerText()).includes('Vorgang'), 'German header');
+});
+
+await nav('Profile');
+await check('health lines: age, verification, warning for an old backup and per-profile switch', async () => {
+  const line = (name) => page.locator('.ob-healthline', { hasText: name });
+  const shows = (name, tone, ...parts) => eventually(async () => { const x = line(name); const s = await x.innerText(); return await x.getAttribute('data-tone') === tone && parts.every((p) => s.includes(p)); }, async () => line(name).innerText());
+  await shows('Documents', 'ok', 'Letzte erfolgreiche Sicherung:', 'Letzte Prüfung:', 'Abgeschlossen', 'alle Daten');
+  await shows('NAS', 'warn', 'Noch keine erfolgreiche Sicherung', 'noch nie geprüft');
+  const hf = join(data, 'history.jsonl');
+  const recorded = readFileSync(hf, 'utf8');
+  writeFileSync(hf, `${recorded.trim().split('\n').map((l) => { const h = JSON.parse(l); return JSON.stringify(h.op === 'backup' ? { ...h, at: Date.now() - 9 * 86_400_000 } : h); }).join('\n')}\n`);
+  await page.keyboard.press('F5');
+  await shows('Documents', 'warn', 'vor 9 Tagen', 'älter als 7 Tage');
+  if (shots) { await closeToasts(); await page.screenshot({ path: join(shots, 'openbackup-health-de.png') }); }
+  await page.locator('.ob-profiles tbody tr', { hasText: 'Documents' }).click();
+  await eventually(async () => await page.inputValue('#pf-name') === 'Documents');
+  await fill('Grenze in Tagen', '0');
+  await page.locator('.ou-error-text', { hasText: 'zwischen 1 und 3’650 Tagen' }).waitFor();
+  assert(await page.locator('button[type=submit]').isDisabled(), 'invalid limit blocks saving');
+  await page.locator('label', { hasText: 'Warnen, wenn' }).locator('input').uncheck();
+  await closeToasts();
+  await page.click('button[type=submit]');
+  await toast('Profil gespeichert');
+  assert(JSON.parse(readFileSync(join(data, 'profiles.json'), 'utf8')).find((p) => p.name === 'Documents').warn_days === null, 'switched off');
+  await shows('Documents', 'ok', 'vor 9 Tagen');
+  assert(!(await line('Documents').innerText()).includes('älter als'), 'no warning when switched off');
+  writeFileSync(hf, recorded);
+});
+
+await check('find a file: versions, deleted files and restore of an old version without overwriting', async () => {
+  await page.selectOption('select[aria-label="Profil"]', { label: 'Documents' });
+  const old = readFileSync(join(src, 'docs/report.txt'));
+  put(src, 'docs/report.txt', 'new content\n');
+  rmSync(join(src, 'docs/letters/2026-11.txt'));
+  renameSync(join(src, 'docs/letters/2026-12.txt'), join(src, 'photos/moved-letter.txt'));
+  put(src, 'photos/added.txt', 'added');
+  await closeToasts();
+  await page.click('button.ob-backup');
+  await toast('Sicherung abgeschlossen');
+  await nav('Datei suchen');
+  const search = async (q, groups, rows) => {
+    await page.fill('input[aria-label="Dateiname oder Teil des Pfads"]', q);
+    await page.keyboard.press('Enter');
+    await page.locator('.ob-findsum', { hasText: `«${q}»` }).waitFor({ timeout: 30000 });
+    await eventually(async () => await page.locator('.ob-versions .ob-group').count() === groups && await page.locator('.ob-versions tr[data-key]').count() === rows, async () => page.locator('.ob-find').innerText());
+  };
+  await search('letters/*.TXT', 2, 2);
+  await page.locator('.ob-versions .ob-group', { hasText: '2026-11.txt' }).locator('.ou-badge', { hasText: 'gelöscht seit' }).waitFor();
+  await search('REPORT', 1, 2);
+  assert(!(await page.locator('.ob-versions').innerText()).includes('gelöscht seit'), 'still in the newest snapshot');
+  await page.locator('.ob-versions tr[data-key]').nth(1).click();
+  await page.locator('.ob-details', { hasText: 'docs/report.txt' }).waitFor();
+  if (shots) { await closeToasts(); await page.screenshot({ path: join(shots, 'openbackup-search-de.png') }); }
+  const target = join(dir, 'restored-version');
+  put(target, 'docs/report.txt', 'keep me');
+  await page.click('.ob-restore-version');
+  await page.locator('.ob-selsum', { hasText: 'Dateien: 1' }).waitFor();
+  assert(await page.locator('.ob-sellist li').count() === 1, 'one file selected');
+  await fill('Wiederherstellen nach', target);
+  await page.selectOption('#rs-conflict', 'rename');
+  await closeToasts();
+  await page.click('button.ob-restore-go');
+  await toast('Wiederherstellung abgeschlossen');
+  assert(readFileSync(join(target, 'docs/report.txt'), 'utf8') === 'keep me', 'existing file kept');
+  assert(sha256(readFileSync(join(target, 'docs/report (restored 1).txt'))) === sha256(old), 'old version restored');
+  assert(Object.keys(hashes(target)).length === 2, 'only the chosen file');
+  await nav('Datei suchen');
+  await page.locator('.ob-versions tr[data-key]').first().waitFor();
+  await nav('Wiederherstellen');
+  await page.locator('.ob-restore-panel', { hasText: 'Nichts ausgewählt' }).waitFor();
+});
+
+await check('compare snapshots: totals, unique rename, filters, folders and no CSV for encrypted data', async () => {
+  await nav('Sicherungsstände');
+  await page.locator('.ob-snaps tbody tr').nth(1).waitFor();
+  await page.locator('.ob-snaps tbody tr').first().click();
+  await page.click('.ob-details button:has-text("Mit vorherigem vergleichen")');
+  const total = async (k) => (await page.locator(`.ob-totals [data-total="${k}"]`).innerText()).split(': ')[1];
+  await page.locator('.ob-totals').waitFor({ timeout: 30000 });
+  await eventually(async () => await total('added') === '1' && await total('removed') === '1' && await total('changed') === '1' && await total('renamed') === '1', async () => page.locator('.ob-totals').innerText());
+  await page.locator('tr[data-change="renamed"]', { hasText: 'moved-letter.txt ← docs/letters/2026-12.txt' }).waitFor();
+  assert(await page.locator('.ob-changes .ob-group').count() === 3, 'three folders');
+  await page.locator('.ob-csv-off', { hasText: 'verschlüsselt' }).waitFor();
+  if (shots) { await closeToasts(); await page.screenshot({ path: join(shots, 'openbackup-compare-de.png') }); }
+  await page.locator('.ob-changes .ob-group button', { hasText: 'photos' }).click();
+  await eventually(async () => await page.locator('tr[data-change]').count() === 2);
+  await page.selectOption('select[aria-label="Nach Änderung filtern"]', 'removed');
+  await page.locator('tr[data-change="removed"]', { hasText: '2026-11.txt' }).waitFor();
+  await eventually(async () => await page.locator('tr[data-change]').count() === 1);
+  await page.selectOption('select[aria-label="Nach Änderung filtern"]', 'all');
+  await page.locator('label', { hasText: 'Nach Ordner' }).locator('input').uncheck();
+  await page.fill('input[aria-label="Nach Pfad filtern"]', 'LETTERS');
+  await eventually(async () => await page.locator('tr[data-change]').count() === 2 && await page.locator('.ob-group').count() === 0);
+});
+
+await check('compare: CSV of an unencrypted repository respects the filter and never overwrites', async () => {
+  const open = join(dir, 'repo-open');
+  const small = join(dir, 'small');
+  put(small, 'a.txt', 'a');
+  await nav('Profile');
+  await page.click('button:has-text("Neues Profil")');
+  await page.fill('#pf-name', 'Offen');
+  await fill('Quellordner', small);
+  await fill('Repository-Ordner', open);
+  await page.locator('.ob-repo-missing button').click();
+  await page.locator('dialog[open] input[type=checkbox]').uncheck();
+  await page.click('dialog[open] button:has-text("Erstellen")');
+  await page.locator('.ob-repo-ok').waitFor();
+  await closeToasts();
+  await page.click('button[type=submit]');
+  await toast('Profil gespeichert');
+  for (const next of ['=b.txt', 'c.txt']) {
+    await closeToasts();
+    await page.click('button.ob-backup');
+    await toast('Sicherung abgeschlossen');
+    put(small, next, next);
+  }
+  await closeToasts();
+  await page.click('button.ob-backup');
+  await toast('Sicherung abgeschlossen');
+  await nav('Stände vergleichen');
+  const older = page.locator('select[aria-label="Älter"]');
+  await eventually(async () => await older.locator('option').count() === 2);
+  await older.selectOption({ index: 1 });
+  await page.click('button.ob-compare-go');
+  await eventually(async () => await page.locator('tr[data-change="added"]').count() === 2);
+  const csv = join(dir, 'csv');
+  mkdirSync(csv);
+  await fill('Ordner für die CSV-Datei', csv);
+  await closeToasts();
+  await page.click('button.ob-csv');
+  await toast('CSV gespeichert, Zeilen: 2');
+  await page.fill('input[aria-label="Nach Pfad filtern"]', 'C.TXT');
+  await eventually(async () => await page.locator('tr[data-change]').count() === 1);
+  await closeToasts();
+  await page.click('button.ob-csv');
+  await toast('CSV gespeichert, Zeilen: 1');
+  const files = readdirSync(csv).sort((a, b) => a.length - b.length);
+  assert(files.length === 2 && files[1].endsWith(' (2).csv'), files.join());
+  const text = readFileSync(join(csv, files[0]), 'utf8');
+  assert(text.includes("\r\nneu;'=b.txt;") && text.includes('\r\nneu;c.txt;'), text);
+  assert(readFileSync(join(csv, files[1]), 'utf8').split('\r\n').length === 3, 'filtered');
+  await page.selectOption('select[aria-label="Profil"]', { label: 'Documents' });
+  await eventually(async () => await page.locator('select[aria-label="Neuer"] option').count() === 2);
 });
 
 await nav('Wiederherstellen');

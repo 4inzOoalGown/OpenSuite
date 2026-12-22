@@ -66,7 +66,7 @@ export type SchedulePush =
   | { phase: 'events'; events: ScheduleEvent[] }
   | { phase: 'error'; message: string };
 
-export interface Profile { id: string; name: string; source: string; repo: string; excludes: string[]; keep_last: number | null; schedule?: Schedule; destination?: Destination }
+export interface Profile { id: string; name: string; source: string; repo: string; excludes: string[]; keep_last: number | null; schedule?: Schedule; destination?: Destination; warn_days?: number | null }
 
 export interface Lock { exclusive: boolean; host: string; pid: number; time: number; heartbeat: number; stale: boolean; file: string }
 
@@ -118,6 +118,30 @@ export interface SnapshotRow {
 export interface Child { name: string; path: string; type: EntryType; size: number; files: number; mtime_ns: number; target?: string; changed: boolean }
 export interface Listing { snapshot: string; path: string; children: Child[] }
 export interface Found { path: string; type: EntryType; size: number; mtime_ns: number; changed: boolean }
+
+export interface Series { host: string; source: string; profile: string | null }
+export interface SnapPoint { id: string; time: number }
+export interface FoundVersion { type: EntryType; size: number; mtime_ns: number; target?: string; changed: boolean; first: SnapPoint; last: SnapPoint; snapshots: number }
+export interface SearchResult {
+  query: string; snapshots: number; unreadable: { id: string; message: string }[]; unreadable_total: number; skipped: number; truncated: boolean;
+  series: (Series & { snapshots: number })[]; groups: { path: string; series: number; versions: FoundVersion[]; deleted_since: SnapPoint | null }[];
+}
+
+export type ChangeKind = 'added' | 'removed' | 'changed' | 'renamed';
+export interface FileState { type: EntryType; size: number; mtime_ns: number }
+export interface CompareRow { change: ChangeKind; path: string; from?: string; old: FileState | null; new: FileState | null }
+export interface CompareSide extends Series { id: string; time: number; files: number; bytes: number }
+export interface Comparison {
+  older: CompareSide; newer: CompareSide; rows: CompareRow[]; rows_total: number; skipped: number;
+  totals: Record<ChangeKind | 'unchanged' | 'attributes_only' | 'added_bytes' | 'removed_bytes' | 'dirs_added' | 'dirs_removed', number>;
+}
+export interface Exported { path: string; rows: number }
+
+export interface Health {
+  id: string; name: string; warn_days: number | null;
+  backup: { at: number; outcome: Outcome } | null;
+  verify: { at: number; outcome: Outcome; scope: 'metadata' | 'sample' | 'full' | null; snapshots: number | null } | null;
+}
 
 export interface ConflictItem { path: string; dest: string; existing: string; existing_size: number; existing_mtime_ns: number; type: EntryType; size: number; mtime_ns: number }
 export interface Plan {

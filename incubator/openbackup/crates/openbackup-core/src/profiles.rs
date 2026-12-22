@@ -4,7 +4,14 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub const WARN_DAYS: u32 = 7;
+pub const MAX_WARN_DAYS: u32 = 3650;
+
+fn default_warn_days() -> Option<u32> {
+    Some(WARN_DAYS)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Profile {
     #[serde(default)]
     pub id: String,
@@ -19,6 +26,24 @@ pub struct Profile {
     pub schedule: crate::schedule::Schedule,
     #[serde(default)]
     pub destination: crate::destination::Destination,
+    #[serde(default = "default_warn_days")]
+    pub warn_days: Option<u32>,
+}
+
+impl Default for Profile {
+    fn default() -> Self {
+        Profile {
+            id: String::new(),
+            name: String::new(),
+            source: String::new(),
+            repo: String::new(),
+            excludes: Vec::new(),
+            keep_last: None,
+            schedule: Default::default(),
+            destination: Default::default(),
+            warn_days: default_warn_days(),
+        }
+    }
 }
 
 pub fn list(data: &Path) -> Result<Vec<Profile>> {
@@ -53,6 +78,13 @@ pub fn save(data: &Path, mut p: Profile) -> Result<Profile> {
         .collect();
     crate::backup::Excludes::new(&p.excludes)?;
     p.schedule.validate()?;
+    if p.warn_days
+        .is_some_and(|d| !(1..=MAX_WARN_DAYS).contains(&d))
+    {
+        return Err(Error::Refused(format!(
+            "the warning limit must be between 1 and {MAX_WARN_DAYS} days"
+        )));
+    }
     if p.schedule.enabled && (p.source.trim().is_empty() || p.repo.trim().is_empty()) {
         return Err(Error::Refused(
             "a scheduled profile needs a source folder and a repository folder".into(),

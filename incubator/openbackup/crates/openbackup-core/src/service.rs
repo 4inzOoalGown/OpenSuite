@@ -5,7 +5,8 @@ use crate::report::{self, Op, Progress, Report};
 use crate::schedule::{self, JobKind, VerifyMode};
 use crate::snapshot::{children, Mode};
 use crate::{
-    backup, destination, profiles, prune, restore, verify, Conflict, Decision, Env, FreeSpace,
+    backup, compare, destination, health, profiles, prune, restore, search, verify, Conflict,
+    Decision, Env, FreeSpace,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
@@ -462,6 +463,45 @@ pub fn dispatch(
             &need::<String>(args, "query")?,
             arg::<usize>(args, "limit")?.unwrap_or(500),
         )?,
+        "profile_health" => json!(health::list(data)?),
+        "search_files" => json!(search::search(
+            &open(args)?,
+            &need::<String>(args, "query")?,
+            search::Limits::default(),
+            &mut env,
+        )?),
+        "compare_snapshots" => {
+            let mut c = compare::compare(
+                &open(args)?,
+                &need::<String>(args, "older")?,
+                &need::<String>(args, "newer")?,
+                &mut env,
+            )?;
+            c.rows.truncate(compare::MAX_ROWS);
+            json!(c)
+        }
+        "compare_export" => {
+            let r = open(args)?;
+            compare::refuse_encrypted(&r)?;
+            let c = compare::compare(
+                &r,
+                &need::<String>(args, "older")?,
+                &need::<String>(args, "newer")?,
+                &mut env,
+            )?;
+            let f = compare::Filter {
+                change: arg(args, "change")?,
+                text: arg(args, "text")?.unwrap_or_default(),
+            };
+            json!(compare::export_csv(
+                &r,
+                &c,
+                &f,
+                &need::<PathBuf>(args, "folder")?,
+                arg::<String>(args, "lang")?.as_deref() == Some("de"),
+                &mut env,
+            )?)
+        }
         "backup" => {
             let r = open(args)?;
             let mut o = backup::Options::new(need::<PathBuf>(args, "source")?);

@@ -11,7 +11,7 @@ export function handle(cmd, args) {
     return Promise.resolve(null);
   }
   if (cmd === 'progress') return Promise.resolve(progress);
-  const tracked = ['backup', 'restore', 'verify', 'prune'].includes(cmd);
+  const tracked = ['backup', 'restore', 'verify', 'prune', 'search_files', 'compare_snapshots', 'compare_export'].includes(cmd);
   if (tracked) progress = null;
   return new Promise((resolve, reject) => {
     const c = spawn(BIN, ['--data', DATA, 'ipc', cmd, JSON.stringify(args ?? {})], { stdio: ['pipe', 'pipe', 'pipe'] });

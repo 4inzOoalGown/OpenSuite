@@ -332,3 +332,75 @@ fn locks_are_only_removed_with_confirmation() {
     assert_eq!(r["removed"], 1);
     call(&a.win, "prune", json!({ "repo": a.t.p("repo") })).unwrap();
 }
+
+#[test]
+fn search_compare_and_health_through_ipc() {
+    let a = app(None);
+    let w = &a.win;
+    let repo = a.t.p("repo");
+    init(&a, Some("pw"));
+    let src = a.t.p("src");
+    let p = call(w, "profile_save", json!({ "profile": { "id": "", "name": "Docs", "source": src, "repo": repo, "excludes": [], "keep_last": null } })).unwrap();
+    assert_eq!(p["warn_days"], 7);
+    let key = json!({ "repo": repo, "password": "pw" });
+    let with = |more: Value| {
+        let mut x = key.clone();
+        for (k, v) in more.as_object().unwrap() {
+            x[k] = v.clone();
+        }
+        x
+    };
+    let backup = || {
+        call(
+            w,
+            "backup",
+            with(json!({ "source": src, "profile": "Docs" })),
+        )
+        .unwrap()
+    };
+    let first = backup();
+    std::fs::remove_file(a.t.p("src/docs/notes/b.md")).unwrap();
+    let second = backup();
+    let ids = json!({ "older": first["snapshot"], "newer": second["snapshot"] });
+
+    let f = call(w, "search_files", with(json!({ "query": "B.md" }))).unwrap();
+    assert_eq!(f["groups"][0]["path"], "docs/notes/b.md");
+    assert_eq!(
+        f["groups"][0]["deleted_since"]["id"], second["snapshot"],
+        "{f}"
+    );
+    assert!(call(
+        w,
+        "search_files",
+        json!({ "repo": repo, "password": "no", "query": "b" })
+    )
+    .unwrap_err()
+    .as_str()
+    .unwrap()
+    .contains("wrong password"));
+    assert!(call(w, "search_files", json!({ "repo": repo, "query": "b" })).is_err());
+    let c = call(w, "compare_snapshots", with(ids.clone())).unwrap();
+    assert_eq!(
+        (&c["totals"]["removed"], &c["rows_total"]),
+        (&json!(1), &json!(1))
+    );
+    let out = a.t.p("csv");
+    std::fs::create_dir(&out).unwrap();
+    let mut x = with(ids);
+    x["folder"] = json!(out);
+    assert!(call(w, "compare_export", x)
+        .unwrap_err()
+        .as_str()
+        .unwrap()
+        .contains("encrypted"));
+    assert_eq!(std::fs::read_dir(&out).unwrap().count(), 0);
+
+    let h = call(w, "profile_health", json!({})).unwrap();
+    assert_eq!(h[0]["backup"]["at"], second["started"]);
+    assert!(h[0]["verify"].is_null());
+    let ctx = a._app.state::<Ctx>();
+    ctx.busy().store(true, Ordering::SeqCst);
+    let e = call(w, "search_files", with(json!({ "query": "b" }))).unwrap_err();
+    assert!(e.as_str().unwrap().contains("already running"));
+    ctx.busy().store(false, Ordering::SeqCst);
+}

@@ -7,7 +7,15 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
-pub const LONG: [&str; 4] = ["backup", "restore", "verify", "prune"];
+pub const LONG: [&str; 7] = [
+    "backup",
+    "restore",
+    "verify",
+    "prune",
+    "search_files",
+    "compare_snapshots",
+    "compare_export",
+];
 
 pub type Notifier = Arc<dyn Fn(&str, &str) + Send + Sync>;
 
