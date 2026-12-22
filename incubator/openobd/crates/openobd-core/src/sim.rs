@@ -3,6 +3,7 @@ use crate::elm::protocol_name;
 use crate::pids::{bitmap_bytes, def};
 use crate::vin::check_digit;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::time::Instant;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -12,14 +13,18 @@ pub enum Scenario {
     Can11,
     Can29,
     Iso9141,
+    BmwE70,
+    Peugeot206,
     NoVehicle,
 }
 
 impl Scenario {
-    pub const ALL: [Scenario; 4] = [
+    pub const ALL: [Scenario; 6] = [
         Scenario::Can11,
         Scenario::Can29,
         Scenario::Iso9141,
+        Scenario::BmwE70,
+        Scenario::Peugeot206,
         Scenario::NoVehicle,
     ];
     pub fn id(&self) -> &'static str {
@@ -27,6 +32,8 @@ impl Scenario {
             Scenario::Can11 => "can11",
             Scenario::Can29 => "can29",
             Scenario::Iso9141 => "iso9141",
+            Scenario::BmwE70 => "bmw_e70",
+            Scenario::Peugeot206 => "peugeot_206",
             Scenario::NoVehicle => "no_vehicle",
         }
     }
@@ -38,6 +45,8 @@ impl Scenario {
             Scenario::Can11 => 6,
             Scenario::Can29 => 7,
             Scenario::Iso9141 => 3,
+            Scenario::BmwE70 => 6,
+            Scenario::Peugeot206 => 4,
             Scenario::NoVehicle => 0,
         }
     }
@@ -59,6 +68,8 @@ pub struct SimConfig {
     pub bus_error_once: bool,
     #[serde(default)]
     pub stn: bool,
+    #[serde(default)]
+    pub coding_changed: bool,
 }
 
 impl SimConfig {
@@ -204,7 +215,57 @@ fn vehicle(s: Scenario) -> Vec<Ecu> {
                 vec![(0x04, 22.0), (0x05, 84.0), (0x0C, 820.0), (0x0D, 0.0)],
             )),
         }],
+        Scenario::BmwE70 | Scenario::Peugeot206 => vec![Ecu {
+            can11: 0x7E8,
+            can29: 0x10,
+            kline: 0x10,
+            pad: 0x00,
+            name: "",
+            pids: vec![0x01, 0x04, 0x05, 0x0C, 0x0D, 0x0F, 0x1C],
+            stored: vec![],
+            pending: vec![],
+            permanent: vec![],
+            vin: (s == Scenario::BmwE70).then(|| with_check("WBAFE41000L000001")),
+            calids: vec![],
+            cvns: vec![],
+            freeze: None,
+        }],
         Scenario::NoVehicle => vec![],
+    }
+}
+
+fn unit_reply(s: Scenario, changed: bool, addr: u8, r: &[u8]) -> Option<Vec<u8>> {
+    let refuse = |n| Some(vec![0x7F, r[0], n]);
+    let ok = |d: &[u8]| {
+        let mut v = vec![r[0] + 0x40];
+        v.extend(&r[1..]);
+        v.extend(d);
+        Some(v)
+    };
+    match (s, addr) {
+        (Scenario::BmwE70, 0x12 | 0x40 | 0x60 | 0x72) => match r {
+            [0x1A, 0x80] => ok(&[0, 0, 0x09, 0x12, 0x34, 0x56, addr, 0x20, 0x09, 0x11, 0x02]),
+            [0x1A, 0x9B] => ok(&[0x05]),
+            [0x1A, _] => refuse(0x12),
+            [0x22, ..] if addr == 0x12 => refuse(0x11),
+            [0x22, 0x30, b @ 0..=3] => ok(&(0..12)
+                .map(|i| {
+                    addr ^ (b * 16 + i) ^ u8::from(changed && addr == 0x72 && *b == 1 && i == 3)
+                })
+                .collect::<Vec<_>>()),
+            [0x22, 0x35, 0x05] if addr == 0x72 => ok(&[0xAB, 0xCD]),
+            [0x22, 0x3F, 0xFF] => ok(&[0x01, 0x02]),
+            [0x22, ..] => refuse(0x31),
+            _ => refuse(0x11),
+        },
+        (Scenario::Peugeot206, 0x10) => match r {
+            [0x1A, 0x80] => ok(b"SIM206GTI0001"),
+            [0x1A, _] => refuse(0x12),
+            [0x21, 0x80] => ok(&[0x96, 0x12, 0x34, 0x56, 0x80]),
+            [0x21, _] => refuse(0x12),
+            _ => refuse(0x11),
+        },
+        _ => None,
     }
 }
 
@@ -222,6 +283,7 @@ pub struct Simulator {
     ecus: Vec<Ecu>,
     cleared: bool,
     bus_error: bool,
+    raw: BTreeMap<&'static str, String>,
 }
 
 impl Simulator {
@@ -241,6 +303,7 @@ impl Simulator {
             last: String::new(),
             ecus,
             cleared: false,
+            raw: BTreeMap::new(),
         }
     }
 
@@ -290,6 +353,7 @@ impl Simulator {
         self.headers = false;
         self.sp = 0;
         self.active = None;
+        self.raw.clear();
     }
 
     fn handle(&mut self, raw: &str) -> Option<Vec<String>> {
@@ -314,8 +378,73 @@ impl Simulator {
         self.obd(&c)
     }
 
+    fn unit(&mut self, r: &[u8]) -> Option<Vec<String>> {
+        let sh = self.raw.get("SH")?.clone();
+        let nd = Some(vec!["NO DATA".to_string()]);
+        let (s, ch) = (self.cfg.scenario, self.cfg.coding_changed);
+        if let Some(t) = sh.strip_prefix("82") {
+            let addr = u8::from_str_radix(&t[..2], 16).ok()?;
+            let Some(p) = unit_reply(s, ch, addr, r) else {
+                return nd;
+            };
+            let mut b = vec![0x80 | p.len() as u8, 0xF1, addr];
+            b.extend(p);
+            let sum = b.iter().fold(0u8, |a, x| a.wrapping_add(*x));
+            b.push(sum);
+            return Some(vec![self.fmt(&b)]);
+        }
+        let cea = self.raw.get("CEA").cloned().unwrap_or_default();
+        let Some(addr) = u8::from_str_radix(&cea, 16).ok() else {
+            return nd;
+        };
+        let Some(p) = unit_reply(s, ch, addr, r) else {
+            return nd;
+        };
+        let mut frames = vec![];
+        if p.len() <= 6 {
+            let mut f = vec![0xF1, p.len() as u8];
+            f.extend(p);
+            frames.push(f);
+        } else {
+            let mut f = vec![0xF1, 0x10, p.len() as u8];
+            f.extend(&p[..5]);
+            frames.push(f);
+            let fc = self.raw.get("FCSD") == Some(&format!("{cea}300000"))
+                && self.raw.get("FCSM").is_some_and(|m| m == "1")
+                && self.raw.get("FCSH").is_some_and(|m| m == "6F1");
+            if fc {
+                for (i, c) in p[5..].chunks(6).enumerate() {
+                    let mut f = vec![0xF1, 0x20 | ((i as u8 + 1) & 0x0F)];
+                    f.extend(c);
+                    f.resize(8, 0xFF);
+                    frames.push(f);
+                }
+            }
+        }
+        Some(
+            frames
+                .iter()
+                .map(|f| format!("6{addr:02X} {}", self.fmt(f)))
+                .collect(),
+        )
+    }
+
     fn at(&mut self, a: &str) -> Vec<String> {
         let ok = vec!["OK".to_string()];
+        if a == "AL" {
+            return ok;
+        }
+        if a == "SPB" && self.raw.contains_key("PB") {
+            self.sp = 11;
+            self.active = None;
+            return ok;
+        }
+        for k in ["FCSH", "FCSD", "FCSM", "CEA", "SH", "CF", "CM", "PB"] {
+            if let Some(v) = a.strip_prefix(k) {
+                self.raw.insert(k, v.to_string());
+                return ok;
+            }
+        }
         let flag = |s: &str, p: &str| -> Option<bool> {
             s.strip_prefix(p).and_then(|r| match r {
                 "0" => Some(false),
@@ -794,6 +923,9 @@ impl Simulator {
             .step_by(2)
             .map(|i| u8::from_str_radix(&c[i..i + 2], 16).unwrap_or(0))
             .collect();
+        if let Some(l) = self.unit(&req) {
+            return Some(l);
+        }
         let mut lines = match self.connect() {
             Ok(l) => l,
             Err(l) => return Some(l),

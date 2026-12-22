@@ -1,3 +1,4 @@
+import { hexGroups, hexParts } from './coding';
 import { describe, expect, it } from 'vitest';
 import type { Dtc, PidDef, Sample } from './api';
 import { appendSamples, channelDecimals, channelUnit, filterDtcs, fmtDate, fmtDuration, fmtNumber, hex2, niceRange, parsePids, series } from './model';
@@ -62,5 +63,14 @@ describe('trouble code list', () => {
     expect(f('all', '7e9')).toEqual(['stored:P0715']);
     expect(f('all', 'network')).toEqual(['pending:U0100']);
     expect(f('permanent', 'p03')).toEqual([]);
+  });
+});
+
+describe('coding values', () => {
+  it('marks the bytes that differ', () => {
+    expect(hexGroups('223000')).toBe('22 30 00');
+    expect(hexParts('010203', '01FF03').map((p) => p.d)).toEqual([false, true, false]);
+    expect(hexParts('0102', '01').map((p) => p.d)).toEqual([false, true]);
+    expect(hexParts('01', null)[0].d).toBe(true);
   });
 });

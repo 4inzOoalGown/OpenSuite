@@ -1,3 +1,4 @@
+pub mod coding;
 pub mod dtc;
 pub mod elm;
 pub mod fuel;

@@ -39,6 +39,12 @@ export interface LiveRead {
 }
 export interface LogInfo { id: number; vin: string | null; name: string; started: number; ended: number | null; interval_ms: number; channels: string[]; rows: number; source: string; simulated: boolean; truncated: boolean }
 export interface ReportInfo { id: number; vin: string | null; created: number; source: string; simulated: boolean; dtcs: number; mil: boolean }
+export interface CodingProgress { running: boolean; phase: 'units' | 'values' | ''; done: number; total: number; unit: string | null; units: number; values: number; result: number | null; complete: boolean; error: ErrorInfo | null }
+export interface CodingInfo { id: number; vin: string | null; created: number; profile: string; complete: boolean; simulated: boolean; units: number; values: number }
+export interface CodingItem { id: string; data: string }
+export interface CodingUnit { addr: string; name: string | null; ident: CodingItem[]; coding: CodingItem[]; scanned: string | null; refused: string | null; gaps: number }
+export interface CodingBody { id: number; units: CodingUnit[] }
+export interface CodingDiff { same: number; same_vin: boolean; rows: { addr: string; id: string; name: string | null; a: string | null; b: string | null }[] }
 export interface Trace { t: number; dir: 'tx' | 'rx'; text: string }
 export interface Port { name: string; kind: string; detail: string | null }
 export interface Info { version: string; data: string; db: string; os: string; protocols: { id: number; name: string }[]; scenarios: string[]; at_commands: string[] }
@@ -123,6 +129,14 @@ export const api = {
   reportDelete: (id: number) => call<null>('report_delete', { id }),
   reportExport: (id: number, dir: string, formats: string[], lang: string) => call<{ paths: string[] }>('report_export', { id, dir, formats, lang }),
   garageExport: (id: number, dir: string) => call<{ path: string }>('garage_export', { id, dir }),
+  codingStart: (profile: string, deep: boolean) => call<CodingProgress>('coding_start', { profile, deep }),
+  codingStop: () => call<CodingProgress>('coding_stop'),
+  codingStatus: () => call<CodingProgress>('coding_status'),
+  codings: () => call<CodingInfo[]>('codings'),
+  codingGet: (id: number) => call<CodingBody>('coding_get', { id }),
+  codingDelete: (id: number) => call<null>('coding_delete', { id }),
+  codingDiff: (a: number, b: number) => call<CodingDiff>('coding_diff', { a, b }),
+  codingExport: (id: number, dir: string) => call<{ path: string }>('coding_export', { id, dir }),
   settings: () => call<Settings>('settings'),
   saveSettings: (settings: Settings) => call<Settings>('save_settings', { settings }),
   pickFolder: () => raw<string | null>('pick_folder', {}).catch((e) => { throw parseError(e); }),

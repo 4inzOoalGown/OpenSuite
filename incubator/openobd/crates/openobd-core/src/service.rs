@@ -1,3 +1,4 @@
+use crate::coding::{self, Plan, Progress, Session};
 use crate::elm::{AdapterInfo, Elm, Trace};
 use crate::fuel::{self, Estimate, Fuel, Params};
 use crate::link::{self, Link, SerialLink, SimLink, TcpLink};
@@ -91,6 +92,8 @@ struct Inner {
     conn: Mutex<Option<Conn>>,
     live: Mutex<LiveBuf>,
     poller: Mutex<Option<Poller>>,
+    reader: Mutex<Option<Poller>>,
+    coding: Mutex<Progress>,
     token: Mutex<Option<(String, i64)>>,
     counter: Mutex<u64>,
 }
@@ -158,6 +161,8 @@ impl Host {
                 conn: Mutex::new(None),
                 live: Mutex::new(LiveBuf::default()),
                 poller: Mutex::new(None),
+                reader: Mutex::new(None),
+                coding: Mutex::new(Progress::default()),
                 token: Mutex::new(None),
                 counter: Mutex::new(0),
             }),
@@ -194,6 +199,23 @@ impl Host {
 
     pub fn run(&self, cmd: &str, a: &Value) -> Result<Value> {
         let j = |v: &dyn erased::Ser| v.to_value();
+        if matches!(
+            cmd,
+            "connect"
+                | "vehicle"
+                | "dtcs"
+                | "clear_prepare"
+                | "clear_dtcs"
+                | "live_start"
+                | "report_create"
+                | "coding_start"
+        ) && lock(&self.inner.coding).running
+        {
+            return Err(Error::new(
+                "coding_running",
+                "the coding values are being read",
+            ));
+        }
         match cmd {
             "info" => Ok(json!({
                 "version": env!("CARGO_PKG_VERSION"),
@@ -203,7 +225,7 @@ impl Host {
                 "protocols": crate::elm::PROTOCOLS.iter().map(|p| json!({ "id": p.0, "name": p.1 })).collect::<Vec<_>>(),
                 "scenarios": Scenario::ALL.iter().map(|s| s.id()).collect::<Vec<_>>(),
                 "at_commands": ["ATZ", "ATE0", "ATL0", "ATS1", "ATH1", "ATAT1", "ATSPn", "ATI", "AT@1", "STI", "ATRV", "ATDPN"],
-                "modes": ["01", "02", "03", "07", "09", "0A", "04 (only after confirmation, off by default)"],
+                "modes": ["01", "02", "03", "07", "09", "0A", "04 (only after confirmation, off by default)", "1A, 21, 22 (coding values, read only)"],
             })),
             "settings" => Ok(j(&self.settings()?)),
             "save_settings" => {
@@ -228,7 +250,47 @@ impl Host {
                 ))
             }
             "connect" => self.connect(a),
+            "coding_start" => self.coding_start(a),
+            "coding_stop" => {
+                self.stop_coding();
+                Ok(j(&lock(&self.inner.coding).clone()))
+            }
+            "coding_status" => Ok(j(&lock(&self.inner.coding).clone())),
+            "codings" => Ok(j(&self.db(|d| d.codings())?)),
+            "coding_get" => {
+                let id: i64 = need(a, "id")?;
+                self.db(|d| d.coding(id))
+            }
+            "coding_delete" => {
+                let id: i64 = need(a, "id")?;
+                self.db(|d| d.delete_coding(id))?;
+                Ok(Value::Null)
+            }
+            "coding_diff" => {
+                let (x, y): (i64, i64) = (need(a, "a")?, need(a, "b")?);
+                let (x, y) = self.db(|d| Ok((d.coding(x)?, d.coding(y)?)))?;
+                coding::diff(&x, &y)
+            }
+            "coding_export" => {
+                let id: i64 = need(a, "id")?;
+                let dir = PathBuf::from(need::<String>(a, "dir")?.trim());
+                let c = self.db(|d| d.coding(id))?;
+                let p = report::write_new(
+                    &dir,
+                    &report::file_base(
+                        "openobd-coding",
+                        c["vin"].as_str(),
+                        c["created"].as_i64().unwrap_or(0),
+                    ),
+                    "json",
+                    serde_json::to_string_pretty(&c)
+                        .unwrap_or_default()
+                        .as_bytes(),
+                )?;
+                Ok(json!({ "path": p.display().to_string() }))
+            }
             "disconnect" => {
+                self.stop_coding();
                 self.stop_live();
                 *lock(&self.inner.conn) = None;
                 self.status()
@@ -516,6 +578,7 @@ impl Host {
                     timeout_pids: arg(a, "timeout_pids")?.unwrap_or_default(),
                     bus_error_once: arg(a, "bus_error_once")?.unwrap_or(false),
                     stn: arg(a, "stn")?.unwrap_or(false),
+                    coding_changed: arg(a, "coding_changed")?.unwrap_or(false),
                 };
                 (
                     Box::new(SimLink::new(cfg)),
@@ -804,6 +867,136 @@ impl Host {
             ));
         }
         Ok(json!({ "result": result, "dtcs": scan }))
+    }
+
+    pub fn stop_coding(&self) {
+        let p = lock(&self.inner.reader).take();
+        if let Some(p) = p {
+            p.stop.store(true, Ordering::SeqCst);
+            let _ = p.handle.join();
+        }
+    }
+
+    fn coding_start(&self, a: &Value) -> Result<Value> {
+        let deep: bool = arg(a, "deep")?.unwrap_or(false);
+        let want: Option<String> = arg(a, "profile")?;
+        self.stop_live();
+        self.stop_coding();
+        let (plan, protocol, vin, source) = self.with_conn(|c| {
+            let p = c.adapter.protocol;
+            let profile = match want.as_deref() {
+                None | Some("auto") => coding::Profile::detect(c.vehicle.vin.as_deref(), p),
+                Some(s) => Some(
+                    coding::Profile::parse(s)
+                        .ok_or_else(|| Error::invalid("profile", "unknown vehicle type"))?,
+                ),
+            }
+            .ok_or_else(|| {
+                Error::new(
+                    "coding_unknown",
+                    "the vehicle type was not recognised; choose it",
+                )
+            })?;
+            if !profile.fits(p) {
+                return Err(Error::new(
+                    "coding_protocol",
+                    "this vehicle type does not match the connected protocol",
+                )
+                .with("protocol", c.adapter.protocol_name.clone()));
+            }
+            if c.supported.all.contains(&0x0C) {
+                if let Some((_, rpm)) = obd::read_value(&mut c.elm, 0x0C)? {
+                    if rpm > 0.0 {
+                        return Err(Error::new(
+                            "engine_running",
+                            "the engine is running; switch it off and leave the ignition on",
+                        )
+                        .with("rpm", rpm));
+                    }
+                }
+            }
+            let kwp_units = c
+                .adapter
+                .ecus
+                .iter()
+                .filter_map(|e| u8::from_str_radix(e, 16).ok())
+                .collect();
+            Ok((
+                Plan {
+                    profile,
+                    deep,
+                    kwp_units,
+                },
+                c.source.protocol,
+                c.vehicle.vin.clone(),
+                serde_json::to_value(&c.source).unwrap_or_default(),
+            ))
+        })?;
+        *lock(&self.inner.coding) = Progress {
+            running: true,
+            phase: "units".into(),
+            ..Progress::default()
+        };
+        let stop = Arc::new(AtomicBool::new(false));
+        let (h, s) = (self.clone(), stop.clone());
+        let handle = std::thread::spawn(move || h.coding_run(plan, protocol, vin, source, s));
+        *lock(&self.inner.reader) = Some(Poller { stop, handle });
+        Ok(serde_json::to_value(lock(&self.inner.coding).clone()).unwrap_or_default())
+    }
+
+    fn coding_run(
+        &self,
+        plan: Plan,
+        protocol: u8,
+        vin: Option<String>,
+        source: Value,
+        stop: Arc<AtomicBool>,
+    ) {
+        let mut units = vec![];
+        let res = self
+            .with_conn(|c| Session::open(&mut c.elm, plan.profile))
+            .and_then(|mut session| {
+                coding::read_all(
+                    &plan,
+                    &mut session,
+                    &mut |f| self.with_conn(|c| f(&mut c.elm)),
+                    &mut |p| {
+                        *lock(&self.inner.coding) = p.clone();
+                        !stop.load(Ordering::SeqCst)
+                    },
+                    &mut units,
+                )
+            });
+        let restored = self.with_conn(|c| {
+            c.elm.init(protocol).or_else(|_| {
+                std::thread::sleep(Duration::from_secs(1));
+                c.elm.init(protocol)
+            })
+        });
+        if restored.is_err() {
+            *lock(&self.inner.conn) = None;
+        }
+        let complete = matches!(res, Ok(true));
+        let mut error = res.err().or(restored.err());
+        let mut result = None;
+        if units
+            .iter()
+            .any(|u| !u.ident.is_empty() || !u.coding.is_empty())
+        {
+            let b = coding::body(&plan, vin.as_deref(), &source, complete, &units);
+            match self.db(|d| d.add_coding(&b)) {
+                Ok(id) => result = Some(id),
+                Err(e) => error = Some(e),
+            }
+        } else if error.is_none() && complete {
+            error = Some(Error::new("coding_none", "no control unit gave any values"));
+        }
+        let mut p = lock(&self.inner.coding);
+        p.running = false;
+        p.complete = complete;
+        p.result = result;
+        p.units = units.len() as u32;
+        p.error = error.and_then(|e| serde_json::from_str(&e.to_json()).ok());
     }
 
     pub fn stop_live(&self) {

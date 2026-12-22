@@ -20,7 +20,7 @@ struct Cli {
 
 #[derive(Args, Clone)]
 struct Target {
-    /// Built-in simulator scenario: can11, can29, iso9141, no_vehicle
+    /// Built-in simulator scenario: can11, can29, iso9141, bmw_e70, peugeot_206, no_vehicle
     #[arg(long, conflicts_with_all = ["serial", "tcp"])]
     sim: Option<String>,
     /// Serial port of the adapter, for example /dev/ttyUSB0 or COM3
@@ -85,6 +85,24 @@ enum Cmd {
         #[command(flatten)]
         target: Target,
     },
+    /// Read identification and coding values of all control units (read only) and save them
+    Coding {
+        #[command(flatten)]
+        target: Target,
+        /// auto, bmw_e or kwp
+        #[arg(long, default_value = "auto")]
+        profile: String,
+        /// Try every coding block (can take hours)
+        #[arg(long)]
+        deep: bool,
+        /// Also write a JSON file into this folder
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    /// Saved coding values
+    Codings,
+    /// Compare two saved sets of coding values
+    CodingDiff { a: i64, b: i64 },
     /// Run the ELM327 simulator on a loopback TCP port or a pseudo-terminal (Linux)
     Simulate {
         #[arg(long, default_value = "can11")]
@@ -422,6 +440,72 @@ fn main() -> anyhow::Result<()> {
             )?;
             println!("acknowledged by {}", r["result"]["acknowledged_by"]);
         }
+        Cmd::Coding {
+            target,
+            profile,
+            deep,
+            dir,
+        } => {
+            call(&h, "connect", target.args()?)?;
+            call(
+                &h,
+                "coding_start",
+                json!({ "profile": profile, "deep": deep }),
+            )?;
+            let mut last = String::new();
+            let p = loop {
+                let p = call(&h, "coding_status", json!({}))?;
+                if p["running"] != true {
+                    break p;
+                }
+                let l = format!("{} {}", p["phase"], p["unit"]);
+                if l != last {
+                    eprintln!("{l} {}/{}", p["done"], p["total"]);
+                    last = l;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            };
+            if let Some(e) = p["error"].as_object() {
+                eprintln!("error: {}", e["message"].as_str().unwrap_or(""));
+            }
+            let Some(id) = p["result"].as_i64() else {
+                bail!("nothing was saved");
+            };
+            let c = call(&h, "coding_get", json!({ "id": id }))?;
+            for u in c["units"].as_array().into_iter().flatten() {
+                println!(
+                    "{} {}",
+                    u["addr"].as_str().unwrap_or(""),
+                    u["name"].as_str().unwrap_or("")
+                );
+                for k in ["ident", "coding"] {
+                    for i in u[k].as_array().into_iter().flatten() {
+                        println!(
+                            "  {:<8} {}",
+                            i["id"].as_str().unwrap_or(""),
+                            i["data"].as_str().unwrap_or("")
+                        );
+                    }
+                }
+            }
+            println!("saved as {id}, complete: {}", c["complete"]);
+            if let Some(d) = dir {
+                let f = call(
+                    &h,
+                    "coding_export",
+                    json!({ "id": id, "dir": std::path::absolute(d)? }),
+                )?;
+                println!("{}", f["path"].as_str().unwrap_or(""));
+            }
+        }
+        Cmd::Codings => println!(
+            "{}",
+            serde_json::to_string_pretty(&call(&h, "codings", json!({}))?)?
+        ),
+        Cmd::CodingDiff { a, b } => println!(
+            "{}",
+            serde_json::to_string_pretty(&call(&h, "coding_diff", json!({ "a": a, "b": b }))?)?
+        ),
         Cmd::Simulate {
             scenario,
             tcp,

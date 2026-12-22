@@ -75,6 +75,33 @@ pub fn allowed(cmd: &str, clear_confirmed: bool) -> bool {
     }
 }
 
+fn hex_len(s: &str, n: usize) -> bool {
+    s.len() == n && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+pub fn allowed_read(cmd: &str) -> bool {
+    if matches!(
+        cmd,
+        "ATAL" | "ATSH6F1" | "ATCF600" | "ATCM700" | "ATFCSH6F1" | "ATFCSM1" | "ATPBC101" | "ATSPB"
+    ) {
+        return true;
+    }
+    if let Some(r) = cmd.strip_prefix("ATCEA") {
+        return hex_len(r, 2);
+    }
+    if let Some(r) = cmd.strip_prefix("ATFCSD") {
+        return hex_len(r, 8) && r.ends_with("300000");
+    }
+    if let Some(r) = cmd.strip_prefix("ATSH82") {
+        return hex_len(r, 4) && r.ends_with("F1");
+    }
+    match cmd.get(..2) {
+        Some("1A" | "21") => hex_len(cmd, 4),
+        Some("22") => hex_len(cmd, 6),
+        _ => false,
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Trace {
     pub t: i64,
@@ -278,6 +305,40 @@ impl Elm {
                     .with("command", cmd),
             );
         }
+        self.transfer(cmd, timeout)
+    }
+
+    fn read_exchange(&mut self, cmd: &str) -> Result<Vec<String>> {
+        if !allowed_read(cmd) {
+            return Err(
+                Error::new("not_allowed", format!("{cmd} is not an allowed command"))
+                    .with("command", cmd),
+            );
+        }
+        self.transfer(cmd, self.timeout)
+    }
+
+    pub fn read_ok(&mut self, cmd: &str) -> Result<()> {
+        let l = self.read_exchange(cmd)?;
+        if l.iter().any(|x| x.eq_ignore_ascii_case("OK")) {
+            return Ok(());
+        }
+        Err(Error::new(
+            "coding_adapter",
+            format!("the adapter does not support {cmd}"),
+        )
+        .with("command", cmd))
+    }
+
+    pub fn read_request(&mut self, cmd: &str) -> Result<Vec<String>> {
+        let lines = self.read_exchange(cmd)?;
+        match classify(&lines) {
+            Some(e) if e.code != "adapter_error" => Err(e.with("command", cmd)),
+            _ => Ok(lines),
+        }
+    }
+
+    fn transfer(&mut self, cmd: &str, timeout: Duration) -> Result<Vec<String>> {
         self.drain();
         self.requests += 1;
         self.push_trace("tx", cmd.to_string());
@@ -507,6 +568,47 @@ mod tests {
         }
         assert!(allowed("04", true));
         assert!(!allowed("2701", true));
+    }
+
+    #[test]
+    fn allowlist_coding_is_read_only() {
+        for ok in [
+            "1A80",
+            "2180",
+            "223000",
+            "ATCEA72",
+            "ATFCSD72300000",
+            "ATSH8210F1",
+            "ATSPB",
+        ] {
+            assert!(allowed_read(ok), "{ok}");
+            assert!(!allowed(ok, true), "{ok}");
+        }
+        for sid in 0u16..=0xFF {
+            if matches!(sid, 0x1A | 0x21 | 0x22) {
+                continue;
+            }
+            for tail in ["", "01", "3000", "300001", "30000102"] {
+                assert!(
+                    !allowed_read(&format!("{sid:02X}{tail}")),
+                    "{sid:02X}{tail}"
+                );
+            }
+        }
+        for no in [
+            "22300001",
+            "1A8001",
+            "ATSH7E0",
+            "ATSH8210F2",
+            "ATFCSD7230000",
+            "ATMA",
+            "ATPP",
+            "ATZ",
+            "",
+            "ä",
+        ] {
+            assert!(!allowed_read(no), "{no}");
+        }
     }
 
     #[test]

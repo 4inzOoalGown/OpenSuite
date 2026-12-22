@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
 
-const SCHEMA: i64 = 1;
+const SCHEMA: i64 = 2;
 
 fn db_err(e: rusqlite::Error) -> Error {
     Error::new("db", format!("database error: {e}")).with("detail", e.to_string())
@@ -176,6 +176,16 @@ impl Store {
                     dtcs INTEGER NOT NULL, mil INTEGER NOT NULL, body TEXT NOT NULL);
                 CREATE TABLE events(id INTEGER PRIMARY KEY, at INTEGER NOT NULL, vin TEXT, kind TEXT NOT NULL, detail TEXT NOT NULL);
                 PRAGMA user_version = 1;
+                COMMIT;",
+                )
+                .map_err(db_err)?;
+        }
+        if v < 2 {
+            self.conn
+                .execute_batch(
+                    "BEGIN;
+                CREATE TABLE codings(id INTEGER PRIMARY KEY, vin TEXT, created INTEGER NOT NULL, body TEXT NOT NULL);
+                PRAGMA user_version = 2;
                 COMMIT;",
                 )
                 .map_err(db_err)?;
@@ -434,6 +444,71 @@ impl Store {
             == 0
         {
             return Err(Error::not_found("report", id));
+        }
+        Ok(())
+    }
+
+    pub fn add_coding(&self, body: &Value) -> Result<i64> {
+        self.conn
+            .execute(
+                "INSERT INTO codings(vin, created, body) VALUES(?1, ?2, ?3)",
+                params![
+                    body["vin"].as_str(),
+                    body["created"].as_i64().unwrap_or_else(now_ms),
+                    body.to_string()
+                ],
+            )
+            .map_err(db_err)?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn codings(&self) -> Result<Vec<Value>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT id FROM codings ORDER BY created DESC, id DESC")
+            .map_err(db_err)?;
+        let ids = st
+            .query_map([], |r| r.get::<_, i64>(0))
+            .map_err(db_err)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(db_err)?;
+        ids.into_iter()
+            .map(|id| {
+                let b = self.coding(id)?;
+                let units = b["units"].as_array().cloned().unwrap_or_default();
+                let values: usize = units
+                    .iter()
+                    .map(|u| u["coding"].as_array().map_or(0, |c| c.len()))
+                    .sum();
+                Ok(serde_json::json!({
+                    "id": id, "vin": b["vin"], "created": b["created"], "profile": b["profile"],
+                    "complete": b["complete"], "simulated": b["simulated"], "units": units.len(), "values": values,
+                }))
+            })
+            .collect()
+    }
+
+    pub fn coding(&self, id: i64) -> Result<Value> {
+        let body: String = self
+            .conn
+            .query_row("SELECT body FROM codings WHERE id = ?1", [id], |r| r.get(0))
+            .optional()
+            .map_err(db_err)?
+            .ok_or_else(|| Error::not_found("coding", id))?;
+        let mut v: Value =
+            serde_json::from_str(&body).map_err(|e| Error::new("db", e.to_string()))?;
+        v["id"] = id.into();
+        Ok(v)
+    }
+
+    pub fn delete_coding(&self, id: i64) -> Result<()> {
+        if self
+            .conn
+            .execute("DELETE FROM codings WHERE id = ?1", [id])
+            .map_err(db_err)?
+            == 0
+        {
+            return Err(Error::not_found("coding", id));
         }
         Ok(())
     }

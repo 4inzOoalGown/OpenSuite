@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  api, parseError, type ClearPrep, type ConnectArgs, type Dtc, type Info, type LiveRead, type LogInfo, type PidDef, type Port, type Profile,
+  api, parseError, type ClearPrep, type CodingInfo, type CodingProgress, type ConnectArgs, type Dtc, type Info, type LiveRead, type LogInfo, type PidDef, type Port, type Profile,
   type ReportInfo, type Sample, type SourceKind, type Status, type Trace,
 } from './api';
 import { LineChart } from './chart';
+import { CodingDetails, CodingMain } from './coding';
 import { ClearDialog, ExportDialog, Field, ReportDialog, SettingsDialog, localeOf, type Notify } from './dialogs';
 import { has, initialLang, translate, translateError, type Key, type Lang, type Tr } from './i18n';
 import {
   appendSamples, channelDecimals, channelUnit, dtcKey, filterDtcs, fmtDate, fmtDuration, fmtNumber, fmtTime, hex2, parsePids, pidName, series,
-  type DtcFilter, type View,
+  VIEWS, type DtcFilter, type View,
 } from './model';
 import { Confirm, Icon, Toasts, useSplitter, type ConfirmSpec, type Toast } from './ui';
 
@@ -20,7 +21,7 @@ type MenuItem = { label: string; kbd?: string; run: () => void; disabled?: boole
 type Menu = { x: number; y: number; items: MenuItem[] } | null;
 type Dlg =
   | { k: 'settings' } | { k: 'clear'; prep: ClearPrep } | { k: 'report' }
-  | { k: 'exportReport'; id: number } | { k: 'exportLog'; id: number }
+  | { k: 'exportReport'; id: number } | { k: 'exportLog'; id: number } | { k: 'exportCoding'; id: number }
   | null;
 type ReportBody = {
   created: number; notes: string; source: { kind: string; target: string; simulated: boolean };
@@ -100,6 +101,9 @@ export function App() {
   const [profiles, setProfiles] = useState<Profile[] | null>(null);
   const [selProfile, setSelProfile] = useState<string | null>(null);
   const [draft, setDraft] = useState<Profile | null>(null);
+  const [codings, setCodings] = useState<CodingInfo[] | null>(null);
+  const [selCoding, setSelCoding] = useState<number | null>(null);
+  const [coding, setCoding] = useState<CodingProgress | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [confirm, setConfirm] = useState<ConfirmSpec | null>(null);
   const [menu, setMenu] = useState<Menu>(null);
@@ -147,7 +151,10 @@ export function App() {
   const loadReports = useCallback(async () => { try { setReports(await api.reports()); } catch (e) { fail(e); } }, [fail]);
   const loadProfiles = useCallback(async () => { try { setProfiles(await api.profiles()); } catch (e) { fail(e); } }, [fail]);
 
+  const loadCodings = useCallback(async () => { try { setCodings(await api.codings()); } catch (e) { fail(e); } }, [fail]);
+
   useEffect(() => {
+    api.codingStatus().then((p) => { if (p.running) setCoding(p); }, () => {});
     api.info().then(setInfo, fail);
     void (async () => {
       try {
@@ -168,6 +175,7 @@ export function App() {
     if (view === 'logs') void loadLogs();
     if (view === 'reports') void loadReports();
     if (view === 'profiles') void loadProfiles();
+    if (view === 'coding') void loadCodings();
     if (view === 'connection' && connected) void refreshTrace();
   }, [view]);
 
@@ -184,6 +192,33 @@ export function App() {
     }, 500);
     return () => { stopped = true; clearInterval(h); };
   }, [running]);
+
+  const reading = !!coding?.running;
+  const codingEnd = (p: CodingProgress) => {
+    setCoding(p);
+    void loadCodings(); void refreshStatus();
+    if (p.result !== null) {
+      setSelCoding(p.result);
+      toast(p.complete ? 'ok' : 'info', t(p.complete ? 'codingSaved' : 'codingSavedPart'), t('codingN', { n: p.result }));
+    }
+  };
+  useEffect(() => {
+    if (!reading) return;
+    let stopped = false;
+    const h = setInterval(async () => {
+      try {
+        const p = await api.codingStatus();
+        if (stopped) return;
+        if (p.running) setCoding(p);
+        else { stopped = true; codingEnd(p); }
+      } catch { /* next poll */ }
+    }, 400);
+    return () => { stopped = true; clearInterval(h); };
+  }, [reading]);
+  const startCoding = async (profile: string, deep: boolean) => {
+    try { setLive(null); setCoding(await api.codingStart(profile, deep)); } catch (e) { fail(e); }
+  };
+  const stopCoding = async () => { try { codingEnd(await api.codingStop()); } catch (e) { fail(e); } };
 
   useEffect(() => {
     if (view !== 'connection' || !connected) return;
@@ -305,6 +340,10 @@ export function App() {
     title: t('deleteReportTitle', { n: `#${r.id}` }), body: t('deleteReportBody'), action: t('delete'), danger: true,
     run: () => void api.reportDelete(r.id).then(() => { setSelReport(null); return loadReports(); }, fail),
   });
+  const removeCoding = (c: CodingInfo) => setConfirm({
+    title: t('codingDeleteTitle', { n: `#${c.id}` }), body: t('codingDeleteBody'), action: t('delete'), danger: true,
+    run: () => void api.codingDelete(c.id).then(() => { setSelCoding(null); return loadCodings(); }, fail),
+  });
   const removeProfile = (p: Profile) => setConfirm({
     title: t('deleteProfileTitle', { n: p.name || p.vin }), body: t('deleteProfileBody'), action: t('delete'), danger: true,
     run: () => void api.profileDelete(p.vin).then(() => { setSelProfile(null); return loadProfiles(); }, fail),
@@ -357,9 +396,9 @@ export function App() {
       if ((mod && e.key.toLowerCase() === 'f') || (e.key === '/' && !isEditable(document.activeElement))) {
         e.preventDefault(); searchRef.current?.focus(); searchRef.current?.select(); return;
       }
-      if (mod && /^[1-8]$/.test(e.key)) {
+      if (mod && /^[1-9]$/.test(e.key)) {
         e.preventDefault();
-        setView((['connection', 'vehicle', 'dtcs', 'live', 'graphs', 'logs', 'reports', 'profiles'] as View[])[Number(e.key) - 1]);
+        setView(VIEWS[Number(e.key) - 1]);
         return;
       }
       if (mod && e.key === ',') { e.preventDefault(); setDlg({ k: 'settings' }); return; }
@@ -370,6 +409,7 @@ export function App() {
         else if (view === 'logs') void loadLogs();
         else if (view === 'reports') void loadReports();
         else if (view === 'profiles') void loadProfiles();
+        else if (view === 'coding') void loadCodings();
         else if (view === 'connection') void refreshTrace();
         return;
       }
@@ -382,6 +422,8 @@ export function App() {
         if (l && l.id !== activeLog?.id) { e.preventDefault(); removeLog(l); }
         if (r) { e.preventDefault(); removeReport(r); }
         if (p) { e.preventDefault(); removeProfile(p); }
+        const c = view === 'coding' ? codings?.find((x) => x.id === selCoding) : undefined;
+        if (c) { e.preventDefault(); removeCoding(c); }
       }
     };
     window.addEventListener('keydown', onKey);
@@ -834,8 +876,15 @@ export function App() {
     </>
   );
 
+  const shownCodings = (codings ?? []).filter((c) => !q || [c.vin ?? '', `#${c.id}`].some((x) => x.toLowerCase().includes(q.toLowerCase())));
+  const codingView = (
+    <CodingMain t={t} tErr={tErr} locale={locale} head={head} connected={connected} progress={coding} list={shownCodings} sel={selCoding} setSel={setSelCoding}
+      onStart={(p, d) => void startCoding(p, d)} onStop={() => void stopCoding()} goConnect={() => go('connection')}
+      onKeyDown={listKey(shownCodings, (c) => c.id, selCoding, setSelCoding as (k: never) => void)} />
+  );
+
   const main: Record<View, ReactNode> = {
-    connection: connectionView, vehicle: vehicleView, dtcs: dtcsView, live: liveView, graphs: graphsView, logs: logsView, reports: reportsView, profiles: profilesView,
+    connection: connectionView, vehicle: vehicleView, dtcs: dtcsView, live: liveView, graphs: graphsView, logs: logsView, reports: reportsView, profiles: profilesView, coding: codingView,
   };
 
   let details: ReactNode = null;
@@ -983,6 +1032,8 @@ export function App() {
         )}
       </div>
     );
+  } else if (view === 'coding') {
+    details = <CodingDetails t={t} fail={fail} locale={locale} id={selCoding} list={codings ?? []} onExport={(id) => setDlg({ k: 'exportCoding', id })} onDelete={removeCoding} />;
   } else if (view === 'profiles') {
     details = !draft ? <p className="ob-note ob-pad">{t('selectProfile')}</p> : (
       <form className="ob-details-body" data-testid="profile-form" noValidate onSubmit={(e) => { e.preventDefault(); void saveProfile(); }}>
@@ -1046,6 +1097,7 @@ export function App() {
     { group: 'nav.diagnosis', items: [
       { v: 'connection', icon: 'link' }, { v: 'vehicle', icon: 'box' }, { v: 'dtcs', icon: 'alert', count: scan ? num(scan.dtcs.length) : undefined },
       { v: 'live', icon: 'clock', count: running ? num(live?.pids.length ?? 0) : undefined }, { v: 'graphs', icon: 'up' },
+      { v: 'coding', icon: 'gear', count: reading ? '…' : codings ? num(codings.length) : undefined },
     ] },
     { group: 'nav.data', items: [
       { v: 'logs', icon: 'file', count: logs ? num(logs.length) : undefined }, { v: 'reports', icon: 'copy', count: reports ? num(reports.length) : undefined },
@@ -1062,14 +1114,14 @@ export function App() {
         {connected
           ? <button className="ou-btn" onClick={() => void disconnect()} disabled={busy === 'connect'} title={t('disconnect')}><Icon name="x" /><span>{t('disconnect')}</span></button>
           : <button className="ou-btn ou-primary" onClick={() => { if (view !== 'connection') go('connection'); else void connect(); }} disabled={busy === 'connect'} title={t('connect')}><Icon name="link" /><span>{t('connect')}</span></button>}
-        <button className="ou-btn" disabled={!connected || !!busy} onClick={() => { go('dtcs'); void readCodes(); }} title={t('readCodes')}><Icon name="alert" /><span>{t('readCodes')}</span></button>
+        <button className="ou-btn" disabled={!connected || !!busy || reading} onClick={() => { go('dtcs'); void readCodes(); }} title={t('readCodes')}><Icon name="alert" /><span>{t('readCodes')}</span></button>
         {running
           ? <button className="ou-btn" data-testid="live-toggle" onClick={() => void stopLive()} title={`${t('stopLive')} (Ctrl+L)`}><Icon name="stop" /><span>{t('stopLive')}</span></button>
-          : <button className="ou-btn" data-testid="live-toggle" disabled={!connected || !!busy} onClick={() => void startLive()} title={`${t('startLive')} (Ctrl+L)`}><Icon name="play" /><span>{t('startLive')}</span></button>}
+          : <button className="ou-btn" data-testid="live-toggle" disabled={!connected || !!busy || reading} onClick={() => void startLive()} title={`${t('startLive')} (Ctrl+L)`}><Icon name="play" /><span>{t('startLive')}</span></button>}
         <button className={`ou-btn${activeLog ? ' ob-recording' : ''}`} data-testid="record" disabled={!running && !activeLog} onClick={() => void toggleRecord()} title={running ? undefined : t('err.live_not_running')}>
           <span className={activeLog ? 'ob-rec-dot' : 'ob-rec-ring'} /><span>{activeLog ? t('stopRecord') : t('record')}</span>
         </button>
-        <button className="ou-btn" disabled={!connected || !!busy} onClick={() => setDlg({ k: 'report' })} title={t('createReport')}><Icon name="file" /><span>{t('createReport')}</span></button>
+        <button className="ou-btn" disabled={!connected || !!busy || reading} onClick={() => setDlg({ k: 'report' })} title={t('createReport')}><Icon name="file" /><span>{t('createReport')}</span></button>
         <span className="ou-grow" />
         {connected && <span className={`ou-badge ${sim ? 'ou-info' : 'ou-warn'} ob-srcbadge`} data-testid="source-badge">{sim ? t('simulator') : t('notVerified')}</span>}
         <div className="ou-search ob-search">
@@ -1153,6 +1205,11 @@ export function App() {
         <ExportDialog t={t} tErr={tErr} kind="log" lang={lang} onClose={() => setDlg(null)}
           onDone={(p) => { setDlg(null); toast('ok', t('exported', { n: p.length }), p.join('\n')); }}
           run={async (dir) => [(await api.logExport(dlg.id, dir)).path]} />
+      )}
+      {dlg?.k === 'exportCoding' && (
+        <ExportDialog t={t} tErr={tErr} kind="log" lang={lang} onClose={() => setDlg(null)}
+          onDone={(p) => { setDlg(null); toast('ok', t('exported', { n: p.length }), p.join('\n')); }}
+          run={async (dir) => [(await api.codingExport(dlg.id, dir)).path]} />
       )}
       <Confirm spec={confirm} cancelLabel={t('cancel')} onClose={() => setConfirm(null)} />
     </div>

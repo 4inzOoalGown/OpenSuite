@@ -343,6 +343,35 @@ await check('German with Swiss formats and keyboard view switching', async () =>
   await page.locator('dialog[data-dialog="settings"] button', { hasText: 'Close' }).click();
 });
 
+await check('coding values: read a BMW twice, compare, export and never write', async () => {
+  await page.evaluate(() => localStorage.setItem('openobd.lang', 'en'));
+  await page.reload();
+  await connectSim('bmw_e70', false);
+  for (let i = 0; i < 2; i++) {
+    await nav('coding').click();
+    await page.locator('[data-testid="coding-start"]').click();
+    await toastHas('Values read and saved');
+    await closeToasts();
+    if (!i) { await connectSim('bmw_e70', false); }
+  }
+  assert(await page.locator('[data-testid="coding-table"] tbody tr').count() === 2, 'two readings');
+  await page.locator('.ob-unit[data-unit="72"] summary').click();
+  assert((await text('.ob-unit[data-unit="72"]')).includes('72 73 70 71'), await text('.ob-unit[data-unit="72"]'));
+  await sel('Compare with').selectOption({ index: 1 });
+  await page.waitForSelector('[data-testid="coding-diff"]');
+  assert((await text('[data-testid="coding-diff"]')).startsWith('Differences: 0 '), await text('[data-testid="coding-diff"]'));
+  if (shots) await page.screenshot({ path: join(shots, 'coding.png') });
+  await page.locator('[data-testid="coding-details"] button', { hasText: 'Export' }).click();
+  await page.locator('dialog[open] .ob-path input').fill(out);
+  await page.locator('dialog[open] button.ou-primary').click();
+  await eventually(() => outFiles().some((f) => /^openobd-coding-.*\.json$/.test(f)), 'coding file');
+  assert(JSON.parse(readFileSync(join(out, outFiles().find((f) => f.startsWith('openobd-coding'))), 'utf8')).units.length === 4, 'four units');
+  await connectSim('bmw_e70', true);
+  await nav('coding').click();
+  await page.locator('[data-testid="coding-start"]').click();
+  await toastHas('engine is running');
+});
+
 await check('no console errors', async () => {
   assert(errors.length === 0, errors.join('\n'));
 });
