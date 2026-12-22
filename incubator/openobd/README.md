@@ -12,7 +12,8 @@ Read-only vehicle diagnostics for ELM327-compatible OBD-II adapters: vehicle ide
 - Live data for up to 16 PIDs from a table of 46 standard mode 01 PIDs, with value, minimum, maximum, raw bytes and the answering control unit; graphs for the last 30 to 300 seconds.
 - Fuel consumption estimate (L/h and L/100 km), always labelled as estimate, see below.
 - Logging to SQLite with a configurable row interval and row limit; CSV export.
-- Reports (HTML for printing, Markdown, JSON) and an optional JSON file for a later import in OpenGarage.
+- Reports (HTML for printing, Markdown, JSON) and an optional JSON file that OpenGarage can read.
+- Readings (trouble codes, BMW faults, coding values, odometer if the car reports it) are passed on to OpenGarage on the same computer, see "Data". Can be switched off in the settings; simulator readings are never passed on.
 - Vehicle profiles keyed by VIN (name, notes, fuel, engine displacement, volumetric efficiency), created automatically when a vehicle reports its VIN.
 - Clearing trouble codes (mode 04), off by default, see below.
 - Built-in ELM327 simulator for tests and demonstration, also as a loopback TCP server or Linux pseudo-terminal (`openobd simulate`).
@@ -106,7 +107,8 @@ SQLite database `openobd.sqlite3` in the data folder: settings, profiles, logs a
 
 - Live polling interval 100 to 10,000 ms (default 500), logging interval 100 to 60,000 ms (default 1,000, at most one row per interval), row limit per log 1,000 to 10,000,000 (default 500,000; the log stops and is marked when reached), answer timeout 200 to 30,000 ms (default 2,000).
 - Exports never overwrite: a new file name (`-2`, `-3`, …) is chosen. The folder must be an absolute path. CSV text cells that start with `=`, `+`, `-` or `@` are prefixed with `'`.
-- Report JSON format `openobd.report` version 1. The OpenGarage file has format `openobd.garage-export` version 1: `exported_at`, `simulated`, `report_id`, `vehicle {vin, name, fuel_type, obd_standard}`, `odometer_km` and `odometer_source` (`obd_mode01_pid_a6` or null), `diagnostics {read_at, mil, dtcs [{code, kind, ecu}], readiness_incomplete, distance_since_clear_km}`. OpenGarage does not read this file yet; it is a proposal.
+- Report JSON format `openobd.report` version 1. The OpenGarage file has format `openobd.garage-export` version 1: `exported_at`, `simulated`, `report_id`, `vehicle {vin, name, fuel_type, obd_standard}`, `odometer_km` and `odometer_source` (`obd_mode01_pid_a6` or null), `diagnostics {read_at, mil, dtcs [{code, kind, ecu}], readiness_incomplete, distance_since_clear_km}`. OpenGarage reads it with File → Read OpenOBD file.
+- After connecting and after every reading a file `garage-outbox/obd-<id>.json` is written to the data folder (`openobd.garage-export` version 2: `id`, `session` (one per connection), `kind` `obd`, `bmw` or `coding`, `read_at`, `vehicle {vin, name}`, `odometer_km` and `diagnostics`, `bmw` or `coding`). It is written as `.part` and renamed; the newest 200 are kept. OpenGarage takes the files from there and deletes them.
 
 ## Command line
 

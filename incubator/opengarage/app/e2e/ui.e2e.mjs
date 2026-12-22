@@ -21,6 +21,7 @@ const dir = mkdtempSync(join(tmpdir(), 'opengarage-e2e-'));
 const data = join(dir, 'data');
 process.env.OPENGARAGE_BIN = bin;
 process.env.OPENGARAGE_BRIDGE_DATA = data;
+process.env.OPENOBD_DATA = join(dir, 'openobd');
 
 const server = await createServer({ root: app, configFile: join(app, 'vite.config.ts'), server: { port: 5202, strictPort: true }, logLevel: 'error' });
 await server.listen();
@@ -604,6 +605,68 @@ await check('screenshots of a realistic garage in light and dark at several size
   await page.locator('.og-nav button', { hasText: 'All reminders' }).click();
   await rows().first().waitFor();
   if (shots) await page.screenshot({ path: join(shots, 'opengarage-browser-reminders-dark-1280.png') });
+  assert(errors.length === 0, errors.join('\n'));
+});
+
+await check('readings from OpenOBD go to the right car or wait for an answer', async () => {
+  const outbox = join(dir, 'openobd', 'garage-outbox');
+  mkdirSync(outbox, { recursive: true });
+  let n = 0;
+  const put = (vin, name, km, kind, detail) => writeFileSync(join(outbox, `obd-${++n}.json`), JSON.stringify({
+    format: 'openobd.garage-export', version: 2, id: `e2e-${n}`, kind, exported_at: '2026-01-10T10:00:00Z', read_at: `2026-01-10T1${n}:00:00Z`, simulated: false, vehicle: { vin, name }, odometer_km: km, ...detail,
+  }));
+  const codes = (...l) => ({ diagnostics: { dtcs: l.map((code) => ({ code, kind: 'stored', ecu: '7E8' })) } });
+  put('WVWZZZAUZKP512345', null, null, 'obd', codes('P0420', 'P0301'));
+  put('WBAFE41000L000001', 'BMW X5', 181234.5, 'bmw', { bmw: { complete: true, units: [
+    { addr: '12', name: 'DME/DDE', result: 'ok', detail: null, faults: [{ code: '2A82', status: '64', state: 'active', symptom: 'no_signal', tested: true, lamp: false }] },
+    { addr: '40', name: 'CAS', result: 'refused', detail: '11', faults: [] },
+  ] } });
+  put(null, null, null, 'obd', codes());
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  const open = page.locator('[data-testid="open-readings"]');
+  await open.waitFor();
+  assert((await open.innerText()).includes('2'), await open.innerText());
+  assert(!existsSync(join(outbox, 'obd-1.json')), 'outbox is emptied');
+
+  await page.locator('.og-veh', { hasText: 'Golf' }).first().click();
+  await tab('diagnose');
+  await rows().first().waitFor();
+  assert((await cellsOf(0)).join('|').includes('2 faults|P0420, P0301'), (await cellsOf(0)).join('|'));
+  await rows().first().click();
+  const side = page.locator('.og-inspector');
+  assert((await side.innerText()).includes('not reported by the car'), await side.innerText());
+  assert(await page.locator('[data-act="edit"]').isDisabled(), 'readings cannot be edited');
+
+  await page.locator('[data-act="show-assign"]').click();
+  const item = (text) => dlg('assign').locator('li', { hasText: text });
+  if (shots) await page.screenshot({ path: join(shots, 'opengarage-browser-assign-dark-1280.png') });
+  await item('BMW X5').locator('[data-act="assign-new"]').click();
+  const form = page.locator('dialog[open]');
+  await form.locator('input').first().waitFor();
+  const values = await form.locator('input').evaluateAll((l) => l.map((i) => i.value));
+  assert(values.includes('BMW X5') && values.includes('WBAFE41000L000001'), values.join('|'));
+  await form.locator('.ou-btn.ou-primary').click();
+  await page.locator('dialog[open]', { hasText: 'Oil' }).waitFor();
+  await page.keyboard.press('Escape');
+  await eventually(async () => (await cellsOf(0)).join('|').includes('1 fault, incomplete|2A82'), async () => (await cellsOf(0)).join('|'));
+  await rows().first().click();
+  await eventually(async () => (await side.innerText()).includes('added to the odometer'), () => side.innerText());
+  assert(/40 CAS/.test(await side.innerText()) && /12 DME\/DDE · active now/.test(await side.innerText()), await side.innerText());
+  if (shots) await page.screenshot({ path: join(shots, 'opengarage-browser-diagnose-dark-1280.png') });
+  await tab('timeline');
+  await page.locator('.og-timeline tr', { hasText: '2A82' }).waitFor();
+  await tab('overview');
+  assert((await page.locator('.og-overview').innerText()).includes('BMW faults · 1 fault'), 'overview');
+
+  await page.locator('[data-act="show-assign"]').click();
+  const last = item('reported no VIN');
+  await last.locator('select').selectOption({ label: 'BMW X5' });
+  await last.locator('[data-act="assign"]').click();
+  await open.waitFor({ state: 'detached' });
+  await dlg('assign').waitFor({ state: 'detached' });
+  await tab('diagnose');
+  await eventually(async () => (await rows().count()) === 2, 'both readings');
+  await page.setViewportSize({ width: 1280, height: 720 });
   assert(errors.length === 0, errors.join('\n'));
 });
 

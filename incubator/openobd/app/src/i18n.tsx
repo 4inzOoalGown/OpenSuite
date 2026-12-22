@@ -2,6 +2,7 @@ import type { ApiError } from './api';
 import { fmtNumber, type Locale } from './model';
 
 const en = {
+  'set.garage': 'Pass readings to OpenGarage', 'set.garageHint': 'Fault codes, odometer and coding readings go to the garage on this computer. Simulator readings are never passed on.',
   'view.faults': 'BMW fault codes',
   'faultsSub': '{n} codes in {u} control units · read {d}',
   'faultsStart': 'Read all control units',
@@ -213,7 +214,7 @@ const en = {
   simulator: 'Simulator', selectLog: 'Select a log.', preview: 'Preview', logStarted: 'Recording started', logStopped: 'Recording stopped', logStoppedText: '{n} rows',
   reportsSub: '{n} reports', noReports: 'No reports yet', noReportsHint: 'Connect, then Create report. It reads vehicle data, codes, freeze frames, readiness and current values.',
   export: 'Export…', exportReport: 'Export report', exportLog: 'Export log', formats: 'Formats', 'fmt.html': 'HTML (printable)', 'fmt.md': 'Markdown', 'fmt.json': 'JSON',
-  'fmt.garage': 'OpenGarage file (JSON)', garageHint: 'A documented JSON file meant for a future import in OpenGarage. OpenGarage does not read it yet.', reportLang: 'Report language',
+  'fmt.garage': 'OpenGarage file (JSON)', garageHint: 'For a garage on another computer: File → Read OpenOBD file in OpenGarage. On this computer readings are passed on by themselves.', reportLang: 'Report language',
   targetFolder: 'Target folder', folderPlaceholder: 'Path of a folder', browse: 'Browse', exportHint: 'New files are created; existing files are never overwritten.', exported: '{n} files written',
   reportCreated: 'Report created', notes: 'Notes', notesPlaceholder: 'Optional notes for the report', deleteReportTitle: 'Delete report {n}?',
   deleteReportBody: 'The report is removed from the database. Exported files are not touched.', 'col.created': 'Created', 'col.codes': 'Codes', 'col.mil': 'MIL',
@@ -259,6 +260,7 @@ export type Key = keyof typeof en;
 export type Tr = (k: Key, v?: Record<string, string | number>) => string;
 
 const de: Record<Key, string> = {
+  'set.garage': 'Auslesungen an OpenGarage übergeben', 'set.garageHint': 'Fehlercodes, Kilometerstand und Codierwerte landen in der Garage auf diesem Computer. Werte vom Simulator werden nie übergeben.',
   'view.faults': 'BMW-Fehler',
   'faultsSub': '{n} Codes in {u} Steuergeräten · gelesen {d}',
   'faultsStart': 'Alle Steuergeräte lesen',
@@ -470,7 +472,7 @@ const de: Record<Key, string> = {
   simulator: 'Simulator', selectLog: 'Wählen Sie eine Aufzeichnung.', preview: 'Vorschau', logStarted: 'Aufzeichnung gestartet', logStopped: 'Aufzeichnung gestoppt', logStoppedText: '{n} Zeilen',
   reportsSub: '{n} Berichte', noReports: 'Noch keine Berichte', noReportsHint: 'Verbinden, dann «Bericht erstellen». Es werden Fahrzeugdaten, Codes, Freeze Frames, Bereitschaftstests und aktuelle Werte gelesen.',
   export: 'Exportieren…', exportReport: 'Bericht exportieren', exportLog: 'Aufzeichnung exportieren', formats: 'Formate', 'fmt.html': 'HTML (druckbar)', 'fmt.md': 'Markdown', 'fmt.json': 'JSON',
-  'fmt.garage': 'OpenGarage-Datei (JSON)', garageHint: 'Eine dokumentierte JSON-Datei für einen späteren Import in OpenGarage. OpenGarage liest sie noch nicht.', reportLang: 'Sprache des Berichts',
+  'fmt.garage': 'OpenGarage-Datei (JSON)', garageHint: 'Für eine Garage auf einem anderen Computer: in OpenGarage Datei → OpenOBD-Datei einlesen. Auf diesem Computer geht die Übergabe von selbst.', reportLang: 'Sprache des Berichts',
   targetFolder: 'Zielordner', folderPlaceholder: 'Pfad eines Ordners', browse: 'Durchsuchen', exportHint: 'Es werden neue Dateien angelegt; bestehende Dateien werden nie überschrieben.', exported: '{n} Dateien geschrieben',
   reportCreated: 'Bericht erstellt', notes: 'Notizen', notesPlaceholder: 'Optionale Notizen zum Bericht', deleteReportTitle: 'Bericht {n} löschen?',
   deleteReportBody: 'Der Bericht wird aus der Datenbank entfernt. Exportierte Dateien bleiben unverändert.', 'col.created': 'Erstellt', 'col.codes': 'Codes', 'col.mil': 'MIL',

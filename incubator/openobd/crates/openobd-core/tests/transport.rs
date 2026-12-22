@@ -87,3 +87,72 @@ fn pseudo_terminal_serial_simulator() {
         srv.stop();
     }
 }
+
+#[test]
+fn readings_go_to_the_garage_outbox() {
+    let mut cfg = SimConfig::new(Scenario::BmwE70);
+    cfg.engine_running = false;
+    let srv = simserver::serve_tcp("127.0.0.1:0", cfg).unwrap();
+    let d = tempfile::tempdir().unwrap();
+    let out = d.path().join("garage-outbox");
+    let h = Host::new(d.path().to_path_buf());
+    let messages = || -> Vec<Value> {
+        let mut l: Vec<_> = std::fs::read_dir(&out)
+            .into_iter()
+            .flatten()
+            .map(|e| e.unwrap().path())
+            .collect();
+        l.sort();
+        l.iter()
+            .map(|p| serde_json::from_slice(&std::fs::read(p).unwrap()).unwrap())
+            .collect()
+    };
+    let read = |cmd: &str| {
+        call(&h, cmd, json!({}));
+        while call(&h, "coding_status", json!({}))["running"] == true {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
+    call(
+        &h,
+        "connect",
+        json!({ "kind": "tcp", "address": srv.endpoint, "simulated_endpoint": true }),
+    );
+    call(&h, "dtcs", json!({}));
+    read("faults_start");
+    assert!(messages().is_empty());
+
+    call(
+        &h,
+        "connect",
+        json!({ "kind": "tcp", "address": srv.endpoint }),
+    );
+    call(&h, "dtcs", json!({}));
+    read("faults_start");
+    read("coding_start");
+    let m = messages();
+    let kinds: Vec<_> = m.iter().map(|x| x["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["obd", "obd", "bmw", "coding"]);
+    for x in &m {
+        assert_eq!(
+            (x["format"].as_str(), x["simulated"].as_bool()),
+            (Some("openobd.garage-export"), Some(false))
+        );
+        assert_eq!(x["vehicle"]["vin"], m[0]["vehicle"]["vin"]);
+        assert_eq!(x["session"], m[0]["session"]);
+    }
+    assert!(m[0]["vehicle"]["vin"].is_string());
+    assert_eq!(
+        m[2]["bmw"]["units"][3]["faults"].as_array().unwrap().len(),
+        3
+    );
+    assert_eq!(m[3]["coding"]["units"], 4);
+
+    let mut s = call(&h, "settings", json!({}));
+    assert_eq!(s["garage"], true);
+    s["garage"] = json!(false);
+    call(&h, "save_settings", json!({ "settings": s }));
+    call(&h, "dtcs", json!({}));
+    assert_eq!(messages().len(), 4);
+    srv.stop();
+}

@@ -22,6 +22,12 @@ pub struct Settings {
     pub log_interval_ms: u64,
     pub timeout_ms: u64,
     pub max_log_rows: u64,
+    #[serde(default = "yes")]
+    pub garage: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl Default for Settings {
@@ -32,6 +38,7 @@ impl Default for Settings {
             log_interval_ms: 1000,
             timeout_ms: 2000,
             max_log_rows: 500_000,
+            garage: true,
         }
     }
 }

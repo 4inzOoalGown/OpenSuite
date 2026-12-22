@@ -91,7 +91,17 @@ export interface CostEntry { date: string; category: string; amount: number; cur
 export interface TrendPoint { month: string; currency: Currency; from: string; to: string; cost: number; distance: number | null; per_km: number | null; complete: boolean }
 export interface CostData { report: { currencies: Currency[]; years: Period[]; months: Period[]; all: Period; trend_months: number; trend: TrendPoint[] }; entries: CostEntry[]; purchase: { amount: number | null; currency: Currency } }
 
-export interface TimelineRow { when: string; km: number | null; type: string; title: string; detail: string | null; items: string[]; amount: number | null; currency: Currency | null; id: number; future: boolean; status?: Reminder['status']; estimated?: boolean }
+export interface TimelineRow { when: string; km: number | null; type: string; title: string; detail: string | null; items: string[]; amount: number | null; currency: Currency | null; id: number; future: boolean; count?: number; status?: Reminder['status']; estimated?: boolean }
+export interface Diagnostic {
+  id: number; vehicle_id: number | null; kind: 'obd' | 'bmw' | 'coding'; date: string; read_at: string; vin: string | null; name: string | null;
+  km: number | null; km_state: 'none' | 'added' | 'known' | 'refused'; body: DiagBody;
+}
+export interface DiagBody {
+  dtcs?: { code: string; kind: string; ecu: string }[];
+  units?: number | { addr: string; name: string | null; result: string; faults: { code: string; state: string }[] }[];
+  complete?: boolean; reading?: number; values?: number;
+}
+export interface ObdSync { added: number; claimed: number; failed: number; open: Diagnostic[] }
 export interface DocCheck { id: number; ok: boolean; problem: 'missing' | 'changed' | null }
 export interface VinCheck { normalized: string; id_kind: string; region: string | null; check_digit: 'valid' | 'invalid' | 'not_applicable'; check_required: boolean; warning: string | null }
 export interface Options { fuels: string[]; cost_categories: string[]; service_kinds: string[]; doc_categories: string[]; exports: string[]; trend_months: number; soon_days: number; soon_km: number }
@@ -174,6 +184,11 @@ export const api = {
   addDocument: (args: { vehicle_id: number; path: string; name?: string; category?: string; note?: string; today: string } & DocLinks) => garage<Doc>('add_document', { ...args }),
   updateDocument: (u: DocUpdate) => garage<Doc>('update_document', { ...u }),
   verifyDocuments: (vehicle_id: number | null) => garage<VerifyReport>('verify_documents', { vehicle_id }),
+  diagnostics: (vehicle_id: number | null) => garage<Diagnostic[]>('diagnostics', { vehicle_id }),
+  obdSync: () => garage<ObdSync>('obd_sync', { offset_min: -new Date().getTimezoneOffset() }),
+  obdImport: (path: string) => garage<{ added: boolean; diagnostic: Diagnostic }>('obd_import', { path, offset_min: -new Date().getTimezoneOffset() }),
+  assignDiagnostic: (id: number, vehicle_id: number) => garage<Diagnostic>('assign_diagnostic', { id, vehicle_id }),
+  deleteDiagnostic: (id: number) => garage<null>('delete_diagnostic', { id }),
   settings: () => garage<Settings>('settings'),
   setLead: (lead: Lead) => garage<Lead>('set_lead', { lead }),
   templates: (vehicle_id: number, lang: string) => garage<Template[]>('templates', { vehicle_id, lang }),

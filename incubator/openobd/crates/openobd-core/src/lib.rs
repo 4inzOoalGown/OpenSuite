@@ -3,6 +3,7 @@ pub mod dtc;
 pub mod elm;
 pub mod faults;
 pub mod fuel;
+pub mod handover;
 pub mod link;
 pub mod obd;
 pub mod pids;

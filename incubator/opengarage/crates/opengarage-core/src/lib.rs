@@ -7,6 +7,7 @@ pub mod docs;
 pub mod export;
 pub mod maintenance;
 pub mod money;
+pub mod obd;
 pub mod odo;
 pub mod pdf;
 pub mod records;

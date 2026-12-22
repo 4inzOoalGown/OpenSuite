@@ -1,6 +1,8 @@
 use crate::export::{self, Data};
 use crate::records::{self, Kind, Vehicle};
-use crate::{backup, costs, db, docs, maintenance, odo, pdf, reminders, vin, Date, Error, Result};
+use crate::{
+    backup, costs, db, docs, maintenance, obd, odo, pdf, reminders, vin, Date, Error, Result,
+};
 use rusqlite::Connection;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
@@ -217,6 +219,9 @@ pub fn timeline(c: &Connection, vid: i64, today: Date) -> Result<Value> {
     for p in &d.parts {
         out.push(json!({ "when": p.date, "km": p.km, "type": "part", "title": p.name, "detail": p.part_number, "items": [], "amount": p.amount, "currency": p.currency, "id": p.id, "future": false }));
     }
+    for r in obd::list(c, Some(vid))? {
+        out.push(json!({ "when": r.date, "km": r.km, "type": "diagnostic", "title": r.kind, "detail": "", "items": obd::codes(&r), "count": obd::count(&r), "amount": null, "currency": null, "id": r.id, "future": false }));
+    }
     for r in d.all_reminders(today) {
         if let Some(n) = r.next_date {
             let (ty, id) = if r.source == "document" {
@@ -370,6 +375,25 @@ pub fn dispatch(data: &Path, cmd: &str, args: &Value) -> Result<Value> {
             let d = Data::load(c, need(args, "vehicle_id")?)?;
             let es = d.entries();
             json!({ "report": costs::report(&es, &d.readings), "entries": es, "purchase": { "amount": d.vehicle.purchase_price, "currency": d.vehicle.currency } })
+        }
+        "obd_sync" => obd::sync(c, data, arg(args, "offset_min")?.unwrap_or(0))?,
+        "obd_import" => {
+            let p: PathBuf = need(args, "path")?;
+            json!(obd::import_file(
+                c,
+                &p,
+                arg(args, "offset_min")?.unwrap_or(0)
+            )?)
+        }
+        "diagnostics" => json!(obd::list(c, arg(args, "vehicle_id")?)?),
+        "assign_diagnostic" => json!(obd::assign(
+            c,
+            need(args, "id")?,
+            need(args, "vehicle_id")?
+        )?),
+        "delete_diagnostic" => {
+            obd::delete(c, need(args, "id")?)?;
+            Value::Null
         }
         "timeline" => timeline(c, need(args, "vehicle_id")?, today(args)?)?,
         "add_document" => {

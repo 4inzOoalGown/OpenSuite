@@ -22,6 +22,7 @@ pub const TABLES: &[&str] = &[
     "parts",
     "documents",
     "item_events",
+    "diagnostics",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

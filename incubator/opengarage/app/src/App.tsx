@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  api, isDesktop, parseError, type Consumption, type Cost, type CostData, type Currency, type Doc, type DocCheck, type ExportResult, type Fuel, type Info, type Item,
+  api, isDesktop, parseError, type Consumption, type Cost, type CostData, type Currency, type Doc, type Diagnostic, type DocCheck, type ExportResult, type Fuel, type Info, type Item,
   type ItemHistory, type Odometer, type Part, type Reading, type Readings, type Reminder, type Service, type Settings, type TimelineRow, type VehicleSummary, type VerifyReport,
 } from './api';
 import { Bars, DataDetails, DataTable, LineChart, MenuList, Menubar, Modal, StackedBars, type Col, type Menu, type MenuItem } from './components';
 import { BackupDialog, DocumentDialog, DoneDialog, PdfDialog, PostponeDialog, RecordDialog, RestoreDialog, TemplateDialog, VehicleDialog, VerifyBackupDialog } from './dialogs';
+import { AssignDialog, DiagBadge, diagRows, diagText, faultCodes, resultText } from './diagnose';
 import { fmtBytes, fmtDate, fmtKm, fmtMoney, fmtMonth, fmtNum, fmtQty, parseIntStrict, shortHash, todayIso, type Lang } from './format';
 import { has, initialLang, translate, type Key, type Tr } from './i18n';
 import {
@@ -13,8 +14,8 @@ import {
 } from './model';
 import { Confirm, Icon, Toasts, useSplitter, type ConfirmSpec, type Toast } from './ui';
 
-type Tab = 'overview' | 'timeline' | 'fuel' | 'services' | 'maintenance' | 'costs' | 'parts' | 'odometer' | 'documents' | 'analysis';
-const TABS: Tab[] = ['overview', 'timeline', 'fuel', 'services', 'maintenance', 'costs', 'parts', 'odometer', 'documents', 'analysis'];
+type Tab = 'overview' | 'timeline' | 'fuel' | 'services' | 'maintenance' | 'costs' | 'parts' | 'odometer' | 'documents' | 'analysis' | 'diagnose';
+const TABS: Tab[] = ['overview', 'timeline', 'fuel', 'services', 'maintenance', 'costs', 'parts', 'odometer', 'documents', 'analysis', 'diagnose'];
 const TAB_KIND: Partial<Record<Tab, FormKind>> = { fuel: 'fuel', services: 'service', maintenance: 'item', costs: 'cost', parts: 'part', odometer: 'odometer' };
 const GROUP_COLORS: Record<string, string> = {
   fuel: 'var(--og-c1)', service: 'var(--og-c2)', repair: 'var(--og-c3)', parts: 'var(--og-c4)', insurance: 'var(--og-c5)', fees: 'var(--og-c6)', other: 'var(--og-c7)',
@@ -22,18 +23,18 @@ const GROUP_COLORS: Record<string, string> = {
 
 interface VData {
   fuel: Fuel[]; services: Service[]; costs: Cost[]; parts: Part[]; items: Item[]; odometer: Odometer[]; documents: Doc[];
-  readings: Readings; consumption: Consumption; costData: CostData; reminders: Reminder[]; timeline: TimelineRow[]; checks: DocCheck[];
+  readings: Readings; consumption: Consumption; costData: CostData; reminders: Reminder[]; timeline: TimelineRow[]; checks: DocCheck[]; diagnostics: Diagnostic[];
 }
 
 type OdoRow = Reading & { id: number; rid: number };
 
 async function loadVehicle(id: number, today: string): Promise<VData> {
-  const [fuel, services, costs, parts, items, odometer, documents, readings, consumption, costData, reminders, timeline, checks] = await Promise.all([
+  const [fuel, services, costs, parts, items, odometer, documents, readings, consumption, costData, reminders, timeline, checks, diagnostics] = await Promise.all([
     api.list<Fuel>('fuel', id), api.list<Service>('service', id), api.list<Cost>('cost', id), api.list<Part>('part', id), api.list<Item>('item', id),
     api.list<Odometer>('odometer', id), api.list<Doc>('document', id), api.readings(id), api.consumption(id), api.costs(id), api.reminders(today, id),
-    api.timeline(id, today), api.checkDocuments(id),
+    api.timeline(id, today), api.checkDocuments(id), api.diagnostics(id),
   ]);
-  return { fuel, services, costs, parts, items, odometer, documents, readings, consumption, costData, reminders, timeline, checks };
+  return { fuel, services, costs, parts, items, odometer, documents, readings, consumption, costData, reminders, timeline, checks, diagnostics };
 }
 
 function applyTheme(theme: string) {
@@ -90,6 +91,9 @@ export function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [docFilter, setDocFilter] = useState<Omit<DocFilter, 'within'>>({ category: '', expiry: 'all', linked: 'all' });
   const [history, setHistory] = useState<ItemHistory | null>(null);
+  const [openReadings, setOpenReadings] = useState<Diagnostic[]>([]);
+  const syncing = useRef<Promise<Diagnostic[]> | null>(null);
+  const badFiles = useRef(0);
   const searchRef = useRef<HTMLInputElement>(null);
   const [sideW, sideHandle] = useSplitter(210, 170, 420, 'before', 'opengarage.side');
   const [insW, insHandle] = useSplitter(290, 240, 560, 'after', 'opengarage.inspector');
@@ -128,8 +132,22 @@ export function App() {
   const current = vehicles.find((v) => v.vehicle.id === vid) ?? null;
   const vehicle = current?.vehicle ?? null;
 
+  const [changes, setChanges] = useState(0);
+  const sync = useCallback((): Promise<Diagnostic[]> => {
+    syncing.current ??= api.obdSync().then((r) => {
+      setOpenReadings(r.open);
+      if (r.added) toast('ok', t('obd.added', { n: r.added }));
+      if (r.failed > badFiles.current) toast('error', t('obd.failed', { n: r.failed }));
+      badFiles.current = r.failed;
+      if (r.added || r.claimed) setChanges((n) => n + 1);
+      return r.open;
+    }).finally(() => { syncing.current = null; });
+    return syncing.current;
+  }, [toast, t]);
+
   const refresh = useCallback(async (keepView = true) => {
     try {
+      await sync().catch(fail);
       const [vs, rem, inf, st] = await Promise.all([api.vehicles(today), api.reminders(today), api.info(), api.settings()]);
       setVehicles(vs);
       setAllRem(rem);
@@ -144,7 +162,7 @@ export function App() {
     } catch (e) {
       setLoadErr(errText(e));
     }
-  }, [today, errText]);
+  }, [today, errText, sync, fail]);
 
   useEffect(() => { void refresh(); }, [refresh]);
 
@@ -155,6 +173,17 @@ export function App() {
   useEffect(() => { setData(null); void reloadVehicle(); }, [reloadVehicle]);
 
   const reloadAll = useCallback(async () => { await refresh(); await reloadVehicle(); }, [refresh, reloadVehicle]);
+
+  useEffect(() => {
+    const onFocus = () => void sync().catch(() => {});
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [sync]);
+  const reload = useRef(reloadAll);
+  reload.current = reloadAll;
+  useEffect(() => { if (changes) void reload.current(); }, [changes]);
+
+  useEffect(() => { document.querySelector(`.og-tabs [data-tab="${tab}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [tab, vid, !vehicle, !data]);
 
   const kind = TAB_KIND[tab];
   const selId = sel[view?.kind === 'reminders' ? 'reminders' : tab] ?? null;
@@ -207,6 +236,34 @@ export function App() {
     <TemplateDialog vehicle={vehicle} t={t} lang={lang} errText={errText} onClose={() => setDialog(null)}
       onDone={(n, skipped) => { setDialog(null); toast('ok', t('tpl.done', { n }), skipped.length ? t('tpl.skipped', { names: skipped.join(', ') }) : undefined); setTab('maintenance'); void reloadAll(); }} />,
   );
+  const newFromReading = (d: Diagnostic) => setDialog(
+    <VehicleDialog initial={{ ...emptyVehicle(), name: d.name ?? '', vin: d.vin }} t={t} lang={lang} errText={errText} onClose={() => setDialog(null)}
+      onSaved={(v) => {
+        const done = async () => {
+          if (!d.vin || v.vin !== d.vin) await api.assignDiagnostic(d.id, v.id!);
+          setView({ kind: 'vehicle', id: v.id! }); setTab('diagnose');
+          await reloadAll();
+          setDialog(<TemplateDialog vehicle={v} t={t} lang={lang} errText={errText} onClose={() => setDialog(null)}
+            onDone={(n) => { setDialog(null); toast('ok', t('tpl.done', { n })); setTab('maintenance'); setChanges((x) => x + 1); }} />);
+        };
+        setDialog(null); toast('ok', t('saved')); void done().catch(fail);
+      }} />,
+  );
+  const showAssign = (list = openReadings) => setDialog(
+    <AssignDialog open={list} vehicles={vehicles} t={t} lang={lang} errText={errText} onClose={() => setDialog(null)} onNew={newFromReading}
+      onAssigned={async (name) => { toast('ok', name ? t('obd.assigned', { name }) : t('deleted')); const rest = await sync(); setChanges((n) => n + 1); return rest; }} />,
+  );
+  const importReading = async () => {
+    try {
+      const p = await api.pickFile();
+      if (!p) return;
+      const r = await api.obdImport(p);
+      toast(r.added ? 'ok' : 'info', r.added ? t('obd.added', { n: 1 }) : t('obd.known'));
+      await reloadAll();
+      if (r.diagnostic.vehicle_id == null) showAssign([r.diagnostic]);
+      else { setView({ kind: 'vehicle', id: r.diagnostic.vehicle_id }); setTab('diagnose'); }
+    } catch (e) { fail(e); }
+  };
   const markDone = (r: Reminder) => {
     const v = vehicles.find((x) => x.vehicle.id === r.vehicle_id)?.vehicle;
     if (!v || r.source !== 'item') return;
@@ -263,9 +320,10 @@ export function App() {
 
   const deleteSelected = () => {
     if (selId == null || !data) return;
-    let k: FormKind | 'document' | undefined = kind;
+    let k: FormKind | 'document' | 'diagnostic' | undefined = kind;
     let id = selId;
     if (tab === 'documents') k = 'document';
+    if (tab === 'diagnose') k = 'diagnostic';
     if (tab === 'odometer') {
       const r = odoRows.find((x) => x.id === selId);
       if (!r || r.src === 'purchase') return;
@@ -277,7 +335,7 @@ export function App() {
     const kk = k;
     setConfirm({
       title: t('confirmDelete'), body: t('confirmDeleteText', { what }), action: t('delete'), danger: true,
-      run: () => void (kk === 'document' ? api.deleteDocument(id) : api.remove(kk, id)).then(() => { toast('ok', t('deleted')); select(null); void reloadAll(); }).catch(fail),
+      run: () => void (kk === 'document' ? api.deleteDocument(id) : kk === 'diagnostic' ? api.deleteDiagnostic(id) : api.remove(kk, id)).then(() => { toast('ok', t('deleted')); select(null); void reloadAll(); }).catch(fail),
     });
   };
 
@@ -303,11 +361,12 @@ export function App() {
   const showSettings = () => setDialog(<SettingsDialog t={t} lang={lang} setLang={setLang} theme={theme} setTheme={setTheme} info={info} settings={settings} errText={errText}
     onLead={() => { toast('ok', t('saved')); void reloadAll(); }} onClose={() => setDialog(null)} />);
 
-  const can = { entry: !!vehicle && tab !== 'overview' && tab !== 'timeline' && tab !== 'analysis', row: selId != null && !!vehicle && view?.kind === 'vehicle' };
+  const can = { entry: !!vehicle && tab !== 'overview' && tab !== 'timeline' && tab !== 'analysis' && tab !== 'diagnose', row: selId != null && !!vehicle && view?.kind === 'vehicle', edit: selId != null && !!vehicle && view?.kind === 'vehicle' && tab !== 'diagnose' };
   const menus: Menu[] = [
     { label: t('menu.file'), items: [
       { label: t('newVehicle'), kbd: 'Ctrl+Shift+N', onClick: newVehicle, id: 'new-vehicle' },
       { label: t('addDocument'), disabled: !vehicle, onClick: addDocument, id: 'add-document' },
+      { label: t('obd.import'), onClick: () => void importReading(), id: 'obd-import' },
       { sep: true },
       { label: t('backup'), onClick: showBackup, id: 'backup' },
       { label: t('restore'), onClick: showRestore, id: 'restore' },
@@ -318,7 +377,7 @@ export function App() {
     ] },
     { label: t('menu.edit'), items: [
       { label: t('addEntry'), kbd: 'Ctrl+N', disabled: !can.entry, onClick: newEntry, id: 'new-entry' },
-      { label: tab === 'documents' ? t('open') : t('edit'), kbd: 'Enter', disabled: !can.row, onClick: editSelected, id: 'edit' },
+      { label: tab === 'documents' ? t('open') : t('edit'), kbd: 'Enter', disabled: !can.edit, onClick: editSelected, id: 'edit' },
       { label: t('delete'), kbd: 'Del', disabled: !can.row, onClick: deleteSelected, id: 'delete' },
       { sep: true },
       { label: t('m.templates'), disabled: !vehicle, onClick: showTemplates, id: 'templates' },
@@ -359,10 +418,10 @@ export function App() {
 
   const rowMenu = (x: number, y: number) => setCtx({ x, y });
   const rowItems = (): MenuItem[] => [
-    { label: tab === 'documents' ? t('open') : t('edit'), onClick: editSelected, id: 'ctx-edit' },
+    ...(can.edit ? [{ label: tab === 'documents' ? t('open') : t('edit'), onClick: editSelected, id: 'ctx-edit' }] : []),
     ...(tab === 'documents' ? [{ label: t('doc.editDetails'), onClick: () => { const d = data?.documents.find((x) => x.id === selId); if (d) editDocument(d); }, id: 'ctx-edit-document' }] : []),
     ...(itemRem ? [{ label: t('m.done'), onClick: () => markDone(itemRem), id: 'ctx-done' }, { label: t('m.postpone'), onClick: () => postpone(itemRem), id: 'ctx-postpone' }] : []),
-    { sep: true },
+    ...(can.edit ? [{ sep: true } as MenuItem] : []),
     { label: t('delete'), onClick: deleteSelected, id: 'ctx-delete' },
   ];
 
@@ -465,6 +524,17 @@ export function App() {
           { key: 'rep', label: t('col.replaced'), render: (r) => (r.replaced ? `${t('yes')}${r.old_final != null ? ` · ${fmtKm(r.old_final, L)}` : ''}` : '') },
         ];
         return <DataTable key={tab} {...common} label={t('tab.odometer')} cols={cols} rows={filtered(odoRows, (r) => [r.date, fmtDate(r.date, L), r.km, t(`src.${r.src}` as Key)])} initialSort={sortFirst} />;
+      }
+      case 'diagnose': {
+        const cols: Col<Diagnostic>[] = [
+          { key: 'date', label: t('f.date'), width: 108, render: (r) => fmtDate(r.date, L), sort: (r) => r.read_at },
+          { key: 'kind', label: t('col.type'), width: 140, render: (r) => t(`obd.${r.kind}` as Key), sort: (r) => r.kind },
+          { key: 'result', label: t('obd.col'), width: 210, render: (r) => <DiagBadge d={r} t={t} lang={L} /> },
+          { key: 'codes', label: t('obd.obd'), render: (r) => <span className="ou-mono">{faultCodes(r).join(', ')}</span>, title: (r) => faultCodes(r).join(', ') },
+          { key: 'km', label: t('col.km'), num: true, width: 120, render: (r) => fmtKm(r.km, L), sort: (r) => r.km },
+        ];
+        return <DataTable key={tab} {...common} empty={query ? t('noMatch') : t('obd.empty')} label={t('tab.diagnose')} cols={cols} initialSort={sortFirst}
+          rows={filtered(data.diagnostics, (r) => [r.date, fmtDate(r.date, L), t(`obd.${r.kind}` as Key), ...faultCodes(r)])} />;
       }
       case 'documents': {
         const chk = (id: number) => data.checks.find((c) => c.id === id);
@@ -572,6 +642,14 @@ export function App() {
           ]} /></>;
           break;
         }
+        case 'diagnose': {
+          const r = data.diagnostics.find((x) => x.id === selId);
+          if (r) return <>
+            <div className="og-insp-actions"><button className="ou-btn ou-danger" onClick={deleteSelected}><Icon name="trash" />{t('delete')}</button></div>
+            <Props label={t(`obd.${r.kind}` as Key)} rows={diagRows(r, t, L)} />
+          </>;
+          break;
+        }
         case 'documents': {
           const d = data.documents.find((x) => x.id === selId); const c = data.checks.find((x) => x.id === selId);
           if (d) {
@@ -621,6 +699,7 @@ export function App() {
     const perKm = Object.entries(cd.all.per_km);
     const rate = data.readings.rate;
     const units = data.consumption.units;
+    const lastDiag = data.diagnostics.find((d) => d.kind !== 'coding');
     return (
       <div className="ou-panel-body og-overview">
         <div className="og-ov-grid">
@@ -634,6 +713,7 @@ export function App() {
           [t('ov.costsAll'), perCur(cd.all.totals)],
           [t('ov.perKm'), perKm.length ? perKm.map(([c, v]) => `${c} ${fmtNum(v / 100, 3, L)}/km`).join(' · ') : `${t('unavailable')}: ${Object.keys(cd.all.totals).length ? t('why.distance') : t('why.costs')}`],
           [t('ov.next'), current.next ? `${remName(current.next)} · ${fmtDate(current.next.next_date, L)} · ${t(`status.${current.next.status}` as Key)}` : '–'],
+          ...(lastDiag ? [[t('ov.diagnosis'), `${fmtDate(lastDiag.date, L)} · ${t(`obd.${lastDiag.kind}` as Key)} · ${diagText(lastDiag, t, L)}`] as [string, ReactNode]] : []),
           [t('ov.records'), t('ov.recordsVal', { fuel: data.fuel.length, services: data.services.length, costs: data.costs.length, docs: data.documents.length })],
         ]} />
         </div>
@@ -658,19 +738,21 @@ export function App() {
 
   const timeline = (): ReactNode => {
     if (!data) return null;
-    const rows = data.timeline.filter((r) => matches(query, r.title, r.detail, r.when));
+    const all = data.timeline.map((r) => (r.type === 'diagnostic' ? { ...r, title: t(`obd.${r.title}` as Key), detail: resultText(r.title, r.count ?? 0, t, L) } : r));
+    const rows = all.filter((r) => matches(query, r.title, r.detail, r.when, ...r.items));
     const future = rows.filter((r) => r.future);
     const past = rows.filter((r) => !r.future);
     const row = (r: TimelineRow, i: number) => (
       <tr key={`${r.type}-${r.id}-${i}`} className={r.future ? 'og-future' : ''} onDoubleClick={() => {
         if (r.type === 'due') { setTab('maintenance'); setSel((s) => ({ ...s, maintenance: r.id })); }
         else if (r.type === 'expiry') { setTab('documents'); setSel((s) => ({ ...s, documents: r.id })); }
+        else if (r.type === 'diagnostic') { setTab('diagnose'); setSel((s) => ({ ...s, diagnose: r.id })); }
         else if (r.type === 'part') { setTab('parts'); setSel((s) => ({ ...s, parts: r.id })); }
         else { setTab('services'); setSel((s) => ({ ...s, services: r.id })); }
       }}>
         <td><span className={`og-tl-dot og-tl-${r.type}`} />{fmtDate(r.when, L)}</td>
         <td className="ou-num">{r.km != null ? fmtKm(r.km, L) : '–'}</td>
-        <td>{r.type === 'due' || r.type === 'expiry' ? <Badge status={r.status ?? 'unknown'} t={t} estimated={r.estimated} /> : r.type === 'part' ? t('tl.part') : t(`svc.${r.type}` as Key)}</td>
+        <td>{r.type === 'due' || r.type === 'expiry' ? <Badge status={r.status ?? 'unknown'} t={t} estimated={r.estimated} /> : r.type === 'part' ? t('tl.part') : r.type === 'diagnostic' ? t('tl.diagnostic') : t(`svc.${r.type}` as Key)}</td>
         <td>{r.type === 'expiry' ? `${r.title} (${t('rem.expires')})` : r.title}</td>
         <td className="ou-muted">{r.type === 'expiry' ? '' : r.type === 'due' ? (r.detail ? `${t('col.dueBy')}: ${t(`dueBy.${r.detail}` as Key)}` : '') : [r.detail, r.items.join(', ')].filter(Boolean).join(' · ')}</td>
         <td className="ou-num">{money(r.amount, r.currency)}</td>
@@ -827,7 +909,7 @@ export function App() {
         <button className="ou-btn" onClick={newVehicle} data-act="new-vehicle"><Icon name="plus" />{t('newVehicle')}</button>
         <span className="ou-sep" />
         <button className="ou-btn" disabled={!can.entry} onClick={newEntry} data-act="new-entry" title="Ctrl+N"><Icon name="plus" />{kind ? t('dlgNew', { what: t(`rec.${kind}` as Key) }) : tab === 'documents' ? t('addDocument') : t('addEntry')}</button>
-        <button className="ou-btn" disabled={!can.row} onClick={editSelected} data-act="edit">{tab === 'documents' && <Icon name="open" />}{tab === 'documents' ? t('open') : t('edit')}</button>
+        <button className="ou-btn" disabled={!can.edit} onClick={editSelected} data-act="edit">{tab === 'documents' && <Icon name="open" />}{tab === 'documents' ? t('open') : t('edit')}</button>
         <button className="ou-btn" disabled={!can.row} onClick={deleteSelected} data-act="delete"><Icon name="trash" />{t('delete')}</button>
         <span className="ou-grow" />
         <label className="ou-search og-search">
@@ -864,6 +946,11 @@ export function App() {
         <div {...sideHandle} aria-label="Resize vehicles" />
         <main className="ou-panel og-main">
           {loadErr && <div className="ou-inline-msg ou-error og-msg" role="alert"><Icon name="alert" /><span>{loadErr}</span></div>}
+          {openReadings.length > 0 && (
+            <div className="ou-inline-msg ou-warn og-msg og-open" role="status" data-testid="open-readings">
+              <Icon name="alert" /><span>{t('obd.open', { n: openReadings.length })}</span><button className="ou-btn" data-act="show-assign" onClick={() => showAssign()}>{t('obd.assign')}</button>
+            </div>
+          )}
           {view?.kind === 'reminders' ? remindersView() : !vehicle ? (
             <div className="ou-empty og-intro">
               <Icon name="box" />
@@ -881,7 +968,7 @@ export function App() {
               </div>
               <div className="ou-tabs og-tabs" role="tablist" aria-label={vehicle.name}>
                 {TABS.map((x, i) => (
-                  <button key={x} role="tab" aria-selected={tab === x} data-tab={x} title={`Alt+${(i + 1) % 10}`} onClick={() => setTab(x)}>{t(`tab.${x}` as Key)}
+                  <button key={x} role="tab" aria-selected={tab === x} data-tab={x} title={i < 10 ? `Alt+${(i + 1) % 10}` : undefined} onClick={() => setTab(x)}>{t(`tab.${x}` as Key)}
                     {x === 'maintenance' && current && current.overdue + current.due + current.soon > 0 && <span className={`ou-dot ${current.overdue + current.due ? 'ou-error' : 'ou-warn'} og-tabdot`} />}
                   </button>
                 ))}

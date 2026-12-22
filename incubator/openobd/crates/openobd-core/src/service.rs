@@ -2,6 +2,7 @@ use crate::coding::{self, Plan, Progress, Session};
 use crate::elm::{AdapterInfo, Elm, Trace};
 use crate::faults as unit_faults;
 use crate::fuel::{self, Estimate, Fuel, Params};
+use crate::handover::{self, Car};
 use crate::link::{self, Link, SerialLink, SimLink, TcpLink};
 use crate::obd::{self, DtcScan, Supported, VehicleInfo};
 use crate::sim::{Scenario, SimConfig};
@@ -348,11 +349,15 @@ impl Host {
                 }
                 Ok(j(&v))
             }
-            "dtcs" => self.with_conn(|c| {
-                let s = obd::scan_dtcs(&mut c.elm)?;
-                c.dtcs = Some(s.clone());
+            "dtcs" => {
+                let s = self.with_conn(|c| {
+                    let s = obd::scan_dtcs(&mut c.elm)?;
+                    c.dtcs = Some(s.clone());
+                    Ok(s)
+                })?;
+                self.hand_over_dtcs(&s);
                 Ok(j(&s))
-            }),
+            }
             "clear_prepare" => self.clear_prepare(),
             "clear_dtcs" => self.clear_dtcs(a),
             "live_start" => self.live_start(a),
@@ -550,6 +555,54 @@ impl Host {
         }
     }
 
+    fn car(&self) -> Option<Car> {
+        if !self.settings().is_ok_and(|s| s.garage) {
+            return None;
+        }
+        let mut car = self
+            .with_conn(|c| {
+                Ok((!c.source.simulated).then(|| Car {
+                    session: format!("{}-{}", c.connected_at, std::process::id()),
+                    vin: c.vehicle.vin.clone(),
+                    name: None,
+                    odometer_km: c.vehicle.odometer_km,
+                }))
+            })
+            .ok()??;
+        if let Some(vin) = &car.vin {
+            car.name = self
+                .db(|d| d.profile(vin))
+                .ok()
+                .flatten()
+                .map(|p| p.name)
+                .filter(|n| !n.trim().is_empty());
+        }
+        Some(car)
+    }
+
+    fn hand_over(&self, car: Option<&Car>, kind: &str, read_ms: i64, detail: (&str, Value)) {
+        let Some(car) = car else { return };
+        let m = handover::message(kind, read_ms, car, detail);
+        if let Err(e) = handover::post(&self.inner.data, &m) {
+            let v = json!({ "message": e.message });
+            let _ = self.db(|d| d.event(car.vin.as_deref(), "garage_failed", &v));
+        }
+    }
+
+    fn hand_over_dtcs(&self, s: &DtcScan) {
+        let l: Vec<Value> = s
+            .dtcs
+            .iter()
+            .map(|d| json!({ "code": d.code, "kind": d.kind, "ecu": d.ecu }))
+            .collect();
+        self.hand_over(
+            self.car().as_ref(),
+            "obd",
+            s.at,
+            ("diagnostics", json!({ "dtcs": l })),
+        );
+    }
+
     fn remember(&self, vin_s: &str, v: &VehicleInfo) -> Result<()> {
         let info = vin::decode(vin_s);
         if !info.valid {
@@ -704,11 +757,14 @@ impl Host {
             adapter,
             supported,
             vehicle: vehicle.clone(),
-            dtcs,
+            dtcs: dtcs.clone(),
             connected_at: now_ms(),
         });
         if let Some(v) = vin {
             self.remember(&v, &vehicle)?;
+        }
+        if let Some(s) = &dtcs {
+            self.hand_over_dtcs(s);
         }
         self.status()
     }
@@ -893,6 +949,7 @@ impl Host {
                 "no control unit confirmed the request",
             ));
         }
+        self.hand_over_dtcs(&scan);
         Ok(json!({ "result": result, "dtcs": scan }))
     }
 
@@ -991,6 +1048,7 @@ impl Host {
         let mut units = vec![];
         let mut found = vec![];
         let mut p = lock(&self.inner.coding).clone();
+        let car = self.car();
         let res = self
             .with_conn(|c| Session::open(&mut c.elm, plan.profile))
             .and_then(|mut session| {
@@ -1021,6 +1079,12 @@ impl Host {
         if faults {
             if !found.is_empty() {
                 let b = unit_faults::body(vin.as_deref(), &source, complete, &found);
+                self.hand_over(
+                    car.as_ref(),
+                    "bmw",
+                    now_ms(),
+                    ("bmw", json!({ "complete": complete, "units": found })),
+                );
                 *lock(&self.inner.faults) = Some(b);
             } else if error.is_none() && complete {
                 error = Some(Error::new("faults_no_unit", "no control unit answered"));
@@ -1031,7 +1095,12 @@ impl Host {
         {
             let b = coding::body(&plan, vin.as_deref(), &source, complete, &units);
             match self.db(|d| d.add_coding(&b)) {
-                Ok(id) => result = Some(id),
+                Ok(id) => {
+                    result = Some(id);
+                    let values: usize = units.iter().map(|u| u.coding.len()).sum();
+                    let v = json!({ "reading": id, "complete": complete, "units": units.len(), "values": values });
+                    self.hand_over(car.as_ref(), "coding", now_ms(), ("coding", v));
+                }
                 Err(e) => error = Some(e),
             }
         } else if error.is_none() && complete {
@@ -1249,6 +1318,7 @@ impl Host {
                 &body,
             )
         })?;
+        self.hand_over_dtcs(&dtcs);
         let mut out = body;
         out["id"] = id.into();
         Ok(out)

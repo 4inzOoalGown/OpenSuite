@@ -96,6 +96,10 @@ export function SettingsDialog({ t, tErr, lang, setLang, theme, setTheme, info, 
             <div>{t('set.clear')}<p>{t('set.clearHint')}</p></div>
             <input type="checkbox" className="ou-switch" aria-label={t('set.clear')} checked={s.allow_clear_dtc} onChange={(e) => setS({ ...s, allow_clear_dtc: e.target.checked })} />
           </div>
+          <div className="ou-setting ob-wide">
+            <div>{t('set.garage')}<p>{t('set.garageHint')}</p></div>
+            <input type="checkbox" className="ou-switch" aria-label={t('set.garage')} checked={s.garage} onChange={(e) => setS({ ...s, garage: e.target.checked })} />
+          </div>
         </div>
       )}
       {info && (

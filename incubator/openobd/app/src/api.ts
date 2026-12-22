@@ -18,7 +18,7 @@ export interface Dtc { code: string; kind: 'stored' | 'pending' | 'permanent'; e
 export interface FreezeValue { pid: number; key: string; value: number; unit: string; raw: string }
 export interface Freeze { ecu: string; dtc: string; values: FreezeValue[] }
 export interface DtcScan { at: number; dtcs: Dtc[]; freeze: Freeze[]; unsupported: string[] }
-export interface Settings { allow_clear_dtc: boolean; poll_interval_ms: number; log_interval_ms: number; timeout_ms: number; max_log_rows: number }
+export interface Settings { allow_clear_dtc: boolean; poll_interval_ms: number; log_interval_ms: number; timeout_ms: number; max_log_rows: number; garage: boolean }
 export type Fuel = 'petrol' | 'diesel' | 'other';
 export interface Params { fuel: Fuel; displacement_l: number | null; volumetric_efficiency: number }
 export interface Profile { vin: string; name: string; notes: string; fuel: Fuel; displacement_l: number | null; volumetric_efficiency: number; created: number; updated: number; last_seen: number | null }

@@ -176,3 +176,13 @@ body { background: var(--ou-bg); }
 .og-docbar label { white-space: nowrap; }
 .og-docbar select.ou-select { width: auto; max-width: 170px; }
 .og-docbar .og-sub-act .ou-btn { height: 24px; }
+.og-tl-diagnostic { background: var(--og-c5); }
+.og-open { align-items: center; }
+.og-open > span { flex: 1; }
+.og-props .ou-trunc:has(.og-wrap) { white-space: normal; }
+.og-assign { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 12px; }
+.og-assign li { display: grid; grid-template-columns: 1fr auto; gap: 8px; padding: 10px 12px; border: 1px solid var(--ou-line); border-radius: var(--ou-radius-md); }
+.og-assign-what { display: grid; gap: 2px; }
+.og-assign-what span { color: var(--ou-text-2); overflow-wrap: anywhere; }
+.og-assign-do { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+.og-assign-do .ou-select { flex: 1 1 160px; min-width: 0; }

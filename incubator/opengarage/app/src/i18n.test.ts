@@ -34,7 +34,8 @@ describe('i18n', () => {
       ...['archive_invalid', 'archive_unreadable', 'backup_invalid', 'confirm_required', 'db', 'document_changed', 'document_missing', 'exists', 'frame_invalid', 'interval_required',
         'invalid', 'invalid_choice', 'io', 'negative', 'no_folder', 'not_found', 'odometer_backwards', 'odometer_old_final', 'period_order', 'positive', 'required', 'schema_newer',
         'source_missing', 'source_not_file', 'source_too_large', 'target_not_empty', 'too_long', 'vin_chars', 'vin_length', 'year_range', 'desktop_only', 'outside_exports',
-        'lead_range', 'link_other_vehicle', 'postpone_target', 'postpone_date', 'postpone_km', 'upgrade_backup'].map((x) => `e.${x}`),
+        'lead_range', 'link_other_vehicle', 'postpone_target', 'postpone_date', 'postpone_km', 'upgrade_backup', 'obd_invalid', 'obd_newer', 'obd_simulated', 'obd_assigned', 'obd_other_vin'].map((x) => `e.${x}`),
+      ...['obd', 'bmw', 'coding', 'km.none', 'km.added', 'km.known', 'km.refused', 'st.stored', 'st.pending', 'st.permanent', 'st.active', 'st.none'].map((x) => `obd.${x}`),
     ];
     for (const k of need) expect(keys, k).toContain(k);
   });

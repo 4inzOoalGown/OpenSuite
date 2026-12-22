@@ -151,6 +151,24 @@ CREATE TABLE settings (
   value TEXT NOT NULL
 );
 "#,
+    r#"
+CREATE TABLE diagnostics (
+  id INTEGER PRIMARY KEY,
+  vehicle_id INTEGER REFERENCES vehicles(id) ON DELETE CASCADE,
+  source TEXT NOT NULL UNIQUE,
+  session TEXT,
+  kind TEXT NOT NULL CHECK (kind IN ('obd', 'bmw', 'coding')),
+  date TEXT NOT NULL,
+  read_at TEXT NOT NULL,
+  vin TEXT,
+  name TEXT,
+  km INTEGER CHECK (km IS NULL OR km >= 0),
+  km_state TEXT NOT NULL DEFAULT 'none' CHECK (km_state IN ('none', 'added', 'known', 'refused')),
+  body TEXT NOT NULL
+);
+CREATE INDEX diagnostics_vehicle ON diagnostics(vehicle_id, date);
+CREATE INDEX diagnostics_session ON diagnostics(session);
+"#,
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
