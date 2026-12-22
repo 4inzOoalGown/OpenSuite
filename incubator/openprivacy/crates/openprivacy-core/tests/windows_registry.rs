@@ -78,6 +78,7 @@ fn test_setting(fx: &FixtureKey) -> Setting {
             name: "Managed".into(),
             kind: PolicyKind::AnyValue,
         }],
+        min_build: None,
         doc: "https://learn.microsoft.com/".into(),
     }
 }

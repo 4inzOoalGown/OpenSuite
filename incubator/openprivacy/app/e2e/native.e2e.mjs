@@ -69,7 +69,7 @@ await check('native window starts with Tauri IPC and the read-only statement', a
 await check('the live inventory of this computer is read through the native commands', async () => {
   const sb = await text('.ou-statusbar');
   if (win) {
-    await waitFor("return document.querySelectorAll('.op-itemtable tbody tr[data-id]').length === 14");
+    await waitFor("return document.querySelectorAll('.op-itemtable tbody tr[data-id]').length === 15");
     assert(sb.includes('Platform: Windows') && sb.includes('Data: this computer'), sb);
     assert(!(await s.exec("return !!document.querySelector('[data-banner=\"notice\"]')")), 'no Linux notice on Windows');
     await s.exec("document.querySelector('.op-itemtable tr[data-id=\"diagtrack\"]').click(); return null");
@@ -90,7 +90,7 @@ await check('the live inventory of this computer is read through the native comm
 await check('the synthetic Windows example is labelled as fixture data', async () => {
   await s.exec("const e = document.querySelector('.op-data select'); e.value = 'example'; e.dispatchEvent(new Event('change', { bubbles: true })); return null");
   await waitFor("return !!document.querySelector('[data-banner=\"fixture\"]')");
-  assert(await rowCount() === 14, 'fourteen items');
+  assert(await rowCount() === 15, 'fifteen items');
   const b = await text('[data-banner="fixture"]');
   assert(b.includes('synthetic Windows 11 example'), b);
   await s.exec("document.querySelector('.op-itemtable tr[data-id=\"startup\"]').click(); return null");
@@ -99,7 +99,7 @@ await check('the synthetic Windows example is labelled as fixture data', async (
 });
 
 await check('changes: disabled on fixture data, the journal opens, and the native service answers', async () => {
-  assert(await s.exec("return document.querySelectorAll('[data-act=\"row-change\"]').length") === 3, 'three change buttons');
+  assert(await s.exec("return document.querySelectorAll('[data-act=\"row-change\"]').length") === 4, 'four change buttons');
   assert(await s.exec("return document.querySelectorAll('[data-act=\"row-change\"]:not([disabled])').length") === 0, 'disabled for fixture data');
   await s.exec("document.querySelector('.op-itemtable tr[data-id=\"app_launches\"]').click(); return null");
   await waitFor("return document.querySelector('[data-section=\"change\"] [data-reason]')?.innerText.includes('not on fixture data')");

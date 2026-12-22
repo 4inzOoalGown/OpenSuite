@@ -1,8 +1,10 @@
-import type { Category, Entry, EntryState, Inventory, Item, JournalEntry, JournalState, Plan, State } from './api';
-import type { Lang } from './i18n';
+import type { BadSnapshot, Category, Comparison, Entry, EntryState, Inventory, Item, JournalEntry, JournalState, Plan, SnapshotEntry, State } from './api';
+import type { Key, Lang } from './i18n';
 
 export const CATEGORIES: Category[] = ['diagnostics', 'advertising', 'permissions', 'activity', 'startup', 'tasks', 'defaults', 'general'];
 export const JOURNAL_STATES: JournalState[] = ['pending', 'applied', 'write_failed', 'verify_failed', 'restore_pending', 'restored', 'restore_failed'];
+export const BAD_SNAPSHOTS: BadSnapshot[] = ['io', 'damaged', 'too_large', 'newer', 'other_source'];
+export const NOW = 'now';
 export const STATES: State[] = ['on', 'off', 'limited', 'not_set', 'info', 'unavailable'];
 export const ENTRY_STATES: EntryState[] = ['allow', 'deny', 'enabled', 'disabled', 'unknown', 'listed'];
 
@@ -56,6 +58,8 @@ export function fmtDateTime(secs: number | null | undefined, lang: Lang): string
   return `${date} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
 }
 
+export const fmtSeconds = (secs: number, lang: Lang): string => `${fmtDateTime(secs, lang)}:${p2(new Date(secs * 1000).getSeconds())}`;
+
 export function stamp(secs: number): string {
   const d = new Date(secs * 1000);
   return `${d.getUTCFullYear()}${p2(d.getUTCMonth() + 1)}${p2(d.getUTCDate())}-${p2(d.getUTCHours())}${p2(d.getUTCMinutes())}${p2(d.getUTCSeconds())}`;
@@ -107,3 +111,12 @@ export function restoreStep(e: JournalEntry): RestoreStep {
 export function changeSummary(e: JournalEntry): string {
   return `${e.original.display} → ${e.written.display}`;
 }
+
+export function defaultSides(items: SnapshotEntry[]): [string, string] | null {
+  const ok = items.filter((s) => !s.unreadable);
+  return ok.length ? [(ok[1] ?? ok[0]).id, NOW] : null;
+}
+
+export const isReversed = (c: Comparison): boolean => c.from.at > c.to.at || (c.from.id === NOW && c.to.id !== NOW);
+
+export const byAppKey = (v: boolean | null): Key => (v == null ? 'unknown' : v ? 'yes' : 'no');

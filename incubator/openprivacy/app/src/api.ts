@@ -18,7 +18,7 @@ export interface Inventory {
 }
 export interface Defaults { data: string; exports: string; host_os: string; version: string; journal: string }
 
-export type Effect = 'none' | 'user_choice' | 'managed' | 'unknown';
+export type Effect = 'none' | 'user_choice' | 'managed' | 'unknown' | 'noted';
 export interface Recorded { existed: boolean; type: number | null; type_name: string | null; data: string | null; display: string }
 export interface PolicyCheck { location: string; name: string; raw: string | null; detail: string | null; effect: Effect; text: string }
 export interface Plan {
@@ -32,8 +32,18 @@ export interface JournalEntry {
   id: string; setting: string; key: string; name: string; plan_id: string; recorded_at: number; original: Recorded; written: Recorded;
   state: JournalState; verified: boolean | null; readback: Recorded | null; error: string | null; restore: RestoreRecord | null;
 }
-export interface Outcome { ok: boolean; code: string; message: string; entry: JournalEntry | null; plan: Plan | null }
+export interface Outcome { ok: boolean; code: string; message: string; entry: JournalEntry | null; plan: Plan | null; snapshot_error?: string }
 export interface JournalView { journal: string; entries: JournalEntry[] }
+export interface SnapshotCheck { state: 'unavailable' | 'first' | 'unchanged' | 'changed'; from: string | null; from_at: number | null; to: string | null; changes: number }
+export type BadSnapshot = 'io' | 'damaged' | 'too_large' | 'newer' | 'other_source';
+export interface SnapshotEntry { id: string; created_at: number; unreadable: { reason: BadSnapshot; detail: string } | null }
+export interface SnapshotList { folder: string; limit: number; items: SnapshotEntry[] }
+export interface ValueChange { location: string; name: string; before: string; after: string; journal: { id: string; at: number } | null }
+export interface SnapshotChange {
+  id: string; item: string; title: string; entry: string | null; location: string; before: string; after: string; by_app: boolean | null; values: ValueChange[];
+}
+export interface SnapshotSide { id: string; at: number }
+export interface Comparison { from: SnapshotSide; to: SnapshotSide; changes: SnapshotChange[]; skipped: number; journal_error: string | null }
 export interface ExportResult { path: string; bytes: number; format: string; items: number }
 export type Source = { example: boolean; fixture: string | null };
 
@@ -63,6 +73,9 @@ export const api = {
   changeApply: (lang: string, setting: string, approve: string) => privacy<Outcome>('change_apply', { lang, setting, approve }),
   changeRestore: (lang: string, entry: string, force: boolean) => privacy<Outcome>('change_restore', { lang, entry, force }),
   changeJournal: (lang: string) => privacy<JournalView>('change_journal', { lang }),
+  snapshotCheck: (lang: string) => privacy<SnapshotCheck>('snapshot_check', { lang }),
+  snapshotList: () => privacy<SnapshotList>('snapshot_list'),
+  snapshotCompare: (lang: string, from: string, to: string) => privacy<Comparison>('snapshot_compare', { lang, from, to }),
   pickSave: (name: string, ext: string) => invoke<string | null>('pick_save', { name, ext }),
   pickFixture: () => invoke<string | null>('pick_fixture', {}),
 };

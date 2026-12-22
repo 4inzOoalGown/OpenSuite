@@ -45,7 +45,8 @@ fn fixture_example_is_labelled_and_complete() {
             "browser",
             "language_list",
             "app_launches",
-            "online_speech"
+            "online_speech",
+            "start_recommendations"
         ]
     );
     for it in &inv.items {
@@ -428,7 +429,7 @@ fn html_and_json_export() {
 fn live_windows_inventory_reads_the_registry() {
     let inv = openprivacy_core::collect(&openprivacy_core::Mode::Live, Lang::En).unwrap();
     assert_eq!(inv.origin, Origin::Live);
-    assert_eq!(inv.items.len(), 14);
+    assert_eq!(inv.items.len(), 15);
     assert!(inv.changes.available);
     assert!(inv
         .items

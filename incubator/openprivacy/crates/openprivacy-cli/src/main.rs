@@ -117,6 +117,12 @@ fn print_plan(p: &Value) {
     }
 }
 
+fn warn_snapshot(o: &Value) {
+    if let Some(e) = o["snapshot_error"].as_str() {
+        eprintln!("snapshot not saved: {e}");
+    }
+}
+
 fn change_cmd(data: &std::path::Path, lang: &str, cmd: ChangeCmd) -> anyhow::Result<bool> {
     let call = |c: &str, extra: Value| {
         let mut a = json!({ "lang": lang });
@@ -162,11 +168,13 @@ fn change_cmd(data: &std::path::Path, lang: &str, cmd: ChangeCmd) -> anyhow::Res
             if let Some(id) = o["entry"]["id"].as_str() {
                 println!("journal entry: {id}");
             }
+            warn_snapshot(&o);
             Ok(o["ok"] == true)
         }
         ChangeCmd::Restore { entry, force } => {
             let o = call("change_restore", json!({ "entry": entry, "force": force }))?;
             println!("{}", o["message"].as_str().unwrap_or(""));
+            warn_snapshot(&o);
             Ok(o["ok"] == true)
         }
         ChangeCmd::Journal { json } => {

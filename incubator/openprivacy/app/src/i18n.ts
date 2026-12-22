@@ -37,6 +37,15 @@ const en = {
   restoreConfirm: 'Restore exactly this:', restoreSet: 'Set {v} = {d}', restoreDelete: 'Delete the value {v} (it did not exist before the change)', restoreDo: 'Restore',
   forceCheck: 'Overwrite the value that was changed by someone else', restoreAnyway: 'Restore anyway', changedToast: 'Setting changed and verified', restoredToast: 'Original value restored',
   journalEntry: 'Journal entry {id}', sbJournal: 'Journal: {n}', managedTag: 'Managed', journalFile: 'Journal file', forced: 'confirmed overwrite',
+  changed: 'What changed', changedMenu: 'What changed…', changedLive: 'Only for this computer, not for fixture data',
+  changedOne: '1 setting has changed since {t}.', changedMany: '{n} settings have changed since {t}.', showChanged: 'Show comparison',
+  before: 'Before', after: 'After', now: 'Now', byApp: 'Changed by OpenPrivacy', unknown: 'Unknown', comparing: 'Comparing…',
+  noChanges: 'No differences.', noSnapshots: 'No snapshot saved yet.', reversed: '“Before” is newer than “After”.',
+  skipped1: '1 value could not be read and is not compared.', skippedN: '{n} values could not be read and are not compared.',
+  journalUnread: 'The change journal cannot be read, so it is unknown who made the changes: {e}',
+  snapshotNote: 'OpenPrivacy saves a snapshot at the start when something is different, and after its own changes. At most {n} are kept; the oldest go first. Folder:',
+  snapshotFailed: 'Snapshot not saved',
+  'bad.io': 'cannot be opened', 'bad.damaged': 'damaged', 'bad.too_large': 'too large', 'bad.newer': 'from a newer OpenPrivacy version', 'bad.other_source': 'belongs to other data',
 } as const;
 
 export type Key = keyof typeof en;
@@ -80,6 +89,15 @@ const de: Record<Key, string> = {
   restoreConfirm: 'Genau dies wiederherstellen:', restoreSet: 'Setzen: {v} = {d}', restoreDelete: 'Wert {v} löschen (er existierte vor der Änderung nicht)', restoreDo: 'Wiederherstellen',
   forceCheck: 'Den von anderer Seite geänderten Wert überschreiben', restoreAnyway: 'Trotzdem wiederherstellen', changedToast: 'Einstellung geändert und geprüft', restoredToast: 'Ursprünglicher Wert wiederhergestellt',
   journalEntry: 'Journaleintrag {id}', sbJournal: 'Journal: {n}', managedTag: 'Verwaltet', journalFile: 'Journaldatei', forced: 'Überschreiben bestätigt',
+  changed: 'Was hat sich geändert', changedMenu: 'Was hat sich geändert…', changedLive: 'Nur für diesen Computer, nicht für Fixture-Daten',
+  changedOne: '1 Einstellung hat sich seit {t} geändert.', changedMany: '{n} Einstellungen haben sich seit {t} geändert.', showChanged: 'Vergleich zeigen',
+  before: 'Vorher', after: 'Nachher', now: 'Jetzt', byApp: 'Von OpenPrivacy geändert', unknown: 'Unbekannt', comparing: 'Wird verglichen…',
+  noChanges: 'Keine Unterschiede.', noSnapshots: 'Noch kein Schnappschuss gespeichert.', reversed: '«Vorher» ist neuer als «Nachher».',
+  skipped1: '1 Wert war nicht lesbar und wird nicht verglichen.', skippedN: '{n} Werte waren nicht lesbar und werden nicht verglichen.',
+  journalUnread: 'Das Änderungsjournal ist nicht lesbar. Darum ist unbekannt, wer die Änderungen gemacht hat: {e}',
+  snapshotNote: 'OpenPrivacy speichert beim Start einen Schnappschuss, wenn etwas anders ist, und nach eigenen Änderungen. Es bleiben höchstens {n}; die ältesten gehen zuerst. Ordner:',
+  snapshotFailed: 'Schnappschuss nicht gespeichert',
+  'bad.io': 'lässt sich nicht öffnen', 'bad.damaged': 'beschädigt', 'bad.too_large': 'zu gross', 'bad.newer': 'von einer neueren OpenPrivacy-Version', 'bad.other_source': 'gehört zu anderen Daten',
 };
 
 export const dicts = { en, de };

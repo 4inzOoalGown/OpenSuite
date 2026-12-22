@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { Inventory, Item, JournalEntry, Plan, Recorded } from './api';
-import { canApply, canRestore, changeAction, changeSummary, countBy, exportName, filterEntries, filterItems, fmtDateTime, fmtInt, joinPath, journalTone, matches, primarySource, restoreStep, sortBy, stateTone } from './model';
+import type { Comparison, Inventory, Item, JournalEntry, Plan, Recorded } from './api';
+import { byAppKey, canApply, canRestore, changeAction, changeSummary, countBy, defaultSides, exportName, filterEntries, filterItems, fmtDateTime, fmtInt, fmtSeconds, isReversed, joinPath, journalTone, matches, primarySource, restoreStep, sortBy, stateTone } from './model';
 
 beforeAll(() => { (globalThis as unknown as { process: { env: Record<string, string> } }).process.env.TZ = 'UTC'; });
 
@@ -108,5 +108,26 @@ describe('change model', () => {
     expect(canRestore(entry({ state: 'write_failed' }))).toBe(false);
     expect(canRestore(null)).toBe(false);
     expect(journalTone('verify_failed')).toBe('ou-error');
+  });
+});
+
+describe('snapshots', () => {
+  const s = (id: string, bad = false) => ({ id, created_at: 0, unreadable: bad ? { reason: 'damaged' as const, detail: '' } : null });
+
+  it('compares the previous readable snapshot with now', () => {
+    expect(defaultSides([])).toBeNull();
+    expect(defaultSides([s('a', true)])).toBeNull();
+    expect(defaultSides([s('a')])).toEqual(['a', 'now']);
+    expect(defaultSides([s('c'), s('b', true), s('a')])).toEqual(['a', 'now']);
+  });
+
+  it('labels direction, origin and time', () => {
+    const c = (a: number, b: number): Comparison => ({ from: { id: 'a', at: a }, to: { id: 'b', at: b }, changes: [], skipped: 0, journal_error: null });
+    expect([isReversed(c(2, 1)), isReversed(c(1, 1)), isReversed(c(1, 2))]).toEqual([true, false, false]);
+    const same = c(1, 1);
+    expect([isReversed({ ...same, from: { id: 'now', at: 1 } }), isReversed({ ...same, to: { id: 'now', at: 1 } })]).toEqual([true, false]);
+    expect([byAppKey(true), byAppKey(false), byAppKey(null)]).toEqual(['yes', 'no', 'unknown']);
+    expect(fmtSeconds(0, 'de')).toBe('01.01.1970 00:00:00');
+    expect(fmtSeconds(7, 'en')).toBe('01/01/1970 00:00:07');
   });
 });

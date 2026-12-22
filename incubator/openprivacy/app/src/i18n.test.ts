@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { dicts, translate } from './i18n';
-import { CATEGORIES, ENTRY_STATES, JOURNAL_STATES, STATES } from './model';
+import { BAD_SNAPSHOTS, CATEGORIES, ENTRY_STATES, JOURNAL_STATES, STATES } from './model';
 
 const vars = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 const keys = Object.keys(dicts.en);
@@ -25,7 +25,7 @@ describe('i18n', () => {
     const need = [
       ...CATEGORIES.map((x) => `cat.${x}`), ...STATES.map((x) => `state.${x}`), ...ENTRY_STATES.map((x) => `entry.${x}`),
       ...['read', 'missing', 'denied', 'error'].map((x) => `read.${x}`), 'platform.windows', 'platform.linux', 'platform.none', 'origin.live', 'origin.fixture', 'origin.simulated',
-      ...JOURNAL_STATES.map((x) => `js.${x}`),
+      ...JOURNAL_STATES.map((x) => `js.${x}`), ...BAD_SNAPSHOTS.map((x) => `bad.${x}`),
     ];
     for (const k of need) expect(keys, k).toContain(k);
   });

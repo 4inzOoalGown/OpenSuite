@@ -429,9 +429,71 @@ fn changes_are_not_available_on_this_system() {
     }
     let l = openprivacy_core::service::dispatch(d.path(), "change_list", &args).unwrap();
     assert_eq!(l["available"], false);
-    assert_eq!(l["settings"].as_array().unwrap().len(), 3);
+    assert_eq!(l["settings"].as_array().unwrap().len(), 4);
     let j = openprivacy_core::service::dispatch(d.path(), "change_journal", &args).unwrap();
     assert_eq!(j["entries"].as_array().unwrap().len(), 0);
     let inv = openprivacy_core::service::dispatch(d.path(), "inventory", &args).unwrap();
     assert_eq!(inv["changes"]["available"], false);
+}
+
+fn windows(build: &str) -> MemRegistry {
+    let reg = MemRegistry::empty();
+    let data = build.encode_utf16().chain([0]).flat_map(u16::to_le_bytes);
+    reg.put(
+        change::WINDOWS_VERSION,
+        "CurrentBuildNumber",
+        RawValue {
+            vtype: REG_SZ,
+            data: data.collect(),
+        },
+    );
+    reg
+}
+
+#[test]
+fn start_recommendations_exist_only_in_windows_11() {
+    let s = setting("start_recommendations");
+    for reg in [windows("19045"), windows("x"), MemRegistry::empty()] {
+        reg.put(&s.key, &s.name, RawValue::dword(1));
+        let p = plan(&reg, &s, &EN);
+        assert!(!p.can_apply);
+        assert_eq!(p.blocked.unwrap().code, "unsupported");
+        let items = openprivacy_core::windows::inventory(&reg, &EN);
+        let i = items.iter().find(|i| i.id == s.id).unwrap();
+        assert_eq!(i.state, openprivacy_core::model::State::Unavailable);
+        assert!(i.setting.is_none());
+        assert!(i.note.as_ref().unwrap().contains("only in Windows 11"));
+    }
+    let d = tempfile::tempdir().unwrap();
+    let reg = windows("22000");
+    let p = plan(&reg, &s, &EN);
+    assert!(p.can_apply, "{:?}", p.blocked);
+    let o = apply(&reg, &journal(d.path()), &s, &p.plan_id, &EN, 1).unwrap();
+    assert!(o.ok, "{}", o.message);
+    assert_eq!(reg.get(&s.key, &s.name), Read::Ok(RawValue::dword(0)));
+}
+
+#[test]
+fn the_unconfirmed_start_policy_is_shown_and_does_not_block() {
+    let s = setting("start_recommendations");
+    let reg = windows("26200");
+    reg.put(&s.key, &s.name, RawValue::dword(1));
+    let note = |reg: &MemRegistry| {
+        let items = openprivacy_core::windows::inventory(reg, &EN);
+        items.into_iter().find(|i| i.id == s.id).unwrap().note
+    };
+    assert_eq!(note(&reg), None);
+    reg.put(
+        change::START_POLICY_DEVICE,
+        "HideRecommendedSection",
+        RawValue::dword(1),
+    );
+    let n = note(&reg).unwrap();
+    assert!(
+        n.starts_with("Possibly managed by your organisation: HKLM"),
+        "{n}"
+    );
+    let p = plan(&reg, &s, &EN);
+    assert!(p.can_apply && !p.managed);
+    assert_eq!(p.policies[0].effect, change::Effect::Noted);
 }

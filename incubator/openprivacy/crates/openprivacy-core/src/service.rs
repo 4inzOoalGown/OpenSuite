@@ -1,6 +1,6 @@
 use crate::change::{self, journal_path, read_journal, Registry};
 use crate::text::{Lang, Tx};
-use crate::{backend, collect, export, now, Mode};
+use crate::{backend, collect, export, now, snapshot, Mode};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -37,6 +37,30 @@ fn setting_arg(args: &Value, tx: &Tx) -> Result<change::Setting, String> {
     change::find(&change::catalog(), id)
         .cloned()
         .ok_or_else(|| tx.f("chg.unknown_setting", &[("id", id)]))
+}
+
+fn outcome(data: &Path, o: &change::Outcome) -> Result<Value, String> {
+    let mut v = to_value(o)?;
+    if let Some(e) = &o.entry {
+        if let Err(e) = snapshot::record(data, &e.setting) {
+            v["snapshot_error"] = json!(e);
+        }
+    }
+    Ok(v)
+}
+
+fn snapshots(data: &Path, cmd: &str, args: &Value) -> Result<Value, String> {
+    let l = lang(args);
+    if !matches!(mode(args), Mode::Live) {
+        return Err(Tx(l).t("snap.fixture"));
+    }
+    let text = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("");
+    match cmd {
+        "snapshot_check" => to_value(&snapshot::check(data)?),
+        "snapshot_compare" => to_value(&snapshot::compare(data, text("from"), text("to"), l)?),
+        "snapshot_list" => snapshot::overview(data),
+        _ => Err(format!("unknown command: {cmd}")),
+    }
 }
 
 fn to_value<T: serde::Serialize>(v: &T) -> Result<Value, String> {
@@ -96,20 +120,15 @@ fn change(data: &Path, cmd: &str, args: &Value) -> Result<Value, String> {
                     .unwrap_or_default(),
             };
             let s = setting_arg(&json!({ "setting": id }), &tx)?;
-            to_value(&change::apply(reg, &jp, &s, approve, &tx, now())?)
+            outcome(data, &change::apply(reg, &jp, &s, approve, &tx, now())?)
         }
         "change_restore" => {
             let entry = args.get("entry").and_then(Value::as_str).unwrap_or("");
             let force = args.get("force").and_then(Value::as_bool) == Some(true);
-            to_value(&change::restore(
-                reg,
-                &jp,
-                &change::catalog(),
-                entry,
-                force,
-                &tx,
-                now(),
-            )?)
+            outcome(
+                data,
+                &change::restore(reg, &jp, &change::catalog(), entry, force, &tx, now())?,
+            )
         }
         _ => Err(format!("unknown command: {cmd}")),
     }
@@ -144,6 +163,7 @@ pub fn dispatch(data: &Path, cmd: &str, args: &Value) -> Result<Value, String> {
             Ok(json!({ "path": path, "bytes": bytes, "format": format, "items": inv.items.len() }))
         }
         c if c.starts_with("change_") => change(data, c, args),
+        c if c.starts_with("snapshot_") => snapshots(data, c, args),
         _ => Err(format!("unknown command: {cmd}")),
     }
 }

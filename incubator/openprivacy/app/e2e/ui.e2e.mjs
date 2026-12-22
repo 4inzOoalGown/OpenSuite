@@ -88,7 +88,7 @@ await check('the synthetic Windows example is clearly labelled as fixture data',
   await page.locator('[data-banner="fixture"]').waitFor();
   let b;
   await eventually(async () => { b = await page.locator('[data-banner="fixture"]').innerText(); return b.includes('Fixture') && b.includes('synthetic Windows 11 example') && b.includes('not read from a real computer'); }, async () => b);
-  await page.waitForFunction(() => document.querySelectorAll('.op-itemtable tbody tr[data-id]').length === 14);
+  await page.waitForFunction(() => document.querySelectorAll('.op-itemtable tbody tr[data-id]').length === 15);
   let sb;
   await eventually(async () => { sb = await page.locator('.ou-statusbar').innerText(); return sb.includes('Platform: Windows') && sb.includes('fixture (synthetic)'); }, async () => sb);
   assert(await page.locator('[data-banner="notice"]').count() === 0, 'no Linux notice for the Windows example');
@@ -128,7 +128,7 @@ await check('categories, search, state filter and keyboard navigation', async ()
   await page.locator('.op-nav button[data-cat="permissions"]').click();
   await eventually(async () => await rows().count() === 3, 'three permission items');
   await page.keyboard.press('Control+0');
-  await eventually(async () => await rows().count() === 14, 'all items again');
+  await eventually(async () => await rows().count() === 15, 'all items again');
   await page.keyboard.press('Control+8');
   assert(JSON.stringify(await rows().evaluateAll((r) => r.map((x) => x.dataset.id))) === JSON.stringify(['language_list', 'app_launches', 'online_speech']), 'general category');
   await page.keyboard.press('Control+0');
@@ -146,10 +146,11 @@ await check('categories, search, state filter and keyboard navigation', async ()
 });
 
 await check('change controls exist only for supported per-user items and are disabled for fixture data', async () => {
-  assert(await page.locator('[data-act="row-change"]').count() === 3, 'three row buttons');
+  assert(await page.locator('[data-act="row-change"]').count() === 4, 'four row buttons');
   assert(await page.locator('[data-act="row-change"]:not([disabled])').count() === 0, 'disabled on fixture data');
   const ids = await page.locator('[data-act="row-change"]').evaluateAll((b) => b.map((x) => x.closest('tr').dataset.id));
-  assert(JSON.stringify(ids) === JSON.stringify(['language_list', 'app_launches', 'online_speech']), ids.join(','));
+  assert(JSON.stringify(ids) === JSON.stringify(['language_list', 'app_launches', 'online_speech', 'start_recommendations']), ids.join(','));
+  assert(await page.locator('[data-act="changed"]').isDisabled(), 'no comparison for fixture data');
   await select('app_launches');
   const reason = await page.locator('[data-section="change"] [data-reason]').innerText();
   assert(reason.includes('only possible on this computer, not on fixture data'), reason);
@@ -185,7 +186,7 @@ await check('HTML and JSON reports are exported without overwriting', async () =
   await page.locator('[data-dialog="export"] footer .ou-primary').click();
   await page.locator('.op-export-path').waitFor();
   const j = JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8'));
-  assert(j.origin === 'fixture' && j.items.length === 14 && j.items[0].sources[0].raw === '1 (REG_DWORD 0x00000001)', 'json content');
+  assert(j.origin === 'fixture' && j.items.length === 15 && j.items[0].sources[0].raw === '1 (REG_DWORD 0x00000001)', 'json content');
   await page.locator('[data-dialog="export"] footer .ou-primary').click();
   assert(readdirSync(join(data, 'exports')).length === 1, 'one file in exports');
 });
@@ -265,10 +266,12 @@ await check('fake-registry mode: the simulated Windows registry is labelled and 
   process.env.OPENPRIVACY_FAKE_REGISTRY = fakeFile;
   await page.locator('.op-data select').selectOption('live');
   await page.locator('[data-banner="notice"]', { hasText: 'Test mode: simulated Windows registry' }).waitFor();
-  await page.waitForFunction(() => document.querySelectorAll('.op-itemtable tbody tr[data-id]').length === 14);
+  await page.waitForFunction(() => document.querySelectorAll('.op-itemtable tbody tr[data-id]').length === 15);
   let sb;
   await eventually(async () => { sb = await page.locator('.ou-statusbar').innerText(); return sb.includes('simulated registry (test mode)') && sb.includes('Journal: 0'); }, async () => sb);
   assert(await page.locator('[data-act="row-change"]:not([disabled])').count() === 3, 'three enabled change buttons');
+  const row = await page.locator('.op-itemtable tr[data-id="start_recommendations"]').innerText();
+  assert(row.includes('Not available: Windows 11 only'), row);
   assert(await page.locator('[data-act="show-example"]').count() === 0, 'no example button in test mode');
 });
 
@@ -396,6 +399,99 @@ await check('a failed verification is reported and not claimed as success', asyn
   await jd.locator('[data-result="restored"]').waitFor();
   assert(fakeVal(K.intl, 'HttpAcceptLanguageOptOut') === null, 'deleted');
   await closeDialog('journal');
+  assert(errors.length === 0, errors.join('\n'));
+  delete process.env.OPENPRIVACY_FAKE_REGISTRY;
+});
+
+const snapDir = () => {
+  const store = readdirSync(join(data, 'snapshots')).find((n) => n.startsWith('simulated-'));
+  return store ? join(data, 'snapshots', store) : null;
+};
+const snaps = () => { const s = existsSync(join(data, 'snapshots')) && snapDir(); return s ? readdirSync(s).map((n) => n.replace('.json', '')).sort() : []; };
+const start = async () => {
+  const done = page.waitForResponse((r) => r.url().endsWith('/snapshot_check'));
+  await page.reload();
+  await done;
+  await page.waitForFunction(() => document.querySelectorAll('.op-itemtable tbody tr[data-id]').length === 15);
+};
+const banner = page.locator('[data-banner="changed"]');
+const cd = page.locator('[data-dialog="changed"]');
+const changedRows = () => cd.locator('.op-changed-table tbody tr[data-id]');
+const flags = () => cd.locator('.op-changed-table [data-by-app]').evaluateAll((l) => l.map((x) => x.dataset.byApp).join());
+
+await check('the first start saves a snapshot, an own change is recorded and causes no banner', async () => {
+  rmSync(join(data, 'snapshots'), { recursive: true, force: true });
+  process.env.OPENPRIVACY_FAKE_REGISTRY = fakeFile;
+  editFake((v) => {
+    v.keys['HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion'] = { CurrentBuildNumber: { type: 1, data: Buffer.from('26200\0', 'utf16le').toString('hex') } };
+    v.keys[K.adv].Start_IrisRecommendations = dw(1);
+  });
+  await start();
+  await eventually(() => snaps().length === 1, 'first snapshot');
+  assert(await banner.count() === 0, 'no banner at the first start');
+  await openChangeFor('start_recommendations');
+  const dlg = page.locator('[data-dialog="change"]');
+  const write = await dlg.locator('[data-row="write"] code').innerText();
+  assert(write === `${K.adv}\\Start_IrisRecommendations = REG_DWORD 0x00000000 (0)`, write);
+  await dlg.locator('[data-act="approve-check"]').check();
+  await dlg.locator('[data-act="apply"]').click();
+  await dlg.locator('[data-result="applied"]').waitFor();
+  assert(JSON.stringify(fakeVal(K.adv, 'Start_IrisRecommendations')) === JSON.stringify(dw(0)), 'written');
+  assert(snaps().length === 2, `snapshots ${snaps()}`);
+  await closeDialog('change');
+  await start();
+  assert(await banner.count() === 0, 'no banner after an own change');
+});
+
+await check('a setting switched back outside the app shows the banner and the comparison', async () => {
+  editFake((v) => { v.keys[K.adv].Start_IrisRecommendations = dw(1); v.keys[K.speech].HasAccepted = dw(0); });
+  await start();
+  await banner.waitFor();
+  const b = await banner.innerText();
+  assert(/^2 settings have changed since \d\d\/\d\d\/\d{4} \d\d:\d\d:\d\d\./.test(b), b);
+  await page.locator('[data-act="show-changed"]').click();
+  await eventually(async () => await changedRows().count() === 2, 'two changes');
+  assert(await flags() === 'false,false', await flags());
+  await cd.locator('tr[data-id="start_recommendations"]').click();
+  let text;
+  await eventually(async () => { text = await cd.locator('[data-change-detail="start_recommendations"]').innerText(); return text.includes('0 (REG_DWORD 0x00000000) → 1 (REG_DWORD 0x00000001)'); }, async () => text);
+  const [first, second] = snaps();
+  await cd.locator('[data-side="after"]').selectOption(second);
+  await cd.locator('[data-side="before"]').selectOption(first);
+  await eventually(async () => await flags() === 'true', async () => `own change: ${await flags()}`);
+  await eventually(async () => { text = await cd.locator('[data-change-detail]').innerText(); return text.includes('Journal entry') && text.includes('start_recommendations'); }, async () => text);
+  await cd.locator('[data-side="before"]').selectOption('now');
+  await cd.locator('[data-msg="reversed"]').waitFor();
+  assert(await flags() === 'null,null', await flags());
+  await closeDialog('changed');
+});
+
+await check('a damaged snapshot is listed and the rest still works, in German and dark', async () => {
+  writeFileSync(join(snapDir(), '20200101-000000.json'), '{ damaged');
+  await menu('View', 'theme-dark');
+  await menu('View', 'lang-de');
+  let b;
+  await eventually(async () => { b = await banner.innerText(); return b.startsWith('2 Einstellungen haben sich seit'); }, async () => b);
+  await page.waitForFunction(() => document.querySelector('.op-itemtable tr[data-id="start_recommendations"]')?.textContent.includes('Startmenü'));
+  await page.waitForFunction(() => !document.querySelector('.ou-toasts')?.children.length, null, { timeout: 15000 });
+  const o = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth, document.querySelector('.op-toolbar').scrollWidth, document.querySelector('.op-toolbar').clientWidth]);
+  assert(o[0] <= o[1] && o[2] <= o[3], `overflow: ${o}`);
+  if (shots) await page.screenshot({ path: join(shots, 'openprivacy-browser-banner-de-dark-1280.png') });
+  await page.locator('[data-act="show-changed"]').click();
+  await eventually(async () => await changedRows().count() === 2, 'two changes');
+  const bad = cd.locator('[data-side="before"] option[value="20200101-000000"]');
+  assert((await bad.textContent()).includes('(beschädigt)') && await bad.evaluate((x) => x.disabled), 'damaged one is disabled');
+  if (shots) await page.screenshot({ path: join(shots, 'openprivacy-browser-changed-de-dark-1280.png') });
+  await page.keyboard.press('Escape');
+  await cd.waitFor({ state: 'detached' });
+  await page.locator('[data-act="hide-changed"]').click();
+  await banner.waitFor({ state: 'detached' });
+  await menu('Datei', 'changed');
+  await eventually(async () => await cd.locator('[data-side="after"]').inputValue() === 'now' && await changedRows().count() === 2, 'previous snapshot and now');
+  if (shots) {
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
+    await page.screenshot({ path: join(shots, 'openprivacy-browser-changed-de-light-1280.png') });
+  }
   assert(errors.length === 0, errors.join('\n'));
   delete process.env.OPENPRIVACY_FAKE_REGISTRY;
 });

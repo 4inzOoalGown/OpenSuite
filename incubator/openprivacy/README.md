@@ -4,7 +4,9 @@ Status: functional prototype, version 0.1.0. Licence: Apache-2.0.
 
 OpenPrivacy is a privacy inventory for Windows. For each item it shows where the value was read (registry path or query), the raw value, what the value means and how the user can change it in Windows Settings (as text).
 
-Everything is read-only except **three documented, reversible per-user preferences** (see "Changing per-user preferences"). Each of them can be changed only after the exact registry write is shown and explicitly approved; the original value is recorded first and can be restored. OpenPrivacy writes nothing under HKLM, needs no administrator rights, does not change services or scheduled tasks, and never touches antivirus, firewall, Windows Update or any other protection. **It is not a security hardening tool.** This statement is shown in the window, in the About dialog and at the top of every exported report.
+Everything is read-only except **four documented, reversible per-user preferences** (see "Changing per-user preferences"). Each of them can be changed only after the exact registry write is shown and explicitly approved; the original value is recorded first and can be restored. OpenPrivacy writes nothing under HKLM, needs no administrator rights, does not change services or scheduled tasks, and never touches antivirus, firewall, Windows Update or any other protection. **It is not a security hardening tool.** This statement is shown in the window, in the About dialog and at the top of every exported report.
+
+OpenPrivacy also remembers the settings and shows what has changed since an earlier start, for example when a Windows update switched something back (see "What changed").
 
 ## What it reads (Windows)
 
@@ -19,7 +21,8 @@ Everything is read-only except **three documented, reversible per-user preferenc
 | Startup apps | `Run` and `RunOnce` in HKCU and HKLM, `HKLM\SOFTWARE\WOW6432Node\…\Run`, `Explorer\StartupApproved\{Run,Run32,StartupFolder}` (first byte 02 = enabled, 03 = disabled), the user and common Startup folders |
 | Scheduled tasks (summary) | the read-only query `%SystemRoot%\System32\schtasks.exe /query /fo csv /nh` (started without a console window). Counts tasks under `\Microsoft\` and lists the others; status and next run time are shown as Windows reports them, in the Windows display language. |
 | Default browser | `HKCU\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\{https,http}\UserChoice\ProgId` (fallback `UserChoiceLatest`), name from a built-in ProgId table or `HKCR\<ProgId>\Application\ApplicationName` |
-| General and speech (changeable, see below) | the three per-user values in the next section and their policy values |
+| General and speech (changeable, see below) | the per-user values `language_list`, `app_launches` and `online_speech` in the next section and their policy values |
+| Recommendations for tips and apps in Start (Windows 11, changeable) | `HKCU\…\Explorer\Advanced\Start_IrisRecommendations`, the Windows build `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\CurrentBuildNumber`, and for display only `HideRecommendedSection` (see below) |
 
 Registry keys are read with `KEY_READ | KEY_WOW64_64KEY` through the `winreg` crate. A value that is missing is shown as "not present", a key that cannot be opened as "access denied" or with the error; nothing is guessed. A test (`crates/openprivacy-core/tests/safety.rs`) checks that registry write calls appear only in `src/regwrite.rs`, that this file writes only through `HKEY_CURRENT_USER` behind the allowlist check, that no key is ever deleted, and that no process other than the `schtasks /query` call is started.
 
@@ -27,13 +30,20 @@ Registry keys are read with `KEY_READ | KEY_WOW64_64KEY` through the `winreg` cr
 
 ### The supported settings
 
-Only settings that Microsoft documents with an exact per-user registry value, that the user can also switch in Windows Settings, and that are reversible were taken. Source for all three: Microsoft Learn, "Manage connections from Windows 10 and Windows 11 operating system components to Microsoft services", <https://learn.microsoft.com/en-us/windows/privacy/manage-connections-from-windows-operating-system-components-to-microsoft-services> (page dated 12.02.2026, fetched 10.12.2026), section 18.1 General and 18.6 Speech. Policies were checked in the Policy CSP pages <https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy> (AllowInputPersonalization) and <https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-startmenu> (NoInstrumentation).
+Only settings that Microsoft documents with an exact per-user registry value, that the user can also switch in Windows Settings, and that are reversible were taken. Source for the first three: Microsoft Learn, "Manage connections from Windows 10 and Windows 11 operating system components to Microsoft services", <https://learn.microsoft.com/en-us/windows/privacy/manage-connections-from-windows-operating-system-components-to-microsoft-services> (page dated 12.02.2026, fetched 10.12.2026), section 18.1 General and 18.6 Speech. Policies were checked in the Policy CSP pages <https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy> (AllowInputPersonalization) and <https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-startmenu> (NoInstrumentation).
 
 | Id | Windows Settings | Registry value (REG_DWORD) | Change offered | Policy checked first |
 |---|---|---|---|---|
 | `language_list` | Privacy & security > General: "Let websites show me locally relevant content by accessing my language list" | `HKCU\Control Panel\International\User Profile\HttpAcceptLanguageOptOut` | set to 1 (off), as documented | none: Microsoft documents no Group Policy for it (shown as a note) |
 | `app_launches` | Privacy & security > General: "Let Windows improve Start and search results by tracking app launches" | `HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Advanced\Start_TrackProgs` | set to 0 (off), as documented | user policy "Turn off user tracking": `HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer\NoInstrumentation`; any value present = managed |
 | `online_speech` | Privacy & security > Speech: "Online speech recognition" | `HKCU\Software\Microsoft\Speech_OneCore\Settings\OnlineSpeechPrivacy\HasAccepted` | set to 0 (off), as documented | device policy "Allow users to enable online speech recognition services": `HKLM\SOFTWARE\Policies\Microsoft\InputPersonalization\AllowInputPersonalization`; 1 = "choice deferred to user's preference" (not managed), any other value = managed |
+| `start_recommendations` (Windows 11 only) | Personalization > Start: "Show recommendations for tips, shortcuts, new apps, and more" | `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\Start_IrisRecommendations` | set to 0 (off) | none that is confirmed: `HideRecommendedSection` is shown only (see below) |
+
+About `start_recommendations`:
+
+- Source: Microsoft Learn, "Windows 11 settings", section "Personalization - Start - Recommendations", <https://learn.microsoft.com/en-us/windows/apps/develop/settings/settings-windows-11> (page dated 14.04.2026, read 22.12.2026 as the source file in Microsoft's public repository `MicrosoftDocs/windows-dev-docs`). **Microsoft documents this value for reading the setting.** OpenPrivacy writes the same value that the switch in Windows Settings uses, with the same type. This was **not verified on a real Windows**.
+- It is offered only from Windows build 22000. On an older build, or when the build cannot be read, the item shows "Not available: Windows 11 only" with the reason and has no "Change…" button; a plan is refused (`unsupported`).
+- `HideRecommendedSection` in `HKLM\SOFTWARE\Policies\Microsoft\Windows\Explorer` and `HKCU\Software\Policies\Microsoft\Windows\Explorer`: this location comes from a search result about the Start policy page. The page itself could not be opened and its source was not found in a public Microsoft repository, so it is **not confirmed**. If the value is present, OpenPrivacy shows "managed" and "Possibly managed by your organisation" for information. It does not stop a change.
 
 Only the "turn off" direction that Microsoft documents is offered. Turning a setting back on is done by restoring the journal entry or in Windows Settings.
 
@@ -42,7 +52,9 @@ Considered and left out:
 - Advertising ID: the inventory reads `HKCU\…\AdvertisingInfo\Enabled`, but the Microsoft page documents `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AdvertisingInfo\Enabled` plus a policy (both machine-wide). The per-user value is not documented there, so it is not changed.
 - Tailored experiences: only the policy value `DisableTailoredExperiencesWithDiagnosticData` is documented, not the per-user value; OpenPrivacy does not write policies.
 - "Show recently opened items in Start, Jump Lists and File Explorer" (`Start_TrackDocs`): documented, but its MDM policy (Start/HideRecentJumplists) has no documented registry location, so a policy restriction could not be checked.
-- Suggested content in Settings: not found with a per-user value on the page above.
+- Suggested content in Settings: a Microsoft guide for virtual desktops names three `SubscribedContent-…Enabled` values (338393, 353694, 353696) without saying which one belongs to the switch; one switch would need three writes.
+- Tips and suggestions, and the welcome experience after updates: the values are explained only in forum posts, not on a Microsoft documentation page.
+- Search highlights: Microsoft documents only the device policy, not the per-user value.
 - Inking & typing personalisation: documented as two values for one switch; left out to keep one change = one value.
 - SmartScreen for Store apps (`EnableWebContentEvaluation`): a security protection; never offered.
 
@@ -61,15 +73,30 @@ On Linux and macOS the change commands answer "Changes are not available on this
 
 The desktop app only writes for the Windows user that runs it (HKCU). Some apps (Start menu, browsers, speech apps) may need to be restarted before they notice a change; Windows Settings may show the old state until the page is reopened.
 
-### Architecture and tests
+## What changed
+
+- **At each start** OpenPrivacy reads the settings and compares them with the newest snapshot. If something differs, it saves a new snapshot and shows a banner with the number of changes, the time of the older snapshot and the button "Show comparison". The first start only saves a snapshot.
+- **After its own change or restore** OpenPrivacy saves a snapshot in which only that setting is updated. So an own change causes no banner at the next start, but a reset by Windows does.
+- **Comparison** (toolbar button or File > What changed…): choose any two snapshots, or "Now". The table shows setting, before, after and whether OpenPrivacy made the change. Below it are the registry path, the raw values and the journal entry.
+- **"Changed by OpenPrivacy"** is "Yes" only if the last write in the change journal between the two snapshots left exactly the value in the newer one. It is "Unknown" if the journal cannot be read or if "Before" is newer than "After". OpenPrivacy cannot say who made a change it did not make itself.
+- **Compared**: the registry values of all items, app permissions, and startup entries that were added, removed or switched on or off. Not compared: scheduled tasks, `RunOnce`, times of last use, and command lines of startup entries (they are not stored either).
+- **Values that cannot be read** in one of the two snapshots are not compared; the window says how many. If a value was readable before and is not now, no new snapshot is saved, so the older value is not lost.
+- **Files**: `<data>/snapshots/live/<UTC time>.json`; the simulated registry of the test mode has its own folder. Fixture data is never saved. At most 50 snapshots are kept; the oldest is removed first. Snapshots contain names of startup entries and paths of apps with permissions. They stay on this computer.
+- **Limits**: a file larger than 8 MiB, with more than 20 000 rows, damaged, from a newer version or from another data source is listed as unreadable and skipped; the others still work.
+- Settings that a newer version of OpenPrivacy reads for the first time are added without a banner.
+
+The code follows the snapshots of OpenDriver; it is a copy, not a shared library.
+
+## Architecture and tests
 
 - Registry access for changes goes through the trait `change::Registry` (`get`, `set`, `delete`).
-- `regwrite::WinRegistry` (Windows only) is the real backend. It refuses any write that is not `HKCU\…` or not in its allowlist of (key, value) pairs; the app builds it with the three catalogue values only.
+- `regwrite::WinRegistry` (Windows only) is the real backend. It refuses any write that is not `HKCU\…` or not in its allowlist of (key, value) pairs; the app builds it with the four catalogue values only.
 - `fake::MemRegistry` is an in-memory registry with fault injection (`fail_writes`, `corrupt_writes`, denied keys, a hook called before each write). It is used by the unit and integration tests, and as a file-backed **simulated registry** when the environment variable `OPENPRIVACY_FAKE_REGISTRY=<file.json>` is set. This variable is honoured only in debug builds (`cfg!(debug_assertions)`); release builds ignore it. In this test mode the window shows "Test mode: simulated Windows registry … Nothing on this computer is read or changed." and the inventory is read from that file.
 - `crates/openprivacy-core/tests/change.rs` (in-memory registry): plan → approve → apply → verify → restore; stale plan refused; policy-managed refused (both policy kinds, and an unreadable policy); journal entry exists before the registry write and before the restore write; failed verification reported; failed write journalled; restore of an absent value deletes it; restore conflict refused unless confirmed; exact type and data kept; catalogue only HKCU and no security areas; "not available on this system" on Linux.
 - `crates/openprivacy-core/tests/windows_registry.rs` (`#[cfg(windows)]`): uses the real backend on a disposable key `HKCU\Software\OpenPrivacyTest\t<pid>-<time>` as a controlled fixture: apply on an absent value, read back, restore (value deleted), apply on an existing DWORD, conflict, forced restore to the exact bytes, policy-managed refusal, refusals outside the allowlist and outside HKCU. The fixture key is deleted afterwards (and `OpenPrivacyTest` if empty). It never touches the real privacy values. **Not verified here: it runs only on the Windows CI runner.**
-- CLI test: full flow on a simulated registry file with `--approve`, stale plan, policy refusal, German restore message.
-- Browser e2e (CLI bridge) switches to the simulated registry for its last 7 checks and checks the resulting state in the registry file and journal file: apply, policy refusal, stale plan, apply/restore of an absent value, restore conflict with confirmation, failed verification.
+- `crates/openprivacy-core/tests/snapshots.rs` (in-memory registry): first start, unchanged and changed settings, reset after an own change, own change and restore named from the journal, unreadable values, damaged, too large, newer and foreign files, limit of 50, names that try to leave the folder, clock set back, new settings of a later version, fixture data refused.
+- CLI test for snapshots on a simulated registry file, and CLI test: full flow on a simulated registry file with `--approve`, stale plan, policy refusal, German restore message.
+- Browser e2e (CLI bridge) switches to the simulated registry for its last 10 checks and checks the resulting state in the registry file and journal file: apply, policy refusal, stale plan, apply/restore of an absent value, restore conflict with confirmation, failed verification, snapshots with banner, comparison and a damaged file.
 
 ## Linux
 
@@ -86,7 +113,7 @@ File > Export JSON… / Export HTML… (Ctrl+E). The default file is `<data>/exp
 
 ## User interface
 
-Menu bar, toolbar (refresh, export, change journal, data source, search, state filter), category navigation with counts, an items table with a "Change…" button next to the three supported items, an entries table for the selected item (per-app permissions, startup entries, tasks) with its own filter, a detail pane (meaning, how to change it, a "Change this preference" section for supported items, every source with its raw value), status bar (with the number of journal entries). Change preview dialog and change journal dialog as described above. Light/dark/system theme, English (en-GB formats) and German (de-CH formats, 03.12.2026, 1’234). Keyboard: F5 refresh, Ctrl+F search, Ctrl+E export, Ctrl+J change journal, Ctrl+0…8 categories, arrow keys in tables, context menu "Copy value / Copy location / Change…".
+Menu bar, toolbar (refresh, export, change journal, what changed, data source, search, state filter), category navigation with counts, an items table with a "Change…" button next to the supported items, an entries table for the selected item (per-app permissions, startup entries, tasks) with its own filter, a detail pane (meaning, how to change it, a "Change this preference" section for supported items, every source with its raw value), status bar (with the number of journal entries). Change preview dialog and change journal dialog as described above. Light/dark/system theme, English (en-GB formats) and German (de-CH formats, 03.12.2026, 1’234). Keyboard: F5 refresh, Ctrl+F search, Ctrl+E export, Ctrl+J change journal, Ctrl+0…8 categories, arrow keys in tables, context menu "Copy value / Copy location / Change…".
 
 ## Command line
 
@@ -130,16 +157,22 @@ Results on the development container (Linux x86_64, 4 vCPU, Rust 1.97 and Rust 1
 - Native GUI test (real Tauri window in Xvfb via WebDriver): 6 passed, two runs after rebuilding with `npx tauri build --debug --no-bundle -- -j 2`. On Linux it checks that changes are "not available on this system". Windows: not verified here.
 - `cargo fmt --check` clean; `cargo clippy --workspace --all-targets -D warnings` clean with Rust 1.97 and with Rust 1.100.1 (`--locked`); clean for `x86_64-pc-windows-msvc` (core and CLI); `cargo check --target x86_64-pc-windows-msvc -p openprivacy-app --all-targets` passes. Windows linking and running, and the real registry write path: **not verified** until the Windows CI job runs.
 
+Results after adding "What changed" and `start_recommendations`, same kind of container, 22.12.2026:
+
+- `cargo test --locked`: 60 passed (core: 17 change flow, 14 interpretation, 4 Linux, 2 safety, 13 snapshots; CLI 6; Tauri mock runtime 4). `cargo clippy --locked --all-targets -- -D warnings` and `cargo fmt --all --check` clean. Clippy for `x86_64-pc-windows-gnu` clean (core and CLI, compile only).
+- vitest: 14 passed. Browser e2e: 21 passed, 10 of them on the simulated registry.
+- Not run: the native GUI test (its expected counts were updated), the Windows-only tests, and anything on a real Windows.
+
 ## Screenshots
 
-`docs/screenshots/openprivacy-browser-*.png` are **browser screenshots** (Chromium via the CLI bridge): Linux view, the synthetic Windows example in light (1280×720, also German) and dark at 1280×720, 1920×1080, 2560×1440, 3440×1440 and 3840×2160, the change preview dialog (`openprivacy-browser-change-light-1280.png`) and the change journal with a restore preview (`openprivacy-browser-journal-light-1280.png`); the last two show the simulated registry of the e2e test, not a real computer. `openprivacy-native-linux-*.png` come from the native GUI test (WebKitGTK in Xvfb). All Windows content in screenshots is the synthetic fixture.
+`docs/screenshots/openprivacy-browser-*.png` are **browser screenshots** (Chromium via the CLI bridge): Linux view, the synthetic Windows example in light (1280×720, also German) and dark at 1280×720, 1920×1080, 2560×1440, 3440×1440 and 3840×2160, the change preview dialog (`openprivacy-browser-change-light-1280.png`) and the change journal with a restore preview (`openprivacy-browser-journal-light-1280.png`); the last two show the simulated registry of the e2e test, not a real computer. They were taken before "What changed" and the fourth setting were added. `openprivacy-native-linux-*.png` come from the native GUI test (WebKitGTK in Xvfb). All Windows content in screenshots is the synthetic fixture.
 
 ## Limitations
 
 - Windows values have been checked against the fixture only; no real Windows machine was used here. The Windows CI run is the first real read.
 - The per-user activity history switch, the live running state of DiagTrack, scheduled task triggers/actions and the target of `.lnk` shortcuts are not read.
 - Policies set through MDM (not registry policies) are not shown separately. For changes, only the documented registry policy locations are checked; an MDM policy that Windows stores only in its PolicyManager store is not detected (Windows Settings would then show the switch as managed and may ignore the user value).
-- Changes: only three settings and only the documented "off" direction. If the key of a value did not exist, it is created by the write; restoring deletes the value but leaves the empty key.
+- Changes: only four settings and only the documented "off" direction. If the key of a value did not exist, it is created by the write; restoring deletes the value but leaves the empty key.
 - The journal is per data folder; a change made with the CLI and one made in the desktop app are in different journals unless both use the same `--data`/`OPENPRIVACY_DATA`.
 - The real registry write, read-back and restore have been run only against the in-memory and file-based simulated registry here; the real Windows path is covered by the Windows-only fixture test, which is **not verified** until the Windows CI job runs. No change was ever made on a real Windows user profile in this work.
 - `schtasks` output uses the OEM code page; non-ASCII task names may be shown with replacement characters.
@@ -147,9 +180,10 @@ Results on the development container (Linux x86_64, 4 vCPU, Rust 1.97 and Rust 1
 
 ## Security considerations
 
-- Writes: only `src/regwrite.rs` contains registry write calls (checked by `tests/safety.rs`). It writes only `HKCU` values that are on an allowlist built from the three catalogue entries; anything else is refused before the registry is opened. No HKLM writes, no key deletion, no services, no scheduled tasks, no Defender, firewall, update or SmartScreen settings, no administrator rights.
+- Writes: only `src/regwrite.rs` contains registry write calls (checked by `tests/safety.rs`). It writes only `HKCU` values that are on an allowlist built from the four catalogue entries; anything else is refused before the registry is opened. No HKLM writes, no key deletion, no services, no scheduled tasks, no Defender, firewall, update or SmartScreen settings, no administrator rights.
 - Every change needs an explicit approval bound to a plan id; a changed value or policy invalidates the plan.
 - The original value is journalled before the write; the journal is written atomically (temporary file, flush, rename).
+- Snapshot files are treated as untrusted: bounded size and row count, fixed name pattern, no links followed.
 - A value changed by someone else is not overwritten by a restore unless the user confirms it.
 - The simulated-registry test mode is controlled by `OPENPRIVACY_FAKE_REGISTRY` and is compiled out of the effective path in release builds (`cfg!(debug_assertions)`).
 - The plan id uses SHA-256 (`sha2` crate) only to detect staleness; it is not an authentication mechanism.
@@ -170,7 +204,7 @@ Results on the development container (Linux x86_64, 4 vCPU, Rust 1.97 and Rust 1
 
 ## CI verification
 
-The runs below are for the read-only version before the change function was added; the change function has not run in CI yet.
+The runs below are for the read-only version before the change function was added; the change function, "What changed" and the Start setting have not run in CI yet.
 
 Last verified run before this section was written: [48395453508](https://github.com/4inzOoalGown/OpenSuite/actions/runs/48395453508) on commit 4ddb047, conclusion success.
 

@@ -64,7 +64,7 @@ fn state_key(s: State) -> &'static str {
     }
 }
 
-fn entry_key(s: EntryState) -> &'static str {
+pub(crate) fn entry_key(s: EntryState) -> &'static str {
     match s {
         EntryState::Allow => "entry.allow",
         EntryState::Deny => "entry.deny",

@@ -1,12 +1,13 @@
 {
   "description": "synthetic Windows 11 example written by hand for tests and screenshots; not read from a real computer",
   "keys": {
+    "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion": { "CurrentBuildNumber": { "sz": "26200" } },
     "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection": { "AllowTelemetry": { "dword": 1 } },
     "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\DataCollection": { "AllowTelemetry": { "dword": 3 }, "MaxTelemetryAllowed": { "dword": 3 } },
     "HKLM\\SYSTEM\\CurrentControlSet\\Services\\DiagTrack": { "Start": { "dword": 2 }, "DelayedAutostart": { "dword": 0 }, "DisplayName": { "sz": "Connected User Experiences and Telemetry" } },
     "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\AdvertisingInfo": { "Enabled": { "dword": 1 } },
     "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Privacy": { "TailoredExperiencesWithDiagnosticDataEnabled": { "dword": 0 } },
-    "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced": { "Start_TrackProgs": { "dword": 1 } },
+    "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced": { "Start_TrackProgs": { "dword": 1 }, "Start_IrisRecommendations": { "dword": 1 } },
     "HKCU\\Software\\Microsoft\\Speech_OneCore\\Settings\\OnlineSpeechPrivacy": { "HasAccepted": { "dword": 1 } },
     "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\location": { "Value": { "sz": "Allow" } },
     "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\location": { "Value": { "sz": "Allow" } },

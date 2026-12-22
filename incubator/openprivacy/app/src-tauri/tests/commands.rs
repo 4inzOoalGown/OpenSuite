@@ -60,7 +60,7 @@ fn example_inventory_through_ipc() {
     )
     .unwrap();
     assert_eq!(v["origin"], "fixture");
-    assert_eq!(v["items"].as_array().unwrap().len(), 14);
+    assert_eq!(v["items"].as_array().unwrap().len(), 15);
     assert_eq!(v["items"][11]["setting"], "language_list");
     assert_eq!(v["changes"]["available"], false);
     assert_eq!(
@@ -112,7 +112,7 @@ fn export_writes_into_the_data_folder() {
 fn change_commands_through_ipc_without_writing() {
     let a = app();
     let l = privacy(&a.win, "change_list", json!({ "lang": "en" })).unwrap();
-    assert_eq!(l["settings"].as_array().unwrap().len(), 3);
+    assert_eq!(l["settings"].as_array().unwrap().len(), 4);
     let j = privacy(&a.win, "change_journal", json!({})).unwrap();
     assert!(std::path::PathBuf::from(j["journal"].as_str().unwrap())
         .starts_with(a.dir.path().join("data").join("changes")));

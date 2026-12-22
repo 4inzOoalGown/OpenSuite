@@ -1,4 +1,4 @@
-use crate::change::{catalog, policy_effect, Effect, Setting};
+use crate::change::{catalog, policy_effect, unsupported, Effect, Setting, WINDOWS_VERSION};
 use crate::model::{Category, Entry, EntryState, Item, Platform, ReadStatus, SourceRead, State};
 use crate::reg::{filetime_to_unix, Read, RegValue, Source, StartupFolder};
 use crate::text::Tx;
@@ -723,16 +723,32 @@ pub fn browser(s: &dyn Source, tx: &Tx) -> Item {
 }
 
 pub fn preference(s: &dyn Source, set: &Setting, tx: &Tx) -> Item {
-    let mut it = item(&set.id, Category::General, tx);
+    let category = match set.id.as_str() {
+        "start_recommendations" => Category::Advertising,
+        _ => Category::General,
+    };
+    let mut it = item(&set.id, category, tx);
+    let build = s.value(WINDOWS_VERSION, "CurrentBuildNumber");
+    if let Some(why) = unsupported(set, &build, tx) {
+        it.state = State::Unavailable;
+        it.value = tx.t("chg.unsupported_short");
+        it.note = Some(why);
+        return it;
+    }
     it.setting = Some(set.id.clone());
     let mut managed = None;
     let mut unknown = false;
+    let mut noted = false;
     for p in &set.policies {
         let r = s.value(&p.key, &p.name);
         it.sources.push(source(&p.key, &p.name, &r, tx));
         match policy_effect(p, &r) {
             Effect::Managed => {
                 managed.get_or_insert((format!("{}\\{}", p.key, p.name), r.ok()));
+            }
+            Effect::Noted if matches!(r, Read::Ok(_)) => {
+                managed.get_or_insert((format!("{}\\{}", p.key, p.name), r.ok()));
+                noted = true;
             }
             Effect::Unknown => unknown = true,
             _ => {}
@@ -767,7 +783,7 @@ pub fn preference(s: &dyn Source, set: &Setting, tx: &Tx) -> Item {
         it.state = State::Limited;
         it.value = tx.f("chg.managed_value", &[("v", &it.value)]);
         it.note = Some(tx.f(
-            "chg.managed",
+            if noted { "chg.noted" } else { "chg.managed" },
             &[
                 ("src", &src),
                 ("v", &raw.map(|r| r.display()).unwrap_or_default()),
@@ -782,13 +798,15 @@ pub fn preference(s: &dyn Source, set: &Setting, tx: &Tx) -> Item {
 }
 
 pub fn inventory(s: &dyn Source, tx: &Tx) -> Vec<Item> {
-    let mut items = base_inventory(s, tx);
-    items.extend(catalog().iter().map(|set| preference(s, set, tx)));
-    items
+    items(s, tx, true)
 }
 
-fn base_inventory(s: &dyn Source, tx: &Tx) -> Vec<Item> {
-    vec![
+pub fn settings(s: &dyn Source, tx: &Tx) -> Vec<Item> {
+    items(s, tx, false)
+}
+
+fn items(s: &dyn Source, tx: &Tx, with_tasks: bool) -> Vec<Item> {
+    let mut items = vec![
         telemetry(s, tx),
         diagtrack(s, tx),
         advertising(s, tx),
@@ -798,7 +816,11 @@ fn base_inventory(s: &dyn Source, tx: &Tx) -> Vec<Item> {
         permission(s, "microphone", tx),
         activity(s, tx),
         startup(s, tx),
-        tasks(s, tx),
-        browser(s, tx),
-    ]
+    ];
+    if with_tasks {
+        items.push(tasks(s, tx));
+    }
+    items.push(browser(s, tx));
+    items.extend(catalog().iter().map(|set| preference(s, set, tx)));
+    items
 }

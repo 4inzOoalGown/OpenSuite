@@ -96,3 +96,7 @@ body { background: var(--ou-bg); }
 .op-journal-table { height: 220px; display: flex; flex-direction: column; border: 1px solid var(--ou-line); min-width: 0; }
 .op-journal-table .op-tablewrap { flex: 1 1 auto; overflow: auto; }
 .op-restore { display: grid; gap: 6px; padding: 8px 10px; border: 1px solid var(--ou-line-strong); border-radius: var(--ou-radius-md); background: var(--ou-surface-2); }
+.op-snap-sides { display: flex; gap: 12px; align-items: end; min-width: 0; }
+.op-snap-side { display: grid; gap: 4px; flex: 1 1 0; min-width: 0; }
+.op-snap-side .ou-select { width: 100%; }
+.op-journal .ou-hint { overflow-wrap: anywhere; }

@@ -60,7 +60,7 @@ fn ipc_inventory_live_and_errors() {
     assert_eq!(inv["origin"], "live");
     if cfg!(windows) {
         assert_eq!(inv["platform"], "windows");
-        assert_eq!(inv["items"].as_array().unwrap().len(), 14);
+        assert_eq!(inv["items"].as_array().unwrap().len(), 15);
     } else if cfg!(target_os = "linux") {
         assert_eq!(inv["platform"], "linux");
         assert!(inv["notice"]
@@ -248,4 +248,45 @@ fn changes_are_not_available_without_windows() {
         .as_str()
         .unwrap()
         .contains("not available on this system"));
+}
+
+#[test]
+fn snapshots_notice_a_setting_that_was_switched_back() {
+    let d = tempfile::tempdir().unwrap();
+    let f = d.path().join("fake.json");
+    std::fs::write(&f, FAKE).unwrap();
+    let call = |cmd: &str, args: Value| -> Value {
+        let (ok, out, err) = run_with(d.path(), Some(&f), &["ipc", cmd, &args.to_string()]);
+        assert!(ok, "{err}");
+        let v: Value = serde_json::from_str(&out).unwrap();
+        assert!(v["err"].is_null(), "{v}");
+        v["ok"].clone()
+    };
+    assert_eq!(call("snapshot_check", json!({}))["state"], "first");
+    let plan = call("change_plan", json!({ "setting": "app_launches" }));
+    let o = call("change_apply", json!({ "approve": plan["plan_id"] }));
+    assert_eq!(o["ok"], true);
+    assert!(o["snapshot_error"].is_null(), "{o}");
+    assert_eq!(call("snapshot_check", json!({}))["state"], "unchanged");
+    let l = call("snapshot_list", json!({}));
+    assert_eq!(l["items"].as_array().unwrap().len(), 2);
+    let sides = json!({ "lang": "de", "from": l["items"][1]["id"], "to": "now" });
+    let c = call("snapshot_compare", sides);
+    assert_eq!(c["changes"][0]["item"], "app_launches");
+    assert_eq!(c["changes"][0]["after"], "Aus");
+    assert_eq!(c["changes"][0]["by_app"], true);
+
+    std::fs::write(&f, FAKE).unwrap();
+    let k = call("snapshot_check", json!({}));
+    assert_eq!((&k["state"], &k["changes"]), (&json!("changed"), &json!(1)));
+    let c = call(
+        "snapshot_compare",
+        json!({ "from": k["from"], "to": k["to"] }),
+    );
+    assert_eq!(c["changes"][0]["by_app"], false);
+    assert_eq!(c["changes"][0]["after"], "On");
+
+    let store = Path::new(l["folder"].as_str().unwrap());
+    assert!(store.starts_with(d.path().join("snapshots")));
+    assert!(!d.path().join("snapshots").join("live").exists());
 }

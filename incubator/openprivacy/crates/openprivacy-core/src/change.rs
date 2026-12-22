@@ -15,6 +15,7 @@ pub trait Registry {
 pub enum PolicyKind {
     AnyValue,
     UserChoiceWhen(u32),
+    Shown,
 }
 
 #[derive(Clone, Debug)]
@@ -32,6 +33,7 @@ pub struct Setting {
     pub on: u32,
     pub off: u32,
     pub policies: Vec<PolicyRule>,
+    pub min_build: Option<u32>,
     pub doc: String,
 }
 
@@ -42,6 +44,12 @@ pub const EXPLORER_POLICY: &str =
 pub const SPEECH_USER: &str =
     r"HKCU\Software\Microsoft\Speech_OneCore\Settings\OnlineSpeechPrivacy";
 pub const SPEECH_POLICY: &str = r"HKLM\SOFTWARE\Policies\Microsoft\InputPersonalization";
+pub const START_POLICY_DEVICE: &str = r"HKLM\SOFTWARE\Policies\Microsoft\Windows\Explorer";
+pub const START_POLICY_USER: &str = r"HKCU\Software\Policies\Microsoft\Windows\Explorer";
+pub const WINDOWS_VERSION: &str = r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+pub const WINDOWS_11: u32 = 22_000;
+pub const DOC_SETTINGS_11: &str =
+    "https://learn.microsoft.com/en-us/windows/apps/develop/settings/settings-windows-11";
 pub const DOC_CONNECTIONS: &str = "https://learn.microsoft.com/en-us/windows/privacy/manage-connections-from-windows-operating-system-components-to-microsoft-services";
 
 pub fn catalog() -> Vec<Setting> {
@@ -53,6 +61,7 @@ pub fn catalog() -> Vec<Setting> {
             on: 0,
             off: 1,
             policies: vec![],
+            min_build: None,
             doc: DOC_CONNECTIONS.into(),
         },
         Setting {
@@ -66,6 +75,7 @@ pub fn catalog() -> Vec<Setting> {
                 name: "NoInstrumentation".into(),
                 kind: PolicyKind::AnyValue,
             }],
+            min_build: None,
             doc: DOC_CONNECTIONS.into(),
         },
         Setting {
@@ -79,7 +89,25 @@ pub fn catalog() -> Vec<Setting> {
                 name: "AllowInputPersonalization".into(),
                 kind: PolicyKind::UserChoiceWhen(1),
             }],
+            min_build: None,
             doc: DOC_CONNECTIONS.into(),
+        },
+        Setting {
+            id: "start_recommendations".into(),
+            key: EXPLORER_ADV.into(),
+            name: "Start_IrisRecommendations".into(),
+            on: 1,
+            off: 0,
+            policies: [START_POLICY_DEVICE, START_POLICY_USER]
+                .iter()
+                .map(|key| PolicyRule {
+                    key: (*key).into(),
+                    name: "HideRecommendedSection".into(),
+                    kind: PolicyKind::Shown,
+                })
+                .collect(),
+            min_build: Some(WINDOWS_11),
+            doc: DOC_SETTINGS_11.into(),
         },
     ]
 }
@@ -95,17 +123,32 @@ pub enum Effect {
     UserChoice,
     Managed,
     Unknown,
+    Noted,
 }
 
 pub fn policy_effect(rule: &PolicyRule, r: &Read<RegValue>) -> Effect {
     match (r, &rule.kind) {
         (Read::Missing, _) => Effect::None,
+        (_, PolicyKind::Shown) => Effect::Noted,
         (Read::Ok(_), PolicyKind::AnyValue) => Effect::Managed,
         (Read::Ok(v), PolicyKind::UserChoiceWhen(u)) if v.as_u32() == Some(*u) => {
             Effect::UserChoice
         }
         (Read::Ok(_), PolicyKind::UserChoiceWhen(_)) => Effect::Managed,
         (Read::Denied | Read::Error(_), _) => Effect::Unknown,
+    }
+}
+
+pub fn unsupported(s: &Setting, build: &Read<RegValue>, tx: &Tx) -> Option<String> {
+    let min = s.min_build?;
+    let number = match build {
+        Read::Ok(v) => v.as_str().and_then(|b| b.trim().parse::<u32>().ok()),
+        _ => None,
+    };
+    match number {
+        Some(n) if n >= min => None,
+        Some(n) => Some(tx.f("chg.unsupported", &[("b", &n.to_string())])),
+        None => Some(tx.t("chg.build_unknown")),
     }
 }
 
@@ -292,6 +335,7 @@ fn effect_key(e: Effect) -> &'static str {
         Effect::UserChoice => "user_choice",
         Effect::Managed => "managed",
         Effect::Unknown => "unknown",
+        Effect::Noted => "noted",
     }
 }
 
@@ -305,7 +349,12 @@ pub fn plan(reg: &dyn Registry, s: &Setting, tx: &Tx) -> Plan {
         Read::Ok(v) => v.as_dword(),
         _ => None,
     };
-    let blocked = if let Some(p) = managed_by {
+    let build = reg
+        .get(WINDOWS_VERSION, "CurrentBuildNumber")
+        .map(|v| v.decode());
+    let blocked = if let Some(why) = unsupported(s, &build, tx) {
+        Some(("unsupported", why))
+    } else if let Some(p) = managed_by {
         Some((
             "policy_managed",
             tx.f(

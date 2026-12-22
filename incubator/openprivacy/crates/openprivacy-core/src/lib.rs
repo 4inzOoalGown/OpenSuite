@@ -9,11 +9,12 @@ pub mod reg;
 #[cfg(windows)]
 pub mod regwrite;
 pub mod service;
+pub mod snapshot;
 pub mod text;
 pub mod windows;
 
 use change::Registry;
-use model::{Changes, Inventory, Origin, Platform};
+use model::{Changes, Inventory, Item, Origin, Platform};
 use std::path::PathBuf;
 use text::{Lang, Tx};
 
@@ -182,6 +183,34 @@ pub fn simulated(path: &std::path::Path, lang: Lang) -> Result<Inventory, String
     inv.notice = Some(tx.f("notice.simulated", &[("p", &path.display().to_string())]));
     inv.changes = changes_for(Origin::Simulated, lang);
     Ok(inv)
+}
+
+pub fn settings(lang: Lang) -> Result<(Option<Platform>, Vec<Item>), String> {
+    match fake_registry_path() {
+        Some(p) => {
+            let r = fake::MemRegistry::open(&p)?;
+            let items = windows::settings(&r, &Tx(lang));
+            Ok((Some(Platform::Windows), items))
+        }
+        None => Ok(live_settings(lang)),
+    }
+}
+
+#[cfg(windows)]
+fn live_settings(lang: Lang) -> (Option<Platform>, Vec<Item>) {
+    let items = windows::settings(&live::LiveRegistry, &Tx(lang));
+    (Some(Platform::Windows), items)
+}
+
+#[cfg(target_os = "linux")]
+fn live_settings(lang: Lang) -> (Option<Platform>, Vec<Item>) {
+    let items = linux::inventory(&linux::LinuxPaths::from_env(), &Tx(lang));
+    (Some(Platform::Linux), items)
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn live_settings(_lang: Lang) -> (Option<Platform>, Vec<Item>) {
+    (None, Vec::new())
 }
 
 #[cfg(windows)]
