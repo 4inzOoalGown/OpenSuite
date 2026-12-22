@@ -64,7 +64,7 @@ O sin descargar nada: abre la **[aplicación web](https://4inzooalgown.github.io
 
 ## Novedades de la 0.11
 
-- **30 aplicaciones Open ampliadas:** búsqueda dentro de documentos, correos y libros electrónicos, listas de cantidades y comparación de modelos (OpenBIM), bloques reutilizables y revisiones (OpenSchema), bobinas y etiquetas (OpenCable), traducción de Excel y PowerPoint (OpenTranslate), división de modelos 3D grandes (OpenMesh3D) y mucho más.
+- **30 aplicaciones Open ampliadas:** búsqueda dentro de documentos, correos y libros electrónicos, listas de cantidades, lista de locales y comparación de modelos (OpenBIM), bloques reutilizables y revisiones (OpenSchema), bobinas y etiquetas (OpenCable), traducción de Excel y PowerPoint (OpenTranslate), división de modelos 3D grandes (OpenMesh3D) y mucho más.
 
 ## Novedades de la 0.10
 

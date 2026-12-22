@@ -64,7 +64,7 @@ Ou sans rien télécharger : ouvrir l'**[application web](https://4inzooalgown.
 
 ## Nouveau dans la 0.11
 
-- **30 applications Open étendues :** recherche dans les documents, e-mails et livres numériques, listes de quantités et comparaison de modèles (OpenBIM), blocs réutilisables et révisions (OpenSchema), tourets et étiquettes (OpenCable), traduction d’Excel et PowerPoint (OpenTranslate), découpe de grands modèles 3D (OpenMesh3D) et bien plus.
+- **30 applications Open étendues :** recherche dans les documents, e-mails et livres numériques, listes de quantités, liste des locaux et comparaison de modèles (OpenBIM), blocs réutilisables et révisions (OpenSchema), tourets et étiquettes (OpenCable), traduction d’Excel et PowerPoint (OpenTranslate), découpe de grands modèles 3D (OpenMesh3D) et bien plus.
 
 ## Nouveau dans la 0.10
 

@@ -64,7 +64,7 @@ Or skip the download and open the **[web app](https://4inzooalgown.github.io/Ope
 
 ## New in 0.11
 
-- **30 Open apps extended:** search inside documents, e-mails and e-books, quantity lists and model comparison (OpenBIM), reusable blocks and revisions (OpenSchema), drums and labels (OpenCable), translating Excel and PowerPoint (OpenTranslate), splitting large 3D models (OpenMesh3D) and much more.
+- **30 Open apps extended:** search inside documents, e-mails and e-books, quantity lists, room list and model comparison (OpenBIM), reusable blocks and revisions (OpenSchema), drums and labels (OpenCable), translating Excel and PowerPoint (OpenTranslate), splitting large 3D models (OpenMesh3D) and much more.
 
 ## New in 0.10
 

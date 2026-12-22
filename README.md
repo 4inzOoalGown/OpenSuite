@@ -64,7 +64,7 @@ Oder ohne Download: die **[Web-App](https://4inzooalgown.github.io/OpenSuite/)**
 
 ## Neu in 0.11
 
-- **30 Open-Apps erweitert:** Suche im Inhalt von Dokumenten, E-Mails und E-Books, Mengenlisten und Modellvergleich (OpenBIM), Bausteine und Änderungsstände (OpenSchema), Trommeln und Etiketten (OpenCable), Excel und PowerPoint übersetzen (OpenTranslate), grosse 3D-Modelle teilen (OpenMesh3D) und vieles mehr.
+- **30 Open-Apps erweitert:** Suche im Inhalt von Dokumenten, E-Mails und E-Books, Mengenlisten, Raumliste und Modellvergleich (OpenBIM), Bausteine und Änderungsstände (OpenSchema), Trommeln und Etiketten (OpenCable), Excel und PowerPoint übersetzen (OpenTranslate), grosse 3D-Modelle teilen (OpenMesh3D) und vieles mehr.
 
 ## Neu in 0.10
 

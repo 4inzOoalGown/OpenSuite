@@ -4,7 +4,7 @@ Portable Version: ZIP entpacken, Ordner `OpenSuite` auf den USB-Stick kopieren, 
 
 **Neu in 0.11: 30 Open-Apps erweitert**
 - **Dateien und Dokumente:** OpenSearch und OpenIndex suchen auch im Inhalt, auch in E-Mails und E-Books. OpenRecover rettet mehr Dateiarten, OpenBackup vergleicht Stände, OpenClean zeigt, was Platz braucht.
-- **Planen:** OpenSchema mit Bausteinen und Änderungsständen, OpenCable mit Trommeln, Montagestand und Etiketten, OpenBIM mit Mengenlisten und Modellvergleich.
+- **Planen:** OpenSchema mit Bausteinen und Änderungsständen, OpenCable mit Trommeln, Montagestand und Etiketten, OpenBIM mit Mengenlisten, Raumliste und Modellvergleich.
 - **Technik:** OpenDNS lässt sich kurz pausieren und zeigt, warum etwas gesperrt ist. OpenNet prüft die Verbindung Schritt für Schritt. OpenCalc rechnet auch für Elektroauto, Batterie und Solar.
 - **Alltag und 3D:** OpenTranslate übersetzt Excel und PowerPoint, OpenVault übernimmt Passwörter aus Browsern, OpenMesh3D teilt grosse Modelle für den Drucker, OpenPrint rechnet die Kosten pro Druck aus.
 - Alles aus 0.10 bis 0.10.3 ist mit dabei. Die Beispielschaltungen in OpenSchema hat keine Elektrofachperson geprüft.
