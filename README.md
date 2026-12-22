@@ -64,6 +64,7 @@ Oder ohne Download: die **[Web-App](https://4inzooalgown.github.io/OpenSuite/)**
 
 ## Neu in 0.10
 
+- **0.10.1, Codierwerte auslesen (OpenOBD):** liest die Codierwerte der Steuergeräte, speichert sie mit Datum und vergleicht zwei Auslesungen. Für den BMW X5 E70 und, eingeschränkt, den Peugeot 206. Es wird nur gelesen. Bisher nur mit dem Simulator getestet, noch nicht am Auto.
 - **32 Open-Apps eingebaut:** OpenDisk, OpenVault, OpenBackup, OpenMonitor, OpenPhoto und die anderen starten direkt aus der Bibliothek. Statt über 30 einzelner Programme gibt es nur noch OpenSuite.
 - **Dunkles Design:** neu gestaltet, auch für die Open-Apps. Umschalten mit dem Knopf oben rechts.
 - **Garage und Teilelager auf dem Handy:** in der Web-App, auch ohne Internet. Daten lassen sich als Datei zwischen Handy und PC austauschen.

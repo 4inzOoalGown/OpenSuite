@@ -64,6 +64,7 @@ O sin descargar nada: abre la **[aplicación web](https://4inzooalgown.github.io
 
 ## Novedades de la 0.10
 
+- **0.10.1, leer valores de codificación (OpenOBD):** lee los valores de codificación de las centralitas, los guarda con fecha y compara dos lecturas. Para el BMW X5 E70 y, con límites, el Peugeot 206. Solo lectura. Probado hasta ahora con el simulador, no con un coche.
 - **32 aplicaciones Open integradas:** OpenDisk, OpenVault, OpenBackup, OpenMonitor, OpenPhoto y las demás se inician directamente desde la biblioteca. En lugar de más de 30 programas separados solo hay OpenSuite.
 - **Diseño oscuro:** rediseñado, también para las aplicaciones Open. Se cambia con el botón de arriba a la derecha.
 - **Garaje y almacén de piezas en el móvil:** en la aplicación web, también sin internet. Los datos se pueden pasar como archivo entre el móvil y el PC.

@@ -64,6 +64,7 @@ Ou sans rien télécharger : ouvrir l'**[application web](https://4inzooalgown.
 
 ## Nouveau dans la 0.10
 
+- **0.10.1, lire les valeurs de codage (OpenOBD) :** lit les valeurs de codage des calculateurs, les enregistre avec la date et compare deux lectures. Pour la BMW X5 E70 et, avec des limites, la Peugeot 206. Lecture seule. Testé jusqu'ici avec le simulateur, pas sur une voiture.
 - **32 applications Open intégrées :** OpenDisk, OpenVault, OpenBackup, OpenMonitor, OpenPhoto et les autres se lancent directement depuis la bibliothèque. Au lieu de plus de 30 programmes séparés, il n’y a plus qu’OpenSuite.
 - **Design sombre :** repensé, aussi pour les applications Open. On change avec le bouton en haut à droite.
 - **Garage et stock de pièces sur le téléphone :** dans l’application web, aussi sans internet. Les données s’échangent sous forme de fichier entre le téléphone et le PC.
