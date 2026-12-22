@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { CalcDef, Catalog, InputDef, Outcome } from './api';
+import type { CalcDef, Catalog, Comparison, InputDef, Outcome } from './api';
 import {
-  activeInputs, emptyValues, exampleValues, fieldErrors, filterCatalog, formatBytes, formatDate, formatDateTime, isEmpty, joinPath, mergeValues,
-  plain, safeFileName, segments, shortcut, snapshot, type Form,
+  activeInputs, cmpSnapshot, emptyValues, exampleValues, fieldErrors, filterCatalog, formatBytes, formatDate, formatDateTime, isEmpty, joinPath, mergeValues, nextFileName, openedComparison,
+  plain, runs, safeFileName, segments, shortcut, snapshot, ticks, tickText, variantName, varyOptions, type Form,
 } from './model';
 
 const num = (key: string, sym: string, extra: Partial<InputDef> = {}): InputDef => ({
@@ -29,7 +29,7 @@ const cond: CalcDef = {
 
 const cat: Catalog = {
   groups: [{ id: 'basics', label: 'Basics', calcs: [ohm] }, { id: 'installation', label: 'Installation', calcs: [cond] }],
-  list: { min: 2, max: 20 }, not_available: [], not_available_title: '', disclaimer: '',
+  list: { min: 2, max: 20 }, variants: { min: 2, max: 6 }, points: { min: 2, max: 201, default: 21 }, not_available: [], not_available_title: '', disclaimer: '',
 };
 
 describe('form values', () => {
@@ -155,5 +155,62 @@ describe('shortcuts', () => {
     expect(k('/')).toBe('search');
     expect(k('/', {}, true)).toBeNull();
     expect(k('s')).toBeNull();
+  });
+});
+
+describe('what if and compare', () => {
+  it('offers numbers and list values, not choices', () => {
+    const v = { material: 'cu', rho: { value: '1', unit: 'V' }, R: [{ value: '1', unit: 'V' }, { value: '2', unit: 'kV' }] };
+    expect(varyOptions(cond, 'R', v).map((o) => [o.key, o.sym, o.unit])).toEqual([['R.0', 'R_1', 'V'], ['R.1', 'R_2', 'kV']]);
+    expect(varyOptions(cond, 'R', { ...v, material: 'custom' })[0].key).toBe('rho');
+    expect(varyOptions(ohm, 'I', emptyValues(ohm)).map((o) => o.key)).toEqual(['U', 'R']);
+  });
+
+  it('makes round ticks that cover the range', () => {
+    expect(ticks(0, 10, 5)).toEqual([0, 2, 4, 6, 8, 10]);
+    expect(ticks(0.13, 0.47, 5)).toEqual([0.1, 0.2, 0.3, 0.4, 0.5]);
+    for (const [a, b] of [[5, 5], [0, 0], [-3, 7], [1e-9, 3e-9], [1e9, 1e12], [999.9, 1000.1]]) {
+      const x = ticks(a, b, 5);
+      expect(x.length).toBeGreaterThan(1);
+      expect(x.length).toBeLessThan(14);
+      expect(x[0]).toBeLessThanOrEqual(a);
+      expect(x[x.length - 1]).toBeGreaterThanOrEqual(b);
+    }
+    expect(ticks(NaN, 1, 5)).toEqual([]);
+  });
+
+  it('writes tick labels in both number formats', () => {
+    expect(tickText(12000, 2000, 'de')).toBe('12’000');
+    expect(tickText(12000, 2000, 'en')).toBe('12,000');
+    expect(tickText(-0.5, 0.05, 'de')).toBe('−0.50');
+    expect(tickText(0.3, 0.1, 'en')).toBe('0.3');
+    expect(tickText(2e9, 1e9, 'en')).toBe('2e9');
+  });
+
+  it('splits the line at gaps', () => {
+    expect(runs([1, 1, 0, 0, 1], (x) => x === 1)).toEqual([{ ok: true, from: 0, to: 1 }, { ok: false, from: 2, to: 3 }, { ok: true, from: 4, to: 4 }]);
+    expect(runs([], () => true)).toEqual([]);
+  });
+
+  it('suggests a free file name', () => {
+    expect(nextFileName('/a b/Ohm - U.csv')).toBe('/a b/Ohm - U (2).csv');
+    expect(nextFileName('C:\\x\\Ohm (2).csv')).toBe('C:\\x\\Ohm (3).csv');
+    expect(nextFileName('none')).toBe('none (2)');
+  });
+
+  it('opens a stored comparison without marking it as changed', () => {
+    const c: Comparison = { id: 'c1', name: 'n', calc: 'ohm', mode: 'gone', notes: '', created: 0, modified: 0, variants: [{ name: 'A', inputs: { U: { value: '1', unit: 'kV' } } }, { name: 'B', inputs: {} }] };
+    const d = openedComparison(ohm, c);
+    expect(d.mode).toBe('I');
+    expect(d.variants[0].values.U).toEqual({ value: '1', unit: 'kV' });
+    expect(cmpSnapshot(d)).toBe(d.saved);
+    expect(cmpSnapshot({ ...d, name: 'x' })).not.toBe(d.saved);
+    expect(variantName(['V1', 'V3'], (n) => `V${n}`)).toBe('V2');
+  });
+
+  it('treats a form with only choices as empty until one is changed', () => {
+    const only: CalcDef = { ...cond, inputs: [cond.inputs[0]] };
+    expect(isEmpty(only, 'R', emptyValues(only))).toBe(true);
+    expect(isEmpty(only, 'R', { material: 'custom' })).toBe(false);
   });
 });

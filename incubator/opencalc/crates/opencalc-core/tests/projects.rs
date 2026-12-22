@@ -209,7 +209,7 @@ fn dispatch_round_trip_through_json() {
             .iter()
             .map(|g| g["calcs"].as_array().unwrap().len())
             .sum::<usize>(),
-        14
+        23
     );
     let o = dispatch(d, "calculate", &json!({ "calc": "ohm", "mode": "I", "lang": "de", "digits": 3, "inputs": { "U": { "value": "230", "unit": "V" }, "R": { "value": "4,7", "unit": "kOhm" } } })).unwrap();
     assert_eq!(o["ok"], true);

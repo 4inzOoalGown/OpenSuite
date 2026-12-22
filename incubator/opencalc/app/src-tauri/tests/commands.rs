@@ -63,7 +63,7 @@ fn catalog_and_calculation_through_ipc() {
         .iter()
         .map(|g| g["calcs"].as_array().unwrap().len())
         .sum();
-    assert_eq!(n, 14);
+    assert_eq!(n, 23);
     assert!(c["disclaimer"]
         .as_str()
         .unwrap()
@@ -161,5 +161,45 @@ fn unknown_commands_and_bad_arguments_are_refused() {
     )
     .is_err());
     assert!(invoke(&a.win, "not_registered", json!({})).is_err());
-    assert_eq!(COMMANDS.len(), 12);
+    assert_eq!(COMMANDS.len(), 17);
+}
+
+#[test]
+fn sweep_csv_and_comparison_through_ipc() {
+    let a = app();
+    let w = &a.win;
+    let inputs =
+        |r: &str| json!({ "U": { "value": "230", "unit": "V" }, "R": { "value": r, "unit": "Ω" } });
+    let sweep = json!({ "calc": "ohm", "mode": "I", "inputs": inputs("100"), "vary": "R", "from": "0", "to": "200", "points": 3 });
+    let s = call(w, "sweep", sweep.clone()).unwrap();
+    assert_eq!(s["rows"][0]["ok"], false);
+    assert_eq!(s["rows"][1]["cells"][0]["text"], "2.300");
+    let mut csv = sweep;
+    csv["path"] = json!(a.dir.path().join("a.csv"));
+    call(w, "export_csv", csv.clone()).unwrap();
+    let e = call(w, "export_csv", csv).unwrap_err();
+    assert!(e.as_str().unwrap().starts_with("exists:"), "{e}");
+    let p = call(w, "project_create", json!({ "name": "P" })).unwrap();
+    let variants =
+        json!([{ "name": "A", "inputs": inputs("100") }, { "name": "B", "inputs": inputs("50") }]);
+    let c = call(
+        w,
+        "compare",
+        json!({ "calc": "ohm", "mode": "I", "variants": variants }),
+    )
+    .unwrap();
+    assert_eq!(c["results"][0]["cells"][1]["diff"], "+2.300 A");
+    let saved = call(
+        w,
+        "comparison_save",
+        json!({ "project": p["id"], "comparison": { "name": "V", "calc": "ohm", "mode": "I", "variants": variants } }),
+    )
+    .unwrap();
+    let left = call(
+        w,
+        "comparison_delete",
+        json!({ "project": p["id"], "id": saved["id"] }),
+    )
+    .unwrap();
+    assert!(left.get("comparisons").is_none());
 }

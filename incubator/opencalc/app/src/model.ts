@@ -1,4 +1,4 @@
-import type { CalcDef, Catalog, FieldVal, InputDef, InputVal, Lang, Outcome } from './api';
+import type { CalcDef, Comparison, Catalog, FieldVal, InputDef, InputVal, Lang, Outcome } from './api';
 
 export type Values = Record<string, InputVal>;
 
@@ -59,7 +59,9 @@ export function mergeValues(def: CalcDef, stored: Values): Values {
 }
 
 export function isEmpty(def: CalcDef, mode: string, values: Values): boolean {
-  return activeInputs(def, mode, values).every((i) => {
+  const active = activeInputs(def, mode, values);
+  if (active.length && active.every((i) => i.kind === 'choice')) return active.every((i) => (values[i.key] ?? i.options[0]?.id) === i.options[0]?.id);
+  return active.every((i) => {
     const v = values[i.key];
     if (i.kind === 'choice') return true;
     if (Array.isArray(v)) return v.every((x) => !x.value.trim());
@@ -190,4 +192,79 @@ export function shortcut(e: { key: string; ctrlKey: boolean; metaKey: boolean; s
   }
   if (!typing && !mod && !e.altKey && e.key === '/') return 'search';
   return null;
+}
+
+export interface CmpDraft {
+  id: string | null;
+  calc: string;
+  mode: string;
+  name: string;
+  notes: string;
+  variants: { name: string; values: Values }[];
+  saved: string | null;
+}
+
+export function cmpSnapshot(c: CmpDraft): string {
+  return JSON.stringify([c.calc, c.mode, c.name.trim(), c.notes, c.variants.map((v) => [v.name.trim(), v.values])]);
+}
+
+export function openedComparison(def: CalcDef, c: Comparison): CmpDraft {
+  const d: CmpDraft = {
+    id: c.id, calc: c.calc, mode: def.modes.some((m) => m.id === c.mode) ? c.mode : def.modes[0].id, name: c.name, notes: c.notes,
+    variants: c.variants.map((v) => ({ name: v.name, values: mergeValues(def, v.inputs) })), saved: null,
+  };
+  return { ...d, saved: cmpSnapshot(d) };
+}
+
+export function variantName(used: string[], label: (n: number) => string): string {
+  for (let n = 1; ; n++) if (!used.includes(label(n))) return label(n);
+}
+
+export interface VaryOption { key: string; sym: string; label: string; unit: string }
+
+export function varyOptions(def: CalcDef, mode: string, values: Values): VaryOption[] {
+  return activeInputs(def, mode, values).flatMap((i): VaryOption[] => {
+    if (i.kind === 'choice') return [];
+    const v = values[i.key];
+    if (i.kind === 'list') return (Array.isArray(v) ? v : []).map((x, n) => ({ key: `${i.key}.${n}`, sym: `${i.sym}_${n + 1}`, label: i.label, unit: x.unit }));
+    return [{ key: i.key, sym: i.sym, label: i.label, unit: (v as FieldVal | undefined)?.unit ?? i.default_unit }];
+  });
+}
+
+export function ticks(min: number, max: number, count: number): number[] {
+  if (!(Number.isFinite(min) && Number.isFinite(max))) return [];
+  if (min === max) { const p = Math.abs(min) * 0.1 || 1; min -= p; max += p; }
+  const raw = (max - min) / Math.max(1, count);
+  const base = 10 ** Math.floor(Math.log10(raw));
+  const step = base * ([1, 2, 5, 10].find((m) => m * base >= raw * (1 - 1e-9)) ?? 10);
+  const out: number[] = [];
+  for (let i = Math.floor(min / step + 1e-9), n = 0; n < 60; i++, n++) {
+    out.push(Number((i * step).toPrecision(12)));
+    if (i * step >= max - step * 1e-9) break;
+  }
+  return out;
+}
+
+export function tickText(v: number, step: number, lang: Lang): string {
+  const a = Math.abs(v);
+  if (a >= 1e7 || (step > 0 && step < 1e-5)) return v === 0 ? '0' : v.toExponential(2).replace(/\.?0+e/, 'e').replace('e+', 'e');
+  const dec = Math.min(6, Math.max(0, -Math.floor(Math.log10(step || 1) + 1e-9)));
+  const [i, f] = a.toFixed(dec).split('.');
+  const s = i.length > 3 ? i.replace(/\B(?=(\d{3})+(?!\d))/g, lang === 'de' ? '’' : ',') : i;
+  return `${v < 0 ? '−' : ''}${s}${f ? `.${f}` : ''}`;
+}
+
+export function runs<T>(rows: T[], ok: (r: T) => boolean): { ok: boolean; from: number; to: number }[] {
+  const out: { ok: boolean; from: number; to: number }[] = [];
+  rows.forEach((r, i) => {
+    const last = out[out.length - 1];
+    if (last && last.ok === ok(r)) last.to = i;
+    else out.push({ ok: ok(r), from: i, to: i });
+  });
+  return out;
+}
+
+export function nextFileName(path: string): string {
+  const m = /^(.*?)(?: \((\d{1,6})\))?(\.[^.\\/]*)$/.exec(path);
+  return m ? `${m[1]} (${m[2] ? Number(m[2]) + 1 : 2})${m[3]}` : `${path} (2)`;
 }

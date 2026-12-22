@@ -1,5 +1,6 @@
 use crate::calc::{evaluate, Outcome, Request};
-use crate::project::{Entry, Project};
+use crate::project::{Comparison, Entry, Project};
+use crate::study::{self, CmpRow};
 use crate::text::{tr, trf};
 use crate::{calcs, date, Lang};
 use allsorts::binary::read::ReadScope;
@@ -504,6 +505,145 @@ fn render_outcome(l: &mut Layout, o: &Outcome, lang: Lang) {
     }
 }
 
+const CMP_COLUMNS: usize = 4;
+const BOLD_BODY: Style = Style {
+    size: 9.5,
+    bold: true,
+    gray: 0.0,
+    markup: false,
+};
+
+fn render_comparison(l: &mut Layout, c: &Comparison, lang: Lang, digits: u32) {
+    l.cont = None;
+    l.block(&c.name, ML, CONTENT_W, &H1);
+    l.cont = Some(continued(lang, &c.name));
+    let Some(def) = calcs::find(&c.calc) else {
+        let m = format!("unknown calculation {}", c.calc);
+        l.block(&m, ML, CONTENT_W, &BODY);
+        return;
+    };
+    let r = match study::compare(def, &c.mode, &c.variants, lang, digits) {
+        Ok(r) => r,
+        Err(e) => {
+            l.block(&e, ML, CONTENT_W, &BODY);
+            return;
+        }
+    };
+    let mut sub = format!("{} · {}", tr(lang, "cmp.title"), r.title);
+    if !r.mode_label.is_empty() {
+        sub = format!("{sub} · {}", r.mode_label);
+    }
+    l.block(&sub, ML, CONTENT_W, &SMALL);
+    l.gap(1.0);
+    let n = r.variants.len();
+    let mut start = 1;
+    while start < n {
+        let end = (start + CMP_COLUMNS - 1).min(n);
+        let cols: Vec<usize> = std::iter::once(0).chain(start..end).collect();
+        comparison_table(l, &r, &cols, lang);
+        start = end;
+    }
+    l.gap(1.0);
+    l.block(&r.note, ML, CONTENT_W, &SMALL);
+    l.block(&r.precision_note, ML, CONTENT_W, &SMALL);
+    for v in r.variants.iter().filter(|v| !v.ok) {
+        l.gap(1.0);
+        let head = trf(lang, "cmp.invalid", &[("name", v.name.clone())]);
+        l.block(&head, ML, CONTENT_W, &BODY);
+        for e in &v.errors {
+            let m = format!("• {}", e.message);
+            l.block(&m, ML + 4.0, CONTENT_W - 4.0, &BODY);
+        }
+    }
+    if !r.formulas.is_empty() {
+        l.heading(tr(lang, "cmp.formulas"));
+        for f in &r.formulas {
+            l.block(f, ML, CONTENT_W, &MATH);
+        }
+    }
+    if !r.assumptions.is_empty() {
+        l.heading(tr(lang, "sec.assumptions"));
+        for a in &r.assumptions {
+            l.row(&[("•", ML, 4.0, &BODY), (a, ML + 4.0, CONTENT_W - 4.0, &BODY)]);
+        }
+    }
+    if !c.notes.trim().is_empty() {
+        l.heading(tr(lang, "sec.notes"));
+        l.block(&c.notes, ML, CONTENT_W, &BODY);
+    }
+}
+
+fn comparison_table(l: &mut Layout, r: &study::Compared, cols: &[usize], lang: Lang) {
+    let x0 = ML + 56.0;
+    let w = (CONTENT_W - 56.0) / cols.len() as f32;
+    let head = Style {
+        size: 8.5,
+        bold: true,
+        gray: 0.0,
+        markup: false,
+    };
+    let names: Vec<String> = cols
+        .iter()
+        .map(|i| {
+            let name = r.variants[*i].name.clone();
+            if *i == 0 {
+                trf(lang, "cmp.reference", &[("name", name)])
+            } else {
+                name
+            }
+        })
+        .collect();
+    let draw = |l: &mut Layout, row: &CmpRow| {
+        let texts: Vec<(String, bool)> = cols
+            .iter()
+            .map(|i| match &row.cells[*i] {
+                None => ("–".to_string(), false),
+                Some(c) => {
+                    let mut t = c.text.clone();
+                    if !c.diff.is_empty() {
+                        t = format!("{t}\n{}", c.diff);
+                    }
+                    if !c.percent.is_empty() {
+                        t = format!("{t} ({})", c.percent);
+                    }
+                    (t, c.differs)
+                }
+            })
+            .collect();
+        let mut cells: Vec<(&str, f32, f32, &Style)> = vec![
+            (&row.sym, ML, 12.0, &MATH),
+            (&row.label, ML + 13.0, 41.0, &SMALL),
+        ];
+        for (k, (t, differs)) in texts.iter().enumerate() {
+            let st = if *differs { &BOLD_BODY } else { &BODY };
+            cells.push((t, x0 + w * k as f32, w - 2.0, st));
+        }
+        l.row(&cells);
+    };
+    for (title, rows) in [("sec.given", &r.inputs), ("sec.results", &r.results)] {
+        if rows.is_empty() {
+            continue;
+        }
+        l.heading(tr(lang, title));
+        let cells: Vec<(&str, f32, f32, &Style)> = names
+            .iter()
+            .enumerate()
+            .map(|(k, n)| (n.as_str(), x0 + w * k as f32, w - 2.0, &head))
+            .collect();
+        l.row(&cells);
+        for row in rows {
+            draw(l, row);
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum Scope<'a> {
+    Project,
+    Entry(&'a str),
+    Comparison(&'a str),
+}
+
 pub struct Rendered {
     pub bytes: Vec<u8>,
     pub pages: usize,
@@ -511,21 +651,32 @@ pub struct Rendered {
 
 pub fn render(
     p: &Project,
-    only: Option<&str>,
+    only: Scope,
     lang: Lang,
     digits: u32,
     today: u64,
 ) -> Result<Rendered, String> {
     let mut l = Layout::new();
     let entries: Vec<&Entry> = match only {
-        Some(id) => vec![p
+        Scope::Entry(id) => vec![p
             .entries
             .iter()
             .find(|e| e.id == id)
             .ok_or_else(|| format!("calculation {id} not found"))?],
-        None => p.entries.iter().collect(),
+        Scope::Comparison(_) => vec![],
+        Scope::Project => p.entries.iter().collect(),
     };
-    if only.is_none() {
+    let comparisons: Vec<&Comparison> = match only {
+        Scope::Entry(_) => vec![],
+        Scope::Comparison(id) => vec![p
+            .comparisons
+            .iter()
+            .find(|c| c.id == id)
+            .ok_or_else(|| format!("comparison {id} not found"))?],
+        Scope::Project => p.comparisons.iter().collect(),
+    };
+    let whole = matches!(only, Scope::Project);
+    if whole {
         l.block(
             &format!("{}: {}", tr(lang, "pdf.project"), p.name),
             ML,
@@ -544,7 +695,7 @@ pub fn render(
         }
         l.heading(tr(lang, "pdf.contents"));
         l.cont = Some(continued(lang, tr(lang, "pdf.contents")));
-        if entries.is_empty() {
+        if entries.is_empty() && comparisons.is_empty() {
             l.block(tr(lang, "pdf.empty"), ML, CONTENT_W, &BODY);
         }
         for (i, e) in entries.iter().enumerate() {
@@ -557,13 +708,35 @@ pub fn render(
                 (title, ML + 100.0, CONTENT_W - 100.0, &SMALL),
             ]);
         }
+        for (i, c) in comparisons.iter().enumerate() {
+            let title = calcs::find(&c.calc)
+                .map(|d| tr(lang, &format!("calc.{}", d.id)))
+                .unwrap_or("?");
+            l.row(&[
+                (&format!("{}.", entries.len() + i + 1), ML, 8.0, &BODY),
+                (&c.name, ML + 8.0, 90.0, &BODY),
+                (
+                    &format!("{}: {title}", tr(lang, "cmp.title")),
+                    ML + 100.0,
+                    CONTENT_W - 100.0,
+                    &SMALL,
+                ),
+            ]);
+        }
     }
     for (i, e) in entries.iter().enumerate() {
         l.cont = None;
-        if only.is_none() || i > 0 {
+        if whole || i > 0 {
             l.page();
         }
         render_entry(&mut l, e, lang, digits);
+    }
+    for c in &comparisons {
+        l.cont = None;
+        if whole {
+            l.page();
+        }
+        render_comparison(&mut l, c, lang, digits);
     }
     l.cont = None;
     let total = l.pages.len();

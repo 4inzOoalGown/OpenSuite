@@ -312,6 +312,16 @@ fn main() -> anyhow::Result<()> {
                     for e in &p.entries {
                         println!("  {}  {:<30} {}", e.id, e.name, e.calc);
                     }
+                    for c in &p.comparisons {
+                        println!(
+                            "  {}  {:<30} {} ({} {})",
+                            c.id,
+                            c.name,
+                            c.calc,
+                            c.variants.len(),
+                            tr(lang, "cmp.variants")
+                        );
+                    }
                 }
                 ProjectCmd::Add {
                     id,

@@ -1,0 +1,157 @@
+{
+  "format": 1,
+  "id": "p18f398f0bc9df9c6-32f40",
+  "name": "Werkstatt alt",
+  "notes": "Projektnotiz",
+  "created": 1797948835,
+  "modified": 1797948836,
+  "entries": [
+    {
+      "id": "e18f398f0bcd5b810-32f50",
+      "name": "Heizung",
+      "calc": "ohm",
+      "mode": "",
+      "inputs": {
+        "R": {
+          "unit": "kΩ",
+          "value": "4.7"
+        },
+        "U": {
+          "unit": "V",
+          "value": "230"
+        }
+      },
+      "notes": "Zeile 1\nZeile 2",
+      "created": 1797948835,
+      "modified": 1797948835
+    },
+    {
+      "id": "e18f398f0bd08a3e9-32f60",
+      "name": "Bank",
+      "calc": "resistors",
+      "mode": "parallel",
+      "inputs": {
+        "R": [
+          {
+            "unit": "Ω",
+            "value": "100"
+          },
+          {
+            "unit": "Ω",
+            "value": "220"
+          },
+          {
+            "unit": "kΩ",
+            "value": "0,33"
+          }
+        ]
+      },
+      "notes": "",
+      "created": 1797948835,
+      "modified": 1797948835
+    },
+    {
+      "id": "e18f398f0bd675ff5-32f70",
+      "name": "Motor",
+      "calc": "ac3",
+      "mode": "P",
+      "inputs": {
+        "P": {
+          "unit": "kW",
+          "value": "11"
+        },
+        "U": {
+          "unit": "V",
+          "value": "400"
+        },
+        "connection": "delta",
+        "cosphi": {
+          "unit": "",
+          "value": "0.85"
+        }
+      },
+      "notes": "",
+      "created": 1797948835,
+      "modified": 1797948835
+    },
+    {
+      "id": "e18f398f0bda140ec-32f80",
+      "name": "Alu",
+      "calc": "conductor",
+      "mode": "",
+      "inputs": {
+        "A": {
+          "unit": "mm²",
+          "value": "16"
+        },
+        "l": {
+          "unit": "m",
+          "value": "50"
+        },
+        "material": "al",
+        "theta": {
+          "unit": "°C",
+          "value": "70"
+        }
+      },
+      "notes": "",
+      "created": 1797948835,
+      "modified": 1797948835
+    },
+    {
+      "id": "e18f398f0bdcd7728-32f90",
+      "name": "Zuleitung",
+      "calc": "vdrop",
+      "mode": "",
+      "inputs": {
+        "I": {
+          "unit": "A",
+          "value": "20"
+        },
+        "Rp": {
+          "unit": "Ω/km",
+          "value": "1.83"
+        },
+        "Un": {
+          "unit": "V",
+          "value": "400"
+        },
+        "Xp": {
+          "unit": "Ω/km",
+          "value": "0.08"
+        },
+        "cosphi": {
+          "unit": "",
+          "value": "0.9"
+        },
+        "l": {
+          "unit": "m",
+          "value": "50"
+        },
+        "system": "three"
+      },
+      "notes": "",
+      "created": 1797948835,
+      "modified": 1797948835
+    },
+    {
+      "id": "e18f398f0bdf92f5c-32fb0",
+      "name": "Kosten",
+      "calc": "cost",
+      "mode": "",
+      "inputs": {
+        "E": {
+          "unit": "kWh",
+          "value": "250"
+        },
+        "tariff": {
+          "unit": "ct/kWh",
+          "value": "32"
+        }
+      },
+      "notes": "",
+      "created": 1797948835,
+      "modified": 1797948835
+    }
+  ]
+}

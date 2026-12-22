@@ -1,4 +1,6 @@
 use crate::calc::{CalcDef, Ctx, InputDef, Kind, OutDef, Rule};
+use crate::eseries;
+use crate::text::{tr, trf};
 use crate::units::Dim;
 use std::f64::consts::PI;
 
@@ -84,7 +86,7 @@ const fn mid(
 }
 
 use Dim::*;
-use Rule::*;
+use Rule::{Any, CosPhi, Count, DaysPerYear, HoursPerDay, Loss, NonNegative, Positive, Share};
 
 const U: InputDef = num("U", "U", "q.voltage", Voltage, "V", Positive, "230");
 const I: InputDef = num("I", "I", "q.current", Current, "A", Positive, "10");
@@ -92,6 +94,32 @@ const R: InputDef = num("R", "R", "q.resistance", Resistance, "Ω", Positive, "2
 const COSPHI: InputDef = num("cosphi", "cos φ", "q.cosphi", Ratio, "", CosPhi, "0.85");
 const SINPHI: OutDef = mid("sinphi", "sin φ", "q.sinphi", Ratio, "");
 const PHI: OutDef = out("phi", "φ", "q.phi", Angle, "°");
+
+const TARIFF: InputDef = InputDef {
+    default_unit: "Rp./kWh",
+    ..num(
+        "tariff",
+        "k",
+        "q.tariff",
+        Tariff,
+        "CHF/kWh",
+        NonNegative,
+        "27.5",
+    )
+};
+
+const DIGITS: &[&str] = &[
+    "d_black", "d_brown", "d_red", "d_orange", "d_yellow", "d_green", "d_blue", "d_violet",
+    "d_grey", "d_white",
+];
+const DIGITS_FIRST: &[&str] = &[
+    "d_brown", "d_red", "d_orange", "d_yellow", "d_green", "d_blue", "d_violet", "d_grey",
+    "d_white",
+];
+const MULTIPLIERS: &[&str] = &[
+    "m_black", "m_brown", "m_red", "m_orange", "m_yellow", "m_green", "m_blue", "m_violet",
+    "m_grey", "m_white", "m_gold", "m_silver",
+];
 
 pub static CALCS: &[CalcDef] = &[
     CalcDef {
@@ -315,6 +343,65 @@ pub static CALCS: &[CalcDef] = &[
         run: pf,
     },
     CalcDef {
+        id: "transformer",
+        group: "ac",
+        modes: &["U2", "N2"],
+        inputs: &[
+            num("U1", "U_1", "q.u1", Voltage, "V", Positive, "230"),
+            InputDef {
+                modes: &["N2"],
+                ..num("U2", "U_2", "q.u2", Voltage, "V", Positive, "12")
+            },
+            num("N1", "N_1", "q.n1", Ratio, "", Count, "920"),
+            InputDef {
+                modes: &["U2"],
+                ..num("N2", "N_2", "q.n2", Ratio, "", Count, "48")
+            },
+            num("I2", "I_2", "q.i2", Current, "A", Positive, "5"),
+        ],
+        outputs: &[
+            out("ratio", "ü", "q.turns_ratio", Ratio, ""),
+            out("U2", "U_2", "q.u2", Voltage, "V"),
+            out("N2", "N_2", "q.n2", Ratio, ""),
+            out("I1", "I_1", "q.i1", Current, "A"),
+            out("S", "S", "q.apparent", ApparentPower, "VA"),
+        ],
+        run: transformer,
+    },
+    CalcDef {
+        id: "motor",
+        group: "ac",
+        modes: &["I"],
+        inputs: &[
+            InputDef {
+                default_unit: "kW",
+                ..num("P2", "P_2", "q.shaft", Power, "W", Positive, "7.5")
+            },
+            num(
+                "eta",
+                "η",
+                "q.efficiency",
+                Dim::Percent,
+                "%",
+                Rule::Percent,
+                "88",
+            ),
+            InputDef {
+                example: "0.82",
+                ..COSPHI
+            },
+            choice("system", "q.system", &["three", "single"]),
+            num("U", "U", "q.cap_voltage", Voltage, "V", Positive, "400"),
+        ],
+        outputs: &[
+            out("P1", "P_1", "q.motor_input", Power, "W"),
+            out("Pv", "P_V", "q.motor_loss", Power, "W"),
+            out("S", "S", "q.apparent", ApparentPower, "VA"),
+            out("I", "I", "q.motor_current", Current, "A"),
+        ],
+        run: motor,
+    },
+    CalcDef {
         id: "conductor",
         group: "installation",
         modes: &["R"],
@@ -446,6 +533,121 @@ pub static CALCS: &[CalcDef] = &[
         run: shortcircuit,
     },
     CalcDef {
+        id: "colorcode",
+        group: "electronics",
+        modes: &["decode", "encode"],
+        inputs: &[
+            choice("bands", "q.bands", &["b4", "b5", "b6"]),
+            InputDef {
+                modes: &["decode"],
+                ..choice("d1", "q.band_d1", DIGITS_FIRST)
+            },
+            InputDef {
+                modes: &["decode"],
+                ..choice("d2", "q.band_d2", DIGITS)
+            },
+            InputDef {
+                modes: &["decode"],
+                when: Some(("bands", &["b5", "b6"])),
+                ..choice("d3", "q.band_d3", DIGITS)
+            },
+            InputDef {
+                modes: &["decode"],
+                ..choice("mult", "q.band_mult", MULTIPLIERS)
+            },
+            InputDef {
+                modes: &["encode"],
+                default_unit: "kΩ",
+                example: "4.8",
+                ..R
+            },
+            InputDef {
+                modes: &["encode"],
+                ..choice("series", "q.series", &["E24", "E12", "E6", "E48", "E96"])
+            },
+            choice(
+                "tol",
+                "q.band_tol",
+                &[
+                    "t_gold", "t_silver", "t_brown", "t_red", "t_green", "t_blue", "t_violet",
+                ],
+            ),
+            InputDef {
+                when: Some(("bands", &["b6"])),
+                ..choice(
+                    "tc",
+                    "q.band_tc",
+                    &[
+                        "c_brown", "c_red", "c_yellow", "c_orange", "c_blue", "c_violet",
+                    ],
+                )
+            },
+        ],
+        outputs: &[
+            out("RN", "R_N", "q.r_nearest", Resistance, "Ω"),
+            out("dev", "Δ", "q.r_dev", Dim::Percent, "%"),
+            out("colors", "", "q.colors", Ratio, ""),
+            out("R", "R", "q.resistance", Resistance, "Ω"),
+            out("Rmin", "R_min", "q.r_min", Resistance, "Ω"),
+            out("Rmax", "R_max", "q.r_max", Resistance, "Ω"),
+            out("dRK", "ΔR", "q.r_per_k", Resistance, "Ω"),
+        ],
+        run: colorcode,
+    },
+    CalcDef {
+        id: "led",
+        group: "electronics",
+        modes: &["R"],
+        inputs: &[
+            num("Us", "U_S", "q.supply", Voltage, "V", Positive, "12"),
+            num("Uf", "U_F", "q.led_voltage", Voltage, "V", Positive, "2"),
+            num("n", "n", "q.led_count", Ratio, "", Count, "3"),
+            InputDef {
+                default_unit: "mA",
+                ..num("If", "I_F", "q.led_current", Current, "A", Positive, "20")
+            },
+            choice("series", "q.series", &["E24", "E12", "E6", "E48", "E96"]),
+        ],
+        outputs: &[
+            out("UR", "U_R", "q.resistor_voltage", Voltage, "V"),
+            out("R", "R", "q.series_resistor", Resistance, "Ω"),
+            out("RN", "R_N", "q.r_next", Resistance, "Ω"),
+            out("I", "I", "q.led_current_real", Current, "A"),
+            out("P", "P_R", "q.resistor_power", Power, "W"),
+        ],
+        run: led,
+    },
+    CalcDef {
+        id: "divider",
+        group: "electronics",
+        modes: &["open", "loaded"],
+        inputs: &[
+            InputDef { example: "12", ..U },
+            InputDef {
+                default_unit: "kΩ",
+                ..num("R1", "R_1", "q.div_r1", Resistance, "Ω", Positive, "10")
+            },
+            InputDef {
+                default_unit: "kΩ",
+                ..num("R2", "R_2", "q.div_r2", Resistance, "Ω", Positive, "10")
+            },
+            InputDef {
+                modes: &["loaded"],
+                default_unit: "kΩ",
+                ..num("RL", "R_L", "q.div_rl", Resistance, "Ω", Positive, "10")
+            },
+        ],
+        outputs: &[
+            out("U20", "U_20", "q.div_u20", Voltage, "V"),
+            mid("R2L", "R_2L", "q.div_r2l", Resistance, "Ω"),
+            out("U2", "U_2", "q.div_u2", Voltage, "V"),
+            out("dev", "Δu", "q.div_dev", Dim::Percent, "%"),
+            out("I", "I", "q.div_i", Current, "A"),
+            out("P", "P", "q.div_p", Power, "W"),
+        ],
+        run: divider,
+    },
+    CalcDef {
         id: "energy",
         group: "energy",
         modes: &["E"],
@@ -462,21 +664,153 @@ pub static CALCS: &[CalcDef] = &[
         modes: &["K"],
         inputs: &[
             num("E", "E", "q.energy", Energy, "kWh", NonNegative, "7"),
-            InputDef {
-                default_unit: "Rp./kWh",
-                ..num(
-                    "tariff",
-                    "k",
-                    "q.tariff",
-                    Tariff,
-                    "CHF/kWh",
-                    NonNegative,
-                    "27.5",
-                )
-            },
+            TARIFF,
         ],
         outputs: &[out("K", "K", "q.cost", Money, "$")],
         run: cost,
+    },
+    CalcDef {
+        id: "standby",
+        group: "energy",
+        modes: &["K"],
+        inputs: &[
+            InputDef {
+                default_unit: "W",
+                ..num("P", "P", "q.standby_power", Power, "kW", Positive, "2.5")
+            },
+            num("td", "t_d", "q.hours_day", Time, "h", HoursPerDay, "20"),
+            num("d", "d", "q.days_year", Ratio, "", DaysPerYear, "365"),
+            TARIFF,
+        ],
+        outputs: &[
+            out("E", "E_a", "q.energy_year", Energy, "kWh"),
+            out("K", "K_a", "q.cost_year", Money, "$"),
+        ],
+        run: standby,
+    },
+    CalcDef {
+        id: "battery",
+        group: "energy",
+        modes: &["runtime_ah", "runtime_wh", "capacity"],
+        inputs: &[
+            InputDef {
+                modes: &["runtime_ah"],
+                ..num("Q", "Q", "q.charge", Charge, "Ah", Positive, "100")
+            },
+            InputDef {
+                modes: &["runtime_ah", "capacity"],
+                ..num("U", "U", "q.nominal_voltage", Voltage, "V", Positive, "12")
+            },
+            InputDef {
+                modes: &["runtime_wh"],
+                ..num(
+                    "EN",
+                    "E_N",
+                    "q.battery_energy",
+                    Energy,
+                    "Wh",
+                    Positive,
+                    "500",
+                )
+            },
+            num("P", "P", "q.load_power", Power, "W", Positive, "60"),
+            InputDef {
+                modes: &["capacity"],
+                ..num("t", "t", "q.runtime", Time, "h", Positive, "8")
+            },
+            num("k", "k", "q.usable", Dim::Percent, "%", Rule::Percent, "80"),
+            num(
+                "eta",
+                "η",
+                "q.efficiency",
+                Dim::Percent,
+                "%",
+                Rule::Percent,
+                "90",
+            ),
+        ],
+        outputs: &[
+            out("EL", "E_L", "q.load_energy", Energy, "Wh"),
+            out("EN", "E_N", "q.battery_energy", Energy, "Wh"),
+            out("Eu", "E_u", "q.usable_energy", Energy, "Wh"),
+            out("t", "t", "q.runtime", Time, "h"),
+            out("Q", "Q", "q.charge", Charge, "Ah"),
+        ],
+        run: battery,
+    },
+    CalcDef {
+        id: "evcharge",
+        group: "energy",
+        modes: &["t"],
+        inputs: &[
+            num("C", "C", "q.car_capacity", Energy, "kWh", Positive, "60"),
+            num("s1", "s_1", "q.soc_from", Dim::Percent, "%", Share, "20"),
+            num("s2", "s_2", "q.soc_to", Dim::Percent, "%", Share, "80"),
+            num("P", "P", "q.charge_power", Power, "kW", Positive, "11"),
+            num("v", "v", "q.charge_loss", Dim::Percent, "%", Loss, "10"),
+            TARIFF,
+        ],
+        outputs: &[
+            out("EB", "E_B", "q.car_energy", Energy, "kWh"),
+            out("E", "E", "q.grid_energy", Energy, "kWh"),
+            out("t", "t", "q.charge_time", Time, "h"),
+            out("K", "K", "q.cost", Money, "$"),
+        ],
+        run: evcharge,
+    },
+    CalcDef {
+        id: "solar",
+        group: "energy",
+        modes: &["yield", "payback"],
+        inputs: &[
+            num("P", "P", "q.solar_power", Power, "kW", Positive, "10"),
+            num(
+                "y",
+                "y",
+                "q.solar_yield",
+                SpecificYield,
+                "kWh/kW",
+                Positive,
+                "950",
+            ),
+            InputDef {
+                modes: &["payback"],
+                ..num("a", "a", "q.self_share", Dim::Percent, "%", Share, "30")
+            },
+            InputDef {
+                modes: &["payback"],
+                sym: "k_1",
+                name: "q.tariff_buy",
+                example: "30",
+                ..TARIFF
+            },
+            InputDef {
+                key: "feed",
+                modes: &["payback"],
+                sym: "k_2",
+                name: "q.tariff_feed",
+                example: "10",
+                rule: NonNegative,
+                ..TARIFF
+            },
+            InputDef {
+                modes: &["payback"],
+                ..num("K0", "K_0", "q.invest", Money, "CHF", Positive, "19800")
+            },
+            InputDef {
+                modes: &["payback"],
+                ..num("Kb", "K_b", "q.running", Money, "CHF", NonNegative, "200")
+            },
+        ],
+        outputs: &[
+            out("E", "E_a", "q.energy_year", Energy, "kWh"),
+            out("Em", "E_m", "q.energy_month", Energy, "kWh"),
+            out("Es", "E_1", "q.self_energy", Energy, "kWh"),
+            out("Ef", "E_2", "q.feed_energy", Energy, "kWh"),
+            out("G", "G", "q.benefit", Money, "$"),
+            out("T", "T", "q.payback", Years, "a"),
+        ],
+        run: solar,
     },
 ];
 
@@ -484,7 +818,7 @@ pub fn find(id: &str) -> Option<&'static CalcDef> {
     CALCS.iter().find(|c| c.id == id)
 }
 
-pub const GROUPS: &[&str] = &["basics", "ac", "installation", "energy"];
+pub const GROUPS: &[&str] = &["basics", "ac", "installation", "electronics", "energy"];
 
 fn ohm(c: &mut Ctx) {
     match c.mode() {
@@ -761,4 +1095,336 @@ fn cost(c: &mut Ctx) {
     let cur = c.currency().to_string();
     c.assume_f("as.cost.tariff", &[("cur", cur)]);
     c.assume("as.cost.rounding");
+}
+
+fn transformer(c: &mut Ctx) {
+    let i2 = c.v("I2");
+    let r = if c.mode() == "N2" {
+        let r = c.v("U1") / c.v("U2");
+        c.eq("ratio", "{U1} / {U2}", r);
+        let n2 = c.v("N1") / r;
+        c.eq("N2", "{N1} / {ratio}", n2);
+        r
+    } else {
+        let r = c.v("N1") / c.v("N2");
+        c.eq("ratio", "{N1} / {N2}", r);
+        let u2 = c.v("U1") / r;
+        c.eq("U2", "{U1} / {ratio}", u2);
+        r
+    };
+    c.eq("I1", "{I2} / {ratio}", i2 / r);
+    let s = c.v("U2") * i2;
+    c.eq("S", "{U2} · {I2}", s);
+    c.assume("as.trafo.ideal");
+    c.assume("as.trafo.single");
+    c.assume("as.sinusoidal");
+    c.assume("as.rms");
+    if c.mode() == "N2" {
+        c.assume("as.trafo.turns");
+    }
+}
+
+fn motor(c: &mut Ctx) {
+    let p1 = c.v("P2") / (c.v("eta") / 100.0);
+    c.eq("P1", "{P2} / ({eta} / 100 %)", p1);
+    let pv = p1 - c.v("P2");
+    c.eq("Pv", "{P1} − {P2}", pv);
+    let s = p1 / c.v("cosphi");
+    c.eq("S", "{P1} / {cosphi}", s);
+    let u = c.v("U");
+    if c.choice("system") == "single" {
+        c.eq("I", "{S} / {U}", s / u);
+    } else {
+        c.eq("I", "{S} / (√3 · {U})", s / (SQRT3 * u));
+        c.assume("as.three.balanced");
+    }
+    c.assume("as.motor.shaft");
+    c.assume("as.motor.steady");
+    c.assume("as.sinusoidal");
+    c.assume("as.sc.no_protection");
+}
+
+fn color(id: &str) -> &str {
+    id.split_once('_').map_or(id, |x| x.1)
+}
+
+fn tolerance(id: &str) -> f64 {
+    match color(id) {
+        "gold" => 5.0,
+        "silver" => 10.0,
+        "brown" => 1.0,
+        "red" => 2.0,
+        "green" => 0.5,
+        "blue" => 0.25,
+        _ => 0.1,
+    }
+}
+
+fn temp_coeff(id: &str) -> f64 {
+    match color(id) {
+        "brown" => 100.0,
+        "red" => 50.0,
+        "yellow" => 25.0,
+        "orange" => 15.0,
+        "blue" => 10.0,
+        _ => 5.0,
+    }
+}
+
+fn digit(id: &str) -> f64 {
+    DIGITS.iter().position(|d| *d == id).unwrap_or(0) as f64
+}
+
+fn tolerance_steps(c: &mut Ctx, r: &str) {
+    let tol = tolerance(c.choice("tol"));
+    c.var("t", "t", tol, "%");
+    let v = c.v(r);
+    c.eq(
+        "Rmin",
+        &format!("{{{r}}} · (1 − {{t}} / 100 %)"),
+        v * (1.0 - tol / 100.0),
+    );
+    c.eq(
+        "Rmax",
+        &format!("{{{r}}} · (1 + {{t}} / 100 %)"),
+        v * (1.0 + tol / 100.0),
+    );
+    if c.choice("bands") == "b6" {
+        let tc = temp_coeff(c.choice("tc"));
+        c.var("tc", "α", tc, "ppm/K");
+        c.eq(
+            "dRK",
+            &format!("{{{r}}} · {{tc}} · 10⁻⁶ · 1 K"),
+            v * tc * 1e-6,
+        );
+    }
+}
+
+fn colorcode(c: &mut Ctx) {
+    let bands = c.choice("bands").to_string();
+    let tol = c.choice("tol").to_string();
+    let tc = c.choice("tc").to_string();
+    let mut shown: Vec<String>;
+    if c.mode() == "encode" {
+        let series = c.choice("series").to_string();
+        let r = c.v("R");
+        let mut e = eseries::nearest(&series, r);
+        let rn = e.value();
+        c.eq(
+            "RN",
+            &trf(c.lang, "f.nearest", &[("series", series.clone())]),
+            rn,
+        );
+        c.eq("dev", "({RN} − {R}) / {R} · 100 %", (rn - r) / r * 100.0);
+        if !e.to_digits(if bands == "b4" { 2 } else { 3 }) {
+            c.fail("bands", "err.color_digits");
+            return;
+        }
+        if !(-2..=9).contains(&e.exp) {
+            c.fail("R", "err.color_range");
+            return;
+        }
+        let mult = match e.exp {
+            -2 => "m_silver",
+            -1 => "m_gold",
+            n => MULTIPLIERS[n as usize],
+        };
+        shown = e
+            .mantissa
+            .to_string()
+            .bytes()
+            .map(|b| DIGITS[(b - b'0') as usize].to_string())
+            .collect();
+        shown.push(mult.into());
+        shown.push(tol);
+        if bands == "b6" {
+            shown.push(tc);
+        }
+        let lang = c.lang;
+        let names: Vec<&str> = shown
+            .iter()
+            .map(|s| tr(lang, &format!("color.{}", color(s))))
+            .collect();
+        let detail: Vec<&str> = shown
+            .iter()
+            .map(|s| tr(lang, &format!("choice.{s}")))
+            .collect();
+        c.text(
+            "colors",
+            tr(lang, "f.colors"),
+            &detail.join(", "),
+            &names.join(" – "),
+            rn,
+        );
+        tolerance_steps(c, "RN");
+        c.assume("as.color.nearest");
+    } else {
+        let ids: Vec<String> = ["d1", "d2", "d3", "mult"]
+            .iter()
+            .filter(|k| **k != "d3" || bands != "b4")
+            .map(|k| c.choice(k).to_string())
+            .collect();
+        shown = ids.clone();
+        shown.push(tol);
+        if bands == "b6" {
+            shown.push(tc);
+        }
+        let mult = c.choice("mult").to_string();
+        let m = match mult.as_str() {
+            "m_gold" => 0.1,
+            "m_silver" => 0.01,
+            id => 10f64.powi(MULTIPLIERS.iter().position(|x| *x == id).unwrap_or(0) as i32),
+        };
+        c.var("M", "M", m, "Ω");
+        let (a, b, d) = (digit(&ids[0]), digit(&ids[1]), digit(&ids[2]));
+        c.var("a", "a", a, "");
+        c.var("b", "b", b, "");
+        if bands == "b4" {
+            c.eq("R", "({a} · 10 + {b}) · {M}", (a * 10.0 + b) * m);
+        } else {
+            c.var("d", "c", d, "");
+            c.eq(
+                "R",
+                "({a} · 100 + {b} · 10 + {d}) · {M}",
+                (a * 100.0 + b * 10.0 + d) * m,
+            );
+        }
+        tolerance_steps(c, "R");
+        c.assume("as.color.direction");
+    }
+    c.show_bands(shown.iter().map(|s| color(s).to_string()).collect());
+    c.assume("as.color.code");
+    c.assume("as.color.tolerance");
+}
+
+fn led(c: &mut Ctx) {
+    let ur = c.v("Us") - c.v("n") * c.v("Uf");
+    if ur <= 1e-9 * c.v("Us") {
+        c.fail("Us", "err.led_supply");
+        return;
+    }
+    c.eq("UR", "{Us} − {n} · {Uf}", ur);
+    let r = ur / c.v("If");
+    c.eq("R", "{UR} / {If}", r);
+    let series = c.choice("series").to_string();
+    let rn = eseries::next_up(&series, r).value();
+    c.eq("RN", &trf(c.lang, "f.next", &[("series", series)]), rn);
+    c.eq("I", "{UR} / {RN}", ur / rn);
+    c.eq("P", "{UR}² / {RN}", ur * ur / rn);
+    c.assume("as.led.dc");
+    c.assume("as.led.data");
+    c.assume("as.led.next");
+    c.assume("as.led.power");
+}
+
+fn divider(c: &mut Ctx) {
+    let (u, r1, r2) = (c.v("U"), c.v("R1"), c.v("R2"));
+    let u20 = u * r2 / (r1 + r2);
+    c.eq("U20", "{U} · {R2} / ({R1} + {R2})", u20);
+    if c.mode() == "loaded" {
+        let rl = c.v("RL");
+        let p = r2 * rl / (r2 + rl);
+        c.eq("R2L", "{R2} · {RL} / ({R2} + {RL})", p);
+        let u2 = u * p / (r1 + p);
+        c.eq("U2", "{U} · {R2L} / ({R1} + {R2L})", u2);
+        c.eq(
+            "dev",
+            "({U2} − {U20}) / {U20} · 100 %",
+            (u2 - u20) / u20 * 100.0,
+        );
+        c.eq("I", "{U} / ({R1} + {R2L})", u / (r1 + p));
+        c.assume("as.div.loaded");
+    } else {
+        c.eq("I", "{U} / ({R1} + {R2})", u / (r1 + r2));
+        c.assume("as.div.open");
+    }
+    let i = c.v("I");
+    c.eq("P", "{U} · {I}", u * i);
+    c.assume("as.resistors.ideal");
+    c.assume("as.rms");
+}
+
+fn standby(c: &mut Ctx) {
+    let e = c.v("P") * c.v("td") * c.v("d");
+    c.eq("E", "{P} · {td} · {d}", e);
+    let k = e * c.v("tariff");
+    c.eq("K", "{E} · {tariff}", k);
+    c.assume("as.standby.constant");
+    let cur = c.currency().to_string();
+    c.assume_f("as.cost.tariff", &[("cur", cur)]);
+    c.assume("as.cost.rounding");
+}
+
+fn battery(c: &mut Ctx) {
+    let f = c.v("k") / 100.0 * (c.v("eta") / 100.0);
+    if c.mode() == "capacity" {
+        let el = c.v("P") * c.v("t");
+        c.eq("EL", "{P} · {t}", el);
+        let en = el / f;
+        c.eq("EN", "{EL} / ({k} / 100 % · {eta} / 100 %)", en);
+        let q = en / c.v("U");
+        c.eq("Q", "{EN} / {U}", q);
+    } else {
+        if c.mode() == "runtime_ah" {
+            let en = c.v("Q") * c.v("U");
+            c.eq("EN", "{Q} · {U}", en);
+        }
+        let eu = c.v("EN") * f;
+        c.eq("Eu", "{EN} · {k} / 100 % · {eta} / 100 %", eu);
+        let t = eu / c.v("P");
+        c.eq("t", "{Eu} / {P}", t);
+    }
+    c.assume("as.energy.constant");
+    c.assume("as.battery.usable");
+    c.assume("as.battery.efficiency");
+    c.assume("as.battery.real");
+}
+
+fn evcharge(c: &mut Ctx) {
+    let (s1, s2) = (c.v("s1"), c.v("s2"));
+    if s2 <= s1 {
+        c.fail("s2", "err.ev_range");
+        return;
+    }
+    let eb = c.v("C") * (s2 - s1) / 100.0;
+    c.eq("EB", "{C} · ({s2} − {s1}) / 100 %", eb);
+    let e = eb / (1.0 - c.v("v") / 100.0);
+    c.eq("E", "{EB} / (1 − {v} / 100 %)", e);
+    let t = e / c.v("P");
+    c.eq("t", "{E} / {P}", t);
+    let k = e * c.v("tariff");
+    c.eq("K", "{E} · {tariff}", k);
+    c.assume("as.ev.power");
+    c.assume("as.ev.constant");
+    c.assume("as.ev.loss");
+    let cur = c.currency().to_string();
+    c.assume_f("as.cost.tariff", &[("cur", cur)]);
+    c.assume("as.cost.rounding");
+}
+
+fn solar(c: &mut Ctx) {
+    let e = c.v("P") * c.v("y");
+    c.eq("E", "{P} · {y}", e);
+    if c.mode() == "payback" {
+        let es = e * c.v("a") / 100.0;
+        c.eq("Es", "{E} · {a} / 100 %", es);
+        let ef = e - es;
+        c.eq("Ef", "{E} − {Es}", ef);
+        let g = es * c.v("tariff") + ef * c.v("feed") - c.v("Kb");
+        if g <= 0.0 {
+            c.fail("Kb", "err.no_payback");
+            return;
+        }
+        c.eq("G", "{Es} · {tariff} + {Ef} · {feed} − {Kb}", g);
+        let t = c.v("K0") / g;
+        c.eq("T", "{K0} / {G}", t);
+        c.assume("as.solar.payback");
+        c.assume("as.solar.tariffs");
+        c.assume("as.cost.rounding");
+    } else {
+        c.eq("Em", "{E} / 12", e / 12.0);
+        c.assume("as.solar.month");
+    }
+    c.assume("as.solar.yield");
+    c.assume("as.solar.ageing");
 }

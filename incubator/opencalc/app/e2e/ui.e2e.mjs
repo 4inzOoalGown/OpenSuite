@@ -1,5 +1,5 @@
 import { createServer } from 'vite';
-import { mkdtempSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -66,16 +66,16 @@ const pdfText = (path) => {
   try { return execFileSync('pdftotext', [path, '-'], { encoding: 'utf8' }).replace(/\s+/g, ''); } catch { return null; }
 };
 
-await check('catalogue is grouped, lists 14 calculations and marks unavailable features', async () => {
+await check('catalogue is grouped, lists 23 calculations and marks unavailable features', async () => {
   await page.locator('.oc-catalog button[data-calc]').first().waitFor();
   const groups = await page.locator('.oc-catalog [role="group"] h4').allInnerTexts();
-  assert(groups.join('|').toUpperCase() === 'BASICS|AC CIRCUITS|INSTALLATION|ENERGY AND COST', groups.join('|'));
-  assert(await page.locator('.oc-catalog button[data-calc]').count() === 14, 'calc count');
+  assert(groups.join('|').toUpperCase() === 'BASICS|AC CIRCUITS|INSTALLATION|ELECTRONICS|ENERGY AND COST', groups.join('|'));
+  assert(await page.locator('.oc-catalog button[data-calc]').count() === 23, 'calc count');
   const na = await page.locator('.oc-na').innerText();
   assert(na.includes('Not available in this version') && na.includes('Cable sizing') && na.includes('Protective device coordination'), na);
   const d = await page.locator('.oc-disclaimer').innerText();
   assert(d.includes('does not check compliance with NIN (SN 411000)') && d.includes('qualified person'), d);
-  assert((await status()).includes('14 calculations available'), 'status count');
+  assert((await status()).includes('23 calculations available'), 'status count');
 });
 
 await check('search filters the catalogue and Enter opens the first match', async () => {
@@ -86,7 +86,7 @@ await check('search filters the catalogue and Enter opens the first match', asyn
   await page.keyboard.press('Enter');
   await page.locator('.oc-form h2:has-text("Voltage drop")').waitFor();
   await page.keyboard.press('Escape');
-  await eventually(async () => await page.locator('.oc-catalog button[data-calc]').count() === 14, 'cleared');
+  await eventually(async () => await page.locator('.oc-catalog button[data-calc]').count() === 23, 'cleared');
   await page.fill('.oc-search-wrap input', 'zzzz');
   await eventually(async () => (await page.locator('.oc-catalog').innerText()).includes('No calculation matches'), 'no match note');
   await page.fill('.oc-search-wrap input', '');
@@ -342,6 +342,162 @@ await check('project notes, rename and duplicate', async () => {
   assert(readdirSync(join(data, 'projects')).length === 2, 'two files');
 });
 
+
+const tab = (id) => page.click(`.oc-tabs [data-tab="${id}"]`);
+const text = (sel) => page.locator(sel).innerText();
+const clearToasts = async () => { for (let n = await page.locator('.ou-toast button').count(); n > 0; n--) await page.locator('.ou-toast button').first().click().catch(() => {}); };
+
+await check('resistor colour code in both directions with the drawn bands', async () => {
+  await pick('colorcode');
+  await waitText('.oc-results', '10.00 Ω');
+  await page.selectOption('[data-key="d1"]', 'd_yellow');
+  await page.selectOption('[data-key="d2"]', 'd_violet');
+  await page.selectOption('[data-key="mult"]', 'm_red');
+  await waitText('.oc-results', '4.700 kΩ');
+  await eventually(async () => await page.locator('.oc-bands .oc-band').count() === 4, 'four bands');
+  await page.selectOption('[data-key="bands"]', 'b6');
+  await eventually(async () => await page.locator('.oc-bands .oc-band').count() === 6, 'six bands');
+  await page.click('.oc-modes [role="radio"]:has-text("Resistance to bands")');
+  await page.selectOption('[data-key="bands"]', 'b4');
+  await input('R').fill('4.8');
+  await waitText('.oc-results', 'Yellow – Violet – Red – Gold');
+  await tab('whatif');
+  await page.locator('.oc-sweep tbody tr[aria-current="true"]').waitFor();
+  await tab('steps');
+});
+
+await check('what if: chart and table with the current value, range and result choice', async () => {
+  await pick('ohm');
+  await page.click('.oc-modes [role="radio"]:has-text("Current I")');
+  await unit('U').selectOption('V');
+  await input('U').fill('230');
+  await unit('R').selectOption('Ω');
+  await input('R').fill('100');
+  await tab('whatif');
+  await page.locator('.oc-chart svg .oc-line').waitFor();
+  assert(await page.locator('.oc-vary option').count() === 2, 'two inputs to vary');
+  await page.fill('.oc-from', '100');
+  await page.fill('.oc-to', '400');
+  await page.fill('.oc-points', '4');
+  await eventually(async () => (await page.locator('.oc-sweep tbody td:first-child').allInnerTexts()).join() === '100,200,230,300,400', async () => text('.oc-sweep'));
+  const cur = page.locator('.oc-sweep tr[aria-current="true"]');
+  assert((await cur.innerText()).includes('2.300') && (await cur.innerText()).includes('current'), await cur.innerText());
+  assert((await page.locator('.oc-now-text').textContent()) === 'Current: 230 V', 'mark in the chart');
+  await page.locator('.oc-chart svg').hover({ position: { x: 60, y: 120 } });
+  await waitText('.oc-tip', 'U = 100 V');
+  if (shots) await page.screenshot({ path: join(shots, 'opencalc-whatif-light-1280.png') });
+  await page.fill('.oc-to', '50');
+  await waitText('.oc-whatif .oc-field-errors', 'must be smaller');
+  await page.fill('.oc-to', '200');
+  await waitText('.oc-outside', '230 V is outside');
+});
+
+await check('what if: invalid points are gaps with the reason', async () => {
+  await page.selectOption('.oc-vary', 'R');
+  await eventually(async () => await page.locator('.oc-from').inputValue() === '', 'range is reset for another input');
+  await page.fill('.oc-from', '-100');
+  await page.fill('.oc-to', '100');
+  await page.fill('.oc-points', '5');
+  await page.locator('.oc-gap rect').waitFor();
+  await waitText('.oc-gap-note', '3 of 5');
+  const bad = page.locator('.oc-sweep tr[data-ok="false"]');
+  assert(await bad.count() === 3 && (await bad.first().innerText()).includes('must be greater than 0'), await bad.first().innerText());
+  await page.fill('.oc-to', '-1');
+  await waitText('.oc-no-points', 'must be greater than 0');
+  await page.fill('.oc-to', '100');
+  await page.locator('.oc-chart svg .oc-line').waitFor();
+});
+
+await check('what if: CSV export never replaces a file', async () => {
+  await page.click('.oc-csv-btn');
+  await eventually(async () => (await page.locator('.oc-csv-path').inputValue()).startsWith(exportDir), 'default folder');
+  const p = await page.locator('.oc-csv-path').inputValue();
+  await page.click('.oc-do-csv');
+  await page.locator('.ou-toast:has-text("CSV exported")').waitFor();
+  const csv = readFileSync(p, 'utf8');
+  assert(csv.startsWith('\ufeffResistance R [Ω],Current I [A],Note\r\n-100,,') && csv.includes('100,2.3,current value'), csv);
+  writeFileSync(p, 'mine');
+  await page.click('.oc-csv-btn');
+  await eventually(async () => await page.locator('.oc-csv-path').inputValue() === p, 'same default');
+  await page.click('.oc-do-csv');
+  await page.locator('.oc-csv-exists').waitFor();
+  assert(readFileSync(p, 'utf8') === 'mine', 'file kept');
+  await eventually(async () => (await page.locator('.oc-csv-path').inputValue()).endsWith(' (2).csv'), 'new name');
+  await page.click('.oc-do-csv');
+  await eventually(() => existsSync(p.replace(/\.csv$/, ' (2).csv')), 'second file');
+  await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+  await clearToasts();
+});
+
+const cell = (k) => page.locator(`.oc-cmp [data-cell="${k}"]`);
+await check('compare: differing inputs are marked and results show the difference', async () => {
+  await tab('compare');
+  await eventually(async () => await cell('0.U').inputValue() === '230' && await cell('1.R').inputValue() === '100', 'starts with the current inputs');
+  assert(await page.locator('.oc-form').count() === 0, 'form hidden');
+  await cell('1.R').fill('50');
+  await waitText('.oc-cmp-results', '+2.300 A (+100 %)');
+  await eventually(async () => await page.locator('tr[data-row="R"] td.oc-differs').count() === 1 && await page.locator('tr[data-row="U"] td.oc-differs').count() === 0, 'only R is marked');
+  await page.click('.oc-cmp-add');
+  await cell('2.R').fill('0');
+  await waitText('.oc-cmp-errors', 'must be greater than 0');
+  await eventually(async () => await cell('2.R').getAttribute('aria-invalid') === 'true', 'marked invalid');
+  await cell('2.R').fill('200');
+  await waitText('.oc-cmp-results', '−1.150 A (−50.0 %)');
+  assert((await status()).includes('Not saved in a project'), await status());
+  if (shots) await page.screenshot({ path: join(shots, 'opencalc-compare-light-1280.png') });
+});
+
+await check('compare: saved in the project, reopened, in the PDF', async () => {
+  await page.fill('.oc-cmp-title', 'Small or large');
+  await page.fill('[data-variant="1"]', 'Large');
+  await page.keyboard.press('Control+s');
+  const row = page.locator('.oc-comparisons tbody tr');
+  await row.waitFor();
+  assert(await row.count() === 1 && (await row.innerText()).includes('Small or large'), await row.innerText());
+  await page.waitForFunction(() => document.querySelector('.oc-sb-state')?.innerText === 'Saved');
+  const file = readdirSync(join(data, 'projects')).map((f) => JSON.parse(readFileSync(join(data, 'projects', f), 'utf8'))).find((p) => p.comparisons);
+  assert(file.format === 2 && file.comparisons[0].variants.length === 3 && file.comparisons[0].variants[1].name === 'Large', JSON.stringify(file.comparisons));
+  await page.reload();
+  await page.locator('.oc-comparisons tbody tr').click();
+  await eventually(async () => await cell('1.R').inputValue() === '50', 'values restored');
+  await waitText('.oc-cmp-results', '+2.300 A (+100 %)');
+  await page.waitForFunction(() => document.querySelector('.oc-sb-state')?.innerText === 'Saved');
+  await page.keyboard.press('Control+e');
+  await page.locator('dialog[open].oc-export').waitFor();
+  assert(await page.locator('dialog[open] input[name="scope"] >> nth=2').isChecked(), 'comparison preselected');
+  await page.waitForFunction(() => document.querySelector('.oc-export-path')?.value.endsWith('Small or large.pdf'));
+  const p = await page.locator('.oc-export-path').inputValue();
+  await page.click('.oc-do-export');
+  await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+  assert(existsSync(p), 'exported');
+  const txt = pdfText(p);
+  if (txt !== null) for (const s of ['Small or large', 'Large', '4.600 A', '+2.300 A (+100 %)', 'does not check compliance with NIN']) assert(txt.includes(s.replace(/\s+/g, '')), `missing "${s}"`);
+  await clearToasts();
+});
+
+await check('compare: unsaved changes are guarded and a comparison can be deleted', async () => {
+  await cell('0.U').fill('231');
+  await page.waitForFunction(() => document.querySelector('.oc-sb-state')?.innerText === 'Unsaved changes');
+  await page.click('.oc-cmp-new');
+  await page.locator('dialog[open]:has-text("Discard changes?")').waitFor();
+  await page.click('dialog[open] button:has-text("Cancel")');
+  await eventually(async () => await cell('0.U').inputValue() === '231', 'kept');
+  await cell('0.U').fill('230');
+  await page.waitForFunction(() => document.querySelector('.oc-sb-state')?.innerText === 'Saved');
+  await page.keyboard.press('Control+Shift+s');
+  await eventually(async () => await page.locator('.oc-comparisons tbody tr').count() === 2, 'saved as new');
+  await page.locator('.oc-comparisons tbody tr').nth(1).focus();
+  await page.keyboard.press('Delete');
+  await page.click('dialog[open] .ou-danger');
+  await eventually(async () => await page.locator('.oc-comparisons tbody tr').count() === 1, 'deleted');
+  await pick('resistors');
+  await eventually(async () => await cell('0.R.1').count() === 1, 'list values');
+  await page.locator('tr[data-row="R.2"] button').first().click();
+  await cell('0.R.2').fill('5');
+  await tab('steps');
+  await clearToasts();
+});
+
 await entries().first().click();
 await page.locator('.oc-results').waitFor().catch(() => {});
 if (shots) {
@@ -364,6 +520,43 @@ await check('German: labels, de-CH numbers and dates, decimal comma input', asyn
   await waitText('.oc-results', '49.04 mA');
   await input('U').fill('400');
   await eventually(async () => (await page.locator('.oc-na').innerText()).includes('Leiterdimensionierung'), 'de not-available');
+});
+
+await check('German: what if, compare and the new calculations fit at 960 px', async () => {
+  await page.setViewportSize({ width: 960, height: 640 });
+  await pick('led');
+  await page.click('.oc-example');
+  await waitText('.oc-results', '300.0 Ω');
+  const fits = async (name) => {
+    const bad = await page.evaluate(() => {
+      const out = [];
+      if (document.documentElement.scrollWidth > innerWidth) out.push('page');
+      for (const s of ['.oc-toolbar', '.ou-statusbar', '.oc-tabs', '.oc-catalog .ou-panel-body', '.oc-form .ou-panel-body', '.oc-result-scroll', '.oc-project .ou-panel-body', '.oc-controls']) {
+        for (const e of document.querySelectorAll(s)) if (e.scrollWidth > e.clientWidth) out.push(`${s} ${e.scrollWidth}>${e.clientWidth}`);
+      }
+      for (const e of document.querySelectorAll('.oc-tabs [role="tab"], .oc-inputs .oc-sym')) if (e.scrollWidth > e.clientWidth || e.getBoundingClientRect().right > e.parentElement.getBoundingClientRect().right + 1) out.push(`clipped ${e.textContent}`);
+      return out;
+    });
+    if (shots) await page.screenshot({ path: join(shots, `opencalc-960-${name}.png`) });
+    assert(!bad.length, `${name}: ${bad.join(', ')}`);
+  };
+  await fits('steps');
+  await tab('whatif');
+  await page.selectOption('.oc-vary', 'n');
+  await waitText('.oc-gap-note', 'Punkten haben kein Ergebnis');
+  await fits('whatif');
+  await tab('compare');
+  await cell('1.Us').fill('24');
+  await waitText('.oc-cmp-results', '(+');
+  await fits('compare');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  if (shots) {
+    await page.screenshot({ path: join(shots, 'opencalc-compare-dark-1280.png') });
+    await tab('whatif');
+    await page.locator('.oc-chart svg').waitFor();
+    await page.screenshot({ path: join(shots, 'opencalc-whatif-dark-1280.png') });
+  }
+  await tab('steps');
 });
 
 for (const [w, h] of [[1280, 720], [1920, 1080], [2560, 1440], [3440, 1440], [3840, 2160]]) {

@@ -29,6 +29,11 @@ pub const COMMANDS: &[&str] = &[
     "entry_save",
     "entry_duplicate",
     "entry_delete",
+    "sweep",
+    "compare",
+    "comparison_save",
+    "comparison_delete",
+    "export_csv",
     "export_pdf",
 ];
 
@@ -49,9 +54,9 @@ fn export_dir(ctx: State<Ctx>) -> Option<String> {
     ctx.documents.as_ref().map(|d| d.display().to_string())
 }
 
-#[tauri::command]
-async fn pick_pdf<R: Runtime>(
+async fn pick<R: Runtime>(
     app: AppHandle<R>,
+    kind: (&str, &str),
     name: String,
     dir: Option<String>,
 ) -> Result<Option<String>, String> {
@@ -59,7 +64,7 @@ async fn pick_pdf<R: Runtime>(
     let mut d = app
         .dialog()
         .file()
-        .add_filter("PDF", &["pdf"])
+        .add_filter(kind.0, &[kind.1])
         .set_file_name(&name);
     if let Some(dir) = dir.filter(|d| !d.is_empty()) {
         d = d.set_directory(dir);
@@ -69,8 +74,28 @@ async fn pick_pdf<R: Runtime>(
         .map(|p| p.display().to_string()))
 }
 
+#[tauri::command]
+async fn pick_pdf<R: Runtime>(
+    app: AppHandle<R>,
+    name: String,
+    dir: Option<String>,
+) -> Result<Option<String>, String> {
+    pick(app, ("PDF", "pdf"), name, dir).await
+}
+
+#[tauri::command]
+async fn pick_csv<R: Runtime>(
+    app: AppHandle<R>,
+    name: String,
+    dir: Option<String>,
+) -> Result<Option<String>, String> {
+    pick(app, ("CSV", "csv"), name, dir).await
+}
+
 pub fn with_commands<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
-    b.invoke_handler(tauri::generate_handler![call, export_dir, pick_pdf])
+    b.invoke_handler(tauri::generate_handler![
+        call, export_dir, pick_pdf, pick_csv
+    ])
 }
 
 pub fn run() {

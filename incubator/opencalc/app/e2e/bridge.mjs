@@ -12,7 +12,7 @@ export function handle(cmd, args) {
     exportDir ??= mkdtempSync(join(tmpdir(), 'opencalc-export-'));
     return Promise.resolve(exportDir);
   }
-  if (cmd === 'pick_pdf') return Promise.reject(new Error('Only available in the desktop app'));
+  if (cmd === 'pick_pdf' || cmd === 'pick_csv') return Promise.reject(new Error('Only available in the desktop app'));
   return new Promise((resolve, reject) => {
     const c = spawn(BIN, ['--data', DATA, 'ipc', cmd, JSON.stringify(args ?? {})], { stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';

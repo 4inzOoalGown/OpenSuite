@@ -1,6 +1,6 @@
 # OpenCalc (working name)
 
-Electrical engineering calculations that show their working. You enter the given values, and OpenCalc shows them in a table, says what is being calculated, converts units, and lists each step with the formula, the formula with the values put in, and the result. Final results are rounded to a stated precision, and the assumptions are listed. Calculations can be saved in projects and exported as PDF. It is incubating inside OpenSuite and has not been released. It has a command line and a desktop app (Tauri 2 + React).
+Electrical engineering calculations that show their working. You enter the given values, and OpenCalc shows them in a table, says what is being calculated, converts units, and lists each step with the formula, the formula with the values put in, and the result. Final results are rounded to a stated precision, and the assumptions are listed. One input can be varied over a range ("What if"), and variants of a calculation can be compared side by side. Calculations and comparisons can be saved in projects and exported as PDF. It is incubating inside OpenSuite and has not been released. It has a command line and a desktop app (Tauri 2 + React).
 
 ## Status and scope
 
@@ -23,11 +23,20 @@ Electrical engineering calculations that show their working. You enter the given
 | | Impedance | Z = √(R² + X²), φ = atan2(X, R), cos φ (X may be negative = capacitive) |
 | | Capacitive and inductive reactance | X_C = 1/(2πfC), X_L = 2πfL |
 | | Power factor correction | Q_C = P·(tan φ₁ − tan φ₂) in kvar and the capacitance per capacitor for delta (Q_C/(3ωU²)), star (Q_C/(ωU²) with U the line voltage) or single-phase (Q_C/(ωU²)) |
+| | Transformer ratio | ü = N₁/N₂, U₂ = U₁/ü or N₂ = N₁·U₂/U₁, I₁ = I₂/ü, S = U₂·I₂ (ideal transformer) |
+| | Motor current | P₁ = P₂/η, I = P₁/(√3·U·cos φ) three-phase or P₁/(U·cos φ) single-phase, losses and S; no starting current |
 | Installation | Conductor resistance | R₂₀ = ρ·ℓ/A, R_θ = R₂₀·(1 + α(θ − 20 °C)); copper, aluminium or own ρ and α; −50 to 200 °C |
 | | Voltage drop | ΔU = k·ℓ·I·(R′·cos φ + X′·sin φ), k = 2 single-phase, √3 three-phase; in V and in % of U_n |
 | | Short-circuit current (simplified) | I_k = U₀/Z_s (fault loop) or I_k3 = c·U_n/(√3·Z_k); the voltage factor c is an input with no default |
+| Electronics | Resistor colour code | 4, 5 or 6 bands to R, tolerance limits and temperature coefficient; or R to the nearest E6, E12, E24, E48 or E96 value, the deviation and the bands |
+| | LED series resistor | U_R = U_S − n·U_F, R = U_R/I_F, next higher E-series value, real current and power |
+| | Voltage divider | U₂₀ = U·R₂/(R₁ + R₂); with load R₂ ∥ R_L, the deviation from no load, current and power |
 | Energy and cost | Energy consumption | E = P·t in kWh |
 | | Electricity cost | K = E·tariff in CHF (Rp./kWh, CHF/kWh) or EUR (ct/kWh, EUR/kWh) |
+| | Standby cost per year | E = P·t_d·d, K = E·tariff |
+| | Battery runtime and capacity | t = E_N·k·η/P from Ah and V or from Wh; or the capacity needed for a runtime. Usable share and efficiency are inputs |
+| | Charging an electric car | E = C·(s₂ − s₁)/(1 − losses), t = E/P, cost; constant power, no taper near full charge |
+| | Solar yield and payback | E = P·specific yield; with own use, tariffs, cost and running cost: benefit per year and simple payback time. The specific yield is an input, OpenCalc does not estimate it |
 
 Material constants are reference values (ρ at 20 °C: Cu 0.017241, Al 0.028264 Ω·mm²/m; α: Cu 0.00393, Al 0.00403 1/K, after IEC 60028 / IEC 60889); the assumptions say that manufacturer data takes precedence. The short-circuit calculation states that it is a simplified estimate, not a calculation to IEC 60909. Each calculation lists its own assumptions (for example RMS values, sinusoidal quantities, symmetrical load, small voltage drops, ℓ is the one-way length).
 
@@ -45,17 +54,27 @@ The core (`crates/opencalc-core`) returns a structured outcome for each calculat
 
 **Numbers.** Calculations use 64-bit floating point. Final results are rounded half-up to 4 significant digits by default (2 to 8 in the settings; money to 0.01). Values in the steps show up to 6 significant digits. Very small or very large values use powers of ten. German uses the de-CH format (`1’234.56`, `03.12.2026`), English uses en-GB (`1,234.56`, `03/12/2026`). German input also accepts a decimal comma. Zero or negative values are refused wherever the quantity must be positive, and so are cos φ outside (0, 1] and temperatures outside −50 to 200 °C.
 
+## What if
+
+The "What if" tab varies one number of the current calculation (or one value of a list) over a range with 2 to 201 points. The other inputs stay as entered. An empty range is chosen automatically around the current value. The result is a chart of one output and a table of all outputs. The current value is added as its own row and marked in both; if it lies outside the range, a note says so. Points the calculation refuses are gaps in the chart, and the table gives the reason. Every point goes through the same evaluation as a single calculation.
+
+"Export CSV" writes the table with full precision (up to 12 significant digits), a decimal point, UTF-8 with BOM, and `;` in German or `,` in English as separator. It never replaces a file: if the name exists, the file stays as it is and a new name is suggested.
+
+## Compare
+
+The "Compare" tab shows 2 to 6 variants of one calculation side by side. The first variant is the reference. Inputs that differ from it are marked, compared by value (230 V equals 0.23 kV). Results show the difference and the change in percent; amounts in different currencies get no difference. A variant with invalid inputs shows the reason and does not affect the others. A comparison can be saved in the project with a name and notes, reopened, changed, saved as new and deleted. It is part of the project PDF and can be exported alone.
+
 ## Projects and PDF
 
-A project is one JSON file `<data>/projects/<id>.json` with a name, notes and named calculations (calculation, mode, inputs with units, notes, created and modified times). Writes are atomic: the data goes to a new temporary file, which is fsynced and renamed over the old file, and then the folder is fsynced on Unix. Damaged files are listed as unreadable and do not stop the app. IDs are checked, so paths cannot leave the folder. Projects can be created, renamed, duplicated and deleted. Calculations can be saved, saved as new, reopened, duplicated and deleted.
+A project is one JSON file `<data>/projects/<id>.json` with a name, notes and named calculations (calculation, mode, inputs with units, notes, created and modified times). Writes are atomic: the data goes to a new temporary file, which is fsynced and renamed over the old file, and then the folder is fsynced on Unix. Damaged files are listed as unreadable and do not stop the app. IDs are checked, so paths cannot leave the folder. Projects without comparisons are written in format 1 as before. A project with comparisons is written in format 2; older versions of OpenCalc then list it as unreadable instead of dropping the comparisons. Projects can be created, renamed, duplicated and deleted. Calculations can be saved, saved as new, reopened, duplicated and deleted.
 
-The PDF export (`printpdf` 0.13, with DejaVu Sans embedded and subset) writes either a whole project, as a cover page with the list of contents and then one section per calculation, or a single calculation. Each section has the given values, the required quantities, conversions, all steps, results with precision, assumptions and notes. Every page has the header, the disclaimer and "Page n of m". When a calculation (or the list of contents) continues on a new page, that page starts with its heading followed by "(continued)" / "(Fortsetzung)". The PDF can be in English or German. The file is written atomically, and an existing file is replaced only after confirmation. Tests extract the text again with `lopdf` and check the values.
+The PDF export (`printpdf` 0.13, with DejaVu Sans embedded and subset) writes either a whole project, as a cover page with the list of contents and then one section per calculation, a single calculation or a single comparison. Comparisons are printed three variants per table, with the reference repeated. Each section has the given values, the required quantities, conversions, all steps, results with precision, assumptions and notes. Every page has the header, the disclaimer and "Page n of m". When a calculation (or the list of contents) continues on a new page, that page starts with its heading followed by "(continued)" / "(Fortsetzung)". The PDF can be in English or German. The file is written atomically, and an existing file is replaced only after confirmation. Tests extract the text again with `lopdf` and check the values.
 
 Data folder: the app's local data folder (`OPENCALC_DATA` overrides it); PDFs go to the Documents folder by default (`OPENCALC_EXPORT_DIR` overrides it).
 
 ## Desktop app
 
-The window has a toolbar, a grouped and searchable catalogue on the left, the input form, the step-by-step result, a project panel with saved calculations and notes, and a status bar. Panes can be resized, and the project panel can be hidden. The app has English and German, light and dark themes, and context menus on saved calculations. Shortcuts: Ctrl+K or `/` search, Alt+↑/↓ previous or next calculation, Ctrl+S save, Ctrl+Shift+S save as new, Ctrl+D duplicate, Ctrl+E export PDF, Ctrl+Shift+E example values, Ctrl+Alt+N new project, Ctrl+Shift+B project panel, Ctrl+, settings, F1 shortcut list.
+The window has a toolbar, a grouped and searchable catalogue on the left, the input form, the result with the tabs Steps, What if and Compare, a project panel with saved calculations and notes, and a status bar. Panes can be resized, and the project panel can be hidden. The app has English and German, light and dark themes, and context menus on saved calculations. Shortcuts: Ctrl+K or `/` search, Alt+↑/↓ previous or next calculation, Ctrl+S save (the comparison when its tab is open), Ctrl+Shift+S save as new, Ctrl+D duplicate, Ctrl+E export PDF, Ctrl+Shift+E example values, Ctrl+Alt+N new project, Ctrl+Shift+B project panel, Ctrl+, settings, F1 shortcut list.
 
 ## Command line
 
@@ -72,6 +91,22 @@ opencalc project export <project-id> --out workshop.pdf [--entry <id>] [--force]
 Invalid input exits with code 2 and prints the field messages. `opencalc ipc <cmd> <json>` (hidden) runs one service command and is used by the browser test bridge.
 
 ## Verification
+
+### What if, Compare and nine more calculations (2026-12-22)
+
+Linux cloud VM, 4 vCPU, local runs, CI not yet re-run:
+
+| Kind | Command | Result |
+|---|---|---|
+| Rust | `cargo test --locked --workspace` | 94 passed: core unit 20, `everyday.rs` 12, `study.rs` 12, `reference.rs` 27, `projects.rs` 12, `concurrent_update.rs` 1, CLI 6, Tauri mock runtime 4 |
+| Lint and format | `cargo clippy --locked --workspace --all-targets -- -D warnings`, `cargo fmt --all --check` | no warnings, clean |
+| Old results | the CLI before and after the change, all 14 old calculations in every mode, English and German | 48 outcomes identical |
+| Old project files | a project written by the CLI before the change (`tests/data/`) | opens, is saved with the same content, exports to PDF |
+| Frontend unit | `npx tsc --noEmit`, `npx vitest run` | passed; 23 tests |
+| Browser e2e | `node e2e/ui.e2e.mjs` | 35 passed, 0 failed, also with a different font set |
+| WebAssembly | core built for `wasm32-wasip1` and called in Node: catalogue, project, What if, Compare, CSV, PDF | worked; not run in a browser or on a phone |
+
+### Earlier runs
 
 Results on 2026-12-09 (cloud VM, Linux 6.18, 4 vCPU Intel Xeon 2.30 GHz, rustc 1.97.0, Node 22.23.5, Playwright 1.63.0, `CARGO_TARGET_DIR=/home/user/cargo-target-new`). Re-run on 2026-12-10 after the PDF continuation headings (same kind of VM and target dir); the counts below are from the re-run, except the Windows type check, which was not repeated (the change has no platform-specific code):
 
@@ -105,6 +140,8 @@ Release builds, Windows, macOS and slower machines were not measured.
 
 ## Not verified
 
+- The native GUI test was not run after What if and Compare were added, and the native file dialog for CSV (`pick_csv`) is not covered by any test.
+- OpenCalc is not yet part of the web build: `web/src/bin` has no entry for it and `apps/apps.json` does not list it as a web app.
 - Windows and macOS: not run. The core, CLI and app crate were only type-checked for Windows. `native.e2e.mjs` is written to run there, but it has not been run on Windows.
 - The native file dialog for "Browse…" (`pick_pdf`) was not exercised by any test. The tests type the path.
 - The text of the browser-exported PDF is checked only when `pdftotext` is installed. The Rust integration and mock runtime tests always check the text.
@@ -113,6 +150,9 @@ Release builds, Windows, macOS and slower machines were not measured.
 
 ## Limitations
 
+- What if varies one input at a time, always in equal steps, and the chart shows one output. The settings of a What if run are not saved.
+- The colour code covers the common bands; rare tolerance colours are left out.
+- A value saved with a decimal comma (entered in German) is refused when the project is exported in English.
 - No standards data (NIN, IEC 60364, IEC 60909 factors, cable tables). The voltage factor c and all material and line constants are inputs or reference values.
 - Voltage drop is the usual approximation for small drops. The short-circuit current ignores source impedance unless it is included in Z_s or Z_k, motor contribution and DC components.
 - The continuation heading repeats the calculation name only, not the section (for example "Steps") that continues. Table rows are not split across pages.
@@ -122,7 +162,7 @@ Release builds, Windows, macOS and slower machines were not measured.
 
 | Path | |
 |---|---|
-| `crates/opencalc-core` | `units` (quantities, prefixes, conversion), `num` (rounding, formatting, parsing), `calc` (definitions, evaluation, outcome), `calcs` (the 14 calculations), `text` (EN/DE texts), `project` (store, atomic write), `pdf` (layout and export), `service` with `dispatch` |
+| `crates/opencalc-core` | `units` (quantities, prefixes, conversion), `num` (rounding, formatting, parsing), `calc` (definitions, evaluation, outcome), `calcs` (the 23 calculations), `eseries` (E6 to E96), `study` (What if, CSV, Compare), `text` (EN/DE texts), `project` (store, atomic write), `pdf` (layout and export), `service` with `dispatch` |
 | `crates/opencalc-cli` | `opencalc` binary |
 | `app/` | Tauri 2 + React 19 + Vite with OpenUI (`incubator/openui`) |
 | `TESTS.md` | reference examples and edge cases |

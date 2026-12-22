@@ -27,6 +27,9 @@ pub enum Dim {
     Angle,
     Money,
     Tariff,
+    Charge,
+    Years,
+    SpecificYield,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -100,6 +103,9 @@ const TEMPCOEFF: &[Unit] = &[fixed("1/K", 1.0)];
 const RATIO: &[Unit] = &[fixed("", 1.0)];
 const PERCENT: &[Unit] = &[fixed("%", 1.0)];
 const ANGLE: &[Unit] = &[fixed("°", 1.0)];
+const CHARGE: &[Unit] = &[u("mAh", 1e-3), u("Ah", 1.0)];
+const YEARS: &[Unit] = &[fixed("a", 1.0)];
+const SPECIFIC_YIELD: &[Unit] = &[fixed("kWh/kW", 1.0)];
 const MONEY: &[Unit] = &[money("CHF", 1.0, "CHF"), money("EUR", 1.0, "EUR")];
 const TARIFF: &[Unit] = &[
     money("CHF/kWh", 1.0, "CHF"),
@@ -135,6 +141,9 @@ impl Dim {
             Dim::Angle => ANGLE,
             Dim::Money => MONEY,
             Dim::Tariff => TARIFF,
+            Dim::Charge => CHARGE,
+            Dim::Years => YEARS,
+            Dim::SpecificYield => SPECIFIC_YIELD,
         }
     }
 
@@ -164,6 +173,9 @@ impl Dim {
             Dim::Angle => "angle",
             Dim::Money => "money",
             Dim::Tariff => "tariff",
+            Dim::Charge => "charge",
+            Dim::Years => "years",
+            Dim::SpecificYield => "specific_yield",
         }
     }
 

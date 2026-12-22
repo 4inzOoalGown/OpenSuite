@@ -49,7 +49,7 @@ await check('native window starts with Tauri IPC, the catalogue and the disclaim
   await waitForReload();
   await s.find('.oc-catalog button[data-calc]', 30000);
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');
-  assert(await s.count('.oc-catalog button[data-calc]') === 14, 'calculations');
+  assert(await s.count('.oc-catalog button[data-calc]') === 23, 'calculations');
   const d = await text('.oc-disclaimer');
   assert(d.includes('NIN (SN 411000)') && d.includes('qualified person'), d);
   assert((await text('.oc-na')).includes('Cable sizing'), 'not available list');

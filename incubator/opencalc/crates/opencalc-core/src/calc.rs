@@ -14,6 +14,12 @@ pub enum Rule {
     Any,
     CosPhi,
     Temperature,
+    Percent,
+    Share,
+    Loss,
+    Count,
+    HoursPerDay,
+    DaysPerYear,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +67,7 @@ pub const LIST_MIN: usize = 2;
 pub const LIST_MAX: usize = 20;
 pub const TEMP_MIN: f64 = -50.0;
 pub const TEMP_MAX: f64 = 200.0;
+pub const COUNT_MAX: f64 = 1_000_000.0;
 pub const DIGITS_MIN: u32 = 2;
 pub const DIGITS_MAX: u32 = 8;
 pub const DIGITS_DEFAULT: u32 = 4;
@@ -124,6 +131,8 @@ pub struct ResultValue {
     pub sign: String,
     pub text: String,
     pub precision: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub textual: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -149,6 +158,8 @@ pub struct Outcome {
     pub conversions: Vec<String>,
     pub steps: Vec<Step>,
     pub results: Vec<ResultValue>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub bands: Vec<String>,
     pub assumptions: Vec<String>,
     pub errors: Vec<FieldError>,
     pub precision_note: String,
@@ -176,6 +187,7 @@ pub struct Ctx<'a> {
     conversions: Vec<String>,
     steps: Vec<Step>,
     results: Vec<ResultValue>,
+    bands: Vec<String>,
     assumptions: Vec<String>,
     errors: Vec<FieldError>,
 }
@@ -197,6 +209,35 @@ fn unit_suffix(unit: &str) -> String {
         "" => String::new(),
         "°" => "°".into(),
         u => format!(" {u}"),
+    }
+}
+
+pub fn dim_unit(dim: Dim, unit: &str) -> Unit {
+    dim.unit(unit).unwrap_or(Unit {
+        sym: "",
+        factor: 1.0,
+        auto: false,
+        currency: None,
+    })
+}
+
+pub fn display_unit(dim: Dim, unit: &str, value: f64) -> Unit {
+    if dim == Dim::Money {
+        return dim.auto(value, Some(unit));
+    }
+    let base = dim_unit(dim, unit);
+    if base.auto {
+        dim.auto(value * base.factor, None)
+    } else {
+        base
+    }
+}
+
+pub fn result_prec(dim: Dim, digits: u32) -> Prec {
+    if dim == Dim::Money {
+        Prec::Dec(2)
+    } else {
+        Prec::Sig(digits)
     }
 }
 
@@ -299,24 +340,8 @@ impl<'a> Ctx<'a> {
     }
 
     fn push_result(&mut self, key: &str, o: OutDef, label: &str, value: f64, unit: &str) {
-        let (prec, disp) = if o.dim == Dim::Money {
-            let u = o.dim.auto(value, Some(unit));
-            (Prec::Dec(2), u)
-        } else {
-            let base = o.dim.unit(unit).unwrap_or(Unit {
-                sym: "",
-                factor: 1.0,
-                auto: false,
-                currency: None,
-            });
-            let reference = value * base.factor;
-            let u = if base.auto {
-                o.dim.auto(reference, None)
-            } else {
-                base
-            };
-            (Prec::Sig(self.digits), u)
-        };
+        let prec = result_prec(o.dim, self.digits);
+        let disp = display_unit(o.dim, unit, value);
         let base = o.dim.unit(unit).unwrap_or(disp);
         let dv = convert(value, base, disp);
         let n = num::format(dv, prec, self.lang);
@@ -337,7 +362,53 @@ impl<'a> Ctx<'a> {
             sign: sign.into(),
             text: with_unit(&n, disp.sym),
             precision,
+            textual: false,
         });
+    }
+
+    pub fn var(&mut self, key: &str, sym: &str, value: f64, unit: &str) {
+        let text = with_unit(&num::format(value, Prec::Short, self.lang), unit);
+        self.vars.insert(
+            key.into(),
+            Var {
+                sym: sym.into(),
+                value,
+                text,
+            },
+        );
+    }
+
+    pub fn text(&mut self, key: &str, formula: &str, substituted: &str, text: &str, value: f64) {
+        let o = self.out_def(key);
+        let label = tr(self.lang, o.name).to_string();
+        self.steps.push(Step {
+            key: key.into(),
+            sym: o.sym.into(),
+            label: label.clone(),
+            formula: formula.into(),
+            substituted: substituted.into(),
+            result: text.into(),
+            value,
+            unit: String::new(),
+            fin: o.fin,
+        });
+        self.results.push(ResultValue {
+            key: key.into(),
+            sym: o.sym.into(),
+            label,
+            value,
+            unit: String::new(),
+            display_value: value,
+            display_unit: String::new(),
+            sign: String::new(),
+            text: text.into(),
+            precision: String::new(),
+            textual: true,
+        });
+    }
+
+    pub fn show_bands(&mut self, bands: Vec<String>) {
+        self.bands = bands;
     }
 
     pub fn constant(
@@ -457,12 +528,24 @@ fn parse_field(
         Rule::Any => true,
         Rule::CosPhi => value > 0.0 && value <= 1.0,
         Rule::Temperature => (TEMP_MIN..=TEMP_MAX).contains(&value),
+        Rule::Percent => value > 0.0 && value <= 100.0,
+        Rule::Share => (0.0..=100.0).contains(&value),
+        Rule::Loss => (0.0..100.0).contains(&value),
+        Rule::Count => value.fract() == 0.0 && (1.0..=COUNT_MAX).contains(&value),
+        Rule::HoursPerDay => value > 0.0 && value * unit.factor <= 86_400.0,
+        Rule::DaysPerYear => value > 0.0 && value <= 366.0,
     };
     if !ok {
         let key = match def.rule {
             Rule::Positive => "err.positive",
             Rule::NonNegative => "err.nonnegative",
             Rule::CosPhi => "err.cosphi",
+            Rule::Percent => "err.percent",
+            Rule::Share => "err.share",
+            Rule::Loss => "err.loss",
+            Rule::Count => "err.count",
+            Rule::HoursPerDay => "err.hours",
+            Rule::DaysPerYear => "err.days",
             _ => "err.temperature",
         };
         return Err(("invalid", trf(lang, key, &[("name", label.into())])));
@@ -476,7 +559,7 @@ fn parse_field(
 }
 
 fn calc_unit(def: &InputDef, entered: Unit) -> Unit {
-    if def.dim == Dim::Tariff {
+    if matches!(def.dim, Dim::Tariff | Dim::Money) {
         if let Some(c) = entered.currency {
             return def.dim.auto(1.0, Some(c));
         }
@@ -526,6 +609,7 @@ pub fn evaluate(def: &CalcDef, req: &Request, lang: Lang, digits: u32) -> Outcom
         conversions: vec![],
         steps: vec![],
         results: vec![],
+        bands: vec![],
         assumptions: vec![],
         errors: vec![],
     };
@@ -570,7 +654,16 @@ pub fn evaluate(def: &CalcDef, req: &Request, lang: Lang, digits: u32) -> Outcom
             Kind::Number => match parse_field(lang, d, req.inputs.get(d.key), &label) {
                 Ok(p) => {
                     let cu = calc_unit(d, p.unit);
-                    if d.dim == Dim::Tariff {
+                    if matches!(d.dim, Dim::Tariff | Dim::Money) {
+                        if c.currency.is_some() && c.currency != p.unit.currency {
+                            c.errors.push(FieldError {
+                                key: d.key.into(),
+                                code: "invalid",
+                                index: None,
+                                message: trf(lang, "err.currency", &[("name", label)]),
+                            });
+                            continue;
+                        }
                         c.currency = p.unit.currency;
                     }
                     let value = convert(p.value, p.unit, cu);
@@ -664,10 +757,19 @@ pub fn evaluate(def: &CalcDef, req: &Request, lang: Lang, digits: u32) -> Outcom
     }
     if c.errors.is_empty() {
         (def.run)(&mut c);
+        if c.steps.iter().any(|s| !s.value.is_finite()) {
+            c.errors.push(FieldError {
+                key: String::new(),
+                code: "invalid",
+                index: None,
+                message: tr(lang, "err.range").into(),
+            });
+        }
     }
     if !c.errors.is_empty() {
         c.steps.clear();
         c.results.clear();
+        c.bands.clear();
     }
     let wanted = def
         .outputs
@@ -708,6 +810,7 @@ pub fn evaluate(def: &CalcDef, req: &Request, lang: Lang, digits: u32) -> Outcom
         conversions: c.conversions,
         steps: c.steps,
         results: c.results,
+        bands: c.bands,
         assumptions: c.assumptions,
         errors: c.errors,
         precision_note,

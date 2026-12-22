@@ -118,8 +118,92 @@ sub { font-size: .72em; vertical-align: -.28em; line-height: 0; }
 .oc-keys td:first-child { width: 160px; }
 .oc-help { width: min(520px, calc(100vw - 32px)); }
 
+
+.oc-tabs [role="tab"] { white-space: nowrap; }
+.oc-tabs [role="tab"]:focus-visible { outline: 2px solid var(--ou-focus); outline-offset: -2px; }
+.oc-bands { width: 220px; max-width: 100%; height: auto; margin: 4px 0; }
+.oc-lead { stroke: var(--ou-text-3); stroke-width: 3; fill: none; }
+.oc-body { fill: #e3cfa6; stroke: var(--ou-line-strong); }
+.oc-band { stroke: rgb(0 0 0 / .45); stroke-width: .75; }
+
+.oc-study { padding: 12px 16px 20px; display: grid; gap: 10px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.oc-study > * { min-width: 0; }
+.oc-study p { margin: 0; color: var(--ou-text-2); font-size: var(--ou-fs-sm); line-height: 1.45; }
+.oc-controls { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; }
+.oc-controls label { display: grid; gap: 3px; min-width: 0; max-width: 100%; }
+.oc-controls .ou-select { max-width: 260px; }
+.oc-controls .ou-input { width: 96px; text-align: right; }
+.oc-controls .oc-points { width: 64px; }
+.oc-controls .oc-with-unit { display: flex; align-items: center; gap: 6px; }
+.oc-controls .ou-input[aria-invalid="true"] { border-color: var(--ou-error); background: var(--ou-error-soft); }
+.oc-study .oc-field-errors { margin: 0; }
+.oc-xscroll { overflow-x: auto; border: 1px solid var(--ou-line); border-radius: var(--ou-radius-sm); }
+.oc-xscroll .ou-table tr:last-child td { border-bottom: 0; }
+
+.oc-chart { position: relative; border: 1px solid var(--ou-line); border-radius: var(--ou-radius-sm); background: var(--ou-surface); }
+.oc-chart svg { display: block; touch-action: pan-y; }
+.oc-chart svg:focus-visible { outline: 2px solid var(--ou-focus); outline-offset: -2px; }
+.oc-chart text { fill: var(--ou-text-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+.oc-chart .oc-axis-title { fill: var(--ou-text); font-weight: 600; }
+.oc-grid line { stroke: var(--ou-line); stroke-width: 1; }
+.oc-line { fill: none; stroke: var(--ou-accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.oc-dot { fill: var(--ou-accent); stroke: var(--ou-surface); stroke-width: 2; }
+.oc-gap rect { fill: var(--ou-surface-3); }
+.oc-gap text { fill: var(--ou-text-3); }
+.oc-now { stroke: var(--ou-text-2); stroke-width: 1; stroke-dasharray: 4 3; }
+.oc-now-dot { fill: var(--ou-surface); stroke: var(--ou-accent); stroke-width: 3; }
+.oc-chart .oc-now-text { fill: var(--ou-text); font-weight: 600; }
+.oc-cross { stroke: var(--ou-text-3); stroke-width: 1; }
+.oc-tip { position: absolute; pointer-events: none; z-index: 2; max-width: 240px; padding: 5px 8px; border: 1px solid var(--ou-line-strong); border-radius: var(--ou-radius-sm); background: var(--ou-surface); box-shadow: var(--ou-shadow); font-size: var(--ou-fs-sm); line-height: 1.4; font-variant-numeric: tabular-nums; }
+.oc-tip b { display: block; }
+.oc-sweep th, .oc-sweep td { text-align: right; }
+.oc-sweep th { white-space: normal; padding-top: 4px; padding-bottom: 4px; vertical-align: bottom; }
+.oc-sweep .oc-why { text-align: left; white-space: normal; min-width: 150px; color: var(--ou-text-2); }
+.oc-sweep .oc-text { text-align: left; }
+.oc-sweep tr[aria-current="true"] td { background: var(--ou-accent-soft); font-weight: 600; }
+
+.oc-compare { --oc-cmp-label: 190px; }
+.oc-cmp { table-layout: fixed; }
+.oc-cmp .oc-cmp-label { width: var(--oc-cmp-label); position: sticky; left: 0; z-index: 1; background: var(--ou-surface); white-space: normal; line-height: 1.35; }
+.oc-cmp th.oc-cmp-label { background: var(--ou-surface-2); z-index: 2; }
+.oc-cmp th, .oc-cmp td { height: auto; min-height: var(--ou-row); padding: 4px 8px; vertical-align: middle; }
+.oc-cmp-label .oc-sym { margin-right: 6px; }
+.oc-cmp-head { display: flex; gap: 4px; align-items: center; }
+.oc-cmp-head .ou-input { flex: 1; min-width: 0; font-weight: 600; }
+.oc-cmp-ref { display: block; margin-top: 2px; min-height: 1.3em; color: var(--ou-text-3); font-weight: 400; font-size: var(--ou-fs-xs); }
+.oc-cmp-cell { display: flex; gap: 4px; align-items: center; }
+.oc-cmp-cell .oc-num { flex: 1; min-width: 40px; text-align: right; }
+.oc-cmp-cell .oc-unit { flex: 0 0 78px; width: 78px; }
+.oc-cmp-cell .oc-unit-fixed { flex: 0 0 auto; padding: 0 4px; }
+.oc-cmp-cell > .ou-select:only-child { width: 100%; min-width: 0; }
+.oc-cmp-cell .oc-num[aria-invalid="true"] { border-color: var(--ou-error); background: var(--ou-error-soft); }
+.oc-cmp tbody td.oc-differs, .oc-cmp tbody tr:hover td.oc-differs { background: var(--ou-accent-soft); }
+.oc-cmp td.oc-differs { box-shadow: inset 3px 0 0 var(--ou-accent); }
+.oc-cmp tbody tr:hover td.oc-cmp-label { background: var(--ou-surface-2); }
+.oc-cmp .oc-cmp-sec td { background: var(--ou-surface-2); font-weight: 600; }
+.oc-cmp-value { text-align: right !important; white-space: normal !important; }
+.oc-cmp-value b { font-weight: 600; }
+.oc-cmp-value small { display: block; color: var(--ou-text-2); font-size: var(--ou-fs-sm); }
+.oc-cmp-value .oc-cmp-err { color: var(--ou-error); text-align: left; }
+.oc-cmp-name { width: min(420px, 100%) !important; text-align: left !important; }
+.oc-study .oc-notes { width: 100%; }
+
 @media (max-width: 1500px) {
   .oc-toolbar .ou-btn.ou-ghost span { display: none; }
+}
+@media (max-width: 1100px) {
+  .oc-catalog, .oc-form, .oc-project { flex-shrink: 1 !important; }
+  .oc-catalog { min-width: 170px; overflow-wrap: anywhere; hyphens: auto; }
+  .oc-catalog .ou-nav { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+  .oc-catalog .ou-nav button, .oc-catalog .ou-nav button span { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .oc-na .ou-badge { max-width: 100%; height: auto; white-space: normal; box-sizing: border-box; }
+  .oc-form { min-width: 280px; }
+  .oc-project { min-width: 180px; }
+  .oc-result { flex: 1 0 300px; }
+  .oc-inputs { grid-template-columns: minmax(0, 1fr) 178px; }
+  .oc-tabs [role="tab"] { padding-left: 4px; padding-right: 4px; font-size: var(--ou-fs-sm); }
+  .oc-compare { --oc-cmp-label: 132px; }
+  .oc-project .oc-entries th:nth-child(2), .oc-project .oc-entries td:nth-child(2) { display: none; }
 }
 @media (min-width: 2400px) {
   .oc-result-body { max-width: 1300px; }

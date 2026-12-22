@@ -1,9 +1,11 @@
 pub mod calc;
 pub mod calcs;
+pub mod eseries;
 pub mod num;
 pub mod pdf;
 pub mod project;
 pub mod service;
+pub mod study;
 pub mod text;
 pub mod units;
 

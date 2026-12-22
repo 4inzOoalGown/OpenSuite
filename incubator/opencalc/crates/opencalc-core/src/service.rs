@@ -1,6 +1,7 @@
 use crate::calc::{evaluate, Kind, Request, DIGITS_DEFAULT, LIST_MAX, LIST_MIN};
 use crate::calcs::{self, GROUPS};
-use crate::project::{write_atomic, EntryInput, Store};
+use crate::project::{write_atomic, write_new, ComparisonInput, EntryInput, Store};
+use crate::study::{self, SweepRequest, Variant};
 use crate::text::tr;
 use crate::{now_secs, pdf, Lang};
 use serde::de::DeserializeOwned;
@@ -92,6 +93,8 @@ pub fn catalog(lang: Lang) -> Value {
         .collect();
     json!({
         "groups": groups,
+        "variants": { "min": study::VARIANTS_MIN, "max": study::VARIANTS_MAX },
+        "points": { "min": study::POINTS_MIN, "max": study::POINTS_MAX, "default": study::POINTS_DEFAULT },
         "list": { "min": LIST_MIN, "max": LIST_MAX },
         "not_available": [tr(lang, "na.cable"), tr(lang, "na.protection")],
         "not_available_title": tr(lang, "na.title"),
@@ -106,22 +109,33 @@ pub fn calculate(args: &Value) -> Result<Value> {
     Ok(json!(evaluate(def, &req, lang(args), digits(args))))
 }
 
-pub fn export_pdf(data: &Path, args: &Value) -> Result<Value> {
-    let store = Store::new(data);
-    let p = store.get(&need::<String>(args, "project")?)?;
-    let entry: Option<String> = arg(args, "entry")?;
-    let path: PathBuf = need(args, "path")?;
-    let overwrite = arg::<bool>(args, "overwrite")?.unwrap_or(false);
+pub fn sweep(args: &Value) -> Result<study::Sweep> {
+    let req: SweepRequest =
+        serde_json::from_value(args.clone()).map_err(|e| format!("invalid request: {e}"))?;
+    let def = calcs::find(&req.base.calc)
+        .ok_or_else(|| format!("unknown calculation {}", req.base.calc))?;
+    study::sweep(def, &req, lang(args), digits(args))
+}
+
+pub fn compare(args: &Value) -> Result<Value> {
+    let calc: String = need(args, "calc")?;
+    let def = calcs::find(&calc).ok_or_else(|| format!("unknown calculation {calc}"))?;
+    let mode: String = arg(args, "mode")?.unwrap_or_default();
+    let variants: Vec<Variant> = need(args, "variants")?;
+    study::compare(def, &mode, &variants, lang(args), digits(args)).map(|c| json!(c))
+}
+
+fn check_target(path: &Path, ext: &str, overwrite: bool) -> Result<()> {
     if path.as_os_str().is_empty() {
         return Err("path: missing".into());
     }
     if path
         .extension()
         .and_then(|e| e.to_str())
-        .map(|e| e.eq_ignore_ascii_case("pdf"))
+        .map(|e| e.eq_ignore_ascii_case(ext))
         != Some(true)
     {
-        return Err("the file name must end with .pdf".into());
+        return Err(format!("the file name must end with .{ext}"));
     }
     if path.is_dir() {
         return Err(format!("{} is a folder", path.display()));
@@ -136,7 +150,41 @@ pub fn export_pdf(data: &Path, args: &Value) -> Result<Value> {
     if !parent.is_dir() {
         return Err(format!("the folder {} does not exist", parent.display()));
     }
-    let r = pdf::render(&p, entry.as_deref(), lang(args), digits(args), now_secs())?;
+    Ok(())
+}
+
+pub fn export_csv(args: &Value) -> Result<Value> {
+    let path: PathBuf = need(args, "path")?;
+    check_target(&path, "csv", false)?;
+    let s = sweep(args)?;
+    if let Some(e) = s.errors.first() {
+        return Err(e.message.clone());
+    }
+    let text = study::csv(&s, lang(args));
+    write_new(&path, text.as_bytes()).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            format!("exists: {}", path.display())
+        } else {
+            format!("cannot write {}: {e}", path.display())
+        }
+    })?;
+    Ok(json!({ "path": path, "bytes": text.len(), "rows": s.rows.len() }))
+}
+
+pub fn export_pdf(data: &Path, args: &Value) -> Result<Value> {
+    let store = Store::new(data);
+    let p = store.get(&need::<String>(args, "project")?)?;
+    let entry: Option<String> = arg(args, "entry")?;
+    let comparison: Option<String> = arg(args, "comparison")?;
+    let only = match (&entry, &comparison) {
+        (_, Some(c)) => pdf::Scope::Comparison(c),
+        (Some(e), None) => pdf::Scope::Entry(e),
+        _ => pdf::Scope::Project,
+    };
+    let path: PathBuf = need(args, "path")?;
+    let overwrite = arg::<bool>(args, "overwrite")?.unwrap_or(false);
+    check_target(&path, "pdf", overwrite)?;
+    let r = pdf::render(&p, only, lang(args), digits(args), now_secs())?;
     write_atomic(&path, &r.bytes).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     Ok(json!({ "path": path, "bytes": r.bytes.len(), "pages": r.pages }))
 }
@@ -187,6 +235,18 @@ pub fn dispatch(data: &Path, cmd: &str, args: &Value) -> Result<Value> {
             &need::<String>(args, "project")?,
             &need::<String>(args, "id")?
         )?),
+        "sweep" => json!(sweep(args)?),
+        "compare" => compare(args)?,
+        "comparison_save" => {
+            let c: ComparisonInput = need(args, "comparison")?;
+            let (p, id) = store.save_comparison(&need::<String>(args, "project")?, c)?;
+            json!({ "project": p, "id": id })
+        }
+        "comparison_delete" => json!(store.delete_comparison(
+            &need::<String>(args, "project")?,
+            &need::<String>(args, "id")?
+        )?),
+        "export_csv" => export_csv(args)?,
         "export_pdf" => export_pdf(data, args)?,
         other => return Err(format!("unknown command {other}")),
     })

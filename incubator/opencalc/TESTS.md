@@ -29,6 +29,27 @@ Each line below is a test in `crates/opencalc-core/tests/reference.rs`. The expe
 | `short_circuit_loop_and_three_phase` | I_k = U₀/Z_s; I_k3 = c·U_n/(√3·Z_k) | 230 V, 0.5 Ω; c = 1.1, 400 V, 50 mΩ | 460 A; 440 / (√3 · 0.05) = 5080.682369 A ("5.081 kA"); c missing is an error (no hidden default) |
 | `energy_and_cost` | E = P·t; K = E·tariff | 2 kW, 3.5 h; 60 W, 30 min; 7 kWh at 27.5 Rp./kWh; 250 kWh at 0.32 EUR/kWh; 1234.5 kWh at 30 ct/kWh | 7 kWh ("7.000 kWh"); 30 Wh; 1.925 → "1.93 CHF"; "80.00 EUR"; "370.35 EUR" |
 
+## Everyday calculations
+
+These are in `crates/opencalc-core/tests/everyday.rs`. Each test also checks the refused inputs.
+
+| Test | Input | Expected |
+|---|---|---|
+| `transformer_from_turns_and_from_voltages` | 230 V, 920:48 turns, 5 A; 400 V to 230 V, 800 turns, 10 A | ü = 19.1667, U₂ = 12 V, I₁ = 6/23 A, S = 60 VA = U₁·I₁; N₂ = 460, I₁ = 5.75 A, S = 2.3 kVA; 0 or 10.5 turns refused |
+| `motor_current_three_and_single_phase` | 7.5 kW, 88 %, 0.82, 400 V three-phase; 1.5 kW, 80 %, 0.9, 230 V | P₁ = 8.523 kW, I = 15.00 A, and back √3·U·I·cos φ·η = 7500 W; P₁ = 1875 W, I = 1875/207 = 9.058 A; η = 0 or 101 % refused |
+| `color_bands_to_resistance` | yellow violet red gold; orange red white gold brown red; brown black black silver violet | 4.7 kΩ, 4465 to 4935 Ω; 32.9 Ω, 32.571 Ω, 1.645 mΩ/K; 1 Ω; black as first band refused |
+| `resistance_to_color_bands` | 4.8 kΩ E24; 47.5 kΩ E96; 0.22 Ω | 4.7 kΩ, −2.083 %; yellow violet green red brown; red red silver gold; three digits on 4 bands and values without a multiplier band refused |
+| `color_code_round_trip_for_every_series` | all values of E6 to E96 | bands decode to the same value |
+| `led_series_resistor_uses_the_next_higher_value` | 12 V, 3 × 2 V, 20 mA, E12; 5 V, 3.2 V, 15 mA, E24 | 300 Ω → 330 Ω, 18.18 mA, 109.1 mW; 120 Ω → 120 Ω, 27 mW; U_S ≤ n·U_F refused |
+| `voltage_divider_open_and_loaded` | 12 V, 10 k/10 k, open and with 10 kΩ; 24 V, 2.2 k/1 k with 4.7 kΩ | 6 V; 4 V, −33.33 %, 0.8 mA; 6.543 V (Thevenin: 7.5 V, 687.5 Ω) |
+| `standby_cost_per_year` | 2.5 W, 20 h, 365 d, 27.5 Rp.; 1 W, 24 h, 0.30 EUR | 18.25 kWh, 5.02 CHF; 8.76 kWh, 2.63 EUR; 25 h a day and 367 days refused |
+| `battery_runtime_and_capacity` | 100 Ah, 12 V, 60 W, 80 %, 90 %; 18.5 Wh or 5000 mAh at 3.7 V, 5 W, 100 %, 85 %; 24 V, 50 W, 8 h, 50 %, 80 % | 14.4 h, and back 100 Ah; 3.145 h both ways; 1000 Wh = 41.67 Ah |
+| `electric_car_charging` | 60 kWh, 20 to 80 %, 11 kW, 10 %, 30 Rp.; 77 kWh, 10 to 100 %, 3.7 kW, 0 %, 0.25 EUR | 36 kWh, 40 kWh, 3.636 h, 12.00 CHF; 69.3 kWh, 18.73 h, 17.33 EUR; end ≤ start and 100 % losses refused |
+| `solar_yield_and_payback` | 10 kW, 950 kWh/kW, 30 %, 30/10 Rp., 19 800, 200 a year; 5 kW, 1000, 50 %, 25/8 ct, 16 500 | 9500 kWh, 1320 a year, 15 a; 825 a year, 20 a; no benefit and mixed currencies refused |
+| `results_outside_the_number_range_are_an_error` | (10²⁰⁰ A)² · 1 Ω | error, no result |
+
+What if, CSV, Compare and old project files are checked in `tests/study.rs`.
+
 ## Edge cases
 
 | Test | What is checked |

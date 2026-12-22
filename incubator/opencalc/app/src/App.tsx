@@ -1,16 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, isDesktop, type Catalog, type Entry, type Lang, type Outcome, type Project, type ProjectList } from './api';
+import { api, isDesktop, type Catalog, type Comparison, type Entry, type Lang, type Outcome, type Project, type ProjectList } from './api';
+import { ComparePane } from './Compare';
 import { InputForm } from './Form';
 import { initialLang, translate, type Key } from './i18n';
 import {
-  emptyValues, exampleValues, fieldErrors, filterCatalog, flatCalcs, formatBytes, formatDate, formatDateTime, isEmpty, joinPath, mergeValues, safeFileName, shortcut, snapshot,
-  type Action, type Form,
+  cmpSnapshot, emptyValues, exampleValues, fieldErrors, filterCatalog, flatCalcs, formatBytes, formatDate, formatDateTime, isEmpty, joinPath, mergeValues, openedComparison, safeFileName, shortcut, snapshot,
+  type Action, type CmpDraft, type Form,
 } from './model';
 import { ResultPane } from './Result';
+import { WhatIfPane } from './WhatIf';
 import { Confirm, Icon, Toasts, useSplitter, type ConfirmSpec, type Toast } from './ui';
 
 type Tr = (k: Key, v?: Record<string, string | number>) => string;
 interface Cur { form: Form; saved: string | null }
+type Tab = 'steps' | 'whatif' | 'compare';
+const TABS: [Tab, Key][] = [['steps', 'tabSteps'], ['whatif', 'tabWhatIf'], ['compare', 'tabCompare']];
 type Dialog =
   | { kind: 'settings' }
   | { kind: 'help' }
@@ -70,22 +74,23 @@ const SHORTCUTS: [string, Key][] = [
   ['Ctrl+E', 'sc.export'], ['Ctrl+Shift+E', 'sc.example'], ['Ctrl+Alt+N', 'sc.newProject'], ['Ctrl+Shift+B', 'sc.toggleProject'], ['Ctrl+,', 'sc.settings'], ['F1', 'sc.help'],
 ];
 
-function ExportDialog({ t, lang, digits, project, entry, dirty, fail, toast, ask, close }: {
-  t: Tr; lang: Lang; digits: number; project: Project; entry: Entry | null; dirty: boolean;
+function ExportDialog({ t, lang, digits, project, entry, comparison, dirty, fail, toast, ask, close }: {
+  t: Tr; lang: Lang; digits: number; project: Project; entry: Entry | null; comparison: Comparison | null; dirty: boolean;
   fail: (e: unknown) => void; toast: (x: Omit<Toast, 'id'>) => void; ask: (c: ConfirmSpec) => void; close: () => void;
 }) {
-  const [scope, setScope] = useState<'project' | 'entry'>(entry ? 'entry' : 'project');
+  const [scope, setScope] = useState<'project' | 'entry' | 'comparison'>(comparison ? 'comparison' : entry ? 'entry' : 'project');
   const [plang, setPlang] = useState<Lang>(lang);
   const [dir, setDir] = useState<string | null>(null);
   const [path, setPath] = useState('');
   const [busy, setBusy] = useState(false);
-  const name = `${safeFileName(scope === 'entry' && entry ? `${project.name} - ${entry.name}` : project.name)}.pdf`;
+  const part = scope === 'entry' ? entry : scope === 'comparison' ? comparison : null;
+  const name = `${safeFileName(part ? `${project.name} - ${part.name}` : project.name)}.pdf`;
   useEffect(() => { api.exportDir().then((d) => setDir(d ?? ''), () => setDir('')); }, []);
   useEffect(() => { if (dir !== null) setPath(joinPath(dir, name)); }, [dir, name]);
   const run = async (overwrite = false) => {
     setBusy(true);
     try {
-      const r = await api.exportPdf({ project: project.id, entry: scope === 'entry' ? entry?.id : null, path, lang: plang, digits, overwrite });
+      const r = await api.exportPdf({ project: project.id, entry: scope === 'entry' ? entry?.id : null, comparison: scope === 'comparison' ? comparison?.id : null, path, lang: plang, digits, overwrite });
       toast({ kind: 'ok', title: t('exported'), text: t('exportedText', { path: r.path, pages: r.pages, size: formatBytes(r.bytes, lang) }) });
       close();
     } catch (e) {
@@ -105,6 +110,7 @@ function ExportDialog({ t, lang, digits, project, entry, dirty, fail, toast, ask
           <legend className="ou-label">{t('scope')}</legend>
           <label className="ou-check"><input type="radio" name="scope" checked={scope === 'project'} onChange={() => setScope('project')} />{t('scopeProject', { n: project.entries.length })}</label>
           <label className="ou-check"><input type="radio" name="scope" disabled={!entry} checked={scope === 'entry'} onChange={() => setScope('entry')} />{t('scopeEntry')}{entry ? `: ${entry.name}` : ''}</label>
+          {comparison && <label className="ou-check"><input type="radio" name="scope" checked={scope === 'comparison'} onChange={() => setScope('comparison')} />{t('scopeComparison')}: {comparison.name}</label>}
         </fieldset>
         <div className="ou-setting"><div>{t('exportLang')}</div>
           <select className="ou-select" aria-label={t('exportLang')} value={plang} onChange={(e) => setPlang(e.target.value as Lang)}><option value="en">English</option><option value="de">Deutsch</option></select></div>
@@ -146,7 +152,9 @@ export function App() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [confirm, setConfirm] = useState<ConfirmSpec | null>(null);
-  const [menu, setMenu] = useState<{ x: number; y: number; entry: Entry } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; entry?: Entry; comparison?: Comparison } | null>(null);
+  const [tab, setTab] = useState<Tab>('steps');
+  const [cmps, setCmps] = useState<Record<string, CmpDraft>>({});
   const [showProject, setShowProject] = useState(() => localStorage.getItem('opencalc.projectPanel') !== '0');
   const [catW, catHandle] = useSplitter(230, 180, 420, 'before', 'opencalc.catalogWidth');
   const [formW, formHandle] = useSplitter(Math.round(Math.min(420, Math.max(330, window.innerWidth * 0.22))), 300, 640, 'before', 'opencalc.formWidth');
@@ -163,6 +171,19 @@ export function App() {
   const empty = def ? isEmpty(def, form.mode, form.values) : true;
   const entry = project?.entries.find((e) => e.id === form.entryId) ?? null;
   const dirty = def ? (cur.saved === null ? !empty || !!form.name.trim() || !!form.notes.trim() : snapshot(form, def) !== cur.saved) : false;
+
+  const comparisons = project?.comparisons ?? [];
+  const cmp = useMemo<CmpDraft | null>(() => {
+    if (!def || !form.mode) return null;
+    return cmps[def.id] ?? {
+      id: null, calc: def.id, mode: form.mode, name: '', notes: '', saved: null,
+      variants: [1, 2].map((n) => ({ name: t('variantN', { n }), values: form.values })),
+    };
+  }, [cmps, def, form.mode, form.values, t]);
+  const cmpDirty = (c: CmpDraft | undefined | null) => !!c && !!cmps[c.calc] && cmpSnapshot(c) !== c.saved;
+  const savedCmp = comparisons.find((c) => c.id === cmp?.id) ?? null;
+  const comparing = tab === 'compare';
+  const exportable = !!project && project.entries.length + comparisons.length > 0;
 
   const toast = useCallback((x: Omit<Toast, 'id'>) => {
     const id = Date.now() + Math.random();
@@ -227,6 +248,7 @@ export function App() {
     const d = allCalcs.find((c) => c.id === e.calc);
     if (!d) { fail(`unknown calculation ${e.calc}`); return; }
     const go = () => {
+      setTab('steps');
       const f: Form = { calc: e.calc, mode: d.modes.some((m) => m.id === e.mode) ? e.mode : d.modes[0].id, values: mergeValues(d, e.inputs), name: e.name, notes: e.notes, entryId: e.id };
       const next = { form: f, saved: snapshot(f, d) };
       drafts.current[form.calc] = cur;
@@ -234,7 +256,7 @@ export function App() {
       setCur(next);
       setOutcome(null);
     };
-    if (e.id === form.entryId) return;
+    if (e.id === form.entryId) { setTab('steps'); return; }
     guard(go);
   };
 
@@ -264,6 +286,51 @@ export function App() {
       toast({ kind: 'ok', title: t('saved'), text: t('savedTo', { project: p.name }) });
       void refreshProjects();
     } catch (e) { fail(e); }
+  };
+
+  const setCmp = (c: CmpDraft) => setCmps((m) => ({ ...m, [c.calc]: c }));
+  const dropCmp = (calc: string) => setCmps((m) => Object.fromEntries(Object.entries(m).filter(([k]) => k !== calc)));
+  const guardCmp = (calc: string, go: () => void) => {
+    if (!cmpDirty(cmps[calc])) { go(); return; }
+    setConfirm({ title: t('discardTitle'), body: t('discardComparison'), action: t('discard'), danger: true, run: go });
+  };
+
+  const openComparison = (c: Comparison) => {
+    const d = allCalcs.find((x) => x.id === c.calc);
+    if (!d) { fail(`unknown calculation ${c.calc}`); return; }
+    const show = () => { switchCalc(c.calc); setTab('compare'); };
+    if (cmps[c.calc]?.id === c.id) { show(); return; }
+    guardCmp(c.calc, () => { setCmp(openedComparison(d, c)); show(); });
+  };
+
+  const saveComparison = async (asNew = false, target?: Project) => {
+    if (!def || !cmp) return;
+    const p = target ?? project;
+    if (!p) { newProject((np) => void saveComparison(asNew, np)); return; }
+    const name = cmp.name.trim() || t('comparisonDefault', { name: def.title });
+    const variants = cmp.variants.map((v, i) => ({ ...v, name: v.name.trim() || t('variantN', { n: i + 1 }) }));
+    const id = !asNew && p.comparisons?.some((c) => c.id === cmp.id) ? cmp.id : null;
+    try {
+      const r = await api.saveComparison(p.id, { id, name, calc: cmp.calc, mode: cmp.mode, notes: cmp.notes, variants: variants.map((v) => ({ name: v.name, inputs: v.values })) });
+      setProject(r.project);
+      const next = { ...cmp, id: r.id, name, variants };
+      setCmp({ ...next, saved: cmpSnapshot(next) });
+      toast({ kind: 'ok', title: t('saved'), text: t('savedTo', { project: p.name }) });
+    } catch (e) { fail(e); }
+  };
+
+  const deleteComparison = (c: Comparison) => {
+    if (!project) return;
+    setConfirm({
+      title: t('deleteComparisonTitle'), body: t('deleteEntryBody', { name: c.name }), action: t('delete'), danger: true,
+      run: async () => {
+        try {
+          setProject(await api.deleteComparison(project.id, c.id));
+          const open = cmps[c.calc];
+          if (open?.id === c.id) setCmp({ ...open, id: null, saved: null });
+        } catch (err) { fail(err); }
+      },
+    });
   };
 
   const duplicateEntry = async (e: Entry | null = entry) => {
@@ -344,14 +411,14 @@ export function App() {
   const act = (a: Action) => {
     switch (a) {
       case 'search': searchRef.current?.focus(); searchRef.current?.select(); break;
-      case 'save': void save(); break;
-      case 'saveAs': void save(true); break;
-      case 'export': if (project && project.entries.length) setDialog({ kind: 'export' }); else toast({ kind: 'info', title: t('exportNeedsProject') }); break;
-      case 'duplicate': void duplicateEntry(); break;
+      case 'save': void (comparing ? saveComparison() : save()); break;
+      case 'saveAs': void (comparing ? saveComparison(true) : save(true)); break;
+      case 'export': if (exportable) setDialog({ kind: 'export' }); else toast({ kind: 'info', title: t('exportNeedsProject') }); break;
+      case 'duplicate': if (!comparing) void duplicateEntry(); break;
       case 'newProject': newProject(); break;
       case 'prev': step(-1); break;
       case 'next': step(1); break;
-      case 'example': fillExample(); break;
+      case 'example': if (!comparing) fillExample(); break;
       case 'help': setDialog({ kind: 'help' }); break;
       case 'settings': setDialog({ kind: 'settings' }); break;
       case 'toggleProject': setShowProject((s) => !s); break;
@@ -395,8 +462,18 @@ export function App() {
     btns[Math.max(0, Math.min(btns.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))]?.focus();
   };
 
+  const onTabKey = (e: React.KeyboardEvent) => {
+    const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+    if (!d) return;
+    e.preventDefault();
+    const n = TABS[(TABS.findIndex(([id]) => id === tab) + d + TABS.length) % TABS.length][0];
+    setTab(n);
+    (e.currentTarget.querySelector(`[data-tab="${n}"]`) as HTMLElement | null)?.focus();
+  };
+
   const calcTitle = (id: string) => allCalcs.find((c) => c.id === id)?.title ?? id;
-  const stateText = !def ? '' : entry ? (dirty ? t('unsaved') : t('saved')) : dirty ? t('notSaved') : '';
+  const cmpText = cmp && savedCmp ? (cmpDirty(cmp) ? t('unsaved') : t('saved')) : cmpDirty(cmp) ? t('notSaved') : '';
+  const stateText = !def ? '' : comparing ? cmpText : entry ? (dirty ? t('unsaved') : t('saved')) : dirty ? t('notSaved') : '';
 
   return (
     <div className="ou-app oc-app">
@@ -404,12 +481,12 @@ export function App() {
         <Brand />
         <span className="ou-sep" />
         <button className="ou-btn ou-ghost" title={`${t('newProject')} (Ctrl+Alt+N)`} onClick={() => newProject()}><Icon name="plus" /><span>{t('newProject')}</span></button>
-        <button className="ou-btn ou-ghost oc-save" title={`${t('save')} (Ctrl+S)`} disabled={!def} onClick={() => void save()}><LIcon name="save" /><span>{t('save')}</span></button>
-        <button className="ou-btn ou-ghost" title={`${t('saveAs')} (Ctrl+Shift+S)`} disabled={!def || !project} onClick={() => void save(true)}><Icon name="copy" /><span>{t('saveAs')}</span></button>
-        <button className="ou-btn ou-ghost oc-export-btn" title={project?.entries.length ? `${t('exportPdf')} (Ctrl+E)` : t('exportNeedsProject')} disabled={!project?.entries.length} onClick={() => act('export')}><LIcon name="pdf" /><span>{t('exportPdf')}</span></button>
+        <button className="ou-btn ou-ghost oc-save" title={`${t('save')} (Ctrl+S)`} disabled={!def} onClick={() => act('save')}><LIcon name="save" /><span>{t('save')}</span></button>
+        <button className="ou-btn ou-ghost" title={`${t('saveAs')} (Ctrl+Shift+S)`} disabled={!def || !project} onClick={() => act('saveAs')}><Icon name="copy" /><span>{t('saveAs')}</span></button>
+        <button className="ou-btn ou-ghost oc-export-btn" title={exportable ? `${t('exportPdf')} (Ctrl+E)` : t('exportNeedsProject')} disabled={!exportable} onClick={() => act('export')}><LIcon name="pdf" /><span>{t('exportPdf')}</span></button>
         <span className="ou-sep" />
-        <button className="ou-btn ou-ghost oc-example" title={`${t('example')} (Ctrl+Shift+E)`} disabled={!def} onClick={fillExample}><LIcon name="example" /><span>{t('example')}</span></button>
-        <button className="ou-btn ou-ghost" title={t('clear')} disabled={!def || empty} onClick={clearValues}><Icon name="x" /><span>{t('clear')}</span></button>
+        <button className="ou-btn ou-ghost oc-example" title={`${t('example')} (Ctrl+Shift+E)`} disabled={!def || comparing} onClick={fillExample}><LIcon name="example" /><span>{t('example')}</span></button>
+        <button className="ou-btn ou-ghost" title={t('clear')} disabled={!def || empty || comparing} onClick={clearValues}><Icon name="x" /><span>{t('clear')}</span></button>
         <span className="ou-grow" />
         <button className="ou-icon-btn" aria-pressed={showProject} aria-label={t('projectPanel')} title={`${t('projectPanel')} (Ctrl+Shift+B)`} onClick={() => setShowProject((s) => !s)}><LIcon name="panel" /></button>
         <button className="ou-icon-btn" aria-label={t('shortcuts')} title={`${t('shortcuts')} (F1)`} onClick={() => setDialog({ kind: 'help' })}><LIcon name="help" /></button>
@@ -446,15 +523,27 @@ export function App() {
           </div>
         </aside>
         <div {...catHandle} aria-label="Resize catalogue" />
-        <section className="ou-panel oc-form" style={{ flex: `0 0 ${formW}px` }} aria-label={t('inputs')}>
+        {!comparing && <section className="ou-panel oc-form" style={{ flex: `0 0 ${formW}px` }} aria-label={t('inputs')}>
           <div className="ou-panel-body">
             {def && form.mode && <InputForm def={def} form={form} set={setForm} errs={errs} t={t} listMin={catalog?.list.min ?? 2} listMax={catalog?.list.max ?? 20} />}
           </div>
-        </section>
-        <div {...formHandle} aria-label="Resize inputs" />
+        </section>}
+        {!comparing && <div {...formHandle} aria-label="Resize inputs" />}
         <main className="ou-panel oc-result" aria-label={t('result')}>
-          <div className="ou-panel-body oc-result-scroll">
-            <ResultPane o={outcome && outcome.calc === form.calc ? outcome : null} empty={empty} t={t} />
+          <div className="ou-tabs oc-tabs" role="tablist" aria-label={t('views')} onKeyDown={onTabKey}>
+            {TABS.map(([id, k]) => (
+              <button key={id} type="button" role="tab" data-tab={id} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}>{t(k)}</button>
+            ))}
+          </div>
+          <div className="ou-panel-body oc-result-scroll" role="tabpanel" aria-label={t(TABS.find(([id]) => id === tab)![1])}>
+            {tab === 'steps' && <ResultPane o={outcome && outcome.calc === form.calc ? outcome : null} empty={empty} t={t} />}
+            {tab === 'whatif' && def && form.mode && catalog && (
+              <WhatIfPane key={`${def.id}.${form.mode}`} def={def} form={form} lang={lang} digits={digits} points={catalog.points} t={t} fail={fail} toast={toast} />
+            )}
+            {comparing && def && cmp && catalog && (
+              <ComparePane def={def} cmp={cmp} form={form} set={setCmp} lang={lang} digits={digits} limits={catalog.variants} listMax={catalog.list.max} listMin={catalog.list.min} t={t} fail={fail}
+                save={() => void saveComparison()} reset={() => guardCmp(def.id, () => dropCmp(def.id))} />
+            )}
           </div>
           {catalog && <footer className="oc-disclaimer" role="note"><Icon name="alert" /><span>{catalog.disclaimer}</span></footer>}
           <Toasts items={toasts} dismiss={(id) => setToasts((l) => l.filter((x) => x.id !== id))} />
@@ -500,6 +589,25 @@ export function App() {
                       </tbody>
                     </table>
                   )}
+                  {comparisons.length > 0 && (
+                    <>
+                      <h4 className="oc-sub">{t('comparisons')}</h4>
+                      <table className="ou-table oc-entries oc-comparisons">
+                        <thead><tr><th>{t('colName')}</th><th>{t('colCalc')}</th><th>{t('colModified')}</th></tr></thead>
+                        <tbody>
+                          {comparisons.map((c) => (
+                            <tr key={c.id} data-comparison={c.id} tabIndex={0} aria-selected={comparing && c.id === cmp?.id} onClick={() => openComparison(c)}
+                              onKeyDown={(ev) => { if (ev.key === 'Enter') openComparison(c); if (ev.key === 'Delete') deleteComparison(c); }}
+                              onContextMenu={(ev) => { ev.preventDefault(); ev.stopPropagation(); setMenu({ x: ev.clientX, y: ev.clientY, comparison: c }); }}>
+                              <td title={c.name}>{c.name}</td>
+                              <td title={calcTitle(c.calc)}>{calcTitle(c.calc)}</td>
+                              <td title={formatDateTime(c.modified, lang)}>{formatDate(c.modified, lang)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </>
+                  )}
                   <label className="ou-field oc-pnotes">
                     <span className="ou-label">{t('projectNotes')}</span>
                     <textarea className="ou-textarea" rows={5} value={pnotes} placeholder={t('projectNotesPlaceholder')} onChange={(e) => setPnotes(e.target.value)} onBlur={() => void saveProjectNotes()} />
@@ -512,25 +620,32 @@ export function App() {
       </div>
       <footer className="ou-statusbar">
         <span className="oc-sb-project">{project ? `${t('project')}: ${project.name}` : t('noProject')}</span>
-        {def && <span className="oc-sb-entry">{entry ? entry.name : def.title}</span>}
-        {stateText && <span className={`oc-sb-state ${dirty ? 'oc-dirty' : ''}`}>{stateText}</span>}
+        {def && <span className="oc-sb-entry">{comparing ? cmp?.name || def.title : entry ? entry.name : def.title}</span>}
+        {stateText && <span className={`oc-sb-state ${(comparing ? cmpDirty(cmp) : dirty) ? 'oc-dirty' : ''}`}>{stateText}</span>}
         {plist.broken.length > 0 && <span className="oc-bad" title={plist.broken.map((b) => `${b.file}: ${b.error}`).join('\n')}>{t('brokenProjects', { n: plist.broken.length })}</span>}
         <span className="ou-grow" />
         <span>{t('status', { n: allCalcs.length })}</span>
         <span>{lang === 'de' ? 'de-CH' : 'en-GB'} · {digits}</span>
       </footer>
-      {menu && (
+      {menu?.entry && (
         <div className="ou-menu" role="menu" style={{ left: Math.min(menu.x, window.innerWidth - 230), top: Math.min(menu.y, window.innerHeight - 160) }} onClick={(e) => e.stopPropagation()}>
-          <button role="menuitem" onClick={() => { openEntry(menu.entry); setMenu(null); }}>{t('open')}</button>
-          <button role="menuitem" onClick={() => { void duplicateEntry(menu.entry); setMenu(null); }}>{t('duplicate')}<kbd>Ctrl+D</kbd></button>
+          <button role="menuitem" onClick={() => { openEntry(menu.entry!); setMenu(null); }}>{t('open')}</button>
+          <button role="menuitem" onClick={() => { void duplicateEntry(menu.entry!); setMenu(null); }}>{t('duplicate')}<kbd>Ctrl+D</kbd></button>
           <button role="menuitem" onClick={() => { setMenu(null); setDialog({ kind: 'export' }); }}>{t('exportPdf')}<kbd>Ctrl+E</kbd></button>
           <hr />
-          <button role="menuitem" onClick={() => { deleteEntry(menu.entry); setMenu(null); }}>{t('delete')}<kbd>Del</kbd></button>
+          <button role="menuitem" onClick={() => { deleteEntry(menu.entry!); setMenu(null); }}>{t('delete')}<kbd>Del</kbd></button>
+        </div>
+      )}
+      {menu?.comparison && (
+        <div className="ou-menu" role="menu" style={{ left: Math.min(menu.x, window.innerWidth - 230), top: Math.min(menu.y, window.innerHeight - 90) }} onClick={(e) => e.stopPropagation()}>
+          <button role="menuitem" onClick={() => { openComparison(menu.comparison!); setMenu(null); }}>{t('open')}</button>
+          <hr />
+          <button role="menuitem" onClick={() => { deleteComparison(menu.comparison!); setMenu(null); }}>{t('delete')}<kbd>Del</kbd></button>
         </div>
       )}
       {dialog?.kind === 'prompt' && <Prompt key={dialog.title} d={dialog} t={t} close={() => setDialog(null)} />}
       {dialog?.kind === 'export' && project && (
-        <ExportDialog t={t} lang={lang} digits={digits} project={project} entry={entry} dirty={dirty} fail={fail} toast={toast} ask={setConfirm} close={() => setDialog(null)} />
+        <ExportDialog t={t} lang={lang} digits={digits} project={project} entry={entry} comparison={comparing ? savedCmp : null} dirty={comparing ? cmpDirty(cmp) : dirty} fail={fail} toast={toast} ask={setConfirm} close={() => setDialog(null)} />
       )}
       {dialog?.kind === 'help' && (
         <dialog className="ou-dialog oc-help" ref={(d) => { if (d && !d.open) d.showModal(); }} onClose={() => setDialog(null)} aria-labelledby="help-title">

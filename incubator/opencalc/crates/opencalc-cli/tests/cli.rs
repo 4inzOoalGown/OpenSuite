@@ -40,6 +40,15 @@ fn list_shows_all_groups_and_the_unavailable_features() {
         "shortcircuit",
         "energy",
         "cost",
+        "transformer",
+        "motor",
+        "colorcode",
+        "led",
+        "divider",
+        "standby",
+        "battery",
+        "evcharge",
+        "solar",
     ] {
         assert!(s.contains(&format!("  {id} ")), "{id}");
     }

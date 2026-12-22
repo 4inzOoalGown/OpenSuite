@@ -1,3 +1,4 @@
+use crate::study::{Variant, VARIANTS_MAX, VARIANTS_MIN};
 use crate::{calcs, now_secs};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -6,7 +7,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-pub const FORMAT: u32 = 1;
+pub const FORMAT: u32 = 2;
+const FORMAT_PLAIN: u32 = 1;
+pub const COMPARISONS_MAX: usize = 200;
 pub const NAME_MAX: usize = 200;
 pub const NOTES_MAX: usize = 20_000;
 pub const INPUTS_MAX: usize = 64 * 1024;
@@ -27,6 +30,33 @@ pub struct Entry {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Comparison {
+    pub id: String,
+    pub name: String,
+    pub calc: String,
+    #[serde(default)]
+    pub mode: String,
+    #[serde(default)]
+    pub notes: String,
+    pub variants: Vec<Variant>,
+    pub created: u64,
+    pub modified: u64,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ComparisonInput {
+    #[serde(default)]
+    pub id: Option<String>,
+    pub name: String,
+    pub calc: String,
+    #[serde(default)]
+    pub mode: String,
+    #[serde(default)]
+    pub notes: String,
+    pub variants: Vec<Variant>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Project {
     pub format: u32,
     pub id: String,
@@ -37,6 +67,18 @@ pub struct Project {
     pub modified: u64,
     #[serde(default)]
     pub entries: Vec<Entry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comparisons: Vec<Comparison>,
+}
+
+impl Project {
+    fn stamp(&mut self) {
+        self.format = if self.comparisons.is_empty() {
+            FORMAT_PLAIN
+        } else {
+            FORMAT
+        };
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -69,18 +111,20 @@ pub struct EntryInput {
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
+fn pid() -> u32 {
+    #[cfg(target_os = "wasi")]
+    return 0;
+    #[cfg(not(target_os = "wasi"))]
+    std::process::id()
+}
+
 pub fn new_id(prefix: &str) -> String {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    format!(
-        "{prefix}{:x}-{:x}{:x}",
-        nanos,
-        std::process::id() % 0xffff,
-        n
-    )
+    format!("{prefix}{:x}-{:x}{:x}", nanos, pid() % 0xffff, n)
 }
 
 pub fn valid_id(id: &str) -> bool {
@@ -97,7 +141,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
     let tmp = dir.join(format!(
         ".{name}.tmp-{}-{}",
-        std::process::id(),
+        pid(),
         COUNTER.fetch_add(1, Ordering::Relaxed)
     ));
     let res = (|| {
@@ -116,6 +160,16 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         let _ = d.sync_all();
     }
     Ok(())
+}
+
+pub fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut f = OpenOptions::new().write(true).create_new(true).open(path)?;
+    let res = f.write_all(bytes).and_then(|()| f.sync_all());
+    drop(f);
+    if res.is_err() {
+        let _ = fs::remove_file(path);
+    }
+    res
 }
 
 fn clean_name(name: &str) -> Result<String, String> {
@@ -234,13 +288,14 @@ impl Store {
         let name = clean_name(name)?;
         let now = now_secs();
         let p = Project {
-            format: FORMAT,
+            format: FORMAT_PLAIN,
             id: new_id("p"),
             name,
             notes: String::new(),
             created: now,
             modified: now,
             entries: vec![],
+            comparisons: vec![],
         };
         fs::create_dir_all(&self.dir)
             .map_err(|e| format!("cannot create {}: {e}", self.dir.display()))?;
@@ -292,6 +347,17 @@ impl Store {
                 ..e.clone()
             })
             .collect();
+        p.comparisons = src
+            .comparisons
+            .iter()
+            .map(|c| Comparison {
+                id: new_id("c"),
+                created: now,
+                modified: now,
+                ..c.clone()
+            })
+            .collect();
+        p.stamp();
         self.save(&p)?;
         Ok(p)
     }
@@ -395,6 +461,87 @@ impl Store {
         if p.entries.len() == n {
             return Err(format!("calculation {eid} not found"));
         }
+        p.modified = now_secs();
+        self.save(&p)?;
+        Ok(p)
+    }
+
+    pub fn save_comparison(
+        &self,
+        pid: &str,
+        input: ComparisonInput,
+    ) -> Result<(Project, String), String> {
+        let _write = write_lock();
+        let mut p = self.get(pid)?;
+        let name = clean_name(&input.name)?;
+        if calcs::find(&input.calc).is_none() {
+            return Err(format!("unknown calculation {}", input.calc));
+        }
+        check_notes(&input.notes)?;
+        if !(VARIANTS_MIN..=VARIANTS_MAX).contains(&input.variants.len()) {
+            return Err(format!(
+                "a comparison needs {VARIANTS_MIN} to {VARIANTS_MAX} variants"
+            ));
+        }
+        let mut variants = input.variants;
+        for v in &mut variants {
+            v.name = clean_name(&v.name)?;
+            let size = serde_json::to_vec(&v.inputs).map_or(usize::MAX, |b| b.len());
+            if size > INPUTS_MAX {
+                return Err("inputs are too large".into());
+            }
+        }
+        let now = now_secs();
+        let id = match input.id.as_deref().filter(|s| !s.is_empty()) {
+            Some(id) => {
+                let c = p
+                    .comparisons
+                    .iter_mut()
+                    .find(|c| c.id == id)
+                    .ok_or_else(|| format!("comparison {id} is not in project {}", p.name))?;
+                c.name = name;
+                c.calc = input.calc;
+                c.mode = input.mode;
+                c.notes = input.notes;
+                c.variants = variants;
+                c.modified = now;
+                id.to_string()
+            }
+            None => {
+                if p.comparisons.len() >= COMPARISONS_MAX {
+                    return Err(format!(
+                        "a project can hold {COMPARISONS_MAX} comparisons at most"
+                    ));
+                }
+                let id = new_id("c");
+                p.comparisons.push(Comparison {
+                    id: id.clone(),
+                    name,
+                    calc: input.calc,
+                    mode: input.mode,
+                    notes: input.notes,
+                    variants,
+                    created: now,
+                    modified: now,
+                });
+                id
+            }
+        };
+        p.stamp();
+        p.modified = now;
+        self.save(&p)?;
+        Ok((p, id))
+    }
+
+    pub fn delete_comparison(&self, pid: &str, cid: &str) -> Result<Project, String> {
+        let _write = write_lock();
+        let mut p = self.get(pid)?;
+        let n = p.comparisons.len();
+        p.comparisons.retain(|c| c.id != cid);
+        if p.comparisons.len() == n {
+            return Err(format!("comparison {cid} not found"));
+        }
+        p.stamp();
         p.modified = now_secs();
         self.save(&p)?;
         Ok(p)

@@ -13,6 +13,21 @@ export function M({ s, className }: { s: string; className?: string }) {
   );
 }
 
+const BAND_COLORS: Record<string, string> = {
+  black: '#111111', brown: '#7a4320', red: '#cf2a22', orange: '#ee7d1a', yellow: '#f2ce1b', green: '#2f8f3e', blue: '#2458c5', violet: '#7d3fa8', grey: '#8a8a8a', white: '#ffffff', gold: '#c49a3a', silver: '#c4c8cc',
+};
+
+function Bands({ bands, label }: { bands: string[]; label: string }) {
+  const last = bands.length - (bands.length === 6 ? 2 : 1);
+  return (
+    <svg className="oc-bands" viewBox="0 0 220 48" role="img" aria-label={`${label}: ${bands.join(', ')}`}>
+      <path className="oc-lead" d="M0 24h220" />
+      <rect className="oc-body" x="30" y="6" width="160" height="36" rx="10" />
+      {bands.map((b, i) => <rect key={i} className="oc-band" x={46 + i * 18 + (i >= last ? 26 : 0)} y="6" width="10" height="36" fill={BAND_COLORS[b]} />)}
+    </svg>
+  );
+}
+
 export function ResultPane({ o, empty, t }: { o: Outcome | null; empty: boolean; t: Tr }) {
   if (!o) return <div className="oc-result-body" />;
   const L = (k: string) => o.labels[k] ?? k;
@@ -23,6 +38,7 @@ export function ResultPane({ o, empty, t }: { o: Outcome | null; empty: boolean;
         <b>{o.title}</b>
         {o.mode_label && <span>{o.mode_label}</span>}
       </header>
+      {!!o.bands?.length && <Bands bands={o.bands} label={t('colorBands')} />}
       {!o.ok ? (
         empty || !errs.invalid.length ? (
           <div className="oc-empty-result">
