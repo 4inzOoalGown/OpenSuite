@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { api, isDesktop, parseError, type Edit, type IcpResult, type Info, type ObjectSummary, type Overhang, type PrintOpts, type PrintReport, type Report, type Section, type Settings, type V3 } from './api';
+import { api, isDesktop, parseError, type ArrangeResult, type Edit, type IcpResult, type Info, type MaterialOpts, type ObjectSummary, type Overhang, type PinOpts, type PrintOpts, type PrintReport, type Report, type Section, type Settings, type SplitPlan, type SplitResult, type V3 } from './api';
 import { ExportDialog, OpenDialog, SettingsDialog } from './dialogs';
 import { has, initialLang, translate, translateError, type Key, type Lang, type Tr } from './i18n';
-import { angleDeg, dist, fmtCount, fmtDeg, fmtLen, fmtMs, fmtValue, parseMeshBuffer, parseOverlay, type Locale } from './model';
+import { angleDeg, dist, fmtCount, fmtDeg, fmtLen, fmtMs, fmtValue, parseMeshBuffer, parseOverlay, centredSection, sectionPlane, sectionRange, UNIT_MM, type Locale, type SectionState } from './model';
 import { AnalysisPanel, MeasurePanel, ModifyPanel, ObjectPanel, PrintPanel, RepairPanel, type C, type LastChange, type Measure } from './panels';
+import { ArrangePanel, DEFAULT_MATERIAL, DEFAULT_PINS, MaterialPanel, SplitPanel, splitText } from './prepare';
 import { Confirm, Icon, Toasts, useSplitter, type ConfirmSpec, type Toast } from './ui';
 import { OVERLAY_COLORS, Viewer, type ViewMode } from './viewer';
 
@@ -11,7 +12,6 @@ type Tab = 'object' | 'analysis' | 'repair' | 'modify' | 'measure' | 'print';
 type Tool = 'select' | 'distance' | 'angle' | 'edge' | 'thickness' | 'faceToBed';
 type Dlg = { k: 'open' } | { k: 'export' } | { k: 'settings' } | null;
 type Menu = { x: number; y: number; id: number } | null;
-type SectionState = { on: boolean; axis: 'x' | 'y' | 'z'; pos: number };
 
 const TOOLS: { k: Tool; key: string }[] = [
   { k: 'select', key: 'Esc' }, { k: 'distance', key: 'D' }, { k: 'angle', key: 'A' }, { k: 'edge', key: 'E' }, { k: 'thickness', key: 'T' }, { k: 'faceToBed', key: 'B' },
@@ -74,11 +74,17 @@ export function App() {
   const [q, setQ] = useState('');
   const [mode, setMode] = useState<ViewMode>('shaded');
   const [glError, setGlError] = useState<string | null>(null);
-  const [section, setSectionState] = useState<SectionState>({ on: false, axis: 'z', pos: 0 });
+  const [section, setSectionState] = useState<SectionState>({ on: false, axis: 'z', pos: 0, normal: [1, 0, 1] });
   const [sectionResult, setSectionResult] = useState<Section | null>(null);
   const [overhang, setOverhang] = useState<{ id: number; rev: number; r: Overhang } | null>(null);
   const [printOpts, setPrintOpts] = useState<PrintOpts>(DEFAULT_PRINT);
   const [printReport, setPrintReport] = useState<{ id: number; rev: number; r: PrintReport } | null>(null);
+  const [material, setMaterial] = useState<MaterialOpts>(DEFAULT_MATERIAL);
+  const [pins, setPins] = useState<PinOpts>(DEFAULT_PINS);
+  const [usePins, setUsePins] = useState(false);
+  const [plan, setPlan] = useState<{ key: string; p: SplitPlan } | null>(null);
+  const [splitResult, setSplitResult] = useState<SplitResult | null>(null);
+  const [arrangeResult, setArrangeResult] = useState<ArrangeResult | null>(null);
   const [icp, setIcp] = useState<IcpResult | null>(null);
   const [stat, setStat] = useState({ ms: 0, tris: 0, meshes: 0 });
   const [meshRevs, setMeshRevs] = useState('');
@@ -155,7 +161,7 @@ export function App() {
   const reload = useCallback(async () => {
     try {
       const [i, s, l] = await Promise.all([api.info(), api.settings(), api.objects()]);
-      setInfo(i); setSettings(s); setPrintOpts(s.print); setObjects(l);
+      setInfo(i); setSettings(s); setPrintOpts(s.print); setMaterial(s.material); setObjects(l);
       setSelId((cur) => (cur !== null && l.some((o) => o.id === cur) ? cur : l[0]?.id ?? null));
     } catch (e) { fail(e); }
   }, [fail]);
@@ -297,29 +303,67 @@ export function App() {
   const undoRedo = async (redo: boolean) => {
     if (!sel) return;
     const r = await timed(redo ? 'redo' : 'undo', () => (redo ? api.redo(sel.id) : api.undo(sel.id)));
-    if (r) { upsert(r.object); toast('info', t(redo ? 'redone' : 'undone', { op: opLabel(r.label) })); }
+    if (!r) { api.objects().then(setObjects, () => {}); return; }
+    if (r.objects) { setObjects(r.objects); setSelId(r.object.id); setSplitResult(null); setArrangeResult(null); } else upsert(r.object);
+    toast('info', t(redo ? 'redone' : 'undone', { op: opLabel(r.label) }));
+  };
+
+  const pinArg = usePins ? pins : null;
+  const planKey = sel ? JSON.stringify([sel.id, sel.rev, sel.unit, printOpts.build_mm, pinArg]) : '';
+  const runPlan = async () => {
+    if (!sel) return;
+    const p = await timed('split', () => api.splitPlan(sel.id, printOpts.build_mm, pinArg));
+    if (p) setPlan({ key: planKey, p });
+  };
+
+  const splitDone = (r: SplitResult | undefined) => {
+    if (!r) return;
+    const v = V();
+    if (v) v.userMoved = false;
+    setSectionState((s) => ({ ...s, on: false }));
+    setPlan(null); setSplitResult(r); setObjects(r.objects); setSelId(r.created[0]);
+    toast(r.pins && r.pins.placed < r.pins.wanted ? 'warn' : 'ok', t('split'), splitText(c, r));
+  };
+  const runSplit = async () => {
+    const plane = sel?.bbox ? sectionPlane(section, sel.bbox) : null;
+    if (sel && plane) splitDone(await timed('split', () => api.split(sel.id, plane, pinArg)));
+  };
+  const runSplitFit = async () => {
+    if (sel) splitDone(await timed('split', () => api.splitFit(sel.id, printOpts.build_mm, pinArg)));
+  };
+
+  const runArrange = async (items: { id: number; copies: number }[], gap: number, turn: boolean) => {
+    const r = await timed('arrange', () => api.arrange(items, gap, turn, printOpts.build_mm));
+    if (!r) return false;
+    const v = V();
+    if (v) v.userMoved = false;
+    setArrangeResult(r); setObjects(r.objects);
+    toast(r.left_out.length ? 'warn' : 'ok', t('arrange'), t('arrangeDone', { a: fmtCount(r.placed, locale), b: fmtCount(r.wanted, locale) }));
+    return true;
   };
 
   const setSection = (s: SectionState) => {
     const o = sel;
     if (o?.bbox && s.on && !section.on) {
-      const i = { x: 0, y: 1, z: 2 }[s.axis];
-      if (s.pos <= o.bbox.min[i] || s.pos >= o.bbox.max[i]) s = { ...s, pos: (o.bbox.min[i] + o.bbox.max[i]) / 2 };
+      const [lo, hi] = sectionRange(s, o.bbox);
+      if (s.pos <= lo || s.pos >= hi) s = centredSection(s, o.bbox);
     }
     setSectionState(s);
   };
 
   useEffect(() => {
     const v = V();
-    if (!section.on || !sel?.bbox) { v?.setSection(null, null); setSectionResult(null); return; }
-    const i = { x: 0, y: 1, z: 2 }[section.axis];
-    const normal: V3 = [0, 0, 0]; normal[i] = 1;
-    const origin = sel.bbox.min.map((m, k) => (k === i ? section.pos : (m + sel.bbox!.max[k]) / 2)) as V3;
+    const plane = section.on && sel?.bbox ? sectionPlane(section, sel.bbox) : null;
+    if (!sel || !plane) { v?.setSection(null, null); setSectionResult(null); return; }
+    const { origin, normal } = plane;
     const h = window.setTimeout(() => {
       void api.section(sel.id, origin, normal).then((s) => { setSectionResult(s); V()?.setSection({ origin, normal }, s.loops.map((l) => l.points)); }, fail);
     }, 60);
     return () => window.clearTimeout(h);
   }, [section, sel?.id, sel?.rev]);
+
+  const bedUnit = sel?.unit ?? objects[0]?.unit ?? 'millimeter';
+  useEffect(() => { V()?.setBed(tab === 'print' ? (printOpts.build_mm.map((x) => x / (UNIT_MM[bedUnit] ?? 1)) as V3) : null); }, [tab, printOpts.build_mm, bedUnit]);
 
   useEffect(() => { setPending([]); V()?.setPending([]); }, [tool]);
 
@@ -386,7 +430,7 @@ export function App() {
   };
 
   const savePrint = async () => {
-    try { const s = await api.saveSettings({ print: printOpts }); setSettings(s); toast('ok', t('settingsSaved')); } catch (e) { fail(e); }
+    try { const s = await api.saveSettings({ print: printOpts, material }); setSettings(s); toast('ok', t('settingsSaved')); } catch (e) { fail(e); }
   };
 
   useEffect(() => {
@@ -450,6 +494,8 @@ export function App() {
     else if (tab === 'repair') inspector = <RepairPanel c={c} o={sel} weldTol={settings?.weld_tolerance ?? 1e-6} busy={!!busy} last={lastChange[sel.id] ?? null}
       onRun={(op, p) => void edit(op, () => api.repair(sel.id, op, p))} />;
     else if (tab === 'modify') inspector = <ModifyPanel key={sel.id} c={c} o={sel} others={others} busy={!!busy} area={report?.rev === sel.rev ? report.report.area : null} icp={icp}
+      split={<SplitPanel c={c} o={sel} busy={!!busy} section={section} setSection={setSection} pins={pins} setPins={setPins} usePins={usePins} setUsePins={setUsePins} build={printOpts.build_mm}
+        plan={plan?.key === planKey ? plan.p : null} onPlan={() => void runPlan()} onSplit={() => void runSplit()} onFit={() => void runSplitFit()} result={splitResult} />}
       onSimplify={(a) => void edit('simplify', () => api.simplify(sel.id, a), (e) => t('simplifyDone', { a: fmtCount(e.change.faces_before, locale), b: fmtCount(e.change.faces_after, locale), e: fmtValue(e.max_error ?? 0, locale) }))}
       onRemesh={(l, it, fa) => void edit('remesh', () => api.remesh(sel.id, l, it, fa))} onSmooth={(it, l, m) => void edit('smooth', () => api.smooth(sel.id, it, l, m))}
       onBoolean={async (b, op) => {
@@ -463,7 +509,10 @@ export function App() {
       }} />;
     else if (tab === 'measure') inspector = <MeasurePanel c={c} o={sel} measures={measures} onRemove={removeMeasure} onClear={clearMeasures} section={section} setSection={setSection} sectionResult={sectionResult}
       overhang={overhang && overhang.id === sel.id && overhang.rev === sel.rev ? overhang.r : null} onOverhang={(a) => void runOverhang(a)} shownOverhang={shownSel.includes('overhang')} onToggleOverhang={(on) => void toggleOverlay('overhang', on)} />;
-    else inspector = <PrintPanel c={c} opts={printOpts} setOpts={setPrintOpts} report={printReport && printReport.id === sel.id && printReport.rev === sel.rev ? printReport.r : null} busy={!!busy} onRun={() => void runPrint()} onSave={() => void savePrint()} />;
+    else inspector = <PrintPanel c={c} opts={printOpts} setOpts={setPrintOpts} report={printReport && printReport.id === sel.id && printReport.rev === sel.rev ? printReport.r : null} busy={!!busy} onRun={() => void runPrint()} onSave={() => void savePrint()}>
+      <ArrangePanel c={c} objects={visible} busy={!!busy} result={arrangeResult} onRun={runArrange} />
+      <MaterialPanel c={c} objects={visible} opts={material} setOpts={setMaterial} load={api.material} />
+    </PrintPanel>;
   }
 
   return (

@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Change, IcpResult, ObjectSummary, Overhang, PrintOpts, PrintReport, Report, Section, V3 } from './api';
 import { has, type Key, type Lang, type Tr } from './i18n';
-import { changeLines, fmtArea, fmtCount, fmtDate, fmtDeg, fmtLen, fmtMs, fmtNumber, fmtV3, fmtValue, fmtVol, isNoop, parseNum, suggestedEdge, unitAbbr, type Locale } from './model';
+import { changeLines, fmtArea, fmtCount, fmtDate, fmtDeg, fmtLen, fmtMs, fmtNumber, fmtV3, fmtValue, fmtVol, isNoop, parseNum, suggestedEdge, unitAbbr, type Locale, type SectionState } from './model';
+import { PlaneFields } from './prepare';
 import { Icon } from './ui';
 
 export type Notify = (kind: 'ok' | 'warn' | 'error' | 'info', title: string, text?: string) => void;
@@ -294,8 +295,8 @@ export function RepairPanel({ c, o, weldTol, busy, onRun, last }: { c: C; o: Obj
   );
 }
 
-export function ModifyPanel({ c, o, others, busy, area, onSimplify, onRemesh, onSmooth, onBoolean, onIcp, icp }: {
-  c: C; o: ObjectSummary; others: ObjectSummary[]; busy: boolean; area: number | null;
+export function ModifyPanel({ c, o, others, busy, area, split, onSimplify, onRemesh, onSmooth, onBoolean, onIcp, icp }: {
+  c: C; o: ObjectSummary; others: ObjectSummary[]; busy: boolean; area: number | null; split: ReactNode;
   onSimplify: (a: { target_faces?: number; max_error?: number }) => void; onRemesh: (l: number, it: number, fa: number) => void; onSmooth: (it: number, l: number, m: number) => void;
   onBoolean: (b: number, op: string) => void; onIcp: (target: number, it: number) => void; icp: IcpResult | null;
 }) {
@@ -317,6 +318,7 @@ export function ModifyPanel({ c, o, others, busy, area, onSimplify, onRemesh, on
   const u = unitAbbr(o.unit);
   return (
     <div className="om-pane">
+      {split}
       <div className="om-section">
         <h4>{t('simplify')}</h4>
         <p className="om-hint">{t('simplifyHint')}</p>
@@ -391,14 +393,11 @@ export function ModifyPanel({ c, o, others, busy, area, onSimplify, onRemesh, on
 
 export function MeasurePanel({ c, o, measures, onRemove, onClear, section, setSection, sectionResult, overhang, onOverhang, shownOverhang, onToggleOverhang }: {
   c: C; o: ObjectSummary; measures: Measure[]; onRemove: (id: string) => void; onClear: () => void;
-  section: { on: boolean; axis: 'x' | 'y' | 'z'; pos: number }; setSection: (s: { on: boolean; axis: 'x' | 'y' | 'z'; pos: number }) => void; sectionResult: Section | null;
+  section: SectionState; setSection: (s: SectionState) => void; sectionResult: Section | null;
   overhang: Overhang | null; onOverhang: (angle: number) => void; shownOverhang: boolean; onToggleOverhang: (on: boolean) => void;
 }) {
   const { t, locale } = c;
   const [angle, setAngle] = useState(45);
-  const ai = { x: 0, y: 1, z: 2 }[section.axis];
-  const lo = o.bbox?.min[ai] ?? 0;
-  const hi = o.bbox?.max[ai] ?? 1;
   const fmtM = (m: Measure) => (m.value === null ? t('noHitBehind') : m.kind === 'angle' ? fmtDeg(m.value, locale) : fmtLen(m.value, m.unit, locale));
   return (
     <div className="om-pane">
@@ -420,15 +419,7 @@ export function MeasurePanel({ c, o, measures, onRemove, onClear, section, setSe
         <div className="om-actions"><h4>{t('section')}</h4><span className="ou-grow" />
           <label className="ou-check"><input type="checkbox" checked={section.on} onChange={(e) => setSection({ ...section, on: e.target.checked })} data-testid="section-on" />{t('sectionOn')}</label></div>
         <div className="om-form">
-          <label>{t('axis')}</label>
-          <select className="ou-select" aria-label={t('axis')} value={section.axis} onChange={(e) => { const ax = e.target.value as 'x' | 'y' | 'z'; const i = { x: 0, y: 1, z: 2 }[ax]; setSection({ ...section, axis: ax, pos: o.bbox ? (o.bbox.min[i] + o.bbox.max[i]) / 2 : 0 }); }} data-testid="section-axis">
-            <option value="x">X</option><option value="y">Y</option><option value="z">Z</option>
-          </select>
-          <label>{t('position')}</label>
-          <span className="om-col">
-            <input type="range" aria-label={t('position')} min={lo} max={hi} step={(hi - lo) / 200 || 0.01} value={section.pos} onChange={(e) => setSection({ ...section, pos: Number(e.target.value) })} />
-            <NumField label={t('position')} locale={locale} value={section.pos} onChange={(v) => setSection({ ...section, pos: v })} unit={unitAbbr(o.unit)} testid="section-pos" />
-          </span>
+          <PlaneFields c={c} o={o} section={section} setSection={setSection} />
         </div>
         {section.on && sectionResult && (
           <div className="ou-props" data-testid="section-result">
@@ -460,7 +451,7 @@ export function MeasurePanel({ c, o, measures, onRemove, onClear, section, setSe
   );
 }
 
-export function PrintPanel({ c, opts, setOpts, report, busy, onRun, onSave }: { c: C; opts: PrintOpts; setOpts: (o: PrintOpts) => void; report: PrintReport | null; busy: boolean; onRun: () => void; onSave: () => void }) {
+export function PrintPanel({ c, children, opts, setOpts, report, busy, onRun, onSave }: { c: C; children: ReactNode; opts: PrintOpts; setOpts: (o: PrintOpts) => void; report: PrintReport | null; busy: boolean; onRun: () => void; onSave: () => void }) {
   const { t, locale } = c;
   const fmtItem = (v: number | null, check: string) => {
     if (v === null) return '–';
@@ -498,6 +489,7 @@ export function PrintPanel({ c, opts, setOpts, report, busy, onRun, onSave }: { 
           <div className="om-dim">{t('heuristicMark')}</div>
         </div>
       )}
+      {children}
     </div>
   );
 }

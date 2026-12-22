@@ -1,10 +1,12 @@
 use crate::align::{self, TransformSpec};
 use crate::analysis::{analyze, AnalyzeOpts, Flags, Report};
+use crate::arrange;
 use crate::boolean::{boolean, Op};
 use crate::bvh::Bvh;
 use crate::error::{Error, Result};
 use crate::geom::*;
 use crate::io::{self, ExportOpts, Format, Limits, Warning};
+use crate::material::{self, MaterialOpts};
 use crate::measure;
 use crate::mesh::Mesh;
 use crate::prim;
@@ -12,9 +14,10 @@ use crate::printability::{self, PrintOpts};
 use crate::remesh::{remesh, taubin, RemeshOpts};
 use crate::repair::{self, AutoOpts, Change};
 use crate::simplify::{simplify, SimplifyOpts};
+use crate::split::{self, PinOpts, Plane};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -22,6 +25,8 @@ use std::time::Instant;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const UNDO_DEPTH: usize = 30;
 const UNDO_BYTES: usize = 768 << 20;
+const MAX_COPIES: usize = 500;
+const MAX_ARRANGED_TRIANGLES: usize = 20_000_000;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct HistItem {
@@ -36,6 +41,78 @@ struct Snap {
     label: String,
 }
 
+/// Step that swaps whole objects (split, arrange)
+struct Group {
+    label: String,
+    stash: Vec<Object>,
+    present: Vec<u32>,
+    dead: bool,
+}
+
+type GroupRef = Arc<Mutex<Group>>;
+
+enum Step {
+    Mesh(Snap),
+    Group(GroupRef),
+}
+
+fn open(g: &GroupRef) -> std::sync::MutexGuard<'_, Group> {
+    g.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+impl Step {
+    fn bytes(&self) -> usize {
+        match self {
+            Step::Mesh(s) => mesh_bytes(&s.mesh),
+            Step::Group(_) => 0,
+        }
+    }
+    fn is(&self, g: &GroupRef) -> bool {
+        matches!(self, Step::Group(x) if Arc::ptr_eq(x, g))
+    }
+    fn label(&self) -> Option<String> {
+        match self {
+            Step::Mesh(s) => Some(s.label.clone()),
+            Step::Group(g) => {
+                let g = open(g);
+                (!g.dead).then(|| g.label.clone())
+            }
+        }
+    }
+}
+
+fn forget(g: &GroupRef) -> Vec<Object> {
+    let mut g = open(g);
+    g.dead = true;
+    std::mem::take(&mut g.stash)
+}
+
+fn limit_groups(first: &GroupRef) {
+    let mut seen: HashSet<*const Mutex<Group>> = HashSet::new();
+    let mut queue = VecDeque::from([(first.clone(), 0usize)]);
+    let mut bytes = 0usize;
+    while let Some((g, depth)) = queue.pop_front() {
+        if !seen.insert(Arc::as_ptr(&g)) {
+            continue;
+        }
+        let mut size = 0;
+        let mut inner = vec![];
+        for o in &open(&g).stash {
+            size += mesh_bytes(&o.mesh) + o.undo.iter().map(Step::bytes).sum::<usize>();
+            for s in &o.undo {
+                if let Step::Group(x) = s {
+                    inner.push(x.clone());
+                }
+            }
+        }
+        bytes += size;
+        if depth > 0 && (depth >= UNDO_DEPTH || bytes > UNDO_BYTES) {
+            forget(&g);
+        }
+        queue.extend(inner.into_iter().map(|x| (x, depth + 1)));
+    }
+}
+
 pub struct Object {
     pub id: u32,
     pub name: String,
@@ -46,12 +123,13 @@ pub struct Object {
     pub mesh: Mesh,
     pub warnings: Vec<Warning>,
     pub rev: u64,
-    undo: Vec<Snap>,
-    redo: Vec<Snap>,
+    undo: Vec<Step>,
+    redo: Vec<Step>,
     history: Vec<HistItem>,
     analysis: Option<(u64, Report, Flags)>,
     overlays: HashMap<String, (u64, Vec<u32>)>,
     bvh: Option<(u64, Arc<Bvh>)>,
+    amount: Option<(u64, material::Amount)>,
 }
 
 fn mesh_bytes(m: &Mesh) -> usize {
@@ -83,6 +161,7 @@ impl Object {
             analysis: None,
             overlays: HashMap::new(),
             bvh: None,
+            amount: None,
         }
     }
 
@@ -97,28 +176,32 @@ impl Object {
         let ms = t0.elapsed().as_secs_f64() * 1e3;
         let changed = c.changed() || self.mesh.v != before.v || self.mesh.f != before.f;
         if changed {
-            self.undo.push(Snap {
+            self.undo.push(Step::Mesh(Snap {
                 mesh: before,
                 label: label.into(),
-            });
+            }));
             self.redo.clear();
-            let mut total: usize = self.undo.iter().map(|s| mesh_bytes(&s.mesh)).sum();
+            let mut total: usize = self.undo.iter().map(Step::bytes).sum();
             while self.undo.len() > UNDO_DEPTH || (total > UNDO_BYTES && self.undo.len() > 1) {
-                total -= mesh_bytes(&self.undo[0].mesh);
+                total -= self.undo[0].bytes();
                 self.undo.remove(0);
             }
             self.rev += 1;
         }
+        self.log(label, c.clone(), ms);
+        (c, extra)
+    }
+
+    fn log(&mut self, label: &str, change: Change, ms: f64) {
         self.history.push(HistItem {
             label: label.into(),
-            change: c.clone(),
+            change,
             at: now_ms(),
             ms,
         });
         if self.history.len() > 200 {
             self.history.remove(0);
         }
-        (c, extra)
     }
 
     fn bvh(&mut self) -> Arc<Bvh> {
@@ -130,6 +213,17 @@ impl Object {
         let b = Arc::new(Bvh::build(&self.mesh));
         self.bvh = Some((self.rev, b.clone()));
         b
+    }
+
+    fn amount(&mut self) -> material::Amount {
+        match self.amount {
+            Some((r, a)) if r == self.rev => a,
+            _ => {
+                let a = material::measure(&self.mesh);
+                self.amount = Some((self.rev, a));
+                a
+            }
+        }
     }
 
     fn analysis(&mut self, o: &AnalyzeOpts) -> (&Report, &Flags) {
@@ -157,8 +251,8 @@ impl Object {
             "parts": self.mesh.parts,
             "mtllibs": self.mesh.mtllibs,
             "rev": self.rev,
-            "can_undo": self.undo.last().map(|s| s.label.clone()),
-            "can_redo": self.redo.last().map(|s| s.label.clone()),
+            "can_undo": self.undo.last().and_then(Step::label),
+            "can_redo": self.redo.last().and_then(Step::label),
             "warnings": self.warnings,
             "analyzed": matches!(&self.analysis, Some((r, _, _)) if *r == self.rev),
         })
@@ -171,6 +265,7 @@ pub struct Settings {
     pub print: PrintOpts,
     pub weld_tolerance: f64,
     pub default_unit: String,
+    pub material: MaterialOpts,
 }
 
 impl Default for Settings {
@@ -179,6 +274,7 @@ impl Default for Settings {
             print: PrintOpts::default(),
             weld_tolerance: 1e-6,
             default_unit: "millimeter".into(),
+            material: MaterialOpts::default(),
         }
     }
 }
@@ -200,6 +296,105 @@ impl Workspace {
         let o = Object::new(self.next, name, mesh, unit);
         self.objects.push(o);
         self.objects.last_mut().unwrap()
+    }
+    fn all(&self) -> Value {
+        Value::Array(self.objects.iter().map(|o| o.summary()).collect())
+    }
+    fn take(&mut self, ids: &[u32]) -> (usize, Vec<Object>) {
+        let at = self
+            .objects
+            .iter()
+            .position(|o| ids.contains(&o.id))
+            .unwrap_or(self.objects.len());
+        let (out, rest) = std::mem::take(&mut self.objects)
+            .into_iter()
+            .partition(|o| ids.contains(&o.id));
+        self.objects = rest;
+        (at, out)
+    }
+    fn put(&mut self, at: usize, list: Vec<Object>) {
+        let at = at.min(self.objects.len());
+        self.objects.splice(at..at, list);
+    }
+    fn swap_in(&mut self, label: &str, remove: &[u32], mut list: Vec<Object>) {
+        let (at, mut stash) = self.take(remove);
+        for o in stash.iter_mut() {
+            o.redo.clear();
+        }
+        let g = Arc::new(Mutex::new(Group {
+            label: label.into(),
+            stash,
+            present: list.iter().map(|o| o.id).collect(),
+            dead: false,
+        }));
+        for o in list.iter_mut() {
+            o.undo = vec![Step::Group(g.clone())];
+        }
+        limit_groups(&g);
+        self.put(at, list);
+    }
+    fn swap_back(&mut self, g: &GroupRef, undo: bool) -> Result<u32> {
+        let present = open(g).present.clone();
+        for o in self.objects.iter().filter(|o| present.contains(&o.id)) {
+            let steps = if undo { &o.undo } else { &o.redo };
+            if steps.last().map(|s| s.is(g)).unwrap_or(false) {
+                continue;
+            }
+            if steps.iter().any(|s| s.is(g)) {
+                return Err(Error::new(
+                    "undo_later_first",
+                    "Undo or redo the later changes of the other object first",
+                )
+                .with("name", o.name.clone()));
+            }
+            drop(forget(g));
+            return Err(Error::new("nothing_to_undo", "Nothing to undo or redo"));
+        }
+        let (at, mut out) = self.take(&present);
+        let mut g2 = open(g);
+        let mut back = std::mem::take(&mut g2.stash);
+        for o in out.iter_mut() {
+            if undo {
+                o.undo.pop();
+            } else {
+                o.redo.pop();
+            }
+        }
+        for o in back.iter_mut() {
+            let seen = out.iter().find(|x| x.id == o.id).map(|x| x.rev);
+            o.rev = o.rev.max(seen.unwrap_or(0)) + 1;
+            if undo {
+                o.redo.push(Step::Group(g.clone()));
+            } else {
+                o.undo.push(Step::Group(g.clone()));
+            }
+        }
+        g2.stash = out;
+        g2.present = back.iter().map(|o| o.id).collect();
+        let first = back.first().map(|o| o.id).unwrap_or(0);
+        drop(g2);
+        self.put(at, back);
+        Ok(first)
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct ArrangeItem {
+    id: u32,
+    #[serde(default = "one")]
+    copies: usize,
+}
+
+fn one() -> usize {
+    1
+}
+
+fn arg_build(v: Option<[f64; 3]>, s: &Settings) -> Result<[f64; 3]> {
+    let b = v.unwrap_or(s.print.build_mm);
+    if b.iter().all(|x| *x > 0.0 && x.is_finite()) {
+        Ok(b)
+    } else {
+        Err(Error::new("bad_args", "Build volume must be positive"))
     }
 }
 
@@ -309,12 +504,16 @@ impl Host {
                     }
                     s.default_unit = u;
                 }
+                if let Some(m) = opt::<MaterialOpts>(a, "material")? {
+                    if !m.valid() {
+                        return Err(Error::new("bad_args", "Material values out of range"));
+                    }
+                    s.material = m;
+                }
                 self.save_settings(&s)?;
                 Ok(serde_json::to_value(s).unwrap_or_default())
             }
-            "objects" => Ok(Value::Array(
-                self.lock().objects.iter().map(|o| o.summary()).collect(),
-            )),
+            "objects" => Ok(self.lock().all()),
             "object" => {
                 let id: u32 = arg(a, "id")?;
                 let mut w = self.lock();
@@ -666,6 +865,24 @@ impl Host {
                 });
                 Ok(json!({ "object": o.summary(), "ms": ms }))
             }
+            "split_plan" | "split" => self.split(cmd, a, progress),
+            "arrange" => self.arrange(a),
+            "material" => {
+                let o: MaterialOpts =
+                    opt(a, "options")?.unwrap_or_else(|| self.settings().material);
+                if !o.valid() {
+                    return Err(Error::new("bad_args", "Material values out of range"));
+                }
+                let ids: Vec<u32> = arg(a, "ids")?;
+                let mut w = self.lock();
+                let mut out = vec![];
+                for id in ids {
+                    let x = w.get(id)?;
+                    let e = material::estimate(&x.amount(), x.unit_mm(), &o);
+                    out.push(json!({ "id": id, "name": x.name, "rev": x.rev, "estimate": e }));
+                }
+                Ok(json!({ "items": out, "density": o.density() }))
+            }
             "pick" => {
                 let origin: V3 = arg(a, "origin")?;
                 let dir: V3 = arg(a, "dir")?;
@@ -793,19 +1010,28 @@ impl Host {
                 let id: u32 = arg(a, "id")?;
                 let mut w = self.lock();
                 let o = w.get(id)?;
-                let (from, to) = if cmd == "undo" {
+                let undo = cmd == "undo";
+                let (from, to) = if undo {
                     (&mut o.undo, &mut o.redo)
                 } else {
                     (&mut o.redo, &mut o.undo)
                 };
-                let Some(s) = from.pop() else {
-                    return Err(Error::new("nothing_to_undo", "Nothing to undo or redo"));
+                let s = match from.pop() {
+                    Some(Step::Mesh(s)) => s,
+                    Some(Step::Group(g)) if !open(&g).dead => {
+                        from.push(Step::Group(g.clone()));
+                        let first = w.swap_back(&g, undo)?;
+                        let label = open(&g).label.clone();
+                        let first = w.get(first)?.summary();
+                        return Ok(json!({ "label": label, "object": first, "objects": w.all() }));
+                    }
+                    _ => return Err(Error::new("nothing_to_undo", "Nothing to undo or redo")),
                 };
                 let cur = std::mem::replace(&mut o.mesh, s.mesh);
-                to.push(Snap {
+                to.push(Step::Mesh(Snap {
                     mesh: cur,
                     label: s.label.clone(),
-                });
+                }));
                 o.rev += 1;
                 Ok(json!({ "label": s.label, "object": o.summary() }))
             }
@@ -813,6 +1039,202 @@ impl Host {
                 Error::new("unknown_command", format!("Unknown command '{cmd}'")).with("cmd", cmd),
             ),
         }
+    }
+
+    fn split(&self, cmd: &str, a: &Value, progress: Progress) -> Result<Value> {
+        let id: u32 = arg(a, "id")?;
+        let st = self.settings();
+        let pins: Option<PinOpts> = opt(a, "pins")?;
+        if let Some(p) = &pins {
+            p.check()?;
+        }
+        let t0 = Instant::now();
+        let mut w = self.lock();
+        let o = w.get(id)?;
+        let mm = o.unit_mm();
+        let fit: bool = opt(a, "fit")?.unwrap_or(false);
+        let cuts = if fit || cmd == "split_plan" {
+            let build = arg_build(opt(a, "build_mm")?, &st)?;
+            let b = o.mesh.bbox();
+            let pin = pins.as_ref().map(|p| p.length_mm).unwrap_or(0.0);
+            let cuts = split::plan(b.size(), b.min, build.map(|x| x / mm), pin / mm)?;
+            if cmd == "split_plan" {
+                let mut parts = [1usize; 3];
+                for c in &cuts {
+                    parts[c.axis] += 1;
+                }
+                return Ok(json!({
+                    "cuts": cuts, "parts": parts, "build_mm": build, "size_mm": b.size().map(|x| x * mm), "rev": o.rev,
+                }));
+            }
+            if cuts.is_empty() {
+                return Err(Error::new("already_fits", "The object already fits"));
+            }
+            Some(cuts)
+        } else {
+            None
+        };
+        let pin_args = pins.as_ref().map(|p| (p, mm, st.print.min_wall_mm));
+        progress("split", 0.0);
+        let r = match &cuts {
+            Some(c) => split::split_cuts(&o.mesh, c, pin_args, &|f| progress("split", f))?,
+            None => {
+                let plane = Plane {
+                    origin: arg(a, "origin")?,
+                    normal: arg(a, "normal")?,
+                };
+                split::split(&o.mesh, &plane, pin_args)?
+            }
+        };
+        let ms = t0.elapsed().as_secs_f64() * 1e3;
+        let (name, unit) = (o.name.clone(), o.unit.clone());
+        let (source, format) = (o.source.clone(), o.format.clone());
+        let mut list = vec![];
+        let mut created = vec![];
+        for (i, m) in r.parts.into_iter().enumerate() {
+            w.next += 1;
+            let tag = match (&cuts, i) {
+                (None, 0) => "A".to_string(),
+                (None, _) => "B".to_string(),
+                _ => (i + 1).to_string(),
+            };
+            let mut x = Object::new(w.next, format!("{name} {tag}"), m, unit.clone());
+            x.source = source.clone();
+            x.format = format.clone();
+            x.log("split", Change::default(), ms);
+            created.push(x.id);
+            list.push(x);
+        }
+        w.swap_in("split", &[id], list);
+        Ok(json!({
+            "objects": w.all(), "created": created, "volume": r.volume, "parts_volume": r.parts_volume,
+            "tolerance": split::VOLUME_TOLERANCE, "pins": r.pins, "ms": ms,
+        }))
+    }
+
+    fn arrange(&self, a: &Value) -> Result<Value> {
+        let items: Vec<ArrangeItem> = arg(a, "items")?;
+        let gap: f64 = opt(a, "gap_mm")?.unwrap_or(5.0);
+        let turn: bool = opt(a, "turn")?.unwrap_or(true);
+        let build = arg_build(opt(a, "build_mm")?, &self.settings())?;
+        if !(0.0..=1000.0).contains(&gap) {
+            return Err(Error::new("bad_args", "Gap out of range"));
+        }
+        let items: Vec<ArrangeItem> = items.into_iter().filter(|i| i.copies > 0).collect();
+        let mut seen = HashSet::new();
+        if items.is_empty() || !items.iter().all(|i| seen.insert(i.id)) {
+            return Err(Error::new("bad_args", "Choose at least one object"));
+        }
+        if items.iter().any(|i| i.copies > MAX_COPIES)
+            || items.iter().map(|i| i.copies).sum::<usize>() > MAX_COPIES
+        {
+            return Err(Error::new("too_many_copies", "Too many copies").with("limit", MAX_COPIES));
+        }
+        let t0 = Instant::now();
+        let mut w = self.lock();
+        let mut tris = 0usize;
+        for i in &items {
+            tris = tris.saturating_add(w.get(i.id)?.mesh.nf().saturating_mul(i.copies));
+        }
+        if tris > MAX_ARRANGED_TRIANGLES {
+            return Err(Error::new("too_many_triangles", "Too many triangles")
+                .with("limit", MAX_ARRANGED_TRIANGLES));
+        }
+        let unit = w.get(items[0].id)?.unit.clone();
+        let unit_mm = io::unit_mm(&unit).unwrap_or(1.0);
+        let mut boxes = vec![];
+        for (k, i) in items.iter().enumerate() {
+            let o = w.get(i.id)?;
+            let mm = o.unit_mm();
+            let size = o.mesh.bbox().size().map(|x| x * mm);
+            boxes.extend((0..i.copies).map(|c| arrange::Item {
+                key: k * MAX_COPIES + c,
+                size,
+            }));
+        }
+        let placed = arrange::arrange(&boxes, build, gap, turn);
+        let mut list: Vec<Object> = vec![];
+        let mut left_out = vec![];
+        let mut beside = build[0] / 2.0 + gap.max(5.0);
+        for (k, i) in items.iter().enumerate() {
+            let mut spots: Vec<_> = placed
+                .iter()
+                .filter(|p| p.key / MAX_COPIES == k)
+                .copied()
+                .collect();
+            spots.sort_by_key(|p| p.key);
+            let o = w.get(i.id)?;
+            let size = boxes
+                .iter()
+                .find(|b| b.key / MAX_COPIES == k)
+                .map(|b| b.size)
+                .unwrap_or_default();
+            if spots.len() < i.copies {
+                left_out.push(json!({
+                    "id": i.id, "name": o.name, "missing": i.copies - spots.len(), "copies": i.copies,
+                    "reason": if arrange::fits_alone(size, build, turn) { "no_room" } else { "too_large" },
+                }));
+            }
+            if spots.is_empty() {
+                spots.push(arrange::Placed {
+                    key: 0,
+                    at: [beside, -build[1] / 2.0],
+                    turned: false,
+                });
+                beside += size[0] + gap;
+            }
+            let base = (o.name.clone(), o.rev, o.visible, o.source.clone());
+            let (format, notes) = (o.format.clone(), o.warnings.clone());
+            let (mesh, history) = (o.mesh.clone(), o.history.clone());
+            let scale = o.unit_mm() / unit_mm;
+            for (n, s) in spots.iter().enumerate() {
+                let mut m = mesh.clone();
+                let before = m.nv();
+                let mut mt = scaling([scale; 3]);
+                if s.turned {
+                    mt = mat_mul(&QUARTER, &mt);
+                }
+                m.transform(&mt);
+                let b = m.bbox();
+                m.transform(&translation([
+                    s.at[0] / unit_mm - b.min[0],
+                    s.at[1] / unit_mm - b.min[1],
+                    -b.min[2],
+                ]));
+                let id = if n == 0 {
+                    i.id
+                } else {
+                    w.next += 1;
+                    w.next
+                };
+                let name = if n == 0 {
+                    base.0.clone()
+                } else {
+                    format!("{} ({})", base.0, n + 1)
+                };
+                let mut x = Object::new(id, name, m, unit.clone());
+                if n == 0 {
+                    x.rev = base.1 + 1;
+                    x.history = history.clone();
+                    x.warnings = notes.clone();
+                }
+                x.visible = base.2;
+                x.source = base.3.clone();
+                x.format = format.clone();
+                let mut c = Change::start("arrange", &x.mesh);
+                c.moved_vertices = before;
+                let c = c.finish(&x.mesh);
+                x.log("arrange", c, t0.elapsed().as_secs_f64() * 1e3);
+                list.push(x);
+            }
+        }
+        let count = placed.len();
+        let ids: Vec<u32> = items.iter().map(|i| i.id).collect();
+        w.swap_in("arrange", &ids, list);
+        Ok(json!({
+            "objects": w.all(), "placed": count, "wanted": boxes.len(), "left_out": left_out,
+            "build_mm": build, "ms": t0.elapsed().as_secs_f64() * 1e3,
+        }))
     }
 
     pub fn binary(&self, cmd: &str, a: &Value) -> Result<Vec<u8>> {
@@ -873,6 +1295,13 @@ impl Host {
         self.lock().add(name.into(), m, unit.into()).id
     }
 }
+
+const QUARTER: M4 = [
+    [0.0, -1.0, 0.0, 0.0],
+    [1.0, 0.0, 0.0, 0.0],
+    [0.0, 0.0, 1.0, 0.0],
+    [0.0, 0.0, 0.0, 1.0],
+];
 
 pub fn mesh_buffer(m: &Mesh, rev: u64) -> Vec<u8> {
     let b = m.bbox();

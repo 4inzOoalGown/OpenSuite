@@ -300,6 +300,128 @@ await check('dark theme at common screen sizes', async () => {
   await page.setViewportSize({ width: 1280, height: 720 });
 });
 
+const german = async () => {
+  await page.getByTestId('settings').click();
+  await page.getByTestId('set-lang').selectOption('de');
+  await dlg().locator('footer button').first().click();
+  await page.locator('[role="tab"][data-tab="modify"]', { hasText: 'Ändern' }).waitFor();
+};
+const rows = () => page.locator('.om-row');
+const only = async (name) => {
+  await eventually(async () => {
+    const list = await rows().all();
+    for (const r of list) {
+      const keep = (await r.locator('.om-rname').innerText()) === name;
+      const box = r.locator('input.om-vis');
+      if (await box.isChecked() !== keep) await box.setChecked(keep);
+    }
+    return (await page.locator('.om-row input.om-vis:checked').count()) === 1;
+  }, `only ${name} visible`);
+};
+const fitsWindow = async (what) => {
+  const m = await page.evaluate(() => {
+    const wide = [...document.querySelectorAll('.om-toolbar, .ou-statusbar, [data-testid="inspector"], .om-scrollbox')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => `${e.className} ${e.scrollWidth}>${e.clientWidth}`);
+    return { wide, page: document.documentElement.scrollWidth > innerWidth };
+  });
+  assert(!m.page && m.wide.length === 0, `${what}: ${m.wide.join(', ')}`);
+};
+
+await check('splits a cube with pins, shows the volumes and undoes it', async () => {
+  await german();
+  const n = await rows().count();
+  await page.getByTestId('add-shape').click();
+  await page.locator('[data-shape="cube"]').click();
+  await idle();
+  await eventually(async () => (await rows().count()) === n + 1, 'cube added');
+  await tab('object');
+  await page.getByTestId('obj-name').fill('Klotz');
+  await page.keyboard.press('Enter');
+  await row('Klotz').waitFor();
+  await only('Klotz');
+  await row('Klotz').click();
+  await tab('modify');
+  assert(await page.getByTestId('run-split').isDisabled(), 'needs a plane first');
+  await page.getByTestId('split-plane-on').check();
+  await page.getByTestId('section-pos').fill('8');
+  await page.getByTestId('split-pins').check();
+  await page.getByTestId('pin-diameter').fill('3');
+  await page.getByTestId('pin-length').fill('5');
+  await shot('openmesh3d-split-de-dark-1280x720');
+  await page.setViewportSize({ width: 960, height: 720 });
+  await page.waitForTimeout(300);
+  await fitsWindow('split 960');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByTestId('run-split').click();
+  await idle();
+  await waitText('split-result', /2 geschlossene Teile.*2 Stifte/);
+  await row('Klotz A').waitFor();
+  await row('Klotz B').waitFor();
+  assert(!(await page.locator('.om-rname').allInnerTexts()).includes('Klotz'), 'original replaced');
+  await tab('object');
+  await waitText('obj-size', /13\.00/);
+  await analyze();
+  assert((await txt('an-closed')).includes('Ja'), await txt('an-closed'));
+  await page.getByTestId('undo').click();
+  await eventually(async () => (await page.locator('.om-rname').allInnerTexts()).includes('Klotz'), 'original is back');
+  assert(await rows().count() === n + 1, 'parts are gone');
+  await page.getByTestId('redo').click();
+  await row('Klotz B').waitFor();
+  await page.getByTestId('undo').click();
+  await eventually(async () => (await rows().count()) === n + 1, 'undone again');
+});
+
+await check('splits with a free plane', async () => {
+  await tab('modify');
+  await page.getByTestId('split-pins').uncheck();
+  await page.getByTestId('split-plane-on').check();
+  await page.getByTestId('section-axis').selectOption('free');
+  await page.getByTestId('section-ny').fill('0.5');
+  await page.getByTestId('run-split').click();
+  await idle();
+  await waitText('split-result', /2 geschlossene Teile/);
+  await page.getByTestId('undo').click();
+  await eventually(async () => (await page.locator('.om-rname').allInnerTexts()).includes('Klotz'), 'undone');
+});
+
+await check('split to fit the printer proposes cuts and runs them', async () => {
+  await tab('print');
+  for (const [k, v] of [['x', 12], ['y', 30], ['z', 12]]) await page.getByTestId(`pc-build-${k}`).fill(String(v));
+  await tab('modify');
+  await page.getByTestId('split-plan').click();
+  await waitText('split-plan-result', /4 Teile mit 2 Schnitten/);
+  await shot('openmesh3d-split-plan-de-dark-1280x720');
+  await page.getByTestId('run-split-fit').click();
+  await idle();
+  await waitText('split-result', /4 geschlossene Teile/);
+  await row('Klotz 4').waitFor();
+  await page.getByTestId('undo').click();
+  await eventually(async () => (await page.locator('.om-rname').allInnerTexts()).includes('Klotz'), 'undone');
+});
+
+await check('arranges copies on the bed and says what does not fit', async () => {
+  await tab('print');
+  for (const [k, v] of [['x', 70], ['y', 50], ['z', 30]]) await page.getByTestId(`pc-build-${k}`).fill(String(v));
+  await page.getByTestId('arrange').locator('input').first().fill('8');
+  const before2 = await rows().count();
+  await page.getByTestId('run-arrange').click();
+  await idle();
+  await waitText('arrange-result', /6 von 8 platziert/);
+  await waitText('arrange-result', /Klotz: kein Platz für 2 von 8/);
+  await eventually(async () => (await rows().count()) === before2 + 5, 'copies listed');
+  await page.getByTestId('mat-kind').selectOption('petg');
+  await waitText('mat-total', /Total48\.061\.0/);
+  await page.getByTestId('arrange').scrollIntoViewIfNeeded();
+  await page.getByTestId('material').scrollIntoViewIfNeeded();
+  await shot('openmesh3d-arrange-de-dark-1280x720');
+  await page.setViewportSize({ width: 960, height: 720 });
+  await page.waitForTimeout(300);
+  await fitsWindow('print 960');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByTestId('undo').click();
+  await eventually(async () => (await rows().count()) === before2, 'arrangement undone');
+  await waitText('mat-total', /Total8\.010\.2/);
+});
+
 await check('input files were not modified', async () => {
   for (const [f, h] of Object.entries(before)) assert(sha(f) === h, f);
 });

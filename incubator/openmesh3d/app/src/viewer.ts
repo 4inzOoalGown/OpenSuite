@@ -46,6 +46,8 @@ export class Viewer {
   private clip: THREE.Plane | null = null;
   private sectionGroup = new THREE.Group();
   private pendingGroup = new THREE.Group();
+  private bedGroup = new THREE.Group();
+  private bed = '';
   private dark = false;
   private mats: { front: THREE.MeshStandardMaterial; frontSel: THREE.MeshStandardMaterial; back: THREE.MeshBasicMaterial; wire: THREE.MeshBasicMaterial; wireSel: THREE.MeshBasicMaterial; xray: THREE.MeshStandardMaterial; xraySel: THREE.MeshStandardMaterial };
 
@@ -77,6 +79,7 @@ export class Viewer {
     this.scene.add(this.grid);
     this.scene.add(this.sectionGroup);
     this.scene.add(this.pendingGroup);
+    this.scene.add(this.bedGroup);
     const side = { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 };
     this.mats = {
       front: new THREE.MeshStandardMaterial({ color: 0xb8bcc2, roughness: 0.75, metalness: 0.05, flatShading: true, side: THREE.FrontSide, ...side }),
@@ -343,6 +346,21 @@ export class Viewer {
       }
     }
     for (const o of this.objects.values()) this.applyMats(o);
+    this.invalidate();
+  }
+
+  setBed(size: V3 | null) {
+    const key = size?.join() ?? '';
+    if (key === this.bed) return;
+    this.bed = key;
+    for (const c of [...this.bedGroup.children]) { this.bedGroup.remove(c); disposeObj(c); }
+    if (size) {
+      const box = new THREE.BoxGeometry(...size);
+      const l = new THREE.LineSegments(new THREE.EdgesGeometry(box), new THREE.LineBasicMaterial({ color: 0x1c7ed6, transparent: true, opacity: 0.6 }));
+      box.dispose();
+      l.position.z = size[2] / 2;
+      this.bedGroup.add(l);
+    }
     this.invalidate();
   }
 

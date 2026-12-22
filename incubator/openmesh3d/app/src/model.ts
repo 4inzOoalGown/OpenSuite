@@ -1,4 +1,4 @@
-import type { Change, V3 } from './api';
+import type { BoxInfo, Change, V3 } from './api';
 
 export type Locale = 'en-GB' | 'de-CH';
 
@@ -143,4 +143,36 @@ export function suggestedEdge(bboxDiag: number, faces: number, area: number) {
 export function exportName(name: string, format: string) {
   const base = name.replace(/[\\/:*?"<>|]+/g, '_').trim() || 'mesh';
   return `${base}.${format}`;
+}
+
+export type SectionAxis = 'x' | 'y' | 'z' | 'free';
+export interface SectionState { on: boolean; axis: SectionAxis; pos: number; normal: V3 }
+
+const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+export function sectionNormal(s: SectionState): V3 | null {
+  if (s.axis !== 'free') return [s.axis === 'x' ? 1 : 0, s.axis === 'y' ? 1 : 0, s.axis === 'z' ? 1 : 0];
+  const l = Math.hypot(...s.normal);
+  return l > 0 ? (s.normal.map((x) => x / l) as V3) : null;
+}
+
+export function sectionRange(s: SectionState, b: BoxInfo): [number, number] {
+  const n = sectionNormal(s);
+  if (!n) return [0, 0];
+  const lo = n.map((x, i) => Math.min(x * b.min[i], x * b.max[i]));
+  const hi = n.map((x, i) => Math.max(x * b.min[i], x * b.max[i]));
+  return [lo[0] + lo[1] + lo[2], hi[0] + hi[1] + hi[2]];
+}
+
+export function sectionPlane(s: SectionState, b: BoxInfo): { origin: V3; normal: V3 } | null {
+  const n = sectionNormal(s);
+  if (!n) return null;
+  const c = b.min.map((m, i) => (m + b.max[i]) / 2) as V3;
+  const d = s.pos - dot(n, c);
+  return { origin: s.axis === 'free' ? (c.map((x, i) => x + n[i] * d) as V3) : (c.map((x, i) => (n[i] ? s.pos : x)) as V3), normal: n };
+}
+
+export function centredSection(s: SectionState, b: BoxInfo): SectionState {
+  const [lo, hi] = sectionRange(s, b);
+  return { ...s, pos: (lo + hi) / 2 };
 }

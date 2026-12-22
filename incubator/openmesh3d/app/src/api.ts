@@ -26,7 +26,14 @@ export interface Report {
 export interface PrintItem { check: string; status: 'ok' | 'warn' | 'fail' | 'unavailable'; value: number | null; limit: number | null; count: number | null; heuristic: boolean }
 export interface PrintOpts { min_wall_mm: number; overhang_deg: number; min_feature_mm: number; build_mm: V3; max_overhang_percent: number }
 export interface PrintReport { unit_mm: number; items: PrintItem[]; verdict: 'ok' | 'warn' | 'fail'; overhang_faces: number; thin_faces: number }
-export interface Settings { print: PrintOpts; weld_tolerance: number; default_unit: string }
+export interface MaterialOpts { kind: string; density: number; infill_percent: number; wall_mm: number }
+export interface MaterialItem { id: number; name: string; rev: number; estimate: { volume_cm3: number | null; solid_g: number | null; printed_g: number | null } }
+export interface MaterialResult { items: MaterialItem[]; density: number }
+export interface PinOpts { count: number; diameter_mm: number; length_mm: number; clearance_mm: number }
+export interface SplitPlan { cuts: { axis: 0 | 1 | 2; at: number }[]; parts: V3; build_mm: V3; size_mm: V3; rev: number }
+export interface SplitResult { objects: ObjectSummary[]; created: number[]; volume: number; parts_volume: number; tolerance: number; pins: { wanted: number; placed: number; joints: number; joints_without: number } | null; ms: number }
+export interface ArrangeResult { objects: ObjectSummary[]; placed: number; wanted: number; left_out: { id: number; name: string; missing: number; copies: number; reason: 'no_room' | 'too_large' }[]; build_mm: V3; ms: number }
+export interface Settings { print: PrintOpts; weld_tolerance: number; default_unit: string; material: MaterialOpts }
 export interface Info { version: string; data: string; formats: string[]; units: string[]; overlays: string[]; limits: { max_file_bytes: number; max_triangles: number }; os: string; boolean_engine: string }
 export interface Pick { face: number; point: V3; normal: V3; distance: number; edge: [number, number]; edge_points: [V3, V3]; edge_length: number; vertex: number; vertex_point: V3 }
 export interface SectionLoop { points: V3[]; closed: boolean; area: number; length: number }
@@ -126,8 +133,13 @@ export const api = {
   overhang: (id: number, angle: number) => call<Overhang>('overhang', { id, angle }),
   printability: (id: number, options?: PrintOpts) => call<{ report: PrintReport; options: PrintOpts }>('printability', { id, options }),
   exportFile: (ids: number[], path: string, format: string, ascii: boolean, unit: string) => call<{ path: string; bytes: number; format: string; unit: string }>('export', { ids, path, format, ascii, unit }),
-  undo: (id: number) => call<{ label: string; object: ObjectSummary }>('undo', { id }),
-  redo: (id: number) => call<{ label: string; object: ObjectSummary }>('redo', { id }),
+  splitPlan: (id: number, build_mm: V3, pins: PinOpts | null) => call<SplitPlan>('split_plan', { id, build_mm, pins }),
+  split: (id: number, plane: { origin: V3; normal: V3 }, pins: PinOpts | null) => call<SplitResult>('split', { id, ...plane, pins }),
+  splitFit: (id: number, build_mm: V3, pins: PinOpts | null) => call<SplitResult>('split', { id, fit: true, build_mm, pins }),
+  arrange: (items: { id: number; copies: number }[], gap_mm: number, turn: boolean, build_mm: V3) => call<ArrangeResult>('arrange', { items, gap_mm, turn, build_mm }),
+  material: (ids: number[], options: MaterialOpts) => call<MaterialResult>('material', { ids, options }),
+  undo: (id: number) => call<{ label: string; object: ObjectSummary; objects?: ObjectSummary[] }>('undo', { id }),
+  redo: (id: number) => call<{ label: string; object: ObjectSummary; objects?: ObjectSummary[] }>('redo', { id }),
   meshBuffer: (id: number) => binary('mesh_buffer', { id }),
   overlay: (id: number, kind: string) => binary('overlay', { id, kind }),
   pickFile: (save: boolean, name?: string) => raw<string | null>('pick_file', { save, name }).catch((e) => { throw parseError(e); }),

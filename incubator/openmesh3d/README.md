@@ -13,12 +13,20 @@ Incubating inside OpenSuite; not released. Version 0.1.0.
 - **Modify.** Quadric-error simplification (target triangle count and/or maximum error, boundaries kept), isotropic remeshing (split, collapse, flip, tangential relaxation, projection to the input, feature edges kept), Taubin smoothing, normal recomputation.
 - **Alignment.** Place on bed, centre on bed, chosen face to bed, numeric move/rotate/scale, ICP (point-to-point, Horn quaternion fit) with RMS before and after.
 - **Booleans.** Union, difference and intersection of closed, manifold, outward-oriented meshes through the `boolmesh` crate (a Rust port of the Manifold algorithm). Inputs are checked first; failures are reported, never silently returned as a wrong mesh.
+- **Split** (tab Modify). Cuts a closed, manifold, outward-oriented mesh with the section plane (X, Y, Z or a free direction) into two closed parts. The caps are triangulated from the existing outline points and may have holes and several loops. Optional pins and matching holes (number, diameter, length, clearance per side) are added with the booleans; positions are chosen so that at least the minimum wall from the print settings stays around each hole. “Split to fit my printer” proposes evenly spaced X/Y/Z cuts for the build volume (pin length included, at most 64 parts), lists them and runs them on request. The parts replace the original in the list; undo brings it back.
+- **Checks when splitting.** Every part must be closed, manifold and consistently oriented, and the part volumes must add up to the original within one millionth of the volume (plus the rounding band below times twice the cap areas). The added pin and removed hole volumes must match the expected values within 1 %. Otherwise nothing is changed and the reason is shown. The interface shows the measured volume difference (before pins).
+- **Arrange on the bed** (tab Print). Places the visible objects, each with a chosen number, side by side with a settable gap inside the build volume, by their bounding rectangles, optionally turned by 90°. The bed is centred on X/Y 0 and drawn in the viewer. What is too large or has no room is named with its number; an object with no place at all is put beside the bed. Objects in other units are converted to the unit of the first one.
+- **Material estimate** (tab Print). Volume and weight for PLA (1.24 g/cm³), PETG (1.27), ABS (1.04), TPU (1.21) or an own density: solid, and with infill as wall thickness × surface plus the infill share of the rest. Open meshes are not counted and this is said.
 - **Measurement.** Point-to-point distance with ΔX/ΔY/ΔZ, edge length, three-point angle, wall thickness at a clicked point (ray along the inward normal), cross-section with area, perimeter and loop count, overhang analysis by angle.
 - **Printability check** with settable thresholds (minimum wall, overhang angle and allowed overhang share, minimum feature, build volume): watertight, orientation, self-intersections, degenerate/duplicate, minimum wall (~), small features (~), overhang (~), build volume, on the bed. Items marked ~ are heuristics.
 - **Viewer.** WebGL (three.js): orbit, pan, zoom, view presets, shaded/wireframe/X-ray, back faces drawn in orange, defect overlays with legend, section plane with clipping and section outline, measurement markers with labels. Mesh data comes from Rust as a binary buffer (see below), not as JSON.
 - **UI.** Object list (left, filter, visibility, context menu), canvas (centre), inspector with tabs Object, Analysis, Repair, Modify, Measure, Print (right), status bar. Resizable panes, light and dark theme, English (en-GB) and German (de-CH: `1’234.50`, `03.12.2026`). Unavailable values are shown as unavailable with the reason.
 
 ## What it does not do
+
+- Splitting: vertices closer to the plane than 1e-7 of the bounding-box diagonal count as lying on it. Meshes whose outline crosses itself at the plane are refused. Bodies that overlap inside one mesh stay overlapping in the parts. Pins are plain cylinders (48 sides) placed by sampling, so a narrow spot with room can be missed; if only some pins fit, this is reported. Material groups are lost in parts that get pins or holes, unless the mesh has only one group. “Split to fit my printer” does not turn the object and does not look for the best-looking cut.
+- Arranging uses bounding rectangles, not outlines, so it does not nest shapes. At most 500 objects and 20 million triangles per run.
+- The weight with infill is a rough estimate; supports, skirts, waste and the real extrusion of the slicer are not included.
 
 - No textures, UV coordinates, vertex colours or per-vertex normals are kept (OBJ `vt`/`vn` and PLY normals are read and dropped; this is reported as an import note). Polygons are fan-triangulated.
 - Materials are kept as names and library references only; `.mtl` files are not read.
@@ -29,7 +37,7 @@ Incubating inside OpenSuite; not released. Version 0.1.0.
 - The thin-wall and small-feature checks are sampled heuristics and can miss thin areas or over-report at sharp concave corners.
 - The overhang check treats downward faces at the lowest Z of the object (within 1e-6 of the bounding-box diagonal) as resting on the bed, even when the object is lifted; the separate "On the bed" item reports the lift.
 - Self-intersection: triangles that share a vertex or edge are not tested against each other; touching at an edge is not counted, coincident coplanar overlap is counted.
-- Undo keeps up to 30 snapshots or 768 MiB per object, whichever is smaller.
+- Undo keeps up to 30 snapshots or 768 MiB per object, whichever is smaller. Split and arrange are one step for all objects involved; if one of them was changed later, that change has to be undone first. Removing an object still cannot be undone.
 
 ## Command line
 
@@ -72,7 +80,7 @@ npx tauri build --debug --no-bundle
 xvfb-run -a -s "-screen 0 1280x800x24" node e2e/native.e2e.mjs   # tauri-driver/WebKitWebDriver on port 4574; NATIVE_APP=<binary>
 ```
 
-The browser e2e test starts `openmesh3d ipc-serve` (one long-running process holding the workspace) behind the dev-only `/__bridge/*` route, which is only installed when `OPENMESH3D_BRIDGE_DATA` is set. Test meshes are synthetic (cubes, boxes, spheres, tori, grids) and are written to temporary folders that are deleted afterwards.
+The browser e2e test starts `openmesh3d ipc-serve` (one long-running process holding the workspace) behind the dev-only `/__bridge/*` route, which is only installed when `OPENMESH3D_BRIDGE_DATA` is set. `crates/openmesh3d-core/tests/prepare.rs` covers split (caps with holes and several loops, planes through vertices and coplanar faces, 120 planes through single-precision meshes), pins, printer fit, arranging, material, undo and old settings files. The German split, arrange and material views are also checked at 960 px width. Test meshes are synthetic (cubes, boxes, spheres, tori, grids) and are written to temporary folders that are deleted afterwards.
 
 The toolbar hides its button labels (icons and tooltips stay) step by step only when they do not fit, and wraps to a second row as the last step. The browser test checks the German toolbar at 1024x768 to 3840x2160 for horizontal scrolling and cut-off controls; the native size check (`ecosystem/tools/native-sizes.mjs`) found the cut-off at 1280x720 and 1920x1080 in session 5 before this was fixed.
 
@@ -118,5 +126,17 @@ Environment: shared cloud VM, 4 vCPU Intel Xeon @ 2.30 GHz, 15 GiB RAM, Linux 6.
 | Binary mesh buffer (18,000,048 bytes) | 19 ms | 29 ms |
 | Whole process, wall clock (`/usr/bin/time`) | 5.69 s | 6.15 s |
 | Peak resident memory | 396,576 KiB | 396,564 KiB |
+
+The same command also times the preparation steps on the 1M-triangle torus. Measured on 22.12.2026 on the same kind of VM, again with other jobs running, two consecutive runs:
+
+| Step | Run 1 | Run 2 |
+|---|---|---|
+| Split with a tilted plane, two parts | 472 ms | 502 ms |
+| Split with 2 pins and holes | 4,783 ms | 4,763 ms |
+| Split to fit 80×80×80 mm, 4 parts, 8 pins | 6,183 ms | 7,104 ms |
+| Arrange 4 copies | 160 ms | 173 ms |
+| Material estimate | 207 ms | 214 ms |
+
+The volume difference of the parts was below 1e-13 of the original in every split. Peak resident memory of the whole run was 952,792 KiB (the bench keeps original and parts in memory at the same time).
 
 Not measured: rendering time of a 1M-triangle mesh in the WebView, and repair of a mesh with many defects at this size.

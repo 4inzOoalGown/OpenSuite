@@ -63,7 +63,7 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// Measure load, analysis and repair time on a synthetic torus
+    /// Measure load, analysis, repair, split and arrange time on a synthetic torus
     Bench {
         #[arg(long, default_value_t = 1_000_000)]
         triangles: usize,
@@ -367,6 +367,41 @@ fn bench(h: &Host, triangles: usize, dir: Option<PathBuf>) -> anyhow::Result<()>
     let buffer_ms = t.elapsed().as_secs_f64() * 1e3;
     std::fs::remove_file(&file)?;
     std::fs::remove_dir(&tmp)?;
+    let mut prepare = serde_json::Map::new();
+    let plane = json!({ "id": id, "origin": [0, 0, 1], "normal": [0.1, 0.2, 1] });
+    let mut pinned = plane.clone();
+    pinned["pins"] = json!({});
+    let fit = json!({ "id": id, "fit": true, "build_mm": [80, 80, 80], "pins": {} });
+    for (name, args) in [
+        ("split", plane),
+        ("split_pins", pinned),
+        ("split_fit_pins", fit),
+    ] {
+        let t = Instant::now();
+        let r = call(h, "split", args)?;
+        let ms = t.elapsed().as_secs_f64() * 1e3;
+        let (v, p) = (
+            r["volume"].as_f64().unwrap_or(0.0),
+            r["parts_volume"].as_f64().unwrap_or(0.0),
+        );
+        prepare.insert(
+            name.into(),
+            json!({ "ms": ms, "parts": r["created"].as_array().map(|x| x.len()), "volume_deviation": (p - v).abs() / v, "pins": r["pins"] }),
+        );
+        call(h, "undo", json!({ "id": r["created"][0] }))?;
+    }
+    for (name, cmd, args) in [
+        (
+            "arrange_4_copies",
+            "arrange",
+            json!({ "items": [{ "id": id, "copies": 4 }], "build_mm": [250, 250, 200] }),
+        ),
+        ("material", "material", json!({ "ids": [id] })),
+    ] {
+        let t = Instant::now();
+        call(h, cmd, args)?;
+        prepare.insert(name.into(), json!(t.elapsed().as_secs_f64() * 1e3));
+    }
     let rep = &a["report"];
     println!(
         "{}",
@@ -374,7 +409,7 @@ fn bench(h: &Host, triangles: usize, dir: Option<PathBuf>) -> anyhow::Result<()>
             "triangles": rep["faces"], "vertices": rep["vertices"], "stl_bytes": bytes.len(), "generate_ms": gen_ms,
             "load_ms": load_ms, "analyze_ms": analyze_ms, "analyze_stages_ms": rep["ms"], "repair_auto_ms": repair_ms, "mesh_buffer_ms": buffer_ms, "mesh_buffer_bytes": buf.len(),
             "closed": rep["closed"], "self_intersection_pairs": rep["self_intersections"]["pairs"], "thin_wall_min": rep["thin_wall"]["min"],
-            "repair_change": rp["change"], "threads": std::thread::available_parallelism().map(|x| x.get()).unwrap_or(1),
+            "prepare": prepare, "repair_change": rp["change"], "threads": std::thread::available_parallelism().map(|x| x.get()).unwrap_or(1),
         }))?
     );
     Ok(())

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Change } from './api';
-import { angleDeg, changeLines, dist, exportName, fmtArea, fmtCount, fmtDate, fmtLen, fmtNumber, fmtValue, isNoop, parseMeshBuffer, parseNum, parseOverlay, suggestedEdge } from './model';
+import { angleDeg, centredSection, changeLines, dist, exportName, fmtArea, fmtCount, fmtDate, fmtLen, fmtNumber, fmtValue, isNoop, parseMeshBuffer, parseNum, parseOverlay, sectionPlane, sectionRange, suggestedEdge, type SectionState } from './model';
 
 const change = (p: Partial<Change> = {}): Change => ({
   op: 'weld', vertices_before: 8, vertices_after: 8, faces_before: 12, faces_after: 12, merged_vertices: 0, removed_vertices: 0, split_vertices: 0, removed_faces: 0, added_faces: 0,
@@ -99,5 +99,23 @@ describe('change reports', () => {
     const c = change({ merged_vertices: 3, removed_faces: 2, faces_after: 10, unfilled: [{ edges: 9, reason: 'too_large', center: [0, 0, 0] }] });
     expect(changeLines(c)).toEqual([{ key: 'chg.merged', n: 3 }, { key: 'chg.removedFaces', n: 2 }, { key: 'chg.holesUnfilled', n: 1 }]);
     expect(isNoop(c)).toBe(false);
+  });
+});
+
+describe('section plane', () => {
+  const box = { min: [0, 10, -5] as [number, number, number], max: [20, 30, 5] as [number, number, number], size: [20, 20, 10] as [number, number, number] };
+  const st = (p: Partial<SectionState>): SectionState => ({ on: true, axis: 'z', pos: 0, normal: [1, 0, 1], ...p });
+  it('keeps axis planes on the typed coordinate', () => {
+    expect(sectionRange(st({ axis: 'y' }), box)).toEqual([10, 30]);
+    expect(sectionPlane(st({ axis: 'y', pos: 12 }), box)).toEqual({ origin: [10, 12, 0], normal: [0, 1, 0] });
+  });
+  it('places a free plane by its distance along the direction', () => {
+    const s = centredSection(st({ axis: 'free', normal: [3, 4, 0] }), box);
+    const [lo, hi] = sectionRange(s, box);
+    expect([lo, hi, s.pos].map((x) => Math.round(x * 1e9) / 1e9)).toEqual([8, 36, 22]);
+    const p = sectionPlane({ ...s, pos: 24 }, box)!;
+    expect(p.normal).toEqual([0.6, 0.8, 0]);
+    expect(p.origin[0] * 0.6 + p.origin[1] * 0.8).toBeCloseTo(24, 9);
+    expect(sectionPlane(st({ axis: 'free', normal: [0, 0, 0] }), box)).toBeNull();
   });
 });
