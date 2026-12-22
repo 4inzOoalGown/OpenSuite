@@ -1,4 +1,5 @@
 // Liste aller Module der Suite. Ein neues Modul = ein Eintrag hier + ein Ordner unter src/modules/.
+import openApps from '../../apps/apps.json';
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
 
 export type Group = 'Planen & Bauen' | 'Dateien' | 'Technik' | 'Alltag' | '3D';
@@ -17,6 +18,8 @@ export interface SuiteModule {
   hue: number;
   /** wichtigste Funktionen (fertige Programme) */
   features?: string[];
+  /** Teil von OpenApps.exe */
+  openApp?: boolean;
   /** eigenständiges Programm, das die Desktop-App mitliefert (programs/<id>) */
   external?: boolean;
   /** braucht die Desktop-App (im Browser nicht möglich) */
@@ -180,4 +183,5 @@ export const MODULES: SuiteModule[] = [
     features: ['Quader, Zylinder, Kugel, Kegel, Rohr, Prisma', 'Löcher abziehen, immer druckbar', 'Vorlagen: Box mit Deckel, Hülse, Platte, Winkel', 'Gewicht und Filament, Messen'],
     component: lazy(() => import('../modules/print/PrintModule')),
   },
+  ...openApps.map((a) => ({ ...a, group: a.group as Group, hue: 200, external: true, openApp: true })),
 ];

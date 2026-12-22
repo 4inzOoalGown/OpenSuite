@@ -1,0 +1,53 @@
+name: OpenApps
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['apps/**', 'incubator/**', 'electron/apps.cjs', 'scripts/build-app-uis.mjs', '.github/workflows/openapps.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openapps-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps
+      - run: node scripts/build-app-uis.mjs
+      - run: cargo build --release --locked
+        working-directory: apps
+      - name: Jede App einmal starten
+        shell: pwsh
+        run: |
+          $bad = 0
+          foreach ($a in Get-Content apps/apps.json -Raw -Encoding utf8 | ConvertFrom-Json) {
+            $dir = New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP "apps/$($a.id)")
+            Set-Item "env:$($a.id.ToUpper())_DATA" $dir.FullName
+            $env:WEBVIEW2_USER_DATA_FOLDER = $dir.FullName
+            $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--no-first-run'
+            $env:OPENVAULT_VAULT = Join-Path $dir.FullName 'vault.ovault'
+            $p = Start-Process apps/target/release/OpenApps.exe $a.id -PassThru
+            for ($i = 0; $i -lt 40 -and -not $p.HasExited -and $p.MainWindowTitle -ne $a.name; $i++) { Start-Sleep -Milliseconds 500; $p.Refresh() }
+            $ok = -not $p.HasExited -and $p.MainWindowTitle -eq $a.name
+            if (-not $ok) { $bad++ }
+            Write-Output "$(if ($ok) { 'ok  ' } else { 'NEIN' }) $($a.id) '$($p.MainWindowTitle)'"
+            if (-not $p.HasExited) { Stop-Process $p }
+          }
+          exit $bad
+      - uses: actions/upload-artifact@v5
+        with:
+          name: OpenApps-windows
+          path: apps/target/release/OpenApps.exe

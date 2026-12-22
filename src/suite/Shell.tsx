@@ -96,6 +96,7 @@ export function Shell() {
         </div>
         <button className={'nl' + (route === 'home' ? ' on' : '')} onClick={() => go('home')}><Icon name="grid" /><span>Bibliothek</span></button>
         {!isDesktop && mod?.component && <button className="nl on" onClick={() => go(mod.id)}><Icon name={mod.icon} /><span>{mod.title}</span></button>}
+        <Recent go={go} />
         <div className="grow" />
         <button className={'nl' + (route === 'settings' ? ' on' : '')} onClick={() => go('settings')}><Icon name="settings" /><span>Einstellungen</span></button>
         <button className="nl" onClick={() => setSettings({ navCollapsed: !s.navCollapsed })} title="Leiste ein-/ausklappen"><Icon name="menu" /><span>Leiste einklappen</span></button>
@@ -254,8 +255,8 @@ function Top({ title, sub, children }: { title: string; sub?: string; children?:
 }
 
 function ThemeToggle() {
-  useSettings();
-  const dark = document.documentElement.dataset.theme === 'dark';
+  const { theme } = useSettings();
+  const dark = theme === 'dunkel' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
   return <button className="btn ghost sm" title="Hell / Dunkel" onClick={() => setSettings({ theme: dark ? 'hell' : 'dunkel' })}><Icon name={dark ? 'sun' : 'moon'} /></button>;
 }
 
@@ -279,6 +280,34 @@ const when = (iso?: string) => {
   return `zuletzt ${d.toLocaleDateString('de-CH')}, ${t}`;
 };
 
+async function startProgram(m: SuiteModule, progs: ProgramState[] | null, go: (r: string) => void) {
+  const a = availability(m, progs);
+  if (a === 'geplant' || a === 'nur-desktop') return;
+  setSettings({ selected: m.id, launched: { ...getSettings().launched, [m.id]: new Date().toISOString() } });
+  if (desktop) await desktop.launch(m.id, getSettings().theme);
+  else if (m.page) window.open(m.page, '_blank');
+  else go(m.id);
+}
+
+/** Seitenleiste: zuletzt gestartet */
+function Recent({ go }: { go: (r: string) => void }) {
+  const s = useSettings();
+  const progs = usePrograms();
+  const list = MODULES.filter((m) => s.launched[m.id] && ['bereit', 'läuft'].includes(availability(m, progs)))
+    .sort((a, b) => s.launched[b.id].localeCompare(s.launched[a.id])).slice(0, 8);
+  if (!list.length) return null;
+  return (<>
+    <h4>Zuletzt benutzt</h4>
+    {list.map((m) => (
+      <button key={m.id} className={'nl ' + gcls(m.group)} title={`${m.title} starten`} onClick={() => startProgram(m, progs, go)}>
+        <div className="dot"><Icon name={m.icon} /></div><span>{m.title}</span>{availability(m, progs) === 'läuft' && <div className="run" title="läuft" />}
+      </button>
+    ))}
+  </>);
+}
+
+const focusStill = (el: HTMLButtonElement | null) => el?.focus({ preventScroll: true });
+
 function Library({ go }: { go: (r: string) => void }) {
   const s = useSettings();
   const progs = usePrograms();
@@ -297,14 +326,7 @@ function Library({ go }: { go: (r: string) => void }) {
     .filter((m) => !q || `${m.title} ${m.name} ${m.blurb}`.toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => Number(availability(a, progs) === 'geplant') - Number(availability(b, progs) === 'geplant')), [filter, q, progs]);
 
-  async function start(m: SuiteModule) {
-    const a = availability(m, progs);
-    if (a === 'geplant' || a === 'nur-desktop') return;
-    setSettings({ selected: m.id, launched: { ...getSettings().launched, [m.id]: new Date().toISOString() } });
-    if (desktop) await desktop.launch(m.id);
-    else if (m.page) window.open(m.page, '_blank');
-    else go(m.id);
-  }
+  const start = (m: SuiteModule) => startProgram(m, progs, go);
 
   const a = availability(sel, progs);
   const ver = progs?.find((p) => p.id === sel.id)?.version;
@@ -324,17 +346,13 @@ function Library({ go }: { go: (r: string) => void }) {
           </div>
         </div>
         <div className="plate-act">
-          {a === 'bereit' && <button className="btn play" onClick={() => start(sel)} autoFocus><Icon name="play" />Starten</button>}
+          {a === 'bereit' && <button className="btn play" onClick={() => start(sel)} ref={focusStill}><Icon name="play" />Starten</button>}
           {a === 'läuft' && <button className="btn play run" onClick={() => start(sel)}><Icon name="win" />Zum Fenster</button>}
           {a === 'geplant' && <button className="btn play" disabled>In Entwicklung</button>}
           {a === 'nur-desktop' && <button className="btn play" disabled>Nur in der Desktop-App</button>}
-          {a === 'läuft' && <span className="meta">Läuft bereits</span>}
+          <span className="meta">{a === 'läuft' ? 'Läuft bereits' : a === 'bereit' ? stand : ''}</span>
         </div>
-        <dl className="plate-data">
-          <dt>Bereich</dt><dd>{sel.group}{sel.name !== sel.title ? `, ${sel.name}` : ''}</dd>
-          {(sel.features || sel.planned) && <><dt>Kann</dt><dd><ul>{(sel.features || sel.planned)!.map((f) => <li key={f}>{f}</li>)}</ul></dd></>}
-          <dt>Stand</dt><dd>{stand}</dd>
-        </dl>
+        <ul className="plate-info">{(sel.features || sel.planned || []).map((f) => <li key={f}>{f}</li>)}</ul>
       </section>
 
       <div className="libbar">

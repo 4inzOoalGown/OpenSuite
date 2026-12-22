@@ -172,12 +172,15 @@ pub fn migrate(c: &mut Connection) -> Result<i64> {
             json!({ "found": v, "supported": SCHEMA_VERSION }),
         ));
     }
-    while v < SCHEMA_VERSION {
-        let tx = c.transaction()?;
-        tx.execute_batch(MIGRATIONS[v as usize])?;
-        tx.pragma_update(None, "user_version", v + 1)?;
+    if v < SCHEMA_VERSION {
+        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        v = version(&tx)?;
+        while v < SCHEMA_VERSION {
+            tx.execute_batch(MIGRATIONS[v as usize])?;
+            v += 1;
+            tx.pragma_update(None, "user_version", v)?;
+        }
         tx.commit()?;
-        v += 1;
     }
     Ok(v)
 }
@@ -246,6 +249,22 @@ pub fn open_existing_readonly(path: &Path) -> Result<Connection> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parallel_first_open() {
+        for _ in 0..20 {
+            let d = tempfile::tempdir().unwrap();
+            let gate = std::sync::Barrier::new(8);
+            std::thread::scope(|s| {
+                for _ in 0..8 {
+                    s.spawn(|| {
+                        gate.wait();
+                        assert_eq!(version(&open(d.path()).unwrap()).unwrap(), SCHEMA_VERSION);
+                    });
+                }
+            });
+        }
+    }
 
     #[test]
     fn migrates_a_version_1_database() {

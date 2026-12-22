@@ -20,6 +20,7 @@
 OpenSuite ist aufgebaut wie ein Spiele-Launcher: Bibliothek öffnen, Programm wählen, **Starten**, und es öffnet sich im eigenen Fenster. Alle Programme teilen Design und Einstellungen.
 
 - **Portabel:** Ordner `OpenSuite` auf einen USB-Stick kopieren und `OpenSuite.exe` starten. Keine Installation, alle Daten (Einstellungen, Leuchtenbibliothek) liegen im Ordner `Daten` daneben.
+- **32 Open-Apps eingebaut:** OpenDisk, OpenVault, OpenBackup, OpenMonitor und die anderen stecken alle in einer Datei (`OpenApps.exe`) und starten aus der Bibliothek. Keine Einzelinstallation. Bauen mit `npm run openapps` (Rust nötig), Liste in `apps/apps.json`.
 - **Ein Electron für alle Programme:** Jedes Programm läuft als eigenes Fenster in derselben App. Das spart rund 250 MB pro Programm gegenüber einzelnen Desktop-Apps.
 - **Web-App:** [4inzooalgown.github.io/OpenSuite](https://4inzooalgown.github.io/OpenSuite/) läuft im Browser und auf dem Handy, lässt sich installieren („Zum Startbildschirm“) und funktioniert danach offline.
 - **Auch im Browser:** Bibliothek und Dateikonverter laufen ohne Installation. Die vier einzelnen Seiten öffnen sich in einem neuen Tab, der Lichtplaner braucht vorerst die Desktop-App.

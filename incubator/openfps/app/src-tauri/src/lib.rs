@@ -325,8 +325,10 @@ fn main_window<R: tauri::Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
         .first()
         .cloned()
         .unwrap_or_default();
-    #[allow(unused_mut)]
     let mut b = tauri::WebviewWindowBuilder::from_config(app.handle(), &conf)?;
+    if let Ok(t @ ("system" | "light" | "dark")) = std::env::var("OPENSUITE_THEME").as_deref() {
+        b = b.initialization_script(format!("localStorage.setItem('openfps.theme', '{t}')"));
+    }
     #[cfg(windows)]
     if let Ok(args) = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
         let dir = std::env::var_os("WEBVIEW2_USER_DATA_FOLDER")

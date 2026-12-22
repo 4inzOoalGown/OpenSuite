@@ -12,7 +12,8 @@
     "preview": "vite preview",
     "app": "vite build && electron .",
     "app:dev": "electron . --dev",
-    "dist": "vite build && electron-builder --win dir && node scripts/make-portable.mjs",
+    "openapps": "node scripts/build-app-uis.mjs && cargo build --release --locked --manifest-path apps/Cargo.toml",
+    "dist": "npm run openapps && vite build && electron-builder --win dir && node scripts/make-portable.mjs",
     "test": "vite build && electron . --selftest",
     "fixtures": "node tests/make-fixtures.mjs && python tests/make-images.py",
     "sync:lux": "node scripts/sync-lux.mjs",
@@ -74,6 +75,7 @@
       "dist/**",
       "electron/**",
       "programs/**",
+      "apps/apps.json",
       "package.json"
     ],
     "asar": true,
@@ -91,6 +93,13 @@
       "icon": "build/icon.png"
     },
     "extraResources": [
+      {
+        "from": "apps/target/release",
+        "to": "openapps",
+        "filter": [
+          "OpenApps.exe"
+        ]
+      },
       {
         "from": "vendor/colmap-x",
         "to": "colmap",
