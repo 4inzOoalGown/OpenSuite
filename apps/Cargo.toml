@@ -2,7 +2,7 @@
 name = "openapps"
 build = "build.rs"
 description = "Alle Open-Apps in einem Programm"
-version = "0.10.2"
+version = "0.10.3"
 edition = "2021"
 license = "AGPL-3.0-or-later"
 publish = false

@@ -64,6 +64,7 @@ Oder ohne Download: die **[Web-App](https://4inzooalgown.github.io/OpenSuite/)**
 
 ## Neu in 0.10
 
+- **0.10.3, Garage-Verknüpfung (OpenOBD und OpenGarage):** Fehlercodes, BMW-Fehler, Codierwerte und ein gemeldeter Kilometerstand landen nach dem Auslesen von selbst beim Auto mit derselben VIN. Ist das Auto unbekannt oder meldet es keine VIN, fragt OpenGarage, welches es war. Werte vom Simulator werden nie übergeben. Mit einem echten Adapter ist das noch nicht getestet.
 - **0.10.2, BMW-Fehler aus allen Steuergeräten (OpenOBD):** liest auch Airbag, ABS, Getriebe, Licht und alle anderen Steuergeräte, die antworten. Für die BMW E-Reihe mit CAN wie den X5 E70. Es wird nur gelesen, nichts gelöscht, und zu den Codes gibt es keine Beschreibungen. Bisher nur mit dem Simulator getestet, noch nicht am Auto.
 - **0.10.1, Codierwerte auslesen (OpenOBD):** liest die Codierwerte der Steuergeräte, speichert sie mit Datum und vergleicht zwei Auslesungen. Für den BMW X5 E70 und, eingeschränkt, den Peugeot 206. Es wird nur gelesen. Bisher nur mit dem Simulator getestet, noch nicht am Auto.
 - **32 Open-Apps eingebaut:** OpenDisk, OpenVault, OpenBackup, OpenMonitor, OpenPhoto und die anderen starten direkt aus der Bibliothek. Statt über 30 einzelner Programme gibt es nur noch OpenSuite.

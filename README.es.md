@@ -64,6 +64,7 @@ O sin descargar nada: abre la **[aplicación web](https://4inzooalgown.github.io
 
 ## Novedades de la 0.10
 
+- **0.10.3, enlace con el garaje (OpenOBD y OpenGarage):** los códigos de avería, las averías BMW, los valores de codificación y el kilometraje comunicado pasan solos al coche con el mismo VIN después de la lectura. Si el coche es desconocido o no comunica su VIN, OpenGarage pregunta cuál era. Los valores del simulador nunca se transmiten. Aún no se ha probado con un adaptador real.
 - **0.10.2, averías BMW de todas las centralitas (OpenOBD):** lee también airbag, ABS, cambio, luces y todas las demás centralitas que respondan. Para la serie E de BMW con CAN, como el X5 E70. Solo lectura, no se borra nada, y los códigos no tienen descripción. Probado hasta ahora con el simulador, no con un coche.
 - **0.10.1, leer valores de codificación (OpenOBD):** lee los valores de codificación de las centralitas, los guarda con fecha y compara dos lecturas. Para el BMW X5 E70 y, con límites, el Peugeot 206. Solo lectura. Probado hasta ahora con el simulador, no con un coche.
 - **32 aplicaciones Open integradas:** OpenDisk, OpenVault, OpenBackup, OpenMonitor, OpenPhoto y las demás se inician directamente desde la biblioteca. En lugar de más de 30 programas separados solo hay OpenSuite.

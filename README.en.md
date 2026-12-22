@@ -64,6 +64,7 @@ Or skip the download and open the **[web app](https://4inzooalgown.github.io/Ope
 
 ## New in 0.10
 
+- **0.10.3, garage link (OpenOBD and OpenGarage):** fault codes, BMW faults, coding values and a reported odometer reading go to the car with the same VIN by themselves after reading. If the car is unknown or reports no VIN, OpenGarage asks which one it was. Simulator readings are never passed on. Not yet tested with a real adapter.
 - **0.10.2, BMW fault codes from all control units (OpenOBD):** also reads airbag, ABS, gearbox, lights and every other control unit that answers. For the BMW E series with CAN such as the X5 E70. Read only, nothing is cleared, and there are no descriptions for the codes. Tested with the simulator so far, not with a car.
 - **0.10.1, read coding values (OpenOBD):** reads the coding values of the control units, saves them with a date and compares two readings. For the BMW X5 E70 and, with limits, the Peugeot 206. Read only. Tested with the simulator so far, not with a car.
 - **32 Open apps built in:** OpenDisk, OpenVault, OpenBackup, OpenMonitor, OpenPhoto and the others start straight from the library. Instead of more than 30 separate programs there is only OpenSuite.
