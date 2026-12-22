@@ -15,6 +15,8 @@ const extra: Record<string, React.ReactNode> = {
   list: <path d="M5.5 4h8M5.5 8h8M5.5 12h8M2.5 4h.5M2.5 8h.5M2.5 12h.5" />,
   ruler: <><rect x="1.5" y="5" width="13" height="6" /><path d="M4 5v2.5M6.5 5v3.5M9 5v2.5M11.5 5v3.5" /></>,
   cable: <><path d="M2 12c3 0 3-8 6-8s3 8 6 8" /></>,
+  drum: <><ellipse cx="8" cy="3.5" rx="5" ry="1.8" /><ellipse cx="8" cy="12.5" rx="5" ry="1.8" /><path d="M5 5v6M11 5v6M5 7h6M5 9h6" /></>,
+  tag: <><path d="M2.5 2.5h5l6 6-5 5-6-6z" /><circle cx="5.5" cy="5.5" r="1" /></>,
   plug: <><path d="M5.5 2v3M10.5 2v3M4 5h8v3a4 4 0 0 1-8 0zM8 12v2.5" /></>,
 };
 

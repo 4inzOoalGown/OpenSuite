@@ -1,11 +1,12 @@
 use crate::analysis::{analyse, route_all, Analysis};
 use crate::model::*;
 use crate::{
-    ifc, iso, now_ms, numbering, reports, sample, store, write_atomic, xlsx, Error, Result,
+    drums, ifc, install, iso, labels, now_ms, numbering, reports, sample, store, write_atomic,
+    xlsx, Error, Result,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -74,6 +75,58 @@ fn new_project(name: &str) -> Project {
     p
 }
 
+fn same_routing(a: &Project, b: &Project) -> bool {
+    a.cables.len() == b.cables.len()
+        && a.cables.iter().zip(&b.cables).all(|(x, y)| {
+            x.id == y.id
+                && x.tag == y.tag
+                && x.type_id == y.type_id
+                && x.from == y.from
+                && x.to == y.to
+                && (x.status == Status::Planned) == (y.status == Status::Planned)
+                && x.extra_reserve_m == y.extra_reserve_m
+                && x.waypoints == y.waypoints
+        })
+        && a.settings == b.settings
+        && a.categories == b.categories
+        && a.rules == b.rules
+        && a.cable_types == b.cable_types
+        && a.equipment == b.equipment
+        && a.nodes == b.nodes
+        && a.segments == b.segments
+}
+
+fn relabel(p: &mut Project, old: &[String], new: &[String]) -> Result<()> {
+    let at: HashMap<String, usize> = old
+        .iter()
+        .enumerate()
+        .map(|(i, l)| (l.to_lowercase(), i))
+        .collect();
+    let mut kept = 0;
+    for c in p.cables.iter_mut() {
+        let Some(&i) = at.get(&c.drum.trim().to_lowercase()) else {
+            continue;
+        };
+        if let Some(l) = new.get(i) {
+            if !c.drum.trim().eq_ignore_ascii_case(l) {
+                c.drum = l.clone();
+            }
+        } else if c.drum_auto && c.status == Status::Planned {
+            c.drum.clear();
+            c.drum_auto = false;
+        } else {
+            kept += 1;
+        }
+    }
+    if kept > 0 {
+        return Err(
+            Error::new("drum_in_use", format!("the drum is used by {kept} cables"))
+                .with("count", kept as u64),
+        );
+    }
+    Ok(())
+}
+
 pub fn to_value<T: serde::Serialize>(v: &T) -> Result<Value> {
     serde_json::to_value(v).map_err(|e| Error::new("encode", e.to_string()))
 }
@@ -134,17 +187,31 @@ impl Host {
     where
         F: FnOnce(&mut Project) -> Result<Value>,
     {
+        self.change(label, |p, _| f(p))
+    }
+
+    fn change<F>(&self, label: &str, f: F) -> Result<Value>
+    where
+        F: FnOnce(&mut Project, &Analysis) -> Result<Value>,
+    {
         let mut s = self.s();
         let mut next = s.project.clone();
-        let out = f(&mut next)?;
-        let (analysis, affected) = route_all(&mut next);
+        let out = f(&mut next, &s.analysis)?;
+        let (analysis, affected) = if same_routing(&s.project, &next) {
+            (None, Vec::new())
+        } else {
+            let (a, v) = route_all(&mut next);
+            (Some(a), v)
+        };
         let prev = std::mem::replace(&mut s.project, next);
         s.undo.push((prev, label.to_string()));
         if s.undo.len() > UNDO_DEPTH {
             s.undo.remove(0);
         }
         s.redo.clear();
-        s.analysis = analysis;
+        if let Some(a) = analysis {
+            s.analysis = a;
+        }
         s.dirty = true;
         s.revision += 1;
         s.affected = affected.clone();
@@ -200,6 +267,8 @@ impl Host {
         }
         let (p, a) = (&s.project, &s.analysis);
         let generated = iso(now_ms());
+        let sheet: labels::Sheet = arg(args, "sheet")?.unwrap_or_default();
+        let mut printed = labels::Printed::default();
         let bytes: Vec<u8> = match kind.as_str() {
             "csv_cables" => reports::csv(&reports::cables(p, a, &lang), delim).into_bytes(),
             "csv_pulling" => reports::csv(&reports::pulling_table(p, a, &lang), delim).into_bytes(),
@@ -210,6 +279,30 @@ impl Host {
                 reports::csv(&reports::materials_table(p, a, &lang), delim).into_bytes()
             }
             "csv_issues" => reports::csv(&reports::issues_table(p, a, &lang), delim).into_bytes(),
+            "csv_progress" => {
+                reports::csv(&install::progress_table(p, a, &lang), delim).into_bytes()
+            }
+            "csv_cutting" => {
+                reports::csv(&drums::tables(&drums::plan(p, a), &lang)[0], delim).into_bytes()
+            }
+            "xlsx_cutting" => xlsx::write(&drums::tables(&drums::plan(p, a), &lang))?,
+            "pdf_cutting" => {
+                let (b, replaced) =
+                    drums::cutting_pdf(p, &drums::plan(p, a), &lang, &generated[..10]);
+                printed.replaced = replaced;
+                b
+            }
+            "csv_labels" => {
+                sheet.cell_mm()?;
+                let exact = arg::<bool>(args, "exact")?.unwrap_or(false);
+                let list = labels::build(p, &sheet);
+                reports::csv_text(&labels::table(&list, &lang), delim, exact).into_bytes()
+            }
+            "pdf_labels" => {
+                let (b, r) = labels::pdf(p, &sheet, &lang)?;
+                printed = r;
+                b
+            }
             "xlsx" => xlsx::write(&reports::all_tables(p, a, &lang))?,
             "html" => reports::html(p, a, &lang, &generated).into_bytes(),
             "md" => reports::markdown(p, a, &lang, &generated).into_bytes(),
@@ -228,7 +321,9 @@ impl Host {
             }
         };
         write_atomic(&path, &bytes)?;
-        Ok(json!({ "path": path.display().to_string(), "bytes": bytes.len(), "kind": kind }))
+        Ok(
+            json!({ "path": path.display().to_string(), "bytes": bytes.len(), "kind": kind, "shortened": printed.shortened, "replaced": printed.replaced }),
+        )
     }
 
     fn read_ifc(path: &Path) -> Result<ifc::IfcData> {
@@ -282,6 +377,7 @@ impl Host {
                     Some(p) if !p.trim().is_empty() => PathBuf::from(p),
                     _ => s.path.clone().ok_or_else(|| Error::required("path"))?,
                 };
+                s.project.version = s.project.needed_version();
                 let backup = store::save(&path, &s.project)?;
                 s.path = Some(path.clone());
                 s.dirty = false;
@@ -390,11 +486,12 @@ impl Host {
             "delete_type" => {
                 let id: String = req(args, "id")?;
                 self.mutate("delete cable type", |p| {
-                    let n = p.cables.iter().filter(|c| c.type_id == id).count();
+                    let n = p.cables.iter().filter(|c| c.type_id == id).count()
+                        + p.drums.iter().filter(|d| d.type_id == id).count();
                     if n > 0 {
                         return Err(Error::new(
                             "in_use",
-                            format!("cable type is used by {n} cables"),
+                            format!("cable type is used by {n} cables or drums"),
                         )
                         .with("count", n as u64));
                     }
@@ -540,6 +637,15 @@ impl Host {
                     c.tag = c.tag.trim().to_string();
                     let existing = p.cables.iter().find(|x| x.id == c.id).cloned();
                     c.route = existing.as_ref().and_then(|x| x.route.clone());
+                    c.drum_auto = existing
+                        .as_ref()
+                        .is_some_and(|x| x.drum_auto && x.drum == c.drum);
+                    c.install = None;
+                    if let Some(x) = &existing {
+                        let status = std::mem::replace(&mut c.status, x.status);
+                        c.install = x.install.clone();
+                        c.set_status(status);
+                    }
                     if c.tag.is_empty() {
                         if p.cable_type(&c.type_id).is_none() {
                             return Err(
@@ -566,6 +672,8 @@ impl Host {
                     c.id = p.new_id("W");
                     c.route = None;
                     c.status = Status::Planned;
+                    c.install = None;
+                    c.drum_auto = false;
                     c.tag = numbering::next_tag(p, &c);
                     p.cables.push(c.clone());
                     Ok(json!({ "id": c.id, "tag": c.tag }))
@@ -593,11 +701,14 @@ impl Host {
                     for i in targets {
                         let mut c = p.cables[i].clone();
                         match field.as_str() {
-                            "status" => {
-                                c.status = serde_json::from_value(value.clone())
-                                    .map_err(|e| Error::invalid("status", e.to_string()))?
+                            "status" => c.set_status(
+                                serde_json::from_value(value.clone())
+                                    .map_err(|e| Error::invalid("status", e.to_string()))?,
+                            ),
+                            "drum" => {
+                                c.drum = value.as_str().unwrap_or("").to_string();
+                                c.drum_auto = false;
                             }
-                            "drum" => c.drum = value.as_str().unwrap_or("").to_string(),
                             "system" => c.system = value.as_str().unwrap_or("").to_string(),
                             "type_id" => c.type_id = value.as_str().unwrap_or("").to_string(),
                             "extra_reserve_m" => {
@@ -639,6 +750,109 @@ impl Host {
                         .map(|(id, a, b)| json!({ "id": id, "from": a, "to": b }))
                         .collect::<Vec<_>>()))
                 })
+            }
+            "progress" => {
+                let s = self.s();
+                to_value(&install::progress(&s.project, &s.analysis))
+            }
+            "set_step" => {
+                let ids: Vec<String> = req(args, "ids")?;
+                let step: install::StepKind = req(args, "step")?;
+                let done = if req::<bool>(args, "done")? {
+                    let date: String = arg(args, "date")?.unwrap_or_default();
+                    let by: String = arg(args, "by")?.unwrap_or_default();
+                    Some(install::check_done(&date, &by)?)
+                } else {
+                    None
+                };
+                self.mutate("installation progress", |p| {
+                    let set: HashSet<&String> = ids.iter().collect();
+                    let mut n = 0;
+                    for c in p.cables.iter_mut().filter(|c| set.contains(&c.id)) {
+                        c.set_step(step, done.clone());
+                        n += 1;
+                    }
+                    Ok(json!(n))
+                })
+            }
+            "set_actual" => {
+                let id: String = req(args, "id")?;
+                let v: Option<f64> = arg(args, "length_m")?;
+                self.mutate("measured length", |p| {
+                    let c = p
+                        .cables
+                        .iter_mut()
+                        .find(|c| c.id == id)
+                        .ok_or_else(|| Error::not_found("cable", &id))?;
+                    c.set_actual(v)?;
+                    Ok(Value::Null)
+                })
+            }
+            "drum_plan" => {
+                let s = self.s();
+                to_value(&drums::plan(&s.project, &s.analysis))
+            }
+            "upsert_drum" => {
+                let mut d: Drum = req(args, "drum")?;
+                d.name = d.name.trim().to_string();
+                self.mutate("drum", |p| {
+                    if d.id.is_empty() {
+                        d.id = p.new_id("D");
+                    }
+                    if p.cable_type(&d.type_id).is_none() {
+                        return Err(
+                            Error::not_found("cable type", &d.type_id).with("field", "type_id")
+                        );
+                    }
+                    let i = p.drums.iter().position(|x| x.id == d.id);
+                    let old = i.map(|i| p.drums[i].labels()).unwrap_or_default();
+                    match i {
+                        Some(i) => p.drums[i] = d.clone(),
+                        None => p.drums.push(d.clone()),
+                    }
+                    p.validate_drums()?;
+                    relabel(p, &old, &d.labels())?;
+                    Ok(json!(d.id))
+                })
+            }
+            "delete_drum" => {
+                let id: String = req(args, "id")?;
+                self.mutate("delete drum", |p| {
+                    let i = p
+                        .drums
+                        .iter()
+                        .position(|d| d.id == id)
+                        .ok_or_else(|| Error::not_found("drum", &id))?;
+                    let old = p.drums.remove(i).labels();
+                    relabel(p, &old, &[])?;
+                    Ok(Value::Null)
+                })
+            }
+            "assign_drums" => {
+                let clear = arg::<bool>(args, "clear")?.unwrap_or(false);
+                self.change("assign drums", |p, a| {
+                    if clear {
+                        return Ok(json!({ "changed": drums::clear(p) }));
+                    }
+                    to_value(&drums::assign(p, a))
+                })
+            }
+            "fix_drum" => {
+                let ids: Vec<String> = req(args, "ids")?;
+                let fixed: bool = req(args, "fixed")?;
+                self.mutate("fix drum", |p| {
+                    let set: HashSet<&String> = ids.iter().collect();
+                    for c in p.cables.iter_mut().filter(|c| set.contains(&c.id)) {
+                        c.drum_auto =
+                            !fixed && c.status == Status::Planned && !c.drum.trim().is_empty();
+                    }
+                    Ok(Value::Null)
+                })
+            }
+            "labels" => {
+                let sheet: labels::Sheet = arg(args, "sheet")?.unwrap_or_default();
+                let lang: String = arg(args, "lang")?.unwrap_or_else(|| "en".into());
+                to_value(&labels::preview(&self.s().project, &sheet, &lang)?)
             }
             "preview_tag" => {
                 let pattern: String = req(args, "pattern")?;

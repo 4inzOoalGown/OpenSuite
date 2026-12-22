@@ -1,8 +1,11 @@
-import type { Analysis, Cable, CableRoute, Equipment, FillState, Node, Project, SegmentLoad } from './api';
+import type { Analysis, Cable, CableRoute, Done, Equipment, FillState, Node, Project, SegmentLoad, Status } from './api';
 
 export type Locale = 'de-CH' | 'en-GB';
-export type View = 'plan' | 'cables' | 'types' | 'equipment' | 'network' | 'pulling' | 'materials' | 'rules' | 'issues';
-export const VIEWS: View[] = ['plan', 'cables', 'types', 'equipment', 'network', 'pulling', 'materials', 'rules', 'issues'];
+export type View = 'plan' | 'cables' | 'types' | 'equipment' | 'network' | 'pulling' | 'materials' | 'rules' | 'issues' | 'drums' | 'progress' | 'labels';
+export const VIEWS: View[] = ['plan', 'cables', 'types', 'equipment', 'network', 'pulling', 'materials', 'rules', 'issues', 'drums', 'progress', 'labels'];
+export const VIEW_GROUPS: { title: 'nav.planning' | 'nav.site' | 'nav.output'; views: View[] }[] = [
+  { title: 'nav.planning', views: VIEWS.slice(0, 5) }, { title: 'nav.site', views: VIEWS.slice(9) }, { title: 'nav.output', views: VIEWS.slice(5, 9) },
+];
 export type Sel = { kind: 'cable' | 'segment' | 'node' | 'equipment' | 'type'; id: string } | null;
 
 const nf = new Map<string, Intl.NumberFormat>();
@@ -30,6 +33,35 @@ export function parseNumber(s: string): number | null {
 
 export function fmtDate(ms: number, locale: Locale) {
   return new Intl.DateTimeFormat(locale, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(ms));
+}
+
+export function parseDay(s: string): string | null {
+  const t = s.trim();
+  if (!t) return '';
+  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t);
+  const day = /^(\d{1,2})[./](\d{1,2})[./](\d{4})$/.exec(t);
+  const [y, m, d] = iso ? iso.slice(1).map(Number) : day ? day.slice(1).map(Number).reverse() : [0, 0, 0];
+  const x = new Date(Date.UTC(y, m - 1, d));
+  if (y < 1900 || y > 2200 || x.getUTCMonth() !== m - 1 || x.getUTCDate() !== d) return null;
+  return x.toISOString().slice(0, 10);
+}
+
+export function fmtDay(iso: string, locale: Locale) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  return m ? [m[3], m[2], m[1]].join(locale === 'de-CH' ? '.' : '/') : iso;
+}
+
+export function stepsOf(c: Cable): (Done | null)[] {
+  if (c.status === 'planned') return [null, null, null, null];
+  const i = c.install ?? {};
+  const ends = c.status === 'connected' ? {} : null;
+  return [i.pulled ?? {}, i.end_a ?? ends, i.end_b ?? ends, i.tested ?? null];
+}
+
+export function losesRecords(c: Cable, to: Status) {
+  const i = c.install;
+  if (!i || to === c.status || to === 'connected') return false;
+  return to === 'planned' || !!i.end_a || !!i.end_b;
 }
 
 export function naturalCmp(a: string, b: string) {

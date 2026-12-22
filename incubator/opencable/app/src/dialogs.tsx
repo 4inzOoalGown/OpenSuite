@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
-import { api, isDesktop, parseError, type ApiError, type ExportKind, type IfcData } from './api';
-import { useApp } from './ctx';
+import { api, isDesktop, parseError, type ApiError, type Exported, type ExportKind, type IfcData } from './api';
+import { useApp, type ExportAsk } from './ctx';
 import type { Key, Lang } from './i18n';
 import { parseNumber } from './model';
 import { Icon } from './ui';
@@ -136,19 +136,23 @@ export function SaveAsDialog({ onClose, onDone }: { onClose: () => void; onDone:
   );
 }
 
-const EXT: Record<ExportKind, string> = { csv_cables: 'csv', csv_pulling: 'csv', csv_segments: 'csv', csv_materials: 'csv', csv_issues: 'csv', xlsx: 'xlsx', html: 'html', md: 'md', ifc: 'ifc' };
-const SUFFIX: Record<ExportKind, string> = { csv_cables: 'cables', csv_pulling: 'pulling', csv_segments: 'segments', csv_materials: 'materials', csv_issues: 'issues', xlsx: 'schedule', html: 'report', md: 'report', ifc: 'cables' };
-export const EXPORT_KINDS = Object.keys(EXT) as ExportKind[];
+const EXT: Record<ExportKind, string> = { csv_cables: 'csv', csv_pulling: 'csv', csv_segments: 'csv', csv_materials: 'csv', csv_issues: 'csv', xlsx: 'xlsx', html: 'html', md: 'md', ifc: 'ifc',
+  pdf_cutting: 'pdf', csv_cutting: 'csv', xlsx_cutting: 'xlsx', csv_progress: 'csv', pdf_labels: 'pdf', csv_labels: 'csv' };
+const SUFFIX: Record<ExportKind, string> = { csv_cables: 'cables', csv_pulling: 'pulling', csv_segments: 'segments', csv_materials: 'materials', csv_issues: 'issues', xlsx: 'schedule', html: 'report', md: 'report', ifc: 'cables',
+  pdf_cutting: 'cutting', csv_cutting: 'cutting', xlsx_cutting: 'cutting', csv_progress: 'progress', pdf_labels: 'labels', csv_labels: 'labels' };
+export const EXPORT_KINDS = (Object.keys(EXT) as ExportKind[]).filter((k) => !k.endsWith('_labels'));
 
-export function ExportDialog({ onClose, onDone }: { onClose: () => void; onDone: (path: string, bytes: number) => void }) {
+export function ExportDialog({ ask, onClose, onDone }: { ask: ExportAsk; onClose: () => void; onDone: (r: Exported) => void }) {
   const { t, snap, info, lang } = useApp();
-  const [kind, setKind] = useState<ExportKind>('xlsx');
+  const kinds = ask.kinds ?? EXPORT_KINDS;
+  const [kind, setKind] = useState<ExportKind>(ask.kinds?.[0] ?? 'xlsx');
   const dir = snap.path ? dirOf(snap.path) : info?.data ?? '';
   const name = (k: ExportKind) => `${slug(snap.project.name)}-${SUFFIX[k]}.${EXT[k]}`;
-  const [path, setPath] = useState(() => joinPath(dir, name('xlsx')));
+  const [path, setPath] = useState(() => joinPath(dir, name(kind)));
   const [olang, setOlang] = useState<string>(lang);
   const [delim, setDelim] = useState(lang === 'de' ? ';' : ',');
   const [err, setErr] = useState<ApiError | null>(null);
+  const [exact, setExact] = useState(false);
   const [busy, setBusy] = useState(false);
   const pick = (k: ExportKind) => {
     setKind(k);
@@ -158,7 +162,7 @@ export function ExportDialog({ onClose, onDone }: { onClose: () => void; onDone:
   const go = async () => {
     if (!path.trim() || busy) return;
     setBusy(true);
-    try { const r = await api.exportTo(kind, path.trim(), olang, delim); onDone(r.path, r.bytes); } catch (e) { setErr(parseError(e)); } finally { setBusy(false); }
+    try { onDone(await api.exportTo(kind, path.trim(), olang, delim, { sheet: ask.sheet, exact: kind === 'csv_labels' && exact })); } catch (e) { setErr(parseError(e)); } finally { setBusy(false); }
   };
   const csv = kind.startsWith('csv');
   return (
@@ -167,10 +171,10 @@ export function ExportDialog({ onClose, onDone }: { onClose: () => void; onDone:
       <Err e={err} />
       <Field label={t('field.format')}>
         <select className="ou-select" aria-label={t('field.format')} value={kind} onChange={(e) => pick(e.target.value as ExportKind)} data-testid="export-kind" autoFocus>
-          {EXPORT_KINDS.map((k) => <option key={k} value={k}>{t(`exp.${k}` as Key)}</option>)}
+          {kinds.map((k) => <option key={k} value={k}>{t(`exp.${k}` as Key)}</option>)}
         </select>
       </Field>
-      <p className="ou-hint oc-m0">{t(`expHint.${kind === 'ifc' ? 'ifc' : csv ? 'csv' : kind}` as Key)}</p>
+      <p className="ou-hint oc-m0">{t(`expHint.${csv ? 'csv' : kind}` as Key)}</p>
       <Field label={t('field.file')}>
         <PathInput value={path} onChange={setPath} placeholder={t('exportPathPlaceholder')} browse={() => api.pickSave(EXT[kind], name(kind))} label={t('field.file')} testid="export-path" />
       </Field>
@@ -188,6 +192,7 @@ export function ExportDialog({ onClose, onDone }: { onClose: () => void; onDone:
           </Field>
         )}
       </div>
+      {kind === 'csv_labels' && <label className="ou-check"><input type="checkbox" checked={exact} onChange={(e) => setExact(e.target.checked)} data-testid="export-exact" />{t('lab.exact')}</label>}
     </Modal>
   );
 }

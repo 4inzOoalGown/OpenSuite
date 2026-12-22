@@ -48,7 +48,7 @@ enum Cmd {
     },
     /// List issues (overfill, separation, no route); exit code 2 if there are errors
     Check { file: PathBuf },
-    /// Write an export: csv_cables, csv_pulling, csv_segments, csv_materials, csv_issues, xlsx, html, md, ifc
+    /// Write an export: csv_cables, csv_pulling, csv_segments, csv_materials, csv_issues, xlsx, html, md, ifc, pdf_cutting, csv_cutting, xlsx_cutting, csv_progress, pdf_labels, csv_labels
     Export {
         file: PathBuf,
         #[arg(long)]
@@ -59,6 +59,9 @@ enum Cmd {
         lang: String,
         #[arg(long, default_value = ",")]
         delimiter: String,
+        /// Label sheet as JSON, for example {"cols":2,"rows":8,"start":1,"order":"walk"}
+        #[arg(long)]
+        sheet: Option<String>,
     },
     /// Read tray segments, fittings and equipment from an IFC file; with --commit add them to the project
     ImportIfc {
@@ -267,13 +270,14 @@ fn main() -> anyhow::Result<()> {
             out,
             lang,
             delimiter,
+            sheet,
         } => {
             open(&h, &file)?;
-            let r = call(
-                &h,
-                "export",
-                json!({ "kind": kind, "path": std::path::absolute(&out)?, "lang": lang, "delimiter": delimiter }),
-            )?;
+            let mut args = json!({ "kind": kind, "path": std::path::absolute(&out)?, "lang": lang, "delimiter": delimiter });
+            if let Some(s) = sheet {
+                args["sheet"] = serde_json::from_str(&s).context("--sheet must be JSON")?;
+            }
+            let r = call(&h, "export", args)?;
             println!(
                 "wrote {} ({} bytes)",
                 r["path"].as_str().unwrap_or(""),

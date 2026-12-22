@@ -3,8 +3,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
 pub const FORMAT: &str = "opencable-project";
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 pub const MAX_CATEGORIES: usize = 64;
+pub const MAX_DRUMS: usize = 5000;
+pub const MAX_LENGTH_M: f64 = 100_000.0;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Project {
@@ -27,6 +29,8 @@ pub struct Project {
     pub segments: Vec<Segment>,
     #[serde(default)]
     pub cables: Vec<Cable>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub drums: Vec<Drum>,
     #[serde(default)]
     pub next_id: u64,
 }
@@ -240,6 +244,38 @@ pub struct StoredRoute {
     pub invalid: bool,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Done {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub date: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub by: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Install {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pulled: Option<Done>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_a: Option<Done>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_b: Option<Done>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tested: Option<Done>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length_m: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Drum {
+    #[serde(default)]
+    pub id: String,
+    pub name: String,
+    pub type_id: String,
+    pub length_m: f64,
+    pub count: u32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Cable {
     #[serde(default)]
@@ -259,10 +295,14 @@ pub struct Cable {
     pub waypoints: Vec<String>,
     #[serde(default)]
     pub drum: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub drum_auto: bool,
     #[serde(default)]
     pub notes: String,
     #[serde(default)]
     pub route: Option<StoredRoute>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub install: Option<Install>,
 }
 
 pub fn dist3(a: (f64, f64, f64), b: (f64, f64, f64)) -> f64 {
@@ -290,6 +330,17 @@ impl CableType {
     }
 }
 
+impl Drum {
+    pub fn labels(&self) -> Vec<String> {
+        if self.count == 1 {
+            return vec![self.name.trim().to_string()];
+        }
+        (1..=self.count)
+            .map(|i| format!("{}-{i}", self.name.trim()))
+            .collect()
+    }
+}
+
 impl Segment {
     pub fn round(&self) -> bool {
         self.kind == SegmentKind::Conduit
@@ -314,7 +365,7 @@ impl Segment {
     }
 }
 
-fn text(field: &str, s: &str, max: usize, required: bool) -> Result<()> {
+pub(crate) fn text(field: &str, s: &str, max: usize, required: bool) -> Result<()> {
     if required && s.trim().is_empty() {
         return Err(Error::required(field));
     }
@@ -342,7 +393,7 @@ fn finite(field: &str, v: f64) -> Result<()> {
     Ok(())
 }
 
-fn positive(field: &str, v: f64) -> Result<()> {
+pub(crate) fn positive(field: &str, v: f64) -> Result<()> {
     finite(field, v)?;
     if v <= 0.0 {
         return Err(
@@ -358,6 +409,18 @@ fn non_negative(field: &str, v: f64) -> Result<()> {
     if v < 0.0 {
         return Err(
             Error::new("negative", format!("{field} must not be negative")).with("field", field),
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn length(field: &str, v: f64) -> Result<()> {
+    positive(field, v)?;
+    if v > MAX_LENGTH_M {
+        return Err(
+            Error::new("length_max", format!("{field}: at most {MAX_LENGTH_M} m"))
+                .with("field", field)
+                .with("max", MAX_LENGTH_M),
         );
     }
     Ok(())
@@ -379,7 +442,7 @@ impl Project {
     pub fn new(name: &str) -> Project {
         Project {
             format: FORMAT.into(),
-            version: VERSION,
+            version: 1,
             name: name.into(),
             settings: Settings::default(),
             categories: Vec::new(),
@@ -389,7 +452,21 @@ impl Project {
             nodes: Vec::new(),
             segments: Vec::new(),
             cables: Vec::new(),
+            drums: Vec::new(),
             next_id: 1,
+        }
+    }
+
+    pub fn needed_version(&self) -> u32 {
+        let new = !self.drums.is_empty()
+            || self
+                .cables
+                .iter()
+                .any(|c| c.drum_auto || c.install.is_some());
+        if new {
+            2
+        } else {
+            1
         }
     }
 
@@ -403,6 +480,7 @@ impl Project {
             .chain(self.equipment.iter().map(|e| e.id.as_str()))
             .chain(self.cable_types.iter().map(|t| t.id.as_str()))
             .chain(self.rules.iter().map(|r| r.id.as_str()))
+            .chain(self.drums.iter().map(|d| d.id.as_str()))
             .collect();
         loop {
             let id = format!("{prefix}{}", self.next_id.max(1));
@@ -647,6 +725,33 @@ impl Project {
         Ok(())
     }
 
+    pub fn validate_drums(&self) -> Result<()> {
+        let total: u64 = self.drums.iter().map(|d| d.count as u64).sum();
+        if total > MAX_DRUMS as u64 {
+            return Err(
+                Error::new("too_many_drums", format!("at most {MAX_DRUMS} drums"))
+                    .with("max", MAX_DRUMS as u64),
+            );
+        }
+        let mut seen = HashSet::new();
+        for d in &self.drums {
+            text("drum_name", &d.name, 30, true)?;
+            length("drum_length_m", d.length_m)?;
+            if d.count == 0 {
+                return Err(Error::invalid("drum_count", "at least one drum"));
+            }
+            for l in d.labels() {
+                if !seen.insert(l.to_lowercase()) {
+                    return Err(
+                        Error::new("duplicate_drum", format!("drum {l} exists twice"))
+                            .with("key", l),
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn check_loaded(&self) -> Result<()> {
         if self.format != FORMAT {
             return Err(Error::new("wrong_format", "not an OpenCable project"));
@@ -656,6 +761,7 @@ impl Project {
                 .with("version", self.version as u64));
         }
         Self::validate_categories(&self.categories, &self.rules)?;
+        self.validate_drums()?;
         let mut ids = HashSet::new();
         for id in self
             .nodes
@@ -665,6 +771,7 @@ impl Project {
             .chain(self.cables.iter().map(|c| &c.id))
             .chain(self.equipment.iter().map(|e| &e.id))
             .chain(self.cable_types.iter().map(|t| &t.id))
+            .chain(self.drums.iter().map(|d| &d.id))
         {
             if id.is_empty() || !ids.insert(id.as_str()) {
                 return Err(Error::new(

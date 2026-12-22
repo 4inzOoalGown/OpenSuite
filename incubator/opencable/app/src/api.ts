@@ -7,6 +7,9 @@ export type RuleKind = 'separate_compartment' | 'separate_segment';
 export const STATUSES: Status[] = ['planned', 'pulled', 'connected'];
 export const KINDS: SegmentKind[] = ['tray', 'ladder', 'mesh', 'trunking', 'conduit'];
 
+export type StepKind = 'pulled' | 'end_a' | 'end_b' | 'tested';
+export const STEPS: StepKind[] = ['pulled', 'end_a', 'end_b', 'tested'];
+
 export interface Numbering { pattern: string; start: number }
 export interface Settings {
   max_fill_percent: number; warn_fill_percent: number; reserve_per_end_m: number; area_method: 'circle' | 'square';
@@ -27,13 +30,16 @@ export interface Segment {
 }
 export interface Step { segment: string; compartment: number }
 export interface StoredRoute { nodes: string[]; steps: Step[]; length_m: number; invalid?: boolean }
+export interface Done { date?: string; by?: string }
+export interface Install { pulled?: Done; end_a?: Done; end_b?: Done; tested?: Done; length_m?: number }
+export interface Drum { id: string; name: string; type_id: string; length_m: number; count: number }
 export interface Cable {
   id: string; tag: string; type_id: string; from: string; to: string; system: string; status: Status; extra_reserve_m: number;
-  waypoints: string[]; drum: string; notes: string; route?: StoredRoute | null;
+  waypoints: string[]; drum: string; notes: string; route?: StoredRoute | null; drum_auto?: boolean; install?: Install;
 }
 export interface Project {
   format: string; version: number; name: string; settings: Settings; categories: Category[]; rules: Rule[]; cable_types: CableType[];
-  equipment: Equipment[]; nodes: Node[]; segments: Segment[]; cables: Cable[]; next_id: number;
+  equipment: Equipment[]; nodes: Node[]; segments: Segment[]; cables: Cable[]; drums?: Drum[]; next_id: number;
 }
 export interface CableRoute {
   cable: string; state: RouteState; nodes: string[]; steps: Step[]; path_m: number; drop_from_m: number; drop_to_m: number;
@@ -76,7 +82,34 @@ export interface IfcData {
 export interface Applied {
   nodes_added: number; segments_added: number; segments_replaced: number; segments_split: number; equipment_added: number; equipment_updated: number; skipped: number;
 }
-export type ExportKind = 'csv_cables' | 'csv_pulling' | 'csv_segments' | 'csv_materials' | 'csv_issues' | 'xlsx' | 'html' | 'md' | 'ifc';
+export interface Cut {
+  cable: string; tag: string; type_name: string; from: string; to: string; length_m: number | null; rest_m: number | null; status: Status;
+  fixed: boolean; measured: boolean; wrong_type: boolean;
+}
+export interface DrumUse {
+  drum: string; known: boolean; type_id: string; type_name: string; length_m: number | null; used_m: number; rest_m: number | null; over: boolean; cuts: Cut[];
+}
+export interface DrumOrder {
+  type_id: string; type_name: string; cables: number; length_m: number; longest_m: number; drum_length_m: number | null; drums: number; too_long: number;
+}
+export interface DrumPlan { drums: DrumUse[]; unassigned: Cut[]; order: DrumOrder[]; pending: number; unrouted: number; pulled_without_drum: number }
+export interface ProgressRow {
+  cable: string; tag: string; type_name: string; category: string; system: string; from: string; to: string; status: Status; steps: (Done | null)[];
+  planned_m: number | null; actual_m: number | null; diff_m: number | null;
+}
+export interface ProgressGroup { key: string; cables: number; done: number[]; finished: number; planned_m: number; measured: number; diff_m: number }
+export interface Progress { total: ProgressGroup; systems: ProgressGroup[]; categories: ProgressGroup[]; rows: ProgressRow[] }
+export interface Sheet {
+  page_width_mm: number; page_height_mm: number; cols: number; rows: number; top_mm: number; right_mm: number; bottom_mm: number; left_mm: number;
+  gap_x_mm: number; gap_y_mm: number; start: number; order: 'cable' | 'walk'; qr: boolean; frame: boolean; system: string | null; status: Status | null;
+}
+export interface LabelPreview {
+  labels: number; pages: number; width_mm: number; height_mm: number; qr_mm: number; tag_pt: number; small_pt: number;
+  first: { tag: string; end: string; lines: { text: string; bold: boolean }[] }[];
+}
+export type ExportKind = 'csv_cables' | 'csv_pulling' | 'csv_segments' | 'csv_materials' | 'csv_issues' | 'xlsx' | 'html' | 'md' | 'ifc'
+  | 'pdf_cutting' | 'csv_cutting' | 'xlsx_cutting' | 'csv_progress' | 'pdf_labels' | 'csv_labels';
+export interface Exported { path: string; bytes: number; kind: string; shortened: number; replaced: number }
 
 export class ApiError extends Error {
   code: string;
@@ -151,7 +184,17 @@ export const api = {
   previewTag: (pattern: string) => call<string>('preview_tag', { pattern }),
   pulling: () => call<PullItem[]>('pulling'),
   materials: () => call<Materials>('materials'),
-  exportTo: (kind: ExportKind, path: string, lang: string, delimiter: string) => call<{ path: string; bytes: number; kind: string }>('export', { kind, path, lang, delimiter }),
+  exportTo: (kind: ExportKind, path: string, lang: string, delimiter: string, extra: { sheet?: Sheet; exact?: boolean } = {}) => call<Exported>('export', { kind, path, lang, delimiter, ...extra }),
+  progress: () => call<Progress>('progress'),
+  setStep: (ids: string[], step: StepKind, done: boolean, date = '', by = '') => call<Change<number>>('set_step', { ids, step, done, date, by }),
+  setActual: (id: string, length_m: number | null) => call<Change>('set_actual', { id, length_m }),
+  drumPlan: () => call<DrumPlan>('drum_plan'),
+  upsertDrum: (drum: Drum) => call<Change<string>>('upsert_drum', { drum }),
+  deleteDrum: (id: string) => call<Change>('delete_drum', { id }),
+  assignDrums: () => call<Change<{ assigned: number; missing: number; changed: number }>>('assign_drums'),
+  clearDrums: () => call<Change<{ changed: number }>>('assign_drums', { clear: true }),
+  fixDrum: (ids: string[], fixed: boolean) => call<Change>('fix_drum', { ids, fixed }),
+  labels: (sheet: Sheet, lang: string) => call<LabelPreview>('labels', { sheet, lang }),
   ifcPreview: (path: string) => call<IfcData>('ifc_preview', { path }),
   ifcImport: (path: string, tolerance: number) => call<Change<Applied>>('ifc_import', { path, tolerance }),
   pickFile: (kind: string) => raw<string | null>('pick_file', { kind }).catch((e) => { throw parseError(e); }),

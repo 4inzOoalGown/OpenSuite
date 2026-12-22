@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { naturalCmp, nextSort, parseNumber, windowRows, type Sort } from './model';
+import { fmtDay, naturalCmp, nextSort, parseDay, parseNumber, windowRows, type Locale, type Sort } from './model';
 
 export interface EditSpec<R> {
   kind: 'text' | 'number' | 'select';
   options?: { value: string; label: string }[];
+  optionsFor?: (r: R) => { value: string; label: string }[];
   value: (r: R) => string;
   commit: (r: R, v: string) => void;
 }
@@ -33,6 +34,7 @@ interface Props<R> {
   onKeyDown?: (e: React.KeyboardEvent) => boolean;
   rowClass?: (r: R) => string | undefined;
   sort?: Sort;
+  firstSort?: null;
   onSort?: (s: Sort) => void;
   empty?: ReactNode;
   invalidNumber?: string;
@@ -61,7 +63,7 @@ export function Editor<R>({ spec, row, onDone, invalidNumber }: { spec: EditSpec
   if (spec.kind === 'select') {
     return (
       <select className="ou-select oc-cell-edit" autoFocus value={v} onChange={(e) => setV(e.target.value)} onBlur={() => commit()} onKeyDown={keys}>
-        {spec.options?.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        {(spec.optionsFor?.(row) ?? spec.options)?.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
     );
   }
@@ -75,7 +77,7 @@ export function DataTable<R>(p: Props<R>) {
   const wrap = useRef<HTMLDivElement>(null);
   const [scroll, setScroll] = useState(0);
   const [height, setHeight] = useState(600);
-  const [own, setOwn] = useState<Sort>({ key: p.cols[0]?.key ?? '', dir: 1 });
+  const [own, setOwn] = useState<Sort>({ key: p.firstSort === null ? '' : p.cols[0]?.key ?? '', dir: 1 });
   const [edit, setEdit] = useState<{ row: string; col: string } | null>(null);
   const sort = p.sort ?? own;
   const setSort = p.onSort ?? setOwn;
@@ -188,6 +190,24 @@ export function TextField({ value, onCommit, label, mono, placeholder, disabled 
     <input className={`ou-input${mono ? ' ou-mono' : ''}`} aria-label={label} value={v} placeholder={placeholder} disabled={disabled} spellCheck={false}
       onChange={(e) => setV(e.target.value)} onBlur={commit}
       onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } if (e.key === 'Escape') { setV(value); } }} />
+  );
+}
+
+export function DateField({ value, onCommit, label, placeholder, invalid, locale, live }: { value: string; onCommit: (v: string) => void; label: string; placeholder: string; invalid: string; locale: Locale; live?: boolean }) {
+  const show = fmtDay(value, locale);
+  const [v, setV] = useState(show);
+  const [bad, setBad] = useState(false);
+  useEffect(() => { setV(show); setBad(false); }, [show]);
+  const commit = () => {
+    if (v === show) return;
+    const d = parseDay(v);
+    if (d == null) { setBad(true); return; }
+    if (d === value) setV(show); else onCommit(d);
+  };
+  return (
+    <input className={`ou-input oc-date${bad ? ' oc-bad' : ''}`} aria-label={label} aria-invalid={bad} title={bad ? invalid : undefined} value={v} placeholder={placeholder} spellCheck={false}
+      onChange={(e) => { setV(e.target.value); setBad(false); if (live && parseDay(e.target.value)) onCommit(parseDay(e.target.value)!); }} onBlur={commit}
+      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } if (e.key === 'Escape') { setV(show); setBad(false); } }} />
   );
 }
 

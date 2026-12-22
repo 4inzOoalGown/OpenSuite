@@ -9,6 +9,9 @@ license.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 zip.workspace = true
+flate2.workspace = true
+qrcode.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+rqrr.workspace = true

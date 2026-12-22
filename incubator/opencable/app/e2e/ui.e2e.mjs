@@ -285,6 +285,193 @@ await check('unsaved changes block open until confirmed, then the saved project 
   assert((await page.locator('[data-testid="doc-name"]').innerText()).includes('Sample floor'), await page.locator('[data-testid="doc-name"]').innerText());
 });
 
+await check('drums: enter, assign, fix by hand, leftover, order and undo', async () => {
+  await nav('drums').click();
+  const pick = (sel, label) => page.locator(`${sel}[aria-label="${label}"]`);
+  const type = await pick('select', 'Type').inputValue();
+  await pick('input', 'Drum length').fill('12');
+  await pick('input', 'Number of drums').fill('1');
+  await pick('input', 'Name of the drum').fill('Short');
+  await page.locator('button', { hasText: 'Add drum' }).click();
+  await page.locator('.oc-drumstock tbody tr[data-key]').waitFor();
+  await pick('select', 'Type').selectOption(type);
+  await pick('input', 'Drum length').fill('100');
+  await pick('input', 'Number of drums').fill('3');
+  await pick('input', 'Name of the drum').fill('Big');
+  await page.locator('button', { hasText: 'Add drum' }).click();
+  await eventually(async () => await page.locator('.oc-drumstock tbody tr[data-key]').count() === 2, 'two entries');
+  await eventually(async () => (await page.locator('.oc-msgs').innerText()).includes('still ha'), 'pending hint');
+  await page.locator('button', { hasText: 'Assign cables' }).click();
+  await toastHas('assigned');
+  const used = async () => page.locator('.oc-cuts tbody tr[data-key]').evaluateAll((l) => l.filter((r) => /^(Big-|Short)/.test(r.querySelector('td[data-col="drum"]').textContent)).map((r) => r.getAttribute('data-key')));
+  await eventually(async () => (await used()).length > 1, 'cables on drums');
+  const id = (await used())[0];
+  const cell = page.locator(`.oc-cuts tr[data-key="${id}"] td[data-col="drum"]`);
+  const badge = page.locator(`.oc-cuts tr[data-key="${id}"] td[data-col="assignment"]`);
+  assert((await badge.innerText()).includes('Automatic'), await badge.innerText());
+  await cell.dblclick();
+  await page.locator('select.oc-cell-edit').selectOption('Big-3');
+  await page.keyboard.press('Enter');
+  await eventually(async () => (await cell.innerText()) === 'Big-3' && (await badge.innerText()).includes('Fixed'), async () => `${await cell.innerText()} ${await badge.innerText()}`);
+  await page.locator('button', { hasText: 'Assign cables' }).click();
+  await eventually(async () => !(await page.locator('.oc-msgs').count()) || !(await page.locator('.oc-msgs').innerText()).includes('still ha'), 'nothing pending');
+  assert((await cell.innerText()) === 'Big-3', 'fixed cable stays');
+  if (shots) await page.screenshot({ path: join(shots, 'opencable-cutting-light-1280.png') });
+  await page.locator('[data-tab="use"]').click();
+  await eventually(async () => await page.locator('.oc-drumuse tbody tr[data-key^="big-"]').count() === 3, 'drums with leftover');
+  const rests = await page.locator('.oc-drumuse tbody tr[data-key^="big-"] td[data-col="rest"]').allInnerTexts();
+  assert(rests.every((x) => Number(x) >= 0 && Number(x) <= 100), rests.join(' '));
+  await page.locator('[data-tab="order"]').click();
+  await eventually(async () => await page.locator('.oc-order tbody tr[data-key]').count() > 3, 'types to order');
+});
+
+await check('cutting list as PDF, XLSX and CSV', async () => {
+  for (const [kind, file, sig] of [['pdf_cutting', 'cut.pdf', '%PDF-'], ['xlsx_cutting', 'cut.xlsx', 'PK'], ['csv_cutting', 'cut.csv', null]]) {
+    await page.locator('.ou-main button, .oc-main button', { hasText: 'Export' }).first().click();
+    await dialog('export').locator('[data-testid="export-kind"]').selectOption(kind);
+    await dialog('export').locator('[data-testid="export-path"]').fill(join(out, file));
+    await dialog('export').locator('button[type="submit"]').click();
+    await toastHas(file);
+    const b = readFileSync(join(out, file));
+    assert(sig ? b.subarray(0, sig.length).toString('latin1') === sig : b.toString('utf8').includes('Big-3'), file);
+  }
+});
+
+await check('installation progress: steps, dates, measured length and open work', async () => {
+  await nav('progress').click();
+  await page.locator('.oc-progress tbody tr[data-key]').first().waitFor();
+  const total = () => page.locator('[data-testid="progress-total"]').innerText();
+  const before = await total();
+  await page.locator('input[aria-label="Search cables"]').fill('WP-00');
+  await page.locator('input[aria-label="Date"]').fill('31/02/2026');
+  await page.locator('input[aria-label="Name"]').fill('Tester');
+  await eventually(async () => await page.locator('input[aria-label="Date"]').getAttribute('aria-invalid') === 'true', 'bad date marked');
+  await page.locator('input[aria-label="Date"]').fill('03/12/2026');
+  await page.locator('input[aria-label="Name"]').click();
+  await page.locator('button', { hasText: /^Mark \d+ cable/ }).click();
+  await page.locator('dialog[open] button', { hasText: /^Mark \d+ cable/ }).click();
+  const row = page.locator('.oc-progress tr[data-key="W3"]');
+  await eventually(async () => (await row.locator('td[data-col="pulled"]').innerText()).includes('03/12/2026'), async () => row.innerText());
+  await eventually(async () => await total() !== before, 'total changed');
+  await row.click();
+  await page.locator('.oc-inspector input[data-step="end_a"]').click();
+  await eventually(async () => await page.locator('.oc-inspector input[data-step="end_a"]').isChecked(), 'connected at A');
+  await page.locator('.oc-inspector input[aria-label="Name: A connected"]').fill('Anna');
+  await page.keyboard.press('Tab');
+  await eventually(async () => await row.locator('td[data-col="end_a"]').getAttribute('title') === 'Anna', 'name kept');
+  await row.locator('td[data-col="actual"]').dblclick();
+  await page.locator('.oc-cell-edit').fill('50');
+  await page.keyboard.press('Enter');
+  await eventually(async () => (await row.locator('td[data-col="actual"]').innerText()) === '50.00' && /^[+-]\d/.test(await row.locator('td[data-col="diff"]').innerText()), async () => row.innerText());
+  await page.locator('select[aria-label="Show"]').selectOption('end_a');
+  await eventually(async () => await row.count() === 0, 'done step is hidden');
+  await page.locator('select[aria-label="Show"]').selectOption('diff');
+  await eventually(async () => await page.locator('.oc-progress tbody tr[data-key]').count() === 1, 'one difference');
+  await page.locator('.oc-inspector input[data-step="end_b"]').click();
+  await eventually(async () => await page.locator('.oc-inspector select[aria-label="Status"]').inputValue() === 'connected', 'status follows the steps');
+  if (shots) await page.screenshot({ path: join(shots, 'opencable-progress-light-1280.png') });
+  await page.locator('.oc-inspector select[aria-label="Status"]').selectOption('planned');
+  await page.locator('dialog[open]', { hasText: 'Change the status of WP-002?' }).locator('button', { hasText: 'Cancel' }).click();
+  await eventually(async () => await page.locator('.oc-inspector select[aria-label="Status"]').inputValue() === 'connected', 'kept after cancel');
+  await page.locator('.oc-inspector input[data-step="pulled"]').click();
+  await page.locator('dialog[open]', { hasText: 'Change the status of WP-002?' }).locator('button', { hasText: 'Cancel' }).click();
+  await eventually(async () => await page.locator('.oc-inspector input[data-step="pulled"]').isChecked(), 'steps kept after cancel');
+  await page.locator('[data-tab="systems"]').click();
+  await eventually(async () => await page.locator('.oc-groups tbody tr[data-key]').count() > 1, 'systems');
+});
+
+await check('labels: sheet, start position, order and exports', async () => {
+  await nav('labels').click();
+  await page.locator('.oc-sheet').waitFor();
+  await eventually(async () => await page.locator('.oc-label').count() === 30, '3 x 10 labels');
+  await page.locator('input[aria-label="Columns"]').fill('2');
+  await page.keyboard.press('Tab');
+  await page.locator('input[aria-label="Rows"]').fill('8');
+  await page.keyboard.press('Tab');
+  await eventually(async () => await page.locator('.oc-label').count() === 16, '2 x 8 labels');
+  await page.locator('[data-label="4"]').click();
+  await eventually(async () => await page.locator('.oc-label-free').count() === 3, 'three free fields');
+  const first = () => page.locator('[data-label="4"]').innerHTML();
+  const byCable = await first();
+  await page.locator('select[aria-label="Order"]').selectOption('walk');
+  await eventually(async () => await first() !== byCable, 'walking order');
+  await page.locator('input[aria-label="Columns"]').fill('60');
+  await page.keyboard.press('Tab');
+  await page.locator('.oc-labelprev [role="alert"]').waitFor();
+  await page.locator('input[aria-label="Columns"]').fill('2');
+  await page.keyboard.press('Tab');
+  await eventually(async () => await page.locator('.oc-labelprev [role="alert"]').count() === 0, 'valid again');
+  if (shots) await page.screenshot({ path: join(shots, 'opencable-labels-light-1280.png') });
+  for (const [btn, file] of [['PDF', 'labels.pdf'], ['CSV', 'labels.csv']]) {
+    await page.locator('.oc-main button', { hasText: btn }).click();
+    if (btn === 'CSV') await dialog('export').locator('[data-testid="export-exact"]').check();
+    await dialog('export').locator('[data-testid="export-path"]').fill(join(out, file));
+    await dialog('export').locator('button[type="submit"]').click();
+    await toastHas(file);
+  }
+  const pdf = readFileSync(join(out, 'labels.pdf')).toString('latin1');
+  assert(pdf.startsWith('%PDF-') && pdf.trimEnd().endsWith('%%EOF'), 'label pdf');
+  const csv = readFileSync(join(out, 'labels.csv'), 'utf8').trim().split(/\r?\n/);
+  assert(csv.length === 97, `two labels per cable: ${csv.length - 1}`);
+});
+
+await check('drums and progress survive saving and opening', async () => {
+  await page.keyboard.press('Control+s');
+  await page.waitForFunction(() => !document.querySelector('.oc-dirty'));
+  const j = JSON.parse(readFileSync(join(out, 'sample.json'), 'utf8'));
+  const c = j.cables.find((x) => x.id === 'W3');
+  assert(j.version === 2 && j.drums.length === 2, `version ${j.version}`);
+  assert(c.status === 'connected' && c.install.length_m === 50 && c.install.pulled.date === '2026-12-03' && c.install.pulled.by === 'Tester' && c.install.end_a.by === 'Anna', JSON.stringify(c.install));
+  await page.keyboard.press('Control+o');
+  await dialog('open').locator('[data-testid="open-path"]').fill(join(out, 'sample.json'));
+  await dialog('open').locator('button[type="submit"]').click();
+  await toastHas('Opened');
+  await nav('progress').click();
+  await page.locator('.oc-progress tbody tr[data-key]').first().waitFor();
+  await page.locator('input[aria-label="Search cables"]').fill('WP-002');
+  await eventually(async () => (await page.locator('.oc-progress tr[data-key="W3"] td[data-col="actual"]').innerText()) === '50.00', 'length kept');
+});
+
+await check('new pages fit at 960 px in German', async () => {
+  await page.evaluate(() => { localStorage.setItem('opencable.lang', 'de'); localStorage.setItem('opencable.theme', 'dark'); });
+  await page.setViewportSize({ width: 960, height: 640 });
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector('.ou-statusbar')?.innerText.includes('Kabel'));
+  const bad = [];
+  const look = async (name) => {
+    await page.waitForTimeout(250);
+    const r = await page.evaluate(() => {
+      const wide = (e) => e.scrollWidth > e.clientWidth + 1;
+      const out = [];
+      for (const q of ['body', '.ou-toolbar', '.ou-statusbar', '.oc-main', '.oc-bar', '.ou-tabs', '.oc-total', '.oc-labels', '.oc-msgs']) document.querySelectorAll(q).forEach((e) => { if (wide(e)) out.push(`${q} ${e.scrollWidth}>${e.clientWidth}`); });
+      const main = document.querySelector('.oc-main').getBoundingClientRect();
+      document.querySelectorAll('.oc-main button, .oc-main select, .oc-main input, .oc-main h2').forEach((e) => { const b = e.getBoundingClientRect(); if (b.width && b.right > main.right + 1) out.push(`${e.textContent.slice(0, 20) || e.getAttribute('aria-label')} outside`); });
+      document.querySelectorAll('.oc-main .ou-btn, .ou-nav button .ou-trunc').forEach((e) => { if (wide(e)) out.push(`"${e.textContent}" cut`); });
+      return out;
+    });
+    bad.push(...r.map((x) => `${name}: ${x}`));
+    if (shots) await page.screenshot({ path: join(shots, `opencable-de-dark-960-${name}.png`) });
+  };
+  await nav('drums').click();
+  await page.locator('.oc-drumstock').waitFor();
+  await look('drums');
+  for (const x of ['use', 'cuts', 'order']) { await page.locator(`[data-tab="${x}"]`).click(); await look(x); }
+  await nav('progress').click();
+  await page.locator('input[aria-label="Kabel suchen"]').fill('WP-0');
+  await page.locator('.oc-progress tbody tr[data-key="W3"]').click();
+  await look('progress');
+  await page.locator('[data-tab="categories"]').click();
+  await look('categories');
+  await nav('labels').click();
+  await page.locator('.oc-sheet').waitFor();
+  await look('labels');
+  await page.evaluate(() => { localStorage.setItem('opencable.lang', 'en'); localStorage.setItem('opencable.theme', 'light'); });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.reload();
+  await page.locator('.ou-statusbar').waitFor();
+  assert(!bad.length, bad.join(' | '));
+});
+
 await check('no console errors', async () => {
   assert(errors.length === 0, errors.join('\n'));
 });

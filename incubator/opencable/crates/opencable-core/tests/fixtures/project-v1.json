@@ -1,0 +1,2369 @@
+{
+  "format": "opencable-project",
+  "version": 1,
+  "name": "Sample floor (synthetic)",
+  "settings": {
+    "max_fill_percent": 40.0,
+    "warn_fill_percent": 30.0,
+    "reserve_per_end_m": 1.0,
+    "area_method": "circle",
+    "capacity_routing": true,
+    "numbering": {
+      "pattern": "W{sys}-{n:03}",
+      "start": 1
+    },
+    "tray_piece_length_m": 3.0,
+    "support_spacing_m": 1.5,
+    "merge_tolerance_m": 0.05
+  },
+  "categories": [
+    {
+      "id": "power",
+      "name": "Power (low voltage)",
+      "color": "#c0622b"
+    },
+    {
+      "id": "control",
+      "name": "Control and signal",
+      "color": "#7a6a1d"
+    },
+    {
+      "id": "data",
+      "name": "Data and telecom",
+      "color": "#2b6cc0"
+    },
+    {
+      "id": "safety",
+      "name": "Safety systems",
+      "color": "#c02b5a"
+    }
+  ],
+  "rules": [
+    {
+      "id": "R1",
+      "a": "power",
+      "b": "data",
+      "kind": "separate_compartment",
+      "note": "Example rule, not a normative requirement. Set the separation that the standards, regulations and manufacturer instructions of your project require."
+    },
+    {
+      "id": "R2",
+      "a": "power",
+      "b": "safety",
+      "kind": "separate_segment",
+      "note": "Example rule, not a normative requirement. Set the separation that the standards, regulations and manufacturer instructions of your project require."
+    }
+  ],
+  "cable_types": [
+    {
+      "id": "T1",
+      "name": "Sample power 3x1.5",
+      "conductors": "3G1.5",
+      "cross_section_mm2": 1.5,
+      "outer_diameter_mm": 8.5,
+      "weight_kg_per_m": 0.12,
+      "min_bend_factor": 8.0,
+      "voltage": "0.6/1 kV",
+      "category": "power",
+      "sample": true
+    },
+    {
+      "id": "T2",
+      "name": "Sample power 5x2.5",
+      "conductors": "5G2.5",
+      "cross_section_mm2": 2.5,
+      "outer_diameter_mm": 11.0,
+      "weight_kg_per_m": 0.2,
+      "min_bend_factor": 8.0,
+      "voltage": "0.6/1 kV",
+      "category": "power",
+      "sample": true
+    },
+    {
+      "id": "T3",
+      "name": "Sample power 5x16",
+      "conductors": "5G16",
+      "cross_section_mm2": 16.0,
+      "outer_diameter_mm": 21.0,
+      "weight_kg_per_m": 0.95,
+      "min_bend_factor": 8.0,
+      "voltage": "0.6/1 kV",
+      "category": "power",
+      "sample": true
+    },
+    {
+      "id": "T4",
+      "name": "Sample power 5x50",
+      "conductors": "5G50",
+      "cross_section_mm2": 50.0,
+      "outer_diameter_mm": 33.0,
+      "weight_kg_per_m": 2.9,
+      "min_bend_factor": 8.0,
+      "voltage": "0.6/1 kV",
+      "category": "power",
+      "sample": true
+    },
+    {
+      "id": "T5",
+      "name": "Sample control 12x1.5",
+      "conductors": "12G1.5",
+      "cross_section_mm2": 1.5,
+      "outer_diameter_mm": 14.0,
+      "weight_kg_per_m": 0.3,
+      "min_bend_factor": 10.0,
+      "voltage": "300/500 V",
+      "category": "control",
+      "sample": true
+    },
+    {
+      "id": "T6",
+      "name": "Sample data 4x2 shielded",
+      "conductors": "4x2xAWG23",
+      "cross_section_mm2": 0.0,
+      "outer_diameter_mm": 7.5,
+      "weight_kg_per_m": 0.06,
+      "min_bend_factor": 8.0,
+      "voltage": "",
+      "category": "data",
+      "sample": true
+    },
+    {
+      "id": "T7",
+      "name": "Sample fibre 24 fibres",
+      "conductors": "24F",
+      "cross_section_mm2": 0.0,
+      "outer_diameter_mm": 9.0,
+      "weight_kg_per_m": 0.08,
+      "min_bend_factor": 15.0,
+      "voltage": "",
+      "category": "data",
+      "sample": true
+    },
+    {
+      "id": "T8",
+      "name": "Sample safety 2x2x0.8",
+      "conductors": "2x2x0.8",
+      "cross_section_mm2": 0.5,
+      "outer_diameter_mm": 7.0,
+      "weight_kg_per_m": 0.06,
+      "min_bend_factor": 10.0,
+      "voltage": "",
+      "category": "safety",
+      "sample": true
+    }
+  ],
+  "equipment": [
+    {
+      "id": "E1",
+      "tag": "=HV01",
+      "name": "Main distribution board",
+      "location": "Room 001",
+      "x": 1.0,
+      "y": 8.0,
+      "z": 0.0,
+      "node": "C0"
+    },
+    {
+      "id": "E2",
+      "tag": "=UV01",
+      "name": "Sub-distribution board north",
+      "location": "Room 101",
+      "x": 14.0,
+      "y": 27.0,
+      "z": 0.0,
+      "node": "B1"
+    },
+    {
+      "id": "E3",
+      "tag": "=UV02",
+      "name": "Sub-distribution board centre",
+      "location": "Room 102",
+      "x": 29.0,
+      "y": 27.0,
+      "z": 0.0,
+      "node": "B2"
+    },
+    {
+      "id": "E4",
+      "tag": "=UV03",
+      "name": "Sub-distribution board east",
+      "location": "Room 103",
+      "x": 44.0,
+      "y": 27.0,
+      "z": 0.0,
+      "node": "B3"
+    },
+    {
+      "id": "E5",
+      "tag": "=ER01",
+      "name": "Network rack",
+      "location": "Room 004",
+      "x": 59.0,
+      "y": 8.0,
+      "z": 0.0,
+      "node": "C4"
+    },
+    {
+      "id": "E6",
+      "tag": "=BMZ01",
+      "name": "Fire alarm panel",
+      "location": "Room 001",
+      "x": 1.0,
+      "y": 12.0,
+      "z": 1.5,
+      "node": "F0"
+    },
+    {
+      "id": "E7",
+      "tag": "=GLT01",
+      "name": "Building automation panel",
+      "location": "Room 002",
+      "x": 31.0,
+      "y": 8.0,
+      "z": 1.0,
+      "node": "C2"
+    },
+    {
+      "id": "E8",
+      "tag": "=M01",
+      "name": "Ventilation motor",
+      "location": "Roof access",
+      "x": 45.0,
+      "y": 33.0,
+      "z": 2.6,
+      "node": "K1"
+    },
+    {
+      "id": "E9",
+      "tag": "=L101",
+      "name": "Lighting circuit",
+      "location": "Room 101",
+      "x": 11.0,
+      "y": 28.0,
+      "z": 2.8,
+      "node": "B1"
+    },
+    {
+      "id": "E10",
+      "tag": "=X101",
+      "name": "Socket circuit",
+      "location": "Room 101",
+      "x": 11.0,
+      "y": 22.0,
+      "z": 0.3,
+      "node": "B1"
+    },
+    {
+      "id": "E11",
+      "tag": "=TD101",
+      "name": "Data outlet",
+      "location": "Room 101",
+      "x": 11.5,
+      "y": 22.0,
+      "z": 0.3,
+      "node": "B1"
+    },
+    {
+      "id": "E12",
+      "tag": "=L102",
+      "name": "Lighting circuit",
+      "location": "Room 101",
+      "x": 13.5,
+      "y": 28.0,
+      "z": 2.8,
+      "node": "B1"
+    },
+    {
+      "id": "E13",
+      "tag": "=X102",
+      "name": "Socket circuit",
+      "location": "Room 101",
+      "x": 13.5,
+      "y": 22.0,
+      "z": 0.3,
+      "node": "B1"
+    },
+    {
+      "id": "E14",
+      "tag": "=TD102",
+      "name": "Data outlet",
+      "location": "Room 101",
+      "x": 14.0,
+      "y": 22.0,
+      "z": 0.3,
+      "node": "B1"
+    },
+    {
+      "id": "E15",
+      "tag": "=L103",
+      "name": "Lighting circuit",
+      "location": "Room 101",
+      "x": 16.0,
+      "y": 28.0,
+      "z": 2.8,
+      "node": "B1"
+    },
+    {
+      "id": "E16",
+      "tag": "=X103",
+      "name": "Socket circuit",
+      "location": "Room 101",
+      "x": 16.0,
+      "y": 22.0,
+      "z": 0.3,
+      "node": "B1"
+    },
+    {
+      "id": "E17",
+      "tag": "=TD103",
+      "name": "Data outlet",
+      "location": "Room 101",
+      "x": 16.5,
+      "y": 22.0,
+      "z": 0.3,
+      "node": "B1"
+    },
+    {
+      "id": "E18",
+      "tag": "=L104",
+      "name": "Lighting circuit",
+      "location": "Room 101",
+      "x": 18.5,
+      "y": 28.0,
+      "z": 2.8,
+      "node": "B1"
+    },
+    {
+      "id": "E19",
+      "tag": "=X104",
+      "name": "Socket circuit",
+      "location": "Room 101",
+      "x": 18.5,
+      "y": 22.0,
+      "z": 0.3,
+      "node": "B1"
+    },
+    {
+      "id": "E20",
+      "tag": "=TD104",
+      "name": "Data outlet",
+      "location": "Room 101",
+      "x": 19.0,
+      "y": 22.0,
+      "z": 0.3,
+      "node": "B1"
+    },
+    {
+      "id": "E21",
+      "tag": "=L201",
+      "name": "Lighting circuit",
+      "location": "Room 102",
+      "x": 26.0,
+      "y": 28.0,
+      "z": 2.8,
+      "node": "B2"
+    },
+    {
+      "id": "E22",
+      "tag": "=X201",
+      "name": "Socket circuit",
+      "location": "Room 102",
+      "x": 26.0,
+      "y": 22.0,
+      "z": 0.3,
+      "node": "B2"
+    },
+    {
+      "id": "E23",
+      "tag": "=TD201",
+      "name": "Data outlet",
+      "location": "Room 102",
+      "x": 26.5,
+      "y": 22.0,
+      "z": 0.3,
+      "node": "B2"
+    },
+    {
+      "id": "E24",
+      "tag": "=L202",
+      "name": "Lighting circuit",
+      "location": "Room 102",
+      "x": 28.5,
+      "y": 28.0,
+      "z": 2.8,
+      "node": "B2"
+    },
+    {
+      "id": "E25",
+      "tag": "=X202",
+      "name": "Socket circuit",
+      "location": "Room 102",
+      "x": 28.5,
+      "y": 22.0,
+      "z": 0.3,
+      "node": "B2"
+    },
+    {
+      "id": "E26",
+      "tag": "=TD202",
+      "name": "Data outlet",
+      "location": "Room 102",
+      "x": 29.0,
+      "y": 22.0,
+      "z": 0.3,
+      "node": "B2"
+    },
+    {
+      "id": "E27",
+      "tag": "=L203",
+      "name": "Lighting circuit",
+      "location": "Room 102",
+      "x": 31.0,
+      "y": 28.0,
+      "z": 2.8,
+      "node": "B2"
+    },
+    {
+      "id": "E28",
+      "tag": "=X203",
+      "name": "Socket circuit",
+      "location": "Room 102",
+      "x": 31.0,
+      "y": 22.0,
+      "z": 0.3,
+      "node": "B2"
+    },
+    {
+      "id": "E29",
+      "tag": "=TD203",
+      "name": "Data outlet",
+      "location": "Room 102",
+      "x": 31.5,
+      "y": 22.0,
+      "z": 0.3,
+      "node": "B2"
+    },
+    {
+      "id": "E30",
+      "tag": "=L204",
+      "name": "Lighting circuit",
+      "location": "Room 102",
+      "x": 33.5,
+      "y": 28.0,
+      "z": 2.8,
+      "node": "B2"
+    },
+    {
+      "id": "E31",
+      "tag": "=X204",
+      "name": "Socket circuit",
+      "location": "Room 102",
+      "x": 33.5,
+      "y": 22.0,
+      "z": 0.3,
+      "node": "B2"
+    },
+    {
+      "id": "E32",
+      "tag": "=TD204",
+      "name": "Data outlet",
+      "location": "Room 102",
+      "x": 34.0,
+      "y": 22.0,
+      "z": 0.3,
+      "node": "B2"
+    },
+    {
+      "id": "E33",
+      "tag": "=L301",
+      "name": "Lighting circuit",
+      "location": "Room 103",
+      "x": 41.0,
+      "y": 28.0,
+      "z": 2.8,
+      "node": "B3"
+    },
+    {
+      "id": "E34",
+      "tag": "=X301",
+      "name": "Socket circuit",
+      "location": "Room 103",
+      "x": 41.0,
+      "y": 22.0,
+      "z": 0.3,
+      "node": "B3"
+    },
+    {
+      "id": "E35",
+      "tag": "=TD301",
+      "name": "Data outlet",
+      "location": "Room 103",
+      "x": 41.5,
+      "y": 22.0,
+      "z": 0.3,
+      "node": "B3"
+    },
+    {
+      "id": "E36",
+      "tag": "=L302",
+      "name": "Lighting circuit",
+      "location": "Room 103",
+      "x": 43.5,
+      "y": 28.0,
+      "z": 2.8,
+      "node": "B3"
+    },
+    {
+      "id": "E37",
+      "tag": "=X302",
+      "name": "Socket circuit",
+      "location": "Room 103",
+      "x": 43.5,
+      "y": 22.0,
+      "z": 0.3,
+      "node": "B3"
+    },
+    {
+      "id": "E38",
+      "tag": "=TD302",
+      "name": "Data outlet",
+      "location": "Room 103",
+      "x": 44.0,
+      "y": 22.0,
+      "z": 0.3,
+      "node": "B3"
+    },
+    {
+      "id": "E39",
+      "tag": "=L303",
+      "name": "Lighting circuit",
+      "location": "Room 103",
+      "x": 46.0,
+      "y": 28.0,
+      "z": 2.8,
+      "node": "B3"
+    },
+    {
+      "id": "E40",
+      "tag": "=X303",
+      "name": "Socket circuit",
+      "location": "Room 103",
+      "x": 46.0,
+      "y": 22.0,
+      "z": 0.3,
+      "node": "B3"
+    },
+    {
+      "id": "E41",
+      "tag": "=TD303",
+      "name": "Data outlet",
+      "location": "Room 103",
+      "x": 46.5,
+      "y": 22.0,
+      "z": 0.3,
+      "node": "B3"
+    },
+    {
+      "id": "E42",
+      "tag": "=L304",
+      "name": "Lighting circuit",
+      "location": "Room 103",
+      "x": 48.5,
+      "y": 28.0,
+      "z": 2.8,
+      "node": "B3"
+    },
+    {
+      "id": "E43",
+      "tag": "=X304",
+      "name": "Socket circuit",
+      "location": "Room 103",
+      "x": 48.5,
+      "y": 22.0,
+      "z": 0.3,
+      "node": "B3"
+    },
+    {
+      "id": "E44",
+      "tag": "=TD304",
+      "name": "Data outlet",
+      "location": "Room 103",
+      "x": 49.0,
+      "y": 22.0,
+      "z": 0.3,
+      "node": "B3"
+    },
+    {
+      "id": "E45",
+      "tag": "=FD01",
+      "name": "Smoke detector",
+      "location": "Corridor",
+      "x": 2.0,
+      "y": 11.0,
+      "z": 3.0,
+      "node": "F0"
+    },
+    {
+      "id": "E46",
+      "tag": "=FD02",
+      "name": "Smoke detector",
+      "location": "Corridor",
+      "x": 16.0,
+      "y": 11.0,
+      "z": 3.0,
+      "node": "F1"
+    },
+    {
+      "id": "E47",
+      "tag": "=FD03",
+      "name": "Smoke detector",
+      "location": "Corridor",
+      "x": 30.0,
+      "y": 11.0,
+      "z": 3.0,
+      "node": "F2"
+    },
+    {
+      "id": "E48",
+      "tag": "=FD04",
+      "name": "Smoke detector",
+      "location": "Corridor",
+      "x": 44.0,
+      "y": 11.0,
+      "z": 3.0,
+      "node": "F3"
+    },
+    {
+      "id": "E49",
+      "tag": "=FD05",
+      "name": "Smoke detector",
+      "location": "Corridor",
+      "x": 58.0,
+      "y": 11.0,
+      "z": 3.0,
+      "node": "F4"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "C0",
+      "name": "Corridor 0",
+      "x": 0.0,
+      "y": 10.0,
+      "z": 3.0
+    },
+    {
+      "id": "F0",
+      "name": "Safety 0",
+      "x": 0.0,
+      "y": 11.0,
+      "z": 3.2
+    },
+    {
+      "id": "C1",
+      "name": "Corridor 1",
+      "x": 15.0,
+      "y": 10.0,
+      "z": 3.0
+    },
+    {
+      "id": "F1",
+      "name": "Safety 1",
+      "x": 15.0,
+      "y": 11.0,
+      "z": 3.2
+    },
+    {
+      "id": "C2",
+      "name": "Corridor 2",
+      "x": 30.0,
+      "y": 10.0,
+      "z": 3.0
+    },
+    {
+      "id": "F2",
+      "name": "Safety 2",
+      "x": 30.0,
+      "y": 11.0,
+      "z": 3.2
+    },
+    {
+      "id": "C3",
+      "name": "Corridor 3",
+      "x": 45.0,
+      "y": 10.0,
+      "z": 3.0
+    },
+    {
+      "id": "F3",
+      "name": "Safety 3",
+      "x": 45.0,
+      "y": 11.0,
+      "z": 3.2
+    },
+    {
+      "id": "C4",
+      "name": "Corridor 4",
+      "x": 60.0,
+      "y": 10.0,
+      "z": 3.0
+    },
+    {
+      "id": "F4",
+      "name": "Safety 4",
+      "x": 60.0,
+      "y": 11.0,
+      "z": 3.2
+    },
+    {
+      "id": "B1",
+      "name": "Branch 1",
+      "x": 15.0,
+      "y": 25.0,
+      "z": 3.0
+    },
+    {
+      "id": "B2",
+      "name": "Branch 2",
+      "x": 30.0,
+      "y": 25.0,
+      "z": 3.0
+    },
+    {
+      "id": "B3",
+      "name": "Branch 3",
+      "x": 45.0,
+      "y": 25.0,
+      "z": 3.0
+    },
+    {
+      "id": "K1",
+      "name": "Conduit end",
+      "x": 45.0,
+      "y": 32.0,
+      "z": 2.6
+    }
+  ],
+  "segments": [
+    {
+      "id": "S1",
+      "name": "",
+      "from": "C0",
+      "to": "C1",
+      "kind": "tray",
+      "width_mm": 300.0,
+      "height_mm": 60.0,
+      "max_fill_percent": null,
+      "allowed": [
+        "power",
+        "control",
+        "data"
+      ],
+      "compartments": [
+        {
+          "name": "A",
+          "width_mm": 180.0,
+          "allowed": [
+            "power",
+            "control"
+          ]
+        },
+        {
+          "name": "B",
+          "width_mm": 120.0,
+          "allowed": [
+            "data"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S11",
+      "name": "",
+      "from": "F0",
+      "to": "F1",
+      "kind": "mesh",
+      "width_mm": 100.0,
+      "height_mm": 35.0,
+      "max_fill_percent": null,
+      "allowed": [
+        "safety"
+      ],
+      "compartments": []
+    },
+    {
+      "id": "S2",
+      "name": "",
+      "from": "C1",
+      "to": "C2",
+      "kind": "tray",
+      "width_mm": 200.0,
+      "height_mm": 60.0,
+      "max_fill_percent": null,
+      "allowed": [
+        "power",
+        "control",
+        "data"
+      ],
+      "compartments": [
+        {
+          "name": "A",
+          "width_mm": 120.0,
+          "allowed": [
+            "power",
+            "control"
+          ]
+        },
+        {
+          "name": "B",
+          "width_mm": 80.0,
+          "allowed": [
+            "data"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S12",
+      "name": "",
+      "from": "F1",
+      "to": "F2",
+      "kind": "mesh",
+      "width_mm": 100.0,
+      "height_mm": 35.0,
+      "max_fill_percent": null,
+      "allowed": [
+        "safety"
+      ],
+      "compartments": []
+    },
+    {
+      "id": "S3",
+      "name": "",
+      "from": "C2",
+      "to": "C3",
+      "kind": "tray",
+      "width_mm": 200.0,
+      "height_mm": 60.0,
+      "max_fill_percent": null,
+      "allowed": [
+        "power",
+        "control",
+        "data"
+      ],
+      "compartments": [
+        {
+          "name": "A",
+          "width_mm": 120.0,
+          "allowed": [
+            "power",
+            "control"
+          ]
+        },
+        {
+          "name": "B",
+          "width_mm": 80.0,
+          "allowed": [
+            "data"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S13",
+      "name": "",
+      "from": "F2",
+      "to": "F3",
+      "kind": "mesh",
+      "width_mm": 100.0,
+      "height_mm": 35.0,
+      "max_fill_percent": null,
+      "allowed": [
+        "safety"
+      ],
+      "compartments": []
+    },
+    {
+      "id": "S4",
+      "name": "",
+      "from": "C3",
+      "to": "C4",
+      "kind": "tray",
+      "width_mm": 200.0,
+      "height_mm": 60.0,
+      "max_fill_percent": null,
+      "allowed": [
+        "power",
+        "control",
+        "data"
+      ],
+      "compartments": [
+        {
+          "name": "A",
+          "width_mm": 120.0,
+          "allowed": [
+            "power",
+            "control"
+          ]
+        },
+        {
+          "name": "B",
+          "width_mm": 80.0,
+          "allowed": [
+            "data"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S14",
+      "name": "",
+      "from": "F3",
+      "to": "F4",
+      "kind": "mesh",
+      "width_mm": 100.0,
+      "height_mm": 35.0,
+      "max_fill_percent": null,
+      "allowed": [
+        "safety"
+      ],
+      "compartments": []
+    },
+    {
+      "id": "S5",
+      "name": "",
+      "from": "C1",
+      "to": "B1",
+      "kind": "ladder",
+      "width_mm": 200.0,
+      "height_mm": 60.0,
+      "max_fill_percent": null,
+      "allowed": [],
+      "compartments": [
+        {
+          "name": "A",
+          "width_mm": 120.0,
+          "allowed": [
+            "power",
+            "control"
+          ]
+        },
+        {
+          "name": "B",
+          "width_mm": 80.0,
+          "allowed": [
+            "data"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S6",
+      "name": "",
+      "from": "C2",
+      "to": "B2",
+      "kind": "ladder",
+      "width_mm": 75.0,
+      "height_mm": 60.0,
+      "max_fill_percent": null,
+      "allowed": [],
+      "compartments": [
+        {
+          "name": "A",
+          "width_mm": 45.0,
+          "allowed": [
+            "power",
+            "control"
+          ]
+        },
+        {
+          "name": "B",
+          "width_mm": 30.0,
+          "allowed": [
+            "data"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S7",
+      "name": "",
+      "from": "C3",
+      "to": "B3",
+      "kind": "ladder",
+      "width_mm": 200.0,
+      "height_mm": 60.0,
+      "max_fill_percent": null,
+      "allowed": [],
+      "compartments": [
+        {
+          "name": "A",
+          "width_mm": 120.0,
+          "allowed": [
+            "power",
+            "control"
+          ]
+        },
+        {
+          "name": "B",
+          "width_mm": 80.0,
+          "allowed": [
+            "data"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S8",
+      "name": "",
+      "from": "B1",
+      "to": "B2",
+      "kind": "tray",
+      "width_mm": 200.0,
+      "height_mm": 60.0,
+      "max_fill_percent": null,
+      "allowed": [],
+      "compartments": [
+        {
+          "name": "A",
+          "width_mm": 120.0,
+          "allowed": [
+            "power",
+            "control"
+          ]
+        },
+        {
+          "name": "B",
+          "width_mm": 80.0,
+          "allowed": [
+            "data"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S9",
+      "name": "",
+      "from": "B3",
+      "to": "K1",
+      "kind": "conduit",
+      "width_mm": 32.0,
+      "height_mm": 0.0,
+      "max_fill_percent": null,
+      "allowed": [
+        "control",
+        "data"
+      ],
+      "compartments": []
+    }
+  ],
+  "cables": [
+    {
+      "id": "W1",
+      "tag": "WP-001",
+      "type_id": "T4",
+      "from": "E1",
+      "to": "E2",
+      "system": "P",
+      "status": "pulled",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "D-01",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "C0",
+          "C1",
+          "B1"
+        ],
+        "steps": [
+          {
+            "segment": "S1",
+            "compartment": 0
+          },
+          {
+            "segment": "S5",
+            "compartment": 0
+          }
+        ],
+        "length_m": 42.472
+      }
+    },
+    {
+      "id": "W2",
+      "tag": "WL-001",
+      "type_id": "T1",
+      "from": "E2",
+      "to": "E9",
+      "system": "L",
+      "status": "pulled",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "B1"
+        ],
+        "steps": [],
+        "length_m": 12.436
+      }
+    },
+    {
+      "id": "W3",
+      "tag": "WP-002",
+      "type_id": "T2",
+      "from": "E2",
+      "to": "E10",
+      "system": "P",
+      "status": "connected",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "B1"
+        ],
+        "steps": [],
+        "length_m": 14.936
+      }
+    },
+    {
+      "id": "W4",
+      "tag": "WD-001",
+      "type_id": "T6",
+      "from": "E5",
+      "to": "E11",
+      "system": "D",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "D-01",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "C4",
+          "C3",
+          "C2",
+          "C1",
+          "B1"
+        ],
+        "steps": [
+          {
+            "segment": "S4",
+            "compartment": 1
+          },
+          {
+            "segment": "S3",
+            "compartment": 1
+          },
+          {
+            "segment": "S2",
+            "compartment": 1
+          },
+          {
+            "segment": "S5",
+            "compartment": 1
+          }
+        ],
+        "length_m": 74.546
+      }
+    },
+    {
+      "id": "W5",
+      "tag": "WL-002",
+      "type_id": "T1",
+      "from": "E2",
+      "to": "E12",
+      "system": "L",
+      "status": "planned",
+      "extra_reserve_m": 2.5,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "B1"
+        ],
+        "steps": [],
+        "length_m": 13.29
+      }
+    },
+    {
+      "id": "W6",
+      "tag": "WP-003",
+      "type_id": "T2",
+      "from": "E2",
+      "to": "E13",
+      "system": "P",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "B1"
+        ],
+        "steps": [],
+        "length_m": 13.29
+      }
+    },
+    {
+      "id": "W7",
+      "tag": "WD-002",
+      "type_id": "T6",
+      "from": "E5",
+      "to": "E14",
+      "system": "D",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "C4",
+          "C3",
+          "C2",
+          "C1",
+          "B1"
+        ],
+        "steps": [
+          {
+            "segment": "S4",
+            "compartment": 1
+          },
+          {
+            "segment": "S3",
+            "compartment": 1
+          },
+          {
+            "segment": "S2",
+            "compartment": 1
+          },
+          {
+            "segment": "S5",
+            "compartment": 1
+          }
+        ],
+        "length_m": 73.098
+      }
+    },
+    {
+      "id": "W8",
+      "tag": "WL-003",
+      "type_id": "T1",
+      "from": "E2",
+      "to": "E15",
+      "system": "L",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "B1"
+        ],
+        "steps": [],
+        "length_m": 10.598
+      }
+    },
+    {
+      "id": "W9",
+      "tag": "WP-004",
+      "type_id": "T2",
+      "from": "E2",
+      "to": "E16",
+      "system": "P",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "B1"
+        ],
+        "steps": [],
+        "length_m": 13.098
+      }
+    },
+    {
+      "id": "W10",
+      "tag": "WD-003",
+      "type_id": "T6",
+      "from": "E5",
+      "to": "E17",
+      "system": "D",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "C4",
+          "C3",
+          "C2",
+          "C1",
+          "B1"
+        ],
+        "steps": [
+          {
+            "segment": "S4",
+            "compartment": 1
+          },
+          {
+            "segment": "S3",
+            "compartment": 1
+          },
+          {
+            "segment": "S2",
+            "compartment": 1
+          },
+          {
+            "segment": "S5",
+            "compartment": 1
+          }
+        ],
+        "length_m": 73.29
+      }
+    },
+    {
+      "id": "W11",
+      "tag": "WL-004",
+      "type_id": "T1",
+      "from": "E2",
+      "to": "E18",
+      "system": "L",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "B1"
+        ],
+        "steps": [],
+        "length_m": 12.046
+      }
+    },
+    {
+      "id": "W12",
+      "tag": "WP-005",
+      "type_id": "T2",
+      "from": "E2",
+      "to": "E19",
+      "system": "P",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "B1"
+        ],
+        "steps": [],
+        "length_m": 14.546
+      }
+    },
+    {
+      "id": "W13",
+      "tag": "WD-004",
+      "type_id": "T6",
+      "from": "E5",
+      "to": "E20",
+      "system": "D",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "C4",
+          "C3",
+          "C2",
+          "C1",
+          "B1"
+        ],
+        "steps": [
+          {
+            "segment": "S4",
+            "compartment": 1
+          },
+          {
+            "segment": "S3",
+            "compartment": 1
+          },
+          {
+            "segment": "S2",
+            "compartment": 1
+          },
+          {
+            "segment": "S5",
+            "compartment": 1
+          }
+        ],
+        "length_m": 74.936
+      }
+    },
+    {
+      "id": "W14",
+      "tag": "WP-006",
+      "type_id": "T4",
+      "from": "E1",
+      "to": "E3",
+      "system": "P",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "C0",
+          "C1",
+          "C2",
+          "B2"
+        ],
+        "steps": [
+          {
+            "segment": "S1",
+            "compartment": 0
+          },
+          {
+            "segment": "S2",
+            "compartment": 0
+          },
+          {
+            "segment": "S6",
+            "compartment": 0
+          }
+        ],
+        "length_m": 57.472
+      }
+    },
+    {
+      "id": "W15",
+      "tag": "WL-005",
+      "type_id": "T1",
+      "from": "E3",
+      "to": "E21",
+      "system": "L",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "B2"
+        ],
+        "steps": [],
+        "length_m": 12.436
+      }
+    },
+    {
+      "id": "W16",
+      "tag": "WP-007",
+      "type_id": "T2",
+      "from": "E3",
+      "to": "E22",
+      "system": "P",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "B2"
+        ],
+        "steps": [],
+        "length_m": 14.936
+      }
+    },
+    {
+      "id": "W17",
+      "tag": "WD-005",
+      "type_id": "T6",
+      "from": "E5",
+      "to": "E23",
+      "system": "D",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "C4",
+          "C3",
+          "C2",
+          "B2"
+        ],
+        "steps": [
+          {
+            "segment": "S4",
+            "compartment": 1
+          },
+          {
+            "segment": "S3",
+            "compartment": 1
+          },
+          {
+            "segment": "S6",
+            "compartment": 1
+          }
+        ],
+        "length_m": 59.546
+      }
+    },
+    {
+      "id": "W18",
+      "tag": "WL-006",
+      "type_id": "T1",
+      "from": "E3",
+      "to": "E24",
+      "system": "L",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "B2"
+        ],
+        "steps": [],
+        "length_m": 10.79
+      }
+    },
+    {
+      "id": "W19",
+      "tag": "WP-008",
+      "type_id": "T2",
+      "from": "E3",
+      "to": "E25",
+      "system": "P",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "B2"
+        ],
+        "steps": [],
+        "length_m": 13.29
+      }
+    },
+    {
+      "id": "W20",
+      "tag": "WD-006",
+      "type_id": "T6",
+      "from": "E5",
+      "to": "E26",
+      "system": "D",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "C4",
+          "C3",
+          "C2",
+          "B2"
+        ],
+        "steps": [
+          {
+            "segment": "S4",
+            "compartment": 1
+          },
+          {
+            "segment": "S3",
+            "compartment": 1
+          },
+          {
+            "segment": "S6",
+            "compartment": 1
+          }
+        ],
+        "length_m": 58.098
+      }
+    },
+    {
+      "id": "W21",
+      "tag": "WL-007",
+      "type_id": "T1",
+      "from": "E3",
+      "to": "E27",
+      "system": "L",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "B2"
+        ],
+        "steps": [],
+        "length_m": 10.598
+      }
+    },
+    {
+      "id": "W22",
+      "tag": "WP-009",
+      "type_id": "T2",
+      "from": "E3",
+      "to": "E28",
+      "system": "P",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "B2"
+        ],
+        "steps": [],
+        "length_m": 13.098
+      }
+    },
+    {
+      "id": "W23",
+      "tag": "WD-007",
+      "type_id": "T6",
+      "from": "E5",
+      "to": "E29",
+      "system": "D",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "C4",
+          "C3",
+          "C2",
+          "B2"
+        ],
+        "steps": [
+          {
+            "segment": "S4",
+            "compartment": 1
+          },
+          {
+            "segment": "S3",
+            "compartment": 1
+          },
+          {
+            "segment": "S6",
+            "compartment": 1
+          }
+        ],
+        "length_m": 58.29
+      }
+    },
+    {
+      "id": "W24",
+      "tag": "WL-008",
+      "type_id": "T1",
+      "from": "E3",
+      "to": "E30",
+      "system": "L",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "B2"
+        ],
+        "steps": [],
+        "length_m": 12.046
+      }
+    },
+    {
+      "id": "W25",
+      "tag": "WP-010",
+      "type_id": "T2",
+      "from": "E3",
+      "to": "E31",
+      "system": "P",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "B2"
+        ],
+        "steps": [],
+        "length_m": 14.546
+      }
+    },
+    {
+      "id": "W26",
+      "tag": "WD-008",
+      "type_id": "T6",
+      "from": "E5",
+      "to": "E32",
+      "system": "D",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "C4",
+          "C3",
+          "C2",
+          "B2"
+        ],
+        "steps": [
+          {
+            "segment": "S4",
+            "compartment": 1
+          },
+          {
+            "segment": "S3",
+            "compartment": 1
+          },
+          {
+            "segment": "S6",
+            "compartment": 1
+          }
+        ],
+        "length_m": 59.936
+      }
+    },
+    {
+      "id": "W27",
+      "tag": "WP-011",
+      "type_id": "T4",
+      "from": "E1",
+      "to": "E4",
+      "system": "P",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "C0",
+          "C1",
+          "C2",
+          "C3",
+          "B3"
+        ],
+        "steps": [
+          {
+            "segment": "S1",
+            "compartment": 0
+          },
+          {
+            "segment": "S2",
+            "compartment": 0
+          },
+          {
+            "segment": "S3",
+            "compartment": 0
+          },
+          {
+            "segment": "S7",
+            "compartment": 0
+          }
+        ],
+        "length_m": 72.472
+      }
+    },
+    {
+      "id": "W28",
+      "tag": "WL-009",
+      "type_id": "T1",
+      "from": "E4",
+      "to": "E33",
+      "system": "L",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "B3"
+        ],
+        "steps": [],
+        "length_m": 12.436
+      }
+    },
+    {
+      "id": "W29",
+      "tag": "WP-012",
+      "type_id": "T2",
+      "from": "E4",
+      "to": "E34",
+      "system": "P",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "B3"
+        ],
+        "steps": [],
+        "length_m": 14.936
+      }
+    },
+    {
+      "id": "W30",
+      "tag": "WD-009",
+      "type_id": "T6",
+      "from": "E5",
+      "to": "E35",
+      "system": "D",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "C4",
+          "C3",
+          "B3"
+        ],
+        "steps": [
+          {
+            "segment": "S4",
+            "compartment": 1
+          },
+          {
+            "segment": "S7",
+            "compartment": 1
+          }
+        ],
+        "length_m": 44.546
+      }
+    },
+    {
+      "id": "W31",
+      "tag": "WL-010",
+      "type_id": "T1",
+      "from": "E4",
+      "to": "E36",
+      "system": "L",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "B3"
+        ],
+        "steps": [],
+        "length_m": 10.79
+      }
+    },
+    {
+      "id": "W32",
+      "tag": "WP-013",
+      "type_id": "T2",
+      "from": "E4",
+      "to": "E37",
+      "system": "P",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "B3"
+        ],
+        "steps": [],
+        "length_m": 13.29
+      }
+    },
+    {
+      "id": "W33",
+      "tag": "WD-010",
+      "type_id": "T6",
+      "from": "E5",
+      "to": "E38",
+      "system": "D",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "C4",
+          "C3",
+          "B3"
+        ],
+        "steps": [
+          {
+            "segment": "S4",
+            "compartment": 1
+          },
+          {
+            "segment": "S7",
+            "compartment": 1
+          }
+        ],
+        "length_m": 43.098
+      }
+    },
+    {
+      "id": "W34",
+      "tag": "WL-011",
+      "type_id": "T1",
+      "from": "E4",
+      "to": "E39",
+      "system": "L",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "B3"
+        ],
+        "steps": [],
+        "length_m": 10.598
+      }
+    },
+    {
+      "id": "W35",
+      "tag": "WP-014",
+      "type_id": "T2",
+      "from": "E4",
+      "to": "E40",
+      "system": "P",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "B3"
+        ],
+        "steps": [],
+        "length_m": 13.098
+      }
+    },
+    {
+      "id": "W36",
+      "tag": "WD-011",
+      "type_id": "T6",
+      "from": "E5",
+      "to": "E41",
+      "system": "D",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "C4",
+          "C3",
+          "B3"
+        ],
+        "steps": [
+          {
+            "segment": "S4",
+            "compartment": 1
+          },
+          {
+            "segment": "S7",
+            "compartment": 1
+          }
+        ],
+        "length_m": 43.29
+      }
+    },
+    {
+      "id": "W37",
+      "tag": "WL-012",
+      "type_id": "T1",
+      "from": "E4",
+      "to": "E42",
+      "system": "L",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "B3"
+        ],
+        "steps": [],
+        "length_m": 12.046
+      }
+    },
+    {
+      "id": "W38",
+      "tag": "WP-015",
+      "type_id": "T2",
+      "from": "E4",
+      "to": "E43",
+      "system": "P",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "B3"
+        ],
+        "steps": [],
+        "length_m": 14.546
+      }
+    },
+    {
+      "id": "W39",
+      "tag": "WD-012",
+      "type_id": "T6",
+      "from": "E5",
+      "to": "E44",
+      "system": "D",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "C4",
+          "C3",
+          "B3"
+        ],
+        "steps": [
+          {
+            "segment": "S4",
+            "compartment": 1
+          },
+          {
+            "segment": "S7",
+            "compartment": 1
+          }
+        ],
+        "length_m": 44.936
+      }
+    },
+    {
+      "id": "W40",
+      "tag": "WD-013",
+      "type_id": "T7",
+      "from": "E5",
+      "to": "E1",
+      "system": "D",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "C4",
+          "C3",
+          "C2",
+          "C1",
+          "C0"
+        ],
+        "steps": [
+          {
+            "segment": "S4",
+            "compartment": 1
+          },
+          {
+            "segment": "S3",
+            "compartment": 1
+          },
+          {
+            "segment": "S2",
+            "compartment": 1
+          },
+          {
+            "segment": "S1",
+            "compartment": 1
+          }
+        ],
+        "length_m": 72.472
+      }
+    },
+    {
+      "id": "W41",
+      "tag": "WP-016",
+      "type_id": "T3",
+      "from": "E1",
+      "to": "E5",
+      "system": "P",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "C0",
+          "C1",
+          "C2",
+          "C3",
+          "C4"
+        ],
+        "steps": [
+          {
+            "segment": "S1",
+            "compartment": 0
+          },
+          {
+            "segment": "S2",
+            "compartment": 0
+          },
+          {
+            "segment": "S3",
+            "compartment": 0
+          },
+          {
+            "segment": "S4",
+            "compartment": 0
+          }
+        ],
+        "length_m": 72.472
+      }
+    },
+    {
+      "id": "W42",
+      "tag": "WC-001",
+      "type_id": "T5",
+      "from": "E7",
+      "to": "E8",
+      "system": "C",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "C2",
+          "C3",
+          "B3",
+          "K1"
+        ],
+        "steps": [
+          {
+            "segment": "S3",
+            "compartment": 0
+          },
+          {
+            "segment": "S7",
+            "compartment": 0
+          },
+          {
+            "segment": "S9",
+            "compartment": 0
+          }
+        ],
+        "length_m": 44.247
+      }
+    },
+    {
+      "id": "W43",
+      "tag": "WP-017",
+      "type_id": "T3",
+      "from": "E4",
+      "to": "E8",
+      "system": "P",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": null
+    },
+    {
+      "id": "W44",
+      "tag": "WF-001",
+      "type_id": "T8",
+      "from": "E6",
+      "to": "E45",
+      "system": "F",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "F0"
+        ],
+        "steps": [],
+        "length_m": 7.314
+      }
+    },
+    {
+      "id": "W45",
+      "tag": "WF-002",
+      "type_id": "T8",
+      "from": "E6",
+      "to": "E46",
+      "system": "F",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "F0",
+          "F1"
+        ],
+        "steps": [
+          {
+            "segment": "S11",
+            "compartment": 0
+          }
+        ],
+        "length_m": 21.314
+      }
+    },
+    {
+      "id": "W46",
+      "tag": "WF-003",
+      "type_id": "T8",
+      "from": "E6",
+      "to": "E47",
+      "system": "F",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "F0",
+          "F1",
+          "F2"
+        ],
+        "steps": [
+          {
+            "segment": "S11",
+            "compartment": 0
+          },
+          {
+            "segment": "S12",
+            "compartment": 0
+          }
+        ],
+        "length_m": 35.314
+      }
+    },
+    {
+      "id": "W47",
+      "tag": "WF-004",
+      "type_id": "T8",
+      "from": "E6",
+      "to": "E48",
+      "system": "F",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "F0",
+          "F1",
+          "F2",
+          "F3"
+        ],
+        "steps": [
+          {
+            "segment": "S11",
+            "compartment": 0
+          },
+          {
+            "segment": "S12",
+            "compartment": 0
+          },
+          {
+            "segment": "S13",
+            "compartment": 0
+          }
+        ],
+        "length_m": 51.314
+      }
+    },
+    {
+      "id": "W48",
+      "tag": "WF-005",
+      "type_id": "T8",
+      "from": "E6",
+      "to": "E49",
+      "system": "F",
+      "status": "planned",
+      "extra_reserve_m": 0.0,
+      "waypoints": [],
+      "drum": "",
+      "notes": "",
+      "route": {
+        "nodes": [
+          "F0",
+          "F1",
+          "F2",
+          "F3",
+          "F4"
+        ],
+        "steps": [
+          {
+            "segment": "S11",
+            "compartment": 0
+          },
+          {
+            "segment": "S12",
+            "compartment": 0
+          },
+          {
+            "segment": "S13",
+            "compartment": 0
+          },
+          {
+            "segment": "S14",
+            "compartment": 0
+          }
+        ],
+        "length_m": 67.314
+      }
+    }
+  ],
+  "next_id": 1000
+}

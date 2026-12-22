@@ -13,7 +13,8 @@ Incubating inside OpenSuite; not released. It has a command line and a desktop a
 
 ## What it does
 
-- **Project file.** One versioned JSON file per project (`"format": "opencable-project", "version": 1`).
+- **Project file.** One versioned JSON file per project (`"format": "opencable-project"`, version 1 or 2).
+  - A project is saved as version 2 only when it holds drums or installation records. Without them it is saved as version 1, as before. Older OpenCable versions refuse version 2 files instead of losing the new data.
   - Saving goes to a temporary file in the same folder, which is flushed and then renamed over the project file.
   - The previous version is kept as `<file>.bak`.
   - Files from a newer format version, foreign JSON and damaged references (duplicate IDs, segments pointing at missing nodes) are refused with a message. Such files are never overwritten.
@@ -78,15 +79,35 @@ Incubating inside OpenSuite; not released. It has a command line and a desktop a
   - fittings, labelled as an estimate: bends, tees and crosses counted from the angles and branches at nodes
   - cable length and weight per type
   - drum totals
+- **Drums and cutting list.**
+  - You enter drums with cable type, length and number. OpenCable has no drum sizes of its own.
+  - "Assign cables" puts every planned, routed cable on a drum of its type. The length is the cable length described above.
+  - Method: best fit decreasing. The longest cable comes first and goes onto the drum with the smallest rest that is long enough. The result is not claimed to be optimal; another split may need fewer drums.
+  - A drum never gets more than it holds. A drum typed or chosen by hand is fixed and stays, also when it is too short; this is then shown.
+  - Pulled and connected cables are not moved. If a measured length is entered, it counts instead of the planned one.
+  - Shown are the rest of each drum, the cuts, cables without a drum, and what is still to order per type. The number of drums to order is based on the longest drum you entered for that type.
+- **Installation progress.**
+  - Four steps per cable: pulled, connected at A (from), connected at B (to), tested. Each can have a date and a name that you type.
+  - The status follows the steps, and changing the status sets the steps. There is no second status.
+  - A later step also marks the cable as pulled. Going back to planned asks first when records would be lost.
+  - The measured length is compared with the planned length.
+  - Progress in total, by system and by category; filters for open work; one step can be marked for all cables in the filtered list.
+- **Labels.**
+  - Two labels per cable, one for each end, with tag, from, to and type. The own end is bold. A QR code with the tag is optional.
+  - Sheet size, columns, rows, margins, gaps and start position can be set. The preview shows the first sheet.
+  - Order by cable, or as a walking order: from place to place, always to the nearest next one in a straight line. This is not a route along corridors.
+  - Text that does not fit is shortened, and the number of such labels is shown after the export.
+  - CSV for label printers, with an option to write tags unchanged.
 - **Issues.** No route, invalid route, not allowed, over capacity, overfill, and separation conflicts. Each issue links to the plan.
 - **Exports.**
-  - **CSV** (cables, pulling list, segments, materials, issues):
+  - **CSV** (cables, pulling list, segments, materials, issues, cutting list, progress, labels):
     - UTF-8 with BOM and CRLF line ends
     - delimiter `,` `;` or tab
     - cells starting with `= + - @` get a leading `'` so that spreadsheets do not run them as formulas
   - **XLSX** (one sheet per list):
     - written by OpenCable's own writer on the `zip` crate, with a bold frozen header, autofilter and column widths
     - the tests read it back with OpenCable's own reader
+  - **PDF** (cutting list, labels): written by OpenCable's own writer with the standard font Helvetica. Characters outside Western European text are printed as `?`, and the number is shown.
   - **HTML and Markdown reports.** Both include the note that no compliance check was made.
   - **Language.** Headers can be written in English or German.
 - **IFC import** (a subset of IFC2x3/IFC4 STEP, own parser):
@@ -121,6 +142,9 @@ Incubating inside OpenSuite; not released. It has a command line and a desktop a
 
 - **Standards.** No compliance check against any standard, regulation or manufacturer instruction. No calculation of voltage drop, current-carrying capacity, short-circuit or derating.
 - **Manufacturer data.** None. There is no product catalogue and no download of catalogues.
+- **Drums.** No optimal split, no drum weights, no stock over several projects, no ordering.
+- **Progress.** Dates and names are plain text entries, not signatures. There are no test values and no test reports.
+- **Labels.** No direct printing to label printers and no list of label products.
 - **Routing.** No 3D clash detection. Routing uses only the network you define: cables do not leave trays, and drops are straight lines.
 - **Fittings.** The fitting count is a rough estimate from the network geometry, not a fitting list.
 - **IFC.** The parser covers only the entities listed above:
@@ -137,7 +161,9 @@ opencable new <file> [--name …] [--sample] [--force]
 opencable info <file> [--json]
 opencable route <file> [--write]          # lists cables whose route or length changed
 opencable check <file>                     # exit code 2 if there are errors
-opencable export <file> --kind csv_cables|csv_pulling|csv_segments|csv_materials|csv_issues|xlsx|html|md|ifc --out <path> [--lang en|de] [--delimiter , | ; | tab]
+opencable export <file> --kind csv_cables|csv_pulling|csv_segments|csv_materials|csv_issues|xlsx|html|md|ifc
+                 |pdf_cutting|csv_cutting|xlsx_cutting|csv_progress|pdf_labels|csv_labels
+                 --out <path> [--lang en|de] [--delimiter , | ; | tab] [--sheet '{"cols":2,"rows":8}']
 opencable import-ifc <file> <ifc> [--tolerance 0.05] [--commit]
 opencable generate <file> [--cables N] [--segments N] [--seed N]
 opencable bench --dir <folder> [--cables 20000] [--segments 5000] [--keep]
@@ -157,7 +183,7 @@ opencable bench --dir <folder> [--cables 20000] [--segments 5000] [--keep]
 
 ## Verification
 
-All results below were measured on 2026-12-10 in a cloud VM with:
+The tests were last run on 2026-12-22, the native test and the cross-check on 2026-12-10, in a cloud VM with:
 
 - Linux 6.18, 4 vCPU (Intel Xeon @ 2.10 GHz), 15 GiB RAM
 - rustc 1.97.0, Node 22.23.5
@@ -168,14 +194,15 @@ All test data is synthetic: the sample floor, the generated grid projects, and a
 
 | Suite | Command | Result |
 |---|---|---|
-| Core unit tests | `cargo test -p opencable-core --lib` | 10 passed |
+| Core unit tests | `cargo test -p opencable-core --lib` | 12 passed |
 | Planning (routing, lengths, waypoints, fill, capacity detour, separation, locked cables, numbering, materials) | `cargo test -p opencable-core --test planning` | 12 passed |
 | Exchange (IFC fixture read and import, IFC export round trip, XLSX/CSV/HTML/MD, broken IFC) | `cargo test -p opencable-core --test exchange` | 5 passed |
 | Service (commands, undo/redo, save/backup, dirty guard, recent list) | `cargo test -p opencable-core --test service` | 5 passed |
-| CLI integration | `cargo test -p opencable-cli` | 4 passed |
+| Site (drums against a plain best fit decreasing, steps and status, labels with QR codes read back by a decoder, files of the previous version) | `cargo test -p opencable-core --test site` | 10 passed |
+| CLI integration | `cargo test -p opencable-cli` | 5 passed |
 | Tauri commands with the Tauri mock runtime (**not a GUI test**) | `cargo test -p opencable-app --test commands` | 2 passed |
-| Frontend unit tests | `npm test` (vitest) | 14 passed |
-| Browser end-to-end (Vite + Chromium, real CLI through the dev bridge) | `node e2e/ui.e2e.mjs` | 16 passed, 0 failed |
+| Frontend unit tests | `npm test` (vitest) | 19 passed |
+| Browser end-to-end (Vite + Chromium, real CLI through the dev bridge) | `node e2e/ui.e2e.mjs` | 22 passed, 0 failed |
 | Native GUI (debug app, WebKitGTK, Xvfb) | `xvfb-run -a -s "-screen 0 1280x800x24" node e2e/native.e2e.mjs` | 6 passed, 0 failed |
 | Lint | `cargo clippy --locked --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`, `npm run typecheck` | clean |
 | Cross-check | `cargo clippy --locked --target x86_64-pc-windows-msvc -p opencable-core -p opencable-cli --all-targets -- -D warnings` | clean |
@@ -196,6 +223,10 @@ All test data is synthetic: the sample floor, the generated grid projects, and a
 - German UI with `1’557.0` and a `dd.mm.yyyy` date
 - IFC import of the fixture (4 segments after the T-junction split) and undo
 - the unsaved-changes guard when opening a file
+- drums: enter, assign, fix by hand, leftover, order; cutting list as PDF, XLSX and CSV
+- installation steps with date and name, measured length, filters, saving and opening again
+- label sheet, start position, walking order, PDF and CSV
+- the new pages at 960 px in German without overflow
 
 **Native test.** It runs the same main flows through the real Tauri IPC:
 
@@ -232,7 +263,18 @@ Result of one run (wall time 58 s, peak RSS 1.5 GB):
 | IFC export (60.8 MB) / read back | 4,090.7 / 6,396.6 |
 | project save (83.4 MB) / load | 2,985.2 / 2,936.5 |
 
-Outcome: 19,846 routed, 154 without route, 7,503 routed over capacity, 3,816 segments overfilled. Checks in the run:
+New commands on a **release build**, 2026-12-22, synthetic projects with 3,000 and 8,000 cables (ms):
+
+| Step | 3,000 | 8,000 |
+|---|---|---|
+| assign drums | 5 | 26 |
+| drum plan | 20 | 65 |
+| progress | 32 | 86 |
+| mark 1,000 cables as pulled | 47 | 271 |
+| cutting list PDF | 48 | 109 |
+| labels PDF with QR codes (6,000 / 16,000 labels) | 550 | 1,603 |
+
+Outcome of the bench run: 19,846 routed, 154 without route, 7,503 routed over capacity, 3,816 segments overfilled. Checks in the run:
 
 - a reroute without changes gives identical routes
 - the IFC read-back finds 5,000 carrier segments and 19,846 cable segments
@@ -244,7 +286,8 @@ In the app, every edit triggers a full routing run, so with this size each edit 
 - **Other platforms.**
   - Not run on Windows or macOS. The core and CLI are clippy-checked for Windows only.
   - The CI workflow runs the tests, the installer smoke test and the native test on Windows; that has not run yet for this app.
-- **Release build.** Performance in a release build was not measured.
+- **Release build.** Only the new commands above were measured in a release build.
+- **Labels.** Not printed on real label sheets and not scanned from paper.
 - **IFC import with real files.** It was tested only with the hand-written fixture, not with files from Revit, ArchiCAD, Plancal nova, DDS-CAD or other tools.
 - **IFC export.** It has not been opened in any viewer or authoring tool.
 - **XLSX.** It was checked by OpenCable's own reader and by its zip structure, not by opening it in Excel or LibreOffice.
@@ -261,7 +304,7 @@ In the app, every edit triggers a full routing run, so with this size each edit 
 
 ## Layout
 
-- `crates/opencable-core`: model and validation, routing and fill analysis, numbering, reports, the XLSX writer and reader, the IFC reader and writer, the sample data, the JSON store and the service dispatcher (`service::Host::dispatch`) shared by the CLI and the app.
+- `crates/opencable-core`: model and validation, drums, installation steps, labels, the PDF writer, routing and fill analysis, numbering, reports, the XLSX writer and reader, the IFC reader and writer, the sample data, the JSON store and the service dispatcher (`service::Host::dispatch`) shared by the CLI and the app.
 - `crates/opencable-cli`: the `opencable` command line.
 - `app/`: React UI (`src/`), Tauri shell (`src-tauri/`), and browser and native tests (`e2e/`). `e2e/bridge.mjs` is the dev-only bridge.
 
@@ -294,6 +337,7 @@ npm run tauri dev                          # desktop app, Vite port 5231
 - `opencable-materials-light-1280.png`
 - `opencable-conflict-light-1280.png`: separation conflict marker
 - `opencable-de-light-1280.png`: German, Swiss formats
+- `opencable-de-dark-960-drums.png`, `opencable-de-dark-960-progress.png`, `opencable-de-dark-960-labels.png`: German, dark, 960 px
 - `opencable-dark-{1280,1920,2560,3440,3840}.png`
 
 **Native app screenshots** (from the native test on Linux): `opencable-native-linux-webdriver.png` and `opencable-native-linux-xvfb.png`.
@@ -304,6 +348,9 @@ npm run tauri dev                          # desktop app, Vite port 5231
 |---|---|
 | serde, serde_json, anyhow, clap, tempfile (tests) | MIT or Apache-2.0 |
 | zip 9 (deflate only), with flate2, miniz_oxide, crc32fast, zopfli | MIT / Apache-2.0 / Zlib (zopfli: Apache-2.0) |
+| flate2 (PDF compression) | MIT or Apache-2.0 |
+| qrcode (QR codes) | MIT or Apache-2.0 |
+| rqrr (tests only, reads the QR codes), with g2p, g2gen, g2poly, lru | MIT or Apache-2.0; rqrr also ISC, lru MIT |
 | tauri 2, tauri-plugin-dialog, @tauri-apps/api, @tauri-apps/cli | MIT or Apache-2.0 |
 | React, React DOM, Vite, @vitejs/plugin-react, Vitest | MIT |
 | TypeScript, Playwright | Apache-2.0 |

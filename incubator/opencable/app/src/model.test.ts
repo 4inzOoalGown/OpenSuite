@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Analysis, Cable, Project } from './api';
-import { cableRows, fitView, fmtDate, fmtNumber, gridStep, index, naturalCmp, nextSort, parseNumber, snap, toScreen, toWorld, windowRows, zoomAt } from './model';
+import { cableRows, fitView, fmtDate, fmtDay, fmtNumber, gridStep, index, losesRecords, naturalCmp, nextSort, parseDay, parseNumber, snap, stepsOf, toScreen, toWorld, windowRows, zoomAt } from './model';
+import { loadSheet, matchesShow } from './site';
 
 const settings = { max_fill_percent: 40, warn_fill_percent: 30, reserve_per_end_m: 1, area_method: 'circle' as const, capacity_routing: true, numbering: { pattern: 'W{n}', start: 1 }, tray_piece_length_m: 3, support_spacing_m: 1.5, merge_tolerance_m: 0.05 };
 const cable = (id: string, tag: string, status: Cable['status'] = 'planned'): Cable => ({ id, tag, type_id: 'T1', from: 'E1', to: 'E2', system: 'P', status, extra_reserve_m: 0, waypoints: [], drum: '', notes: '' });
@@ -82,5 +83,40 @@ describe('virtual rows and plan geometry', () => {
     expect(gridStep(10)).toBe(5);
     expect(snap(1.26)).toBe(1.5);
     expect(snap(-0.2)).toBeCloseTo(0);
+  });
+});
+
+describe('installation and labels', () => {
+  it('reads and writes days', () => {
+    expect(parseDay('3.12.2026')).toBe('2026-12-03');
+    expect(parseDay('03/12/2026')).toBe('2026-12-03');
+    expect(parseDay('2028-02-29')).toBe('2028-02-29');
+    expect(parseDay(' ')).toBe('');
+    for (const x of ['31.02.2026', '2026-13-01', '1.1.26', 'today']) expect(parseDay(x), x).toBeNull();
+    expect(fmtDay('2026-12-03', 'de-CH')).toBe('03.12.2026');
+    expect(fmtDay('2026-12-03', 'en-GB')).toBe('03/12/2026');
+  });
+  it('shows the steps that follow from the status', () => {
+    const done = (s: Cable['status'], install?: Cable['install']) => stepsOf({ ...cable('C1', 'W1', s), install }).map(Boolean);
+    expect(done('planned')).toEqual([false, false, false, false]);
+    expect(done('pulled', { end_a: {} })).toEqual([true, true, false, false]);
+    expect(done('connected')).toEqual([true, true, true, false]);
+  });
+  it('asks only when entered steps would be lost', () => {
+    const c = { ...cable('C1', 'W1', 'connected'), install: { end_a: { by: 'x' } } };
+    expect(losesRecords(c, 'planned')).toBe(true);
+    expect(losesRecords(c, 'pulled')).toBe(true);
+    expect(losesRecords(c, 'connected')).toBe(false);
+    expect(losesRecords(cable('C1', 'W1', 'connected'), 'planned')).toBe(false);
+  });
+  it('filters open work', () => {
+    const r = { steps: [{}, {}, null, null], diff_m: 0.001 };
+    expect(['', 'todo', 'pulled', 'end_b', 'diff'].map((x) => matchesShow(r, x))).toEqual([true, true, false, true, false]);
+    expect(matchesShow({ ...r, diff_m: -1 }, 'diff')).toBe(true);
+  });
+  it('repairs stored sheet settings', () => {
+    expect(loadSheet('nonsense').cols).toBe(3);
+    expect(loadSheet('null').rows).toBe(10);
+    expect(loadSheet('{"cols":4,"rows":"x","order":"zz","system":"P"}')).toMatchObject({ cols: 4, rows: 10, order: 'cable', system: null });
   });
 });

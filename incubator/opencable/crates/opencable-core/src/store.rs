@@ -47,7 +47,12 @@ pub fn parse(bytes: &[u8]) -> Result<Project> {
 }
 
 pub fn save(path: &Path, p: &Project) -> Result<Option<PathBuf>> {
-    let bytes = serde_json::to_vec_pretty(p).map_err(|e| Error::new("encode", e.to_string()))?;
+    let mut head = std::borrow::Cow::Borrowed(p);
+    if p.version != p.needed_version() {
+        head.to_mut().version = p.needed_version();
+    }
+    let bytes = serde_json::to_vec_pretty(head.as_ref())
+        .map_err(|e| Error::new("encode", e.to_string()))?;
     let mut backup = None;
     if path.is_file() {
         let b = backup_path(path);

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, KINDS, STATUSES, type Cable, type CableType, type Category, type Equipment, type Issue, type Materials, type Node, type PullItem, type Rule, type Segment, type Settings } from './api';
+import { api, KINDS, STATUSES, type Cable, type CableType, type Category, type Equipment, type Issue, type Materials, type Node, type PullItem, type Rule, type Segment, type Settings, type Status } from './api';
 import { useApp } from './ctx';
 import type { Key } from './i18n';
-import { cableRows, type CableSortKey, type Sort } from './model';
+import { cableRows, losesRecords, type CableSortKey, type Sort } from './model';
 import { DataTable, type Col } from './table';
 import { Icon } from './ui';
 
@@ -18,7 +18,7 @@ export function FillBadge({ state }: { state: string }) {
   return <span className={`ou-badge ${cls}`}>{t(`fill.${state}` as Key)}</span>;
 }
 
-type Menu = { x: number; y: number; items: { label: string; kbd?: string; danger?: boolean; disabled?: boolean; run: () => void }[] } | null;
+export type Menu = { x: number; y: number; items: { label: string; kbd?: string; danger?: boolean; disabled?: boolean; run: () => void }[] } | null;
 
 export function ContextMenu({ menu, close }: { menu: Menu; close: () => void }) {
   useEffect(() => {
@@ -40,7 +40,7 @@ export function ContextMenu({ menu, close }: { menu: Menu; close: () => void }) 
   );
 }
 
-function Head({ title, sub, children }: { title: string; sub?: string; children?: React.ReactNode }) {
+export function Head({ title, sub, children }: { title: string; sub?: string; children?: React.ReactNode }) {
   return (
     <div className="oc-head">
       <div className="oc-head-text"><b>{title}</b>{sub && <span>{sub}</span>}</div>
@@ -49,7 +49,7 @@ function Head({ title, sub, children }: { title: string; sub?: string; children?
   );
 }
 
-function Search({ value, set, label, inputRef }: { value: string; set: (v: string) => void; label: string; inputRef?: React.Ref<HTMLInputElement> }) {
+export function Search({ value, set, label, inputRef }: { value: string; set: (v: string) => void; label: string; inputRef?: React.Ref<HTMLInputElement> }) {
   return (
     <div className="ou-search oc-search">
       <Icon name="search" />
@@ -67,6 +67,15 @@ export function useDeleteCable() {
   });
 }
 
+export function useSetStatus() {
+  const c = useApp();
+  return (cab: Cable, status: Status) => {
+    const run = () => void c.run(api.setCableField([cab.id], 'status', status));
+    if (!losesRecords(cab, status)) { run(); return; }
+    c.confirm({ title: c.t('inst.loseTitle', { n: cab.tag }), body: c.t('inst.loseBody'), action: c.t('apply'), danger: true, run });
+  };
+}
+
 export function CablesView({ searchRef }: { searchRef: React.Ref<HTMLInputElement> }) {
   const c = useApp();
   const { t, snap, ix } = c;
@@ -77,6 +86,7 @@ export function CablesView({ searchRef }: { searchRef: React.Ref<HTMLInputElemen
   const [sort, setSort] = useState<Sort<CableSortKey>>({ key: 'tag', dir: 1 });
   const [menu, setMenu] = useState<Menu>(null);
   const del = useDeleteCable();
+  const setCableStatus = useSetStatus();
   const rows = useMemo(() => cableRows(p, ix, { q, status, state }, sort), [p, ix, q, status, state, sort]);
   type R = (typeof rows)[number];
   const save = (cab: Cable, patch: Partial<Cable>) => void c.run(api.upsertCable({ ...cab, ...patch }));
@@ -88,7 +98,7 @@ export function CablesView({ searchRef }: { searchRef: React.Ref<HTMLInputElemen
     { key: 'from', label: t('col.from'), width: 92, get: (r) => r.from, edit: { kind: 'select', options: eqOpts, value: (r) => r.c.from, commit: (r, v) => save(r.c, { from: v }) } },
     { key: 'to', label: t('col.to'), width: 92, get: (r) => r.to, edit: { kind: 'select', options: eqOpts, value: (r) => r.c.to, commit: (r, v) => save(r.c, { to: v }) } },
     { key: 'system', label: t('col.system'), width: 70, get: (r) => r.c.system, edit: { kind: 'text', value: (r) => r.c.system, commit: (r, v) => save(r.c, { system: v }) } },
-    { key: 'status', label: t('col.status'), width: 104, get: (r) => t(`status.${r.c.status}` as Key), edit: { kind: 'select', options: STATUSES.map((s) => ({ value: s, label: t(`status.${s}` as Key) })), value: (r) => r.c.status, commit: (r, v) => save(r.c, { status: v as Cable['status'] }) } },
+    { key: 'status', label: t('col.status'), width: 104, get: (r) => t(`status.${r.c.status}` as Key), edit: { kind: 'select', options: STATUSES.map((s) => ({ value: s, label: t(`status.${s}` as Key) })), value: (r) => r.c.status, commit: (r, v) => setCableStatus(r.c, v as Status) } },
     { key: 'length', label: t('col.length'), width: 84, num: true, get: (r) => r.length, render: (r) => r.length == null ? <span className="oc-muted" title={t('lengthUnavailable')}>–</span> : c.num(r.length, 1) },
     { key: 'state', label: t('col.route'), width: 132, get: (r) => r.state, render: (r) => <StateBadge state={r.state} over={r.over} /> },
     { key: 'drum', label: t('col.drum'), width: 76, get: (r) => r.c.drum, edit: { kind: 'text', value: (r) => r.c.drum, commit: (r, v) => save(r.c, { drum: v }) } },
@@ -130,7 +140,7 @@ export function CablesView({ searchRef }: { searchRef: React.Ref<HTMLInputElemen
           { label: t('showOnPlan'), kbd: 'Enter', run: () => c.go('plan', { kind: 'cable', id: r.c.id }) },
           { label: t('duplicate'), run: () => void c.run(api.duplicateCable(r.c.id), t('duplicated')).then((x) => { if (x) c.setSel({ kind: 'cable', id: (x.result as { id: string }).id }); }) },
           { label: '-', run: () => undefined },
-          ...STATUSES.map((s) => ({ label: t('setStatus', { s: t(`status.${s}` as Key) }), disabled: r.c.status === s, run: () => void c.run(api.setCableField([r.c.id], 'status', s)) })),
+          ...STATUSES.map((s) => ({ label: t('setStatus', { s: t(`status.${s}` as Key) }), disabled: r.c.status === s, run: () => setCableStatus(r.c, s) })),
           { label: '-', run: () => undefined },
           { label: `${t('delete')}…`, kbd: 'Del', danger: true, run: () => del(r.c) },
         ] })}
@@ -283,7 +293,7 @@ export function FillCell({ pct, max, state }: { pct: number; max: number; state:
   );
 }
 
-function useLoad<T>(fn: () => Promise<T>, rev: number): T | null {
+export function useLoad<T>(fn: () => Promise<T>, rev: number): T | null {
   const [v, setV] = useState<T | null>(null);
   const c = useApp();
   const f = useRef(fn);

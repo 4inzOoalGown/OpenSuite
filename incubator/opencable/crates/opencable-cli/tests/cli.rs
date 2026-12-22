@@ -81,6 +81,35 @@ fn new_info_check_and_exports() {
     assert!(!o.status.success());
 }
 
+#[test]
+fn site_exports() {
+    let d = tempfile::tempdir().unwrap();
+    let data = d.path().join("data");
+    let f = d.path().join("demo.json");
+    let fs = f.to_str().unwrap();
+    assert!(run(&data, &["new", fs, "--sample"]).status.success());
+    for (kind, head) in [("pdf_cutting", "%PDF-"), ("pdf_labels", "%PDF-")] {
+        let x = d.path().join(kind);
+        let mut args = vec!["export", fs, "--kind", kind, "--out", x.to_str().unwrap()];
+        if kind == "pdf_labels" {
+            args.extend(["--sheet", r#"{"cols":2,"rows":8,"order":"walk"}"#]);
+        }
+        let o = run(&data, &args);
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        assert!(std::fs::read(&x).unwrap().starts_with(head.as_bytes()));
+    }
+    let x = d.path().join("l.csv");
+    let xs = x.to_str().unwrap();
+    let base = ["export", fs, "--kind", "csv_labels", "--out", xs];
+    assert!(run(&data, &base).status.success());
+    assert_eq!(std::fs::read_to_string(&x).unwrap().lines().count(), 97);
+    for bad in ["nonsense", r#"{"cols":0}"#] {
+        let mut args = base.to_vec();
+        args.extend(["--sheet", bad]);
+        assert!(!run(&data, &args).status.success(), "{bad}");
+    }
+}
+
 fn opencable_core_read(p: &Path) -> usize {
     let b = std::fs::read(p).unwrap();
     assert_eq!(&b[..2], b"PK");

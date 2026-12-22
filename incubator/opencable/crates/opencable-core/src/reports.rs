@@ -1,6 +1,6 @@
 use crate::analysis::{natural_cmp, Analysis, FillState, RouteState};
 use crate::model::{dist3, Project, SegmentKind, Status};
-use crate::round;
+use crate::{drums, install, round};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 
@@ -18,10 +18,62 @@ pub struct Table {
     pub rows: Vec<Vec<Cell>>,
 }
 
-fn t(s: impl Into<String>) -> Cell {
+const WORDS: &[(&str, &str, &str)] = &[
+    ("cutting", "Cutting list", "Zuschnittliste"),
+    ("order", "To order", "Zu bestellen"),
+    ("number", "No.", "Nr."),
+    ("rest_after", "Left after cut m", "Rest nach Schnitt m"),
+    ("assignment", "Assignment", "Zuweisung"),
+    ("fixed", "fixed", "fest"),
+    ("automatic", "automatic", "automatisch"),
+    ("no_drum", "No drum", "Ohne Trommel"),
+    ("no_length", "no route", "ohne Weg"),
+    ("measured", "measured length", "gemessene Länge"),
+    ("wrong_type", "other cable type", "anderer Kabeltyp"),
+    ("drum_over", "drum too short", "Trommel zu kurz"),
+    ("drum_unknown", "length not entered", "Länge nicht erfasst"),
+    ("drum_length", "Drum length m", "Trommellänge m"),
+    ("used_m", "Used m", "Benutzt m"),
+    ("leftover", "leftover", "Rest"),
+    ("leftover_m", "Leftover m", "Rest m"),
+    ("missing_m", "Missing m", "Fehlt m"),
+    ("longest_m", "Longest cable m", "Längstes Kabel m"),
+    ("drums_to_order", "Drums to order", "Trommeln bestellen"),
+    ("too_long", "Longer than drum", "Länger als Trommel"),
+    ("nothing", "Nothing", "Nichts"),
+    ("generated", "Generated", "Erstellt"),
+    (
+        "method_note",
+        "Assignment method: best fit decreasing (longest cable first, onto the drum with the smallest sufficient rest). Another split may need fewer drums. Lengths include the reserves set in the project.",
+        "Zuweisung mit «Best Fit Decreasing»: längstes Kabel zuerst, auf die Trommel mit dem kleinsten passenden Rest. Eine andere Aufteilung kann weniger Trommeln brauchen. Längen mit den Reserven aus dem Projekt.",
+    ),
+    (
+        "pending_note",
+        "Cables whose drum assignment is missing or out of date",
+        "Kabel mit fehlender oder veralteter Trommelzuweisung",
+    ),
+    ("progress", "Installation progress", "Montagestand"),
+    ("step_pulled", "Pulled", "Eingezogen"),
+    ("step_pulled_by", "Pulled by", "Eingezogen von"),
+    ("step_a", "Connected at A", "Angeschlossen A"),
+    ("step_a_by", "Connected at A by", "Angeschlossen A von"),
+    ("step_b", "Connected at B", "Angeschlossen B"),
+    ("step_b_by", "Connected at B by", "Angeschlossen B von"),
+    ("step_tested", "Tested", "Geprüft"),
+    ("step_tested_by", "Tested by", "Geprüft von"),
+    ("planned_m", "Planned length m", "Geplante Länge m"),
+    ("actual_m", "Measured length m", "Gemessene Länge m"),
+    ("diff_m", "Difference m", "Abweichung m"),
+    ("labels", "Labels", "Etiketten"),
+    ("end", "End", "Ende"),
+    ("at", "Label at", "Etikett bei"),
+    ("location", "Location", "Ort"),
+];
+
+pub(crate) fn t(s: impl Into<String>) -> Cell {
     Cell::Text(s.into())
 }
-fn n(v: f64, d: i32) -> Cell {
+pub(crate) fn n(v: f64, d: i32) -> Cell {
     Cell::Num(round(v, d))
 }
 
@@ -532,7 +584,10 @@ pub fn label(lang: &str, key: &str) -> String {
                 "warning"
             }
         }
-        _ => key,
+        _ => WORDS
+            .iter()
+            .find(|w| w.0 == key)
+            .map_or(key, |w| if de { w.2 } else { w.1 }),
     };
     s.to_string()
 }
@@ -547,7 +602,7 @@ fn route_state(s: RouteState) -> &'static str {
     }
 }
 
-fn status(s: Status) -> &'static str {
+pub(crate) fn status(s: Status) -> &'static str {
     match s {
         Status::Planned => "planned",
         Status::Pulled => "pulled",
@@ -1116,13 +1171,20 @@ pub fn issues_table(p: &Project, a: &Analysis, lang: &str) -> Table {
 }
 
 pub fn all_tables(p: &Project, a: &Analysis, lang: &str) -> Vec<Table> {
-    vec![
+    let mut v = vec![
         cables(p, a, lang),
         pulling_table(p, a, lang),
         segments_table(p, a, lang),
         materials_table(p, a, lang),
         issues_table(p, a, lang),
-    ]
+    ];
+    if !p.drums.is_empty() {
+        v.extend(drums::tables(&drums::plan(p, a), lang));
+    }
+    if p.cables.iter().any(|c| c.install.is_some()) {
+        v.push(install::progress_table(p, a, lang));
+    }
+    v
 }
 
 fn cell_text(c: &Cell) -> String {
@@ -1139,8 +1201,13 @@ fn cell_text(c: &Cell) -> String {
 }
 
 pub fn csv(table: &Table, delim: char) -> String {
+    csv_text(table, delim, false)
+}
+
+pub fn csv_text(table: &Table, delim: char, exact: bool) -> String {
     let esc = |s: &str| {
-        let s = if s.starts_with(['=', '+', '-', '@'])
+        let s = if !exact
+            && s.starts_with(['=', '+', '-', '@'])
             && s.len() > 1
             && !s[1..].chars().all(|c| c.is_ascii_digit() || c == '.')
         {

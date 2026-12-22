@@ -162,6 +162,50 @@ body { background: var(--ou-bg); }
 .oc-edit-table input[type="color"] { width: 40px; height: 22px; padding: 0; border: 1px solid var(--ou-line-strong); background: none; }
 .oc-edit-table td:last-child { width: 36px; }
 
+/* drums, progress, labels */
+.oc-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--ou-line); flex: none; min-width: 0; }
+.oc-bar .ou-select { width: auto; max-width: 180px; min-width: 96px; flex: 0 1 auto; }
+.oc-bar .ou-btn { flex: none; }
+.oc-bar .oc-w-type { max-width: 200px; }
+.oc-w-num { width: 116px; }
+.oc-w-small { width: 56px; text-align: right; }
+.oc-w-name { width: 150px; }
+.oc-unitin { display: inline-flex; align-items: center; gap: 4px; }
+.oc-date { width: 100px; font-variant-numeric: tabular-nums; }
+.oc-msgs { display: flex; flex-wrap: wrap; gap: 2px 16px; padding: 6px 12px; border-bottom: 1px solid var(--ou-line); font-size: var(--ou-fs-sm); flex: none; color: var(--ou-text-2); }
+.oc-msg-warn { color: var(--ou-warn); }
+.oc-msg-error { color: var(--ou-error); }
+.oc-total { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--ou-line); flex: none; }
+.oc-total > div { display: grid; gap: 3px; min-width: 0; }
+.oc-total > div > span:first-child { color: var(--ou-text-2); font-size: var(--ou-fs-sm); }
+.oc-total b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.oc-total .oc-fillbar { width: 100%; }
+.oc-done { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+.oc-done .ou-icon { width: 12px; height: 12px; color: var(--oc-ok); }
+.oc-stepcheck { min-width: 0; gap: 6px; }
+.oc-stepval { gap: 4px; }
+.oc-stepval .oc-date { flex: 0 0 92px; width: 92px; padding: 0 4px; }
+.oc-stepval .ou-input { min-width: 0; }
+.oc-labels { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 20px; padding: 8px 14px 20px; align-content: start; }
+.oc-labelform { display: grid; gap: 6px; align-content: start; min-width: 0; }
+.oc-labelform h3 { margin: 8px 0 2px; font-size: var(--ou-fs-title); font-weight: 600; }
+.oc-lf { display: grid; grid-template-columns: minmax(0, 1fr) 124px; gap: 8px; align-items: center; min-height: 26px; }
+.oc-lf > span:first-child { color: var(--ou-text-2); }
+.oc-lf .ou-select { width: 100%; min-width: 0; }
+.oc-lf .ou-unit { width: 24px; flex: none; }
+.oc-labelprev { display: grid; gap: 8px; align-content: start; justify-items: start; min-width: 0; }
+.oc-labelprev .oc-note-inline { margin: 0; }
+.oc-sheet { width: min(100%, 560px); max-height: 1100px; border: 1px solid var(--ou-line-strong); }
+.oc-paper, .oc-label-bg { fill: #fff; }
+.oc-label > rect:first-child { fill: #fff; stroke: #b4bac2; stroke-width: .3; }
+.oc-label-free > rect:first-child { fill: #e6e9ed; }
+.oc-label:hover > rect:first-child { stroke: #2f6fde; stroke-width: 1; }
+.oc-label text { fill: #111; font-family: Arial, Helvetica, sans-serif; }
+.oc-label-qr { fill: #222; }
+@container (max-width: 560px) {
+  .oc-labels { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* status bar */
 .oc-statusbar { gap: 14px; white-space: nowrap; }
 .oc-statusbar > * { flex: none; }

@@ -1,7 +1,11 @@
 pub mod analysis;
+pub mod drums;
 pub mod ifc;
+pub mod install;
+pub mod labels;
 pub mod model;
 pub mod numbering;
+pub mod pdf;
 pub mod reports;
 pub mod sample;
 pub mod service;

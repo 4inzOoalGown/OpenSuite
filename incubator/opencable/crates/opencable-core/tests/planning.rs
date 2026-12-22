@@ -71,8 +71,10 @@ fn cable(id: &str, t: &str, from: &str, to: &str) -> Cable {
         extra_reserve_m: 0.0,
         waypoints: vec![],
         drum: String::new(),
+        drum_auto: false,
         notes: String::new(),
         route: None,
+        install: None,
     }
 }
 

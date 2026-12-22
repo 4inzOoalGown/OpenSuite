@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, parseError, type Change, type Info, type Snapshot } from './api';
-import { AppCtx, type Ctx, type Notify } from './ctx';
+import { AppCtx, type Ctx, type ExportAsk, type Notify } from './ctx';
 import { ExportDialog, IfcDialog, NewDialog, OpenDialog, PrefsDialog, SaveAsDialog, ShortcutsDialog } from './dialogs';
 import { initialLang, translate, translateError, type Key, type Lang, type Tr } from './i18n';
 import { Inspector } from './inspector';
-import { fmtDate, fmtNumber, index, isEditable, VIEWS, type Locale, type Sel, type View } from './model';
+import { fmtDate, fmtNumber, index, isEditable, VIEW_GROUPS, VIEWS, type Locale, type Sel, type View } from './model';
 import { PlanView } from './plan';
+import { DrumsView, LabelsView, ProgressView } from './site';
 import { Confirm, Icon, Toasts, useSplitter, type ConfirmSpec, type Toast } from './ui';
 import { CablesView, EquipmentView, issueText, IssuesView, MaterialsView, NetworkView, PullingView, RulesView, TypesView } from './views';
 
@@ -25,7 +26,7 @@ function Brand() {
   );
 }
 
-const ICONS: Record<View, string> = { plan: 'route', cables: 'cable', types: 'list', equipment: 'plug', network: 'layers', pulling: 'ruler', materials: 'box', rules: 'shield', issues: 'alert' };
+const ICONS: Record<View, string> = { plan: 'route', cables: 'cable', types: 'list', equipment: 'plug', network: 'layers', pulling: 'ruler', materials: 'box', rules: 'shield', issues: 'alert', drums: 'drum', progress: 'check', labels: 'tag' };
 const actKey = (l: string) => `act.${l.replace(/ /g, '_')}` as Key;
 
 export function App() {
@@ -44,6 +45,7 @@ export function App() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [confirmSpec, setConfirm] = useState<ConfirmSpec | null>(null);
   const [dlg, setDlg] = useState<Dlg>(null);
+  const [ask, setAsk] = useState<ExportAsk>({});
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [navW, navHandle] = useSplitter(184, 140, 320, 'before', 'opencable.navWidth');
@@ -117,7 +119,7 @@ export function App() {
         else if (k === 'z' && !e.shiftKey) { if (isEditable(document.activeElement)) return; e.preventDefault(); void undoRedo(false); }
         else if (k === 'y' || (k === 'z' && e.shiftKey)) { if (isEditable(document.activeElement)) return; e.preventDefault(); void undoRedo(true); }
         else if (k === 'f') { e.preventDefault(); setView('cables'); setTimeout(() => searchRef.current?.focus(), 0); }
-        else if (k === 'e') { e.preventDefault(); setDlg('export'); }
+        else if (k === 'e') { e.preventDefault(); setAsk({}); setDlg('export'); }
         else if (k === 'i') { e.preventDefault(); setDlg('ifc'); }
         return;
       }
@@ -140,6 +142,7 @@ export function App() {
 
   const ctx: Ctx = {
     t, lang, locale, snap, ix, sel, setSel, go, run, toast, fail, num, tErr, info,
+    openExport: (x) => { setAsk(x); setDlg('export'); },
     confirm: setConfirm, issueText: (i) => issueText(t, i, num, new Map(snap.project.categories.map((x) => [x.id, x.name || x.id]))),
   };
   const p = snap.project;
@@ -149,6 +152,7 @@ export function App() {
   const counts: Partial<Record<View, number>> = {
     cables: p.cables.length, types: p.cable_types.length, equipment: p.equipment.length, network: p.segments.length, issues: snap.analysis.issues.length,
   };
+  if (p.drums?.length) counts.drums = p.drums.reduce((n, d) => n + d.count, 0);
   const affectedTags = snap.affected.map((id) => ix.tags.get(id) ?? id);
 
   let main: React.ReactNode;
@@ -162,6 +166,9 @@ export function App() {
     case 'materials': main = <MaterialsView />; break;
     case 'rules': main = <RulesView />; break;
     case 'issues': main = <IssuesView />; break;
+    case 'drums': main = <DrumsView />; break;
+    case 'progress': main = <ProgressView />; break;
+    case 'labels': main = <LabelsView />; break;
   }
 
   return (
@@ -179,7 +186,7 @@ export function App() {
           <button className="ou-icon-btn" aria-label={t('redo')} disabled={!snap.redo} title={snap.redo ? `${t('redoX', { a: translateAct(t, snap.redo) })} (Ctrl+Y)` : t('nothingToRedo')} onClick={() => void undoRedo(true)}><Icon name="redo" /></button>
           <span className="ou-sep" />
           <button className="ou-btn" title={`${t('importIfc')} (Ctrl+I)`} onClick={() => setDlg('ifc')}><Icon name="download" />{t('importIfc')}</button>
-          <button className="ou-btn" title={`${t('export')} (Ctrl+E)`} onClick={() => setDlg('export')}><Icon name="open" />{t('export')}</button>
+          <button className="ou-btn" title={`${t('export')} (Ctrl+E)`} onClick={() => { setAsk({}); setDlg('export'); }}><Icon name="open" />{t('export')}</button>
           <span className="ou-grow" />
           <span className="oc-docname" title={snap.path ?? t('notSaved')} data-testid="doc-name">{p.name}{snap.dirty && <span className="oc-dirty" aria-label={t('unsaved')} title={t('unsaved')}>●</span>}</span>
           <span className="ou-sep" />
@@ -190,19 +197,19 @@ export function App() {
           <aside className="ou-panel ou-side" style={{ flex: `0 0 ${navW}px` }}>
             <div className="ou-panel-body">
               <nav className="ou-nav" aria-label={t('navigation')}>
-                <h4>{t('nav.planning')}</h4>
-                {VIEWS.slice(0, 5).map((v, i) => (
-                  <button key={v} aria-current={view === v ? 'page' : undefined} title={`Alt+${i + 1}`} onClick={() => setView(v)} data-view={v}>
-                    <Icon name={ICONS[v]} /><span className="ou-trunc">{t(`view.${v}` as Key)}</span>
-                    {counts[v] != null && <span className="ou-count">{num(counts[v]!)}</span>}
-                  </button>
-                ))}
-                <h4>{t('nav.output')}</h4>
-                {VIEWS.slice(5).map((v, i) => (
-                  <button key={v} aria-current={view === v ? 'page' : undefined} title={`Alt+${i + 6}`} onClick={() => setView(v)} data-view={v}>
-                    <Icon name={ICONS[v]} /><span className="ou-trunc">{t(`view.${v}` as Key)}</span>
-                    {v === 'issues' && counts.issues ? <span className={`ou-count${errors ? ' oc-count-err' : ''}`}>{num(counts.issues)}</span> : null}
-                  </button>
+                {VIEW_GROUPS.map((g) => (
+                  <Fragment key={g.title}>
+                    <h4>{t(g.title)}</h4>
+                    {g.views.map((v) => {
+                      const key = VIEWS.indexOf(v) + 1;
+                      return (
+                        <button key={v} aria-current={view === v ? 'page' : undefined} title={key < 10 ? `Alt+${key}` : undefined} onClick={() => setView(v)} data-view={v}>
+                          <Icon name={ICONS[v]} /><span className="ou-trunc">{t(`view.${v}` as Key)}</span>
+                          {counts[v] != null && (v !== 'issues' || counts.issues) ? <span className={`ou-count${v === 'issues' && errors ? ' oc-count-err' : ''}`}>{num(counts[v]!)}</span> : null}
+                        </button>
+                      );
+                    })}
+                  </Fragment>
                 ))}
               </nav>
             </div>
@@ -232,7 +239,12 @@ export function App() {
         {dlg === 'new' && <NewDialog onClose={() => setDlg(null)} onDone={(sample) => { setDlg(null); setSel(null); setSavedAt(null); void reload(); toast('ok', t(sample ? 'sampleCreated' : 'projectCreated')); }} />}
         {dlg === 'open' && <OpenDialog onClose={() => setDlg(null)} onDone={(path) => { setDlg(null); setSel(null); setSavedAt(null); void reload(); void reloadInfo(); toast('ok', t('opened', { p: path })); }} />}
         {dlg === 'saveas' && <SaveAsDialog onClose={() => setDlg(null)} onDone={(path, backup) => { setDlg(null); setSavedAt(Date.now()); void reload(); void reloadInfo(); toast('ok', t('savedTo', { p: path }), backup ? t('backupKept', { p: backup }) : undefined); }} />}
-        {dlg === 'export' && <ExportDialog onClose={() => setDlg(null)} onDone={(path, bytes) => { setDlg(null); toast('ok', t('exported', { p: path }), t('bytesWritten', { n: num(bytes) })); }} />}
+        {dlg === 'export' && <ExportDialog ask={ask} onClose={() => setDlg(null)} onDone={(r) => {
+          setDlg(null);
+          toast('ok', t('exported', { p: r.path }), t('bytesWritten', { n: num(r.bytes) }));
+          if (r.shortened) toast('warn', t('lab.shortened', { n: num(r.shortened) }));
+          if (r.replaced) toast('warn', t('lab.replaced', { n: num(r.replaced) }));
+        }} />}
         {dlg === 'ifc' && <IfcDialog onClose={() => setDlg(null)} onDone={(m) => { setDlg(null); void reload(); toast('ok', t('ifcImported'), m); setView('network'); }} />}
         {dlg === 'prefs' && <PrefsDialog lang={lang} setLang={setLang} theme={theme} setTheme={setTheme} onClose={() => setDlg(null)} />}
         {dlg === 'keys' && <ShortcutsDialog onClose={() => setDlg(null)} />}

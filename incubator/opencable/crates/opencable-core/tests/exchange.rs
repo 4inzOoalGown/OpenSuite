@@ -106,8 +106,10 @@ fn import_merges_nodes_splits_t_junctions_and_routes_a_cable() {
         extra_reserve_m: 0.0,
         waypoints: vec![],
         drum: String::new(),
+        drum_auto: false,
         notes: String::new(),
         route: None,
+        install: None,
     });
     let a = analyse(&p);
     let rt = &a.routes[0];

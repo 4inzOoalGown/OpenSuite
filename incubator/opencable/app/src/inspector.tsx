@@ -3,8 +3,9 @@ import { api, KINDS, STATUSES, type Cable, type Compartment, type Equipment, typ
 import { useApp } from './ctx';
 import type { Key } from './i18n';
 import { NumField, TextField } from './table';
+import { StepRows } from './site';
 import { Icon } from './ui';
-import { FillBadge, StateBadge, useDeleteCable } from './views';
+import { FillBadge, StateBadge, useDeleteCable, useSetStatus } from './views';
 
 function Row({ k, children, title }: { k: string; children: React.ReactNode; title?: string }) {
   return <><span className="ou-key" title={title ?? k}>{k}</span><span className="ou-val">{children}</span></>;
@@ -39,6 +40,7 @@ function CableInspector({ cab }: { cab: Cable }) {
   const p = snap.project;
   const r = ix.routes.get(cab.id);
   const del = useDeleteCable();
+  const setStatus = useSetStatus();
   const [wp, setWp] = useState('');
   const save = (patch: Partial<Cable>) => void c.run(api.upsertCable({ ...cab, ...patch }));
   const type = p.cable_types.find((x) => x.id === cab.type_id);
@@ -80,7 +82,7 @@ function CableInspector({ cab }: { cab: Cable }) {
         </Row>
         <Row k={t('col.system')}><TextField label={t('col.system')} value={cab.system} onCommit={(v) => save({ system: v })} /></Row>
         <Row k={t('col.status')}>
-          <select className="ou-select" aria-label={t('col.status')} value={cab.status} onChange={(e) => save({ status: e.target.value as Cable['status'] })}>
+          <select className="ou-select" aria-label={t('col.status')} value={cab.status} onChange={(e) => setStatus(cab, e.target.value as Cable['status'])}>
             {STATUSES.map((s) => <option key={s} value={s}>{t(`status.${s}` as Key)}</option>)}
           </select>
         </Row>
@@ -88,6 +90,8 @@ function CableInspector({ cab }: { cab: Cable }) {
         <Row k={t('field.extraReserve')}><NumField label={t('field.extraReserve')} value={cab.extra_reserve_m} unit="m" invalid={t('invalidNumber')} onCommit={(v) => save({ extra_reserve_m: v ?? 0 })} /></Row>
         <Row k={t('field.notes')}><TextField label={t('field.notes')} value={cab.notes} onCommit={(v) => save({ notes: v })} /></Row>
         {type && <><Row k={t('col.od')}>{c.num(type.outer_diameter_mm, 1)} mm</Row><Row k={t('col.category')}>{p.categories.find((x) => x.id === type.category)?.name ?? type.category}</Row></>}
+        <Group>{t('view.progress')}</Group>
+        <StepRows cab={cab} />
         <Group>{t('grp.waypoints')}</Group>
       </div>
       <div className="oc-waypoints">

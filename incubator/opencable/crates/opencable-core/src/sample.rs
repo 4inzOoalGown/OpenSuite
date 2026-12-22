@@ -497,8 +497,10 @@ pub fn demo() -> Project {
             extra_reserve_m: 0.0,
             waypoints: Vec::new(),
             drum: String::new(),
+            drum_auto: false,
             notes: String::new(),
             route: None,
+            install: None,
         });
     }
     let ids: Vec<String> = p.cables.iter().map(|c| c.id.clone()).collect();
@@ -606,8 +608,10 @@ pub fn synthetic(cables: usize, segments: usize, seed: u64) -> Project {
             extra_reserve_m: 0.0,
             waypoints: Vec::new(),
             drum: String::new(),
+            drum_auto: false,
             notes: String::new(),
             route: None,
+            install: None,
         });
     }
     p.next_id = (cables + segments + neq + k * k + 10) as u64;

@@ -31,12 +31,14 @@ describe('i18n', () => {
     const used = new Set([...src.matchAll(/\bt\('([^']+)'/g)].map((m) => m[1]));
     expect(used.size).toBeGreaterThan(250);
     for (const k of used) expect(has(k), k).toBe(true);
-    for (const v of ['plan', 'cables', 'types', 'equipment', 'network', 'pulling', 'materials', 'rules', 'issues']) expect(has(`view.${v}`), v).toBe(true);
+    for (const v of ['plan', 'cables', 'types', 'equipment', 'network', 'pulling', 'materials', 'rules', 'issues', 'drums', 'progress', 'labels']) expect(has(`view.${v}`), v).toBe(true);
     for (const s of ['routed', 'locked', 'no_route', 'invalid', 'unconnected']) expect(has(`state.${s}`), s).toBe(true);
     for (const s of ['empty', 'ok', 'warn', 'over']) expect(has(`fill.${s}`), s).toBe(true);
     for (const s of ['tray', 'ladder', 'mesh', 'trunking', 'conduit']) expect(has(`kind.${s}`), s).toBe(true);
-    for (const s of ['csv_cables', 'csv_pulling', 'csv_segments', 'csv_materials', 'csv_issues', 'xlsx', 'html', 'md', 'ifc']) expect(has(`exp.${s}`), s).toBe(true);
-    for (const s of ['csv', 'xlsx', 'html', 'md', 'ifc']) expect(has(`expHint.${s}`), s).toBe(true);
+    for (const s of ['csv_cables', 'csv_pulling', 'csv_segments', 'csv_materials', 'csv_issues', 'xlsx', 'html', 'md', 'ifc', 'pdf_cutting', 'csv_cutting', 'xlsx_cutting', 'csv_progress', 'pdf_labels', 'csv_labels']) expect(has(`exp.${s}`), s).toBe(true);
+    for (const s of ['csv', 'xlsx', 'html', 'md', 'ifc', 'pdf_cutting', 'xlsx_cutting', 'pdf_labels']) expect(has(`expHint.${s}`), s).toBe(true);
+    for (const s of ['pulled', 'end_a', 'end_b', 'tested']) for (const k of ['step', 'stepShort', 'inst.todo']) expect(has(`${k}.${s}`), s).toBe(true);
+    for (const s of ['cable', 'walk']) expect(has(`lab.order.${s}`), s).toBe(true);
   });
 
   it('every error code, issue, reason, fitting, skip reason and undo label of the core has a translation', () => {
@@ -53,7 +55,7 @@ describe('i18n', () => {
     const skips = new Set([...core.matchAll(/reason: "([a-z_]+)",?\s*\}/g)].map((m) => m[1]));
     expect(skips.size).toBe(3);
     for (const s of skips) expect(has(`skip.${s}`), s).toBe(true);
-    const acts = new Set([...core.matchAll(/self\.mutate\("([^"]+)"/g)].map((m) => m[1]));
+    const acts = new Set([...core.matchAll(/self\.(?:mutate|change)\(\s*"([^"]+)"/g)].map((m) => m[1]));
     expect(acts.size).toBeGreaterThan(15);
     for (const a of acts) expect(has(`act.${a.replace(/ /g, '_')}`), a).toBe(true);
     const fields = new Set([...core.matchAll(/\.with\("field", "([a-z_0-9]+)"\)/g), ...core.matchAll(/Error::invalid\("([a-z_0-9]+)"/g), ...core.matchAll(/\b(?:text|positive|non_negative|percent)\("([a-z_0-9]+)"/g)].map((m) => m[1]));

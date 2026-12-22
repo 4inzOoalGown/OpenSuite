@@ -27,6 +27,7 @@ fn filters(kind: &str) -> (&'static str, &'static [&'static str]) {
         "project" => ("OpenCable project", &["json"]),
         "ifc" => ("IFC", &["ifc"]),
         "csv" => ("CSV", &["csv"]),
+        "pdf" => ("PDF", &["pdf"]),
         "xlsx" => ("Excel", &["xlsx"]),
         "html" => ("HTML", &["html"]),
         "md" => ("Markdown", &["md"]),

@@ -1,10 +1,12 @@
 import { createContext, useContext } from 'react';
-import type { Change, Info, Issue, Snapshot } from './api';
+import type { Change, ExportKind, Info, Issue, Sheet, Snapshot } from './api';
 import type { Tr } from './i18n';
 import type { Index, Locale, Sel, View } from './model';
 import type { ConfirmSpec } from './ui';
 
 export type Notify = (kind: 'ok' | 'warn' | 'error' | 'info', title: string, text?: string) => void;
+
+export interface ExportAsk { kinds?: ExportKind[]; sheet?: Sheet }
 
 export interface Ctx {
   t: Tr;
@@ -18,6 +20,7 @@ export interface Ctx {
   run: <T>(p: Promise<Change<T>>, done?: string) => Promise<Change<T> | null>;
   toast: Notify;
   fail: (e: unknown) => void;
+  openExport: (ask: ExportAsk) => void;
   confirm: (c: ConfirmSpec) => void;
   num: (n: number, d?: number) => string;
   issueText: (i: Issue) => string;
