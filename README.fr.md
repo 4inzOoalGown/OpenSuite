@@ -62,7 +62,16 @@ La version portable se trouve dans les **[Releases](https://github.com/4inzOoalG
 
 Ou sans rien télécharger : ouvrir l'**[application web](https://4inzooalgown.github.io/OpenSuite/)**.
 
-## Nouveau dans la 0.9
+## Nouveau dans la 0.10
+
+- **32 applications Open intégrées :** OpenDisk, OpenVault, OpenBackup, OpenMonitor, OpenPhoto et les autres se lancent directement depuis la bibliothèque. Au lieu de plus de 30 programmes séparés, il n’y a plus qu’OpenSuite.
+- **Design sombre :** repensé, aussi pour les applications Open. On change avec le bouton en haut à droite.
+- **Garage et stock de pièces sur le téléphone :** dans l’application web, aussi sans internet. Les données s’échangent sous forme de fichier entre le téléphone et le PC.
+- **3D sans pilote graphique adapté :** l’impression 3D, les modèles IFC et le planificateur de chemins de câbles ne restent plus vides.
+- **Corrigé :** ligne cassée pour les fichiers CAD dans le convertisseur, barre coupée dans les modèles IFC, doubles barres de défilement, valeurs vides dans l’analyse du PC.
+
+<details>
+<summary><b>Nouveau dans la 0.9</b></summary>
 
 - **Cinq nouveaux programmes :** planificateur de chemins de câbles, chantier (défauts et points ouverts), KNX Studio, support de circuit imprimé et entraîneur d’examen (en cours de révision, avec votre propre collection privée de questions).
 - **Planificateur de chemins de câbles :** plan depuis IFC (coupe par étage, bâtiment en 3D), DXF/DWG, PDF ou image ; les points s’accrochent aux angles des murs. Pièce d’angle ou coude à chaque angle, contournements sous ou au-dessus des obstacles, coudes montants et descendants, tés, liste de matériel, taux de remplissage, DXF/DWG.
@@ -70,6 +79,8 @@ Ou sans rien télécharger : ouvrir l'**[application web](https://4inzooalgown.
 - **Enregistrer en DWG** dans le convertisseur et le planificateur de chemins de câbles (application de bureau, GNU LibreDWG).
 - **KNX Studio :** tunnel KNXnet/IP, recherche des interfaces, moniteur de groupe, commande par pièce, simulation ; lecture des projets ETS et CSV, export pour ETS.
 - **Support de circuit imprimé :** repris d’un outil séparé et étendu (logement d’écrou, coins arrondis, modèles, 3MF, trancheur). STL vérifié : étanche, trous exacts, tranché dans Bambu Studio.
+
+</details>
 
 <details>
 <summary><b>Nouveau dans la 0.8</b></summary>

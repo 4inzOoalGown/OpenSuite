@@ -62,7 +62,16 @@ OpenSuite works like a game launcher: open the library, pick a program, hit **St
 
 Or skip the download and open the **[web app](https://4inzooalgown.github.io/OpenSuite/)**.
 
-## New in 0.9
+## New in 0.10
+
+- **32 Open apps built in:** OpenDisk, OpenVault, OpenBackup, OpenMonitor, OpenPhoto and the others start straight from the library. Instead of more than 30 separate programs there is only OpenSuite.
+- **Dark design:** redesigned, for the Open apps too. Switch with the button at the top right.
+- **Garage and parts store on the phone:** in the web app, also without internet. Data can be exchanged between phone and PC as a file.
+- **3D without a suitable graphics driver:** 3D printing, IFC models and the cable tray planner no longer stay blank.
+- **Fixed:** broken row for CAD files in the file converter, cut-off toolbar in IFC models, double scroll bars, empty values in the PC analysis.
+
+<details>
+<summary><b>New in 0.9</b></summary>
 
 - **Five new programs:** cable tray planner, construction site (defects and open items), KNX studio, PCB holder and exam trainer (work in progress, with your own private question collection).
 - **Cable tray planner:** floor plan from IFC (section per storey, building in 3D), DXF/DWG, PDF or image; points snap to wall corners. Corner piece or bend per corner, detours under or over obstacles, rising and falling bends, tees, bill of materials, fill level, DXF/DWG.
@@ -70,6 +79,8 @@ Or skip the download and open the **[web app](https://4inzooalgown.github.io/Ope
 - **Save as DWG** in the file converter and the cable tray planner (desktop app, GNU LibreDWG).
 - **KNX studio:** KNXnet/IP tunnelling, interface search, group monitor, operation per room, simulation; read ETS projects and CSV, export for ETS.
 - **PCB holder:** taken over from a separate tool and extended (nut trap, rounded corners, templates, 3MF, slicer). STL checked: watertight, holes exact, sliced in Bambu Studio.
+
+</details>
 
 <details>
 <summary><b>New in 0.8</b></summary>

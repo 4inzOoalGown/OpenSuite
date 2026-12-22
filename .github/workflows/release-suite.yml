@@ -1,0 +1,66 @@
+name: OpenSuite Release
+
+on:
+  push:
+    branches: ['release/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-suite-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TOOLS_FROM: v0.9.0
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps
+      - run: npm ci
+      - name: Zusatzprogramme und Lichtplaner aus dem letzten Release
+        run: |
+          gh release download "$TOOLS_FROM" -p 'OpenSuite-Portable-*.zip' -O alt.zip
+          mkdir alt && /c/Windows/System32/tar.exe -xf alt.zip -C alt && rm alt.zip
+          R=alt/OpenSuite/resources
+          mkdir -p vendor/openmvs/vc17/x64 vendor/whisper
+          mv $R/colmap vendor/colmap-x
+          mv $R/openmvs vendor/openmvs/vc17/x64/Release
+          mv $R/openmvs-cuda vendor/openmvs-cuda
+          mv $R/whisper vendor/whisper/Release
+          mv $R/whisper-models/* vendor/whisper/
+          mv $R/libredwg vendor/libredwg
+          mv $R/llama vendor/llama
+          node -e "require('@electron/asar').extractAll('$R/app.asar', 'alt/app')"
+          mkdir -p programs && mv alt/app/programs/lux programs/lux
+          rm -rf alt
+          cat programs/lux/info.json
+      - run: npm run dist
+      - name: Fertige App prüfen
+        shell: pwsh
+        run: |
+          $env:OS_FIXTURES = "$PWD/tests/fixtures"
+          $p = Start-Process release/OpenSuite/OpenSuite.exe '--selftest' -PassThru -RedirectStandardOutput selbsttest.txt -RedirectStandardError fehler.txt
+          $null = $p.Handle
+          if (-not $p.WaitForExit(900000)) { Stop-Process $p -Force; Get-Content selbsttest.txt -Encoding utf8; Get-Content fehler.txt -Tail 40; throw 'Zeitlimit' }
+          Get-Content selbsttest.txt -Encoding utf8
+          if ($p.ExitCode) { Get-Content fehler.txt -Tail 40; exit $p.ExitCode }
+      - name: Entwurf anlegen
+        run: |
+          V=$(node -p "require('./package.json').version")
+          if [ "$(gh release view "v$V" --json isDraft -q .isDraft 2>/dev/null)" = true ]; then gh release delete "v$V" --yes; fi
+          gh release create "v$V" "release/OpenSuite-Portable-$V.zip" --draft --target "$GITHUB_SHA" --title "OpenSuite ${V%.0}" --notes-file docs/release.md

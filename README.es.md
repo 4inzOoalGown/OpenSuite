@@ -62,7 +62,16 @@ En **[Releases](https://github.com/4inzOoalGown/OpenSuite/releases/latest)** est
 
 O sin descargar nada: abre la **[aplicación web](https://4inzooalgown.github.io/OpenSuite/)**.
 
-## Novedades de la 0.9
+## Novedades de la 0.10
+
+- **32 aplicaciones Open integradas:** OpenDisk, OpenVault, OpenBackup, OpenMonitor, OpenPhoto y las demás se inician directamente desde la biblioteca. En lugar de más de 30 programas separados solo hay OpenSuite.
+- **Diseño oscuro:** rediseñado, también para las aplicaciones Open. Se cambia con el botón de arriba a la derecha.
+- **Garaje y almacén de piezas en el móvil:** en la aplicación web, también sin internet. Los datos se pueden pasar como archivo entre el móvil y el PC.
+- **3D sin controlador gráfico adecuado:** la impresión 3D, los modelos IFC y el planificador de bandejas ya no se quedan en blanco.
+- **Corregido:** fila rota con archivos CAD en el conversor de archivos, barra cortada en los modelos IFC, barras de desplazamiento dobles, datos vacíos en el análisis del PC.
+
+<details>
+<summary><b>Novedades de la 0.9</b></summary>
 
 - **Cinco programas nuevos:** planificador de bandejas, obra (defectos y pendientes), KNX Studio, soporte de placas y entrenador de exámenes (en revisión, con tu propia colección privada de preguntas).
 - **Planificador de bandejas:** plano desde IFC (corte por planta, edificio en 3D), DXF/DWG, PDF o imagen; los puntos se ajustan a las esquinas de los muros. Pieza de esquina o curva en cada esquina, desvíos bajo o sobre obstáculos, curvas ascendentes y descendentes, piezas en T, lista de material, grado de ocupación, DXF/DWG.
@@ -70,6 +79,8 @@ O sin descargar nada: abre la **[aplicación web](https://4inzooalgown.github.io
 - **Guardar como DWG** en el conversor de archivos y en el planificador de bandejas (aplicación de escritorio, GNU LibreDWG).
 - **KNX Studio:** túnel KNXnet/IP, búsqueda de interfaces, monitor de grupo, manejo por estancia, simulación; leer proyectos ETS y CSV, exportar para ETS.
 - **Soporte de placas:** adoptado de una herramienta propia y ampliado (alojamiento de tuerca, esquinas redondeadas, plantillas, 3MF, laminador). STL comprobado: estanco, agujeros exactos, laminado en Bambu Studio.
+
+</details>
 
 <details>
 <summary><b>Novedades de la 0.8</b></summary>

@@ -62,7 +62,16 @@ Unter **[Releases](https://github.com/4inzOoalGown/OpenSuite/releases/latest)** 
 
 Oder ohne Download: die **[Web-App](https://4inzooalgown.github.io/OpenSuite/)** öffnen.
 
-## Neu in 0.9
+## Neu in 0.10
+
+- **32 Open-Apps eingebaut:** OpenDisk, OpenVault, OpenBackup, OpenMonitor, OpenPhoto und die anderen starten direkt aus der Bibliothek. Statt über 30 einzelner Programme gibt es nur noch OpenSuite.
+- **Dunkles Design:** neu gestaltet, auch für die Open-Apps. Umschalten mit dem Knopf oben rechts.
+- **Garage und Teilelager auf dem Handy:** in der Web-App, auch ohne Internet. Daten lassen sich als Datei zwischen Handy und PC austauschen.
+- **3D ohne passenden Grafiktreiber:** 3D-Druck, IFC-Modelle und Trassenplaner bleiben nicht mehr leer.
+- **Behoben:** kaputte Zeile bei CAD-Dateien im Dateikonverter, abgeschnittene Leiste bei IFC-Modellen, doppelte Bildlaufleisten, leere Angaben in der PC-Analyse.
+
+<details>
+<summary><b>Neu in 0.9</b></summary>
 
 - **Fünf neue Programme:** Trassenplaner, Baustelle (Mängel und Pendenzen), KNX-Studio, Platinenhalter und Prüfungstrainer (in Überarbeitung, mit eigener privater Fragensammlung).
 - **Trassenplaner:** Grundriss aus IFC (Schnitt pro Geschoss, Gebäude in 3D), DXF/DWG, PDF oder Bild; Punkte fangen an Wandecken. Eckstück oder Bogen je Ecke, Ausweichungen unter oder über Hindernissen, Steig- und Fallbögen, T-Stücke, Stückliste, Füllgrad, DXF/DWG.
@@ -70,6 +79,8 @@ Oder ohne Download: die **[Web-App](https://4inzooalgown.github.io/OpenSuite/)**
 - **DWG speichern** im Dateikonverter und im Trassenplaner (Desktop-App, GNU LibreDWG).
 - **KNX-Studio:** KNXnet/IP-Tunneling, Suche der Schnittstellen, Gruppenmonitor, Bedienen pro Raum, Simulation; ETS-Projekt und CSV lesen, Export für die ETS.
 - **Platinenhalter:** aus einem eigenen Werkzeug übernommen und ausgebaut (Mutterfalle, runde Ecken, Vorlagen, 3MF, Slicer). STL geprüft: dicht, Löcher exakt, in Bambu Studio geschnitten.
+
+</details>
 
 <details>
 <summary><b>Neu in 0.8</b></summary>

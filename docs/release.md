@@ -1,0 +1,10 @@
+Portable Version: ZIP entpacken, Ordner `OpenSuite` auf den USB-Stick kopieren, `OpenSuite.exe` starten. Ab 0.6.1 kommt das Update automatisch (beim Start „Update verfügbar“).
+
+**Web-App (Handy, Browser, offline):** https://4inzooalgown.github.io/OpenSuite/
+
+**Neu in 0.10**
+- **32 Open-Apps eingebaut:** OpenDisk, OpenVault, OpenBackup, OpenMonitor, OpenPhoto und die anderen starten direkt aus der Bibliothek. Statt über 30 einzelner Programme gibt es nur noch OpenSuite.
+- **Dunkles Design:** neu gestaltet, auch für die Open-Apps. Umschalten mit dem Knopf oben rechts.
+- **Garage und Teilelager auf dem Handy:** in der Web-App, auch ohne Internet. Daten lassen sich als Datei zwischen Handy und PC austauschen.
+- **3D ohne passenden Grafiktreiber:** 3D-Druck, IFC-Modelle und Trassenplaner bleiben nicht mehr leer.
+- **Behoben:** kaputte Zeile bei CAD-Dateien im Dateikonverter, abgeschnittene Leiste bei IFC-Modellen, doppelte Bildlaufleisten, leere Angaben in der PC-Analyse.
