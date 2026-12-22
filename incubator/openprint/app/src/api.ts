@@ -11,12 +11,12 @@ export interface Status {
 }
 export interface Spool {
   id: number; name: string; material: string; colour: string; vendor: string; diameter: number; density: number;
-  total_g: number; remaining_g: number; created: number; notes: string;
+  total_g: number; remaining_g: number; created: number; notes: string; price: number | null;
 }
 export interface Problem { code: string; message: string; params: Record<string, unknown> }
 export interface Printer {
   id: number; name: string; kind: Kind; url: string; profile_id: number; auth: AuthKind; user: string | null; secret_in: 'keychain' | 'file' | null;
-  auto_start: boolean; spool_id: number | null; print_s: number; filament_mm: number; created: number; notes: string;
+  auto_start: boolean; spool_id: number | null; avg_w: number | null; wear_h: number | null; print_s: number; filament_mm: number; created: number; notes: string;
   host: string; encrypted: boolean; profile_name: string; status: Status | null; phase: Phase; problem: Problem | null; updated: number | null;
   spool: Spool | null; history_id: number | null;
 }
@@ -39,11 +39,29 @@ export interface Snapshot { camera: Camera; mime: string; bytes: number; at: num
 export interface RemoteFile { path: string; name: string; size: number | null; modified: number | null; est_time_s: number | null; filament_mm: number | null }
 export interface Meta {
   slicer: string | null; filament_mm: number | null; filament_g: number | null; est_time_s: number | null; material: string | null;
-  nozzle_diameter: number | null; max_nozzle: number | null; max_bed: number | null;
+  nozzle_diameter: number | null; max_nozzle: number | null; max_bed: number | null; layer_height: number | null;
+}
+export interface Preview { mime: string; width: number; height: number; data: string }
+export interface Cost {
+  currency: string; grams: number | null; price_g: number | null; hours: number | null; avg_w: number | null; kwh_price: number | null; wear_h: number | null;
+  filament: number | null; energy: number | null; wear: number | null; total: number | null; complete: boolean;
+}
+export interface Estimate {
+  job_id: number | null; printer_id: number; spool_id: number | null; needed_g: number | null; remaining_g: number | null;
+  supply: 'ok' | 'tight' | 'short' | null; printing: boolean; cost: Cost;
+}
+export type Period = '30d' | '1y' | 'all';
+export interface Totals {
+  prints: number; finished: number; cancelled: number; failed: number; success_rate: number | null; hours: number; grams: number; grams_unknown: number;
+  costs: { currency: string; filament: number; energy: number; wear: number; total: number }[]; cost_incomplete: number;
+}
+export interface Stats {
+  period: Period; unit: 'day' | 'month' | 'year'; total: Totals; printers: (Totals & { key: string; name: string })[]; buckets: (Totals & { date: string })[];
+  materials: { material: string | null; grams: number; prints: number }[]; reasons: { reason: string | null; prints: number }[];
 }
 export interface Finding { line: number; code: string; rule: string; text: string; value: number | null; limit: number | null }
 export interface Check { lines: number; bytes: number; sha256: string; findings: Finding[]; more_findings: number; meta: Meta; limits: { nozzle_max: number | null; bed_max: number | null; chamber_max: number | null } }
-export interface FileCheck { name: string; path: string; blocked: boolean; check: Check }
+export interface FileCheck { name: string; path: string; blocked: boolean; check: Check; preview: Preview | null }
 export interface Job {
   id: number; path: string; name: string; sha256: string; bytes: number; printer_id: number | null; state: 'queued' | 'uploading' | 'printing' | 'done' | 'failed' | 'cancelled';
   position: number; override_sha: string | null; override_findings: number; meta: Meta; created: number; started: number | null; history_id: number | null; error: string | null;
@@ -52,17 +70,18 @@ export interface History {
   id: number; printer_id: number; printer_name: string; file: string; job_id: number | null; source: 'app' | 'observed'; started: number; ended: number | null;
   state: 'printing' | 'finished' | 'cancelled' | 'error'; duration_s: number | null; filament_g: number | null; filament_source: 'reported' | 'estimated' | null;
   spool_id: number | null; overridden: boolean; message: string | null;
+  sha256: string | null; meta: Meta | null; material: string | null; cost: Cost | null;
 }
 export interface Event { id: number; at: number; printer_id: number; printer_name: string; kind: 'started' | 'finished' | 'cancelled' | 'failed' | 'paused' | 'error'; file: string | null; history_id: number | null; read: boolean }
 export interface Prompt { printer_id: number; printer_name: string; job_id: number; job_name: string }
 export interface Poll { printers: Printer[]; events: Event[]; prompts: Prompt[]; at: number }
-export interface Settings { poll_s: number; notify_finished: boolean; notify_failed: boolean; notify_paused: boolean; discovery: boolean; temp_minutes: number }
+export interface Settings { poll_s: number; notify_finished: boolean; notify_failed: boolean; notify_paused: boolean; discovery: boolean; temp_minutes: number; currency: string; kwh_price: number | null }
 export interface Info {
   version: string; data: string; db: string; plaintext_credentials: boolean; plaintext_path: string; settings: Settings; printers: number;
   unsupported: { kind: string; reason: string }[];
 }
 export interface Found { kind: Kind; name: string; url: string; host: string; added: boolean }
-export interface PrinterInput { id?: number; name: string; kind: Kind; url: string; profile_id: number; auth: AuthKind; user: string | null; auto_start: boolean; notes: string }
+export interface PrinterInput { id?: number; name: string; kind: Kind; url: string; profile_id: number; auth: AuthKind; user: string | null; auto_start: boolean; notes: string; avg_w: number | null; wear_h: number | null }
 
 export class ApiError extends Error {
   code: string;
@@ -146,6 +165,11 @@ export const api = {
   deleteSpool: (id: number) => call<null>('delete_spool', { id }),
   loadSpool: (printer_id: number, spool_id: number | null) => call<Printer>('load_spool', { printer_id, spool_id }),
   history: () => call<History[]>('history', { limit: 1000 }),
+  preview: (sha256: string) => call<Preview | null>('preview', { sha256 }),
+  estimate: (a: { printer_id: number; job_id?: number; filament_mm?: number | null; est_time_s?: number | null }) => call<Estimate>('estimate', a),
+  queueEstimates: () => call<Estimate[]>('queue_estimates'),
+  stats: (period: Period, printer: string | null) => call<Stats>('stats', { period, printer }),
+  statsExport: (period: Period, printer: string | null, folder: string, lang: string) => call<{ path: string; rows: number }>('stats_export', { period, printer, folder, lang }),
   maintenance: () => call<TaskView[]>('maintenance'),
   saveTask: (task: Partial<Task>) => call<Task>('save_task', { task }),
   deleteTask: (id: number) => call<null>('delete_task', { id }),
@@ -154,5 +178,6 @@ export const api = {
   markEventsRead: () => call<null>('mark_events_read'),
   discover: () => call<Found[]>('discover', { timeout_ms: 3000 }),
   notify: (title: string, body: string) => raw<boolean>('notify', { title, body }).catch(() => false),
+  pickFolder: () => raw<string | null>('pick_folder', {}).catch((e) => { throw parseError(e); }),
   pickFile: () => raw<string | null>('pick_file', {}).catch((e) => { throw parseError(e); }),
 };

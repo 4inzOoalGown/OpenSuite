@@ -1,7 +1,7 @@
 import type { Heater, Limit, Phase, Printer, Sample } from './api';
 
 export type Locale = 'de-CH' | 'en-GB';
-export type View = 'printers' | 'queue' | 'files' | 'history' | 'filament' | 'maintenance' | 'profiles' | 'events';
+export type View = 'printers' | 'queue' | 'files' | 'history' | 'filament' | 'maintenance' | 'profiles' | 'events' | 'stats';
 
 const nf = new Map<string, Intl.NumberFormat>();
 function numberFormat(min: number, max: number) {
@@ -36,6 +36,34 @@ export function fmtTemp(v: number | null | undefined, locale: Locale) {
 export function fmtGrams(g: number | null | undefined, locale: Locale) {
   if (g == null) return '–';
   return g >= 1000 ? `${fmtNumber(g / 1000, locale, 2, 2)} kg` : `${fmtNumber(g, locale, 1, 1)} g`;
+}
+
+function currencyDigits(currency: string) {
+  try { return new Intl.NumberFormat('en-US', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2; } catch { return 2; }
+}
+
+export function fmtMoney(v: number, currency: string, locale: Locale) {
+  const d = currencyDigits(currency);
+  const least = 10 ** -d;
+  return v > 0 && v < least / 2 ? `< ${currency} ${fmtNumber(least, locale, d, d)}` : `${currency} ${fmtNumber(v, locale, d, d)}`;
+}
+
+export function fmtPrice(v: number, currency: string, locale: Locale) {
+  return `${currency} ${fmtNumber(v, locale, currencyDigits(currency), 4)}`;
+}
+
+export function niceMax(v: number, integer: boolean) {
+  if (!(v > 0)) return 1;
+  const p = 10 ** Math.floor(Math.log10(v));
+  const m = [1, 2, 4, 6, 8, 10].find((k) => k * p >= v * (1 - 1e-9))! * p;
+  return integer ? Math.max(1, Math.ceil(m)) : m;
+}
+
+export function fmtBucket(d: string, locale: Locale, long = false) {
+  const [y, m, day] = d.split('-');
+  if (day) return locale === 'de-CH' ? `${day}.${m}.${long ? y : ''}` : `${day}/${m}${long ? `/${y}` : ''}`;
+  if (m) return locale === 'de-CH' ? `${m}.${long ? y : y.slice(2)}` : `${m}/${long ? y : y.slice(2)}`;
+  return y;
 }
 
 export function fmtMetres(m: number, locale: Locale) {

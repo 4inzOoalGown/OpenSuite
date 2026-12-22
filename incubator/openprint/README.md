@@ -13,19 +13,24 @@ Incubating inside OpenSuite; not released. Version 0.1.0. Command line plus a de
 - **Printer files.** Files stored on the printer, with size, date and slicer estimates where the API reports them. They can be started (bed-clear confirmation; a warning says that OpenPrint did not check the file).
 - **Filament.** Spools with material, colour, vendor, diameter, density, net and remaining weight. A spool can be loaded on a printer. When a print ends, the used filament is deducted: the amount the printer reports (Moonraker `filament_used`, OctoPrint/PrusaLink where available, converted to grams with diameter and density), otherwise the slicer estimate from the G-code comments (PrusaSlicer, OrcaSlicer/Bambu Studio style, Cura, Simplify3D), scaled by the progress reached for cancelled prints. Estimated values are marked.
 - **Printer profiles.** Maximum nozzle, bed and optional chamber temperature, the temperature above which a set-point needs confirmation, nozzle diameter.
-- **History.** Every print started here or seen on a printer (SQLite): start, printer, file, result, duration, filament and its source, whether a safety override was used. Filter by result.
+- **History.** Every print started here or seen on a printer (SQLite): start, printer, file, result, duration, filament and its source, cost, whether a safety override was used. Filter by result. Selecting a print shows its preview, slicer data and cost parts.
+- **Costs.** You enter the price of a spool (price per gram = price / net weight), the electricity price per kWh, the average power of each printer and, if you want, wear per print hour. When a print ends, its cost is calculated from filament, electricity (average power × print time) and wear and stored with the print together with the prices used; later price changes do not alter it. A part whose data is missing is shown as "not known"; a total with a missing part is shown as "≥". Default currency CHF, changeable (three-letter code, prices are not converted). The queue (for jobs assigned to a printer) and the start dialog show the expected cost from the slicer data and compare the filament needed with what is left on the loaded spool: likely enough, just enough (less than 10 % spare) or likely not enough. This is a warning and never blocks a start.
+- **Statistics.** Per printer or for all, for 30 days, 12 months or everything: prints, success rate (finished of all ended prints), print hours, filament by material, costs by part and currency, and the most frequent failure reasons as the printer reported them. Charts can be switched to tables. The CSV export writes one line per print into a folder you choose; an existing file is never overwritten, the new one gets a number.
+- **Preview.** The thumbnail that slicers embed as comments in the G-code (PNG or JPEG) is shown when adding a file, in the queue, the start dialog and the history, with layer height, material and estimated time. Files without a thumbnail show a plain placeholder.
 - **Notifications.** Finished, failed/cancelled and paused prints appear as in-app messages, in the Notifications view and, in the desktop app, as operating system notifications (each kind can be switched off).
 - **Maintenance.** Tasks per printer with intervals in print hours and/or metres of filament. New printers get three editable suggestions: nozzle (300 h or 2,000 m), belt tension (300 h), lubrication (200 h). Status OK / due soon (≥ 90 %) / due; "Mark done" resets the counters and keeps a log entry with an optional note. Counters start when the printer is added.
 - **Discovery (off by default).** When switched on in Settings, "Discover" sends mDNS queries for `_octoprint._tcp` and `_moonraker._tcp` on the local network and lists what answers. Manual addresses always work. PrusaLink does not document an mDNS service type, so it is not searched.
-- **UI.** Dense tables (28 px rows, 13 px text), resizable navigation and detail panes, status bar, search (Ctrl+F), keyboard shortcuts (Ctrl+1…8 views, Ctrl+N add printer, Ctrl+O add G-code, F5 refresh), light/dark/system theme, English (en-GB) and German (de-CH formats: 10.12.2026, 1’234.5).
+- **UI.** Dense tables (28 px rows, 13 px text), resizable navigation and detail panes, status bar, search (Ctrl+F), keyboard shortcuts (Ctrl+1…9 views, Ctrl+N add printer, Ctrl+O add G-code, F5 refresh), light/dark/system theme, English (en-GB) and German (de-CH formats: 10.12.2026, 1’234.5).
 
 ## What it does not do
 
 - No jogging, homing, axis moves, extrusion, bed levelling, macros or free G-code console. The only commands sent are the documented API calls listed below.
 - It never sends G-code that changes firmware settings or limits. Temperatures are set only through the documented heater endpoints (OctoPrint) or `SET_HEATER_TEMPERATURE` (Moonraker), within the limits below.
-- No slicing, no 3D preview, no cloud services, no accounts, no remote access from outside your network.
+- No slicing, no 3D preview (only the picture the slicer put into the file; no QOI thumbnails), no cloud services, no accounts, no remote access from outside your network.
 - No Bambu Lab printers (see below), no Duet, Repetier or vendor clouds.
 - No printer firmware updates.
+- Costs, statistics and previews send nothing to a printer. Electricity is not measured, only calculated from the average power you enter.
+- Prints recorded before costs existed stay "not known"; costs are not calculated afterwards.
 
 ## Printer APIs
 
@@ -74,11 +79,12 @@ Notes:
 - **TLS.** HTTPS addresses are verified with the operating system's certificate store (`rustls-platform-verifier`); there is no option to switch verification off. A self-signed certificate is refused with "certificate is not trusted" (tested against a local self-signed server). Plain HTTP is allowed and marked "Unencrypted" (compact "HTTP" badge in narrow tables) in the list, the detail pane and the dialog.
 - Addresses with user info, query or fragment are refused; redirects are not followed; responses are limited to 32 MiB; all printer requests have timeouts (10 s, uploads 600 s).
 - Camera snapshots are fetched by the backend from the URL the printer API reports (same host only) and shown as a `data:` image, so the webview's CSP stays `img-src 'self' data:`.
+- Thumbnails are untrusted: only the first 8 MiB of a file and at most 16 thumbnail blocks are searched, an image may have at most 512 KiB and 2048 × 2048 pixels. The type is decided from the data (PNG or JPEG structure), never from the label; anything else, such as SVG or HTML, is dropped. PNG files are reduced to their image chunks. They are shown only as an `<img>` with a `data:` address.
 - No admin rights, no drivers, nothing executed from the network.
 
 ## Data
 
-SQLite database `openprint.sqlite` (WAL) in the app data folder (desktop: the Tauri app-local-data folder for `org.openecosystem.openprint`; CLI: `--data` or `OPENPRINT_DATA`). Tables: settings, profiles, printers, spools, jobs, history, tasks, task log, events, temperature samples (kept for the configured window), poll state. The poll state makes print transitions (finished, cancelled, failed, paused) work across separate CLI calls.
+SQLite database `openprint.sqlite` (WAL) in the app data folder (desktop: the Tauri app-local-data folder for `org.openecosystem.openprint`; CLI: `--data` or `OPENPRINT_DATA`). Tables: settings, profiles, printers, spools, jobs, history, tasks, task log, events, temperature samples (kept for the configured window), poll state, previews (removed when no job and no print uses them). Databases of version 1 are extended to version 2 in one transaction when opened; an older OpenPrint then refuses them. The poll state makes print transitions (finished, cancelled, failed, paused) work across separate CLI calls.
 
 ## Command line
 
@@ -98,16 +104,18 @@ Environment: Linux 6.18 x86_64 VM, 4 vCPUs, 15 GiB RAM, rustc/clippy 1.97.0, Nod
 
 | Suite | Command | Result |
 |---|---|---|
-| Rust unit + integration (core, CLI, fake) | `cargo test --workspace` | core 20 (1 unit, 8 G-code, 9 service, 1 TLS, 1 keychain), CLI 2, fake binary 1: all passed |
+| Rust unit + integration (core, CLI, fake) | `cargo test --workspace` | core 29 (1 unit, 8 G-code, 9 service, 8 costs/statistics/previews/migration, 1 parallel open, 1 TLS, 1 keychain), CLI 2, fake binary 1: all passed |
 | Tauri mock runtime (IPC, not a GUI test) | same, `app/src-tauri/tests/commands.rs` | 3 passed |
 | Clippy | `cargo clippy --workspace --all-targets -- -D warnings` | clean |
 | Format | `cargo fmt --all --check` | clean |
-| Vitest | `cd app && npm test` | 2 files, 12 tests passed |
+| Vitest | `cd app && npm test` | 2 files, 14 tests passed |
 | Typecheck / build | `npm run typecheck`, `npm run build` | passed |
-| Browser e2e (Chromium + Vite dev bridge + CLI + fakes) | `node e2e/ui.e2e.mjs` | 22 checks passed (23 with `SHOTS`) |
+| Browser e2e (Chromium + Vite dev bridge + CLI + fakes) | `node e2e/ui.e2e.mjs` | 28 checks passed (29 with `SHOTS`) |
 | Native GUI (Tauri app, WebKitWebDriver, xvfb) | `npx tauri build --debug --no-bundle` then `xvfb-run -a -s "-screen 0 1280x800x24" node e2e/native.e2e.mjs` | 6 checks passed |
 
 The system-keychain round trip test (`tests/secrets.rs`) found no Secret Service in this VM and reported "round trip not verified"; it passes in that case. Tests use an in-memory keychain or `OPENPRINT_NO_KEYCHAIN=1`.
+
+The migration test uses `crates/openprint-core/tests/common/v1.sqlite`, a database written by the version 1 command line with the fake printers.
 
 ### Measured
 
@@ -129,7 +137,10 @@ Debug build of the CLI, same VM, five runs: `openprint check` on a synthetic 34.
 - Moonraker without `configfile` access and OctoPrint/PrusaLink report no firmware limits, so the profile limits apply alone.
 - The temperature chart shows samples collected while OpenPrint polls; there is no history from the printer.
 - Prints started on the printer itself are recorded as "Started elsewhere"; their filament is taken from the printer report only.
-- Remote files are not validated.
+- Remote files are not validated and have no preview; their thumbnail is not fetched from the printer.
+- The spool check looks at one job at a time: other waiting jobs and the running print are not deducted (the running print is mentioned).
+- If OpenPrint was not running when a print ended and the printer no longer reports that job, its print time and reported filament count as not known for the cost.
+- Failure reasons are the texts of the printer API; PrusaLink reports only "needs attention" and many failures have no reason.
 
 ## Layout
 
@@ -153,7 +164,7 @@ npm run dev                    # Vite on 5228; set OPENPRINT_BRIDGE_DATA and OPE
 
 ## Screenshots
 
-Browser screenshots (Chromium via Playwright, fake printers) in `docs/screenshots/`: `openprint-light-1280.png`, `openprint-gcode-check-light-1280.png`, `openprint-de-light-1280.png`, `openprint-dark-1280.png`, `-1920`, `-2560`, `-3440`, `-3840`, `openprint-queue-dark-1280.png`, `openprint-maintenance-dark-1280.png`. Native window (Linux, WebKitGTK under xvfb): `openprint-native-linux-webdriver.png`, `openprint-native-linux-xvfb.png`.
+Browser screenshots (Chromium via Playwright, fake printers) in `docs/screenshots/`: `openprint-light-1280.png`, `openprint-gcode-check-light-1280.png`, `openprint-de-light-1280.png`, `openprint-dark-1280.png`, `-1920`, `-2560`, `-3440`, `-3840`, `openprint-queue-dark-1280.png`, `openprint-maintenance-dark-1280.png`, `openprint-statistics-de-dark-1280.png`, `openprint-history-de-dark-1280.png`. Native window (Linux, WebKitGTK under xvfb): `openprint-native-linux-webdriver.png`, `openprint-native-linux-xvfb.png`.
 
 ## Dependencies
 

@@ -5,7 +5,7 @@ const DATA = process.env.OPENPRINT_BRIDGE_DATA;
 const desktopOnly = JSON.stringify({ code: 'desktop_only', message: 'Only available in the desktop app', params: {} });
 
 export function handle(cmd, args) {
-  if (cmd === 'pick_file') return Promise.reject(new Error(desktopOnly));
+  if (cmd === 'pick_file' || cmd === 'pick_folder') return Promise.reject(new Error(desktopOnly));
   if (cmd === 'notify') return Promise.resolve(false);
   if (cmd !== 'call') return Promise.reject(new Error(`unknown bridge command ${cmd}`));
   return new Promise((resolve, reject) => {

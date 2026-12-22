@@ -1,10 +1,10 @@
 import { createServer } from 'vite';
-import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { bin, startFakes, writeGcode, SLICED, UNSAFE } from './fakes.mjs';
+import { bin, startFakes, writeGcode, SLICED, UNSAFE, withThumbnail } from './fakes.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -21,6 +21,10 @@ const fakes = await startFakes(0.1);
 const { urls, control } = fakes;
 const cube = writeGcode(dir, 'cube.gcode', SLICED);
 const benchy = writeGcode(dir, 'bracket.gcode', SLICED.replace('9.55', '4.20'));
+const priced = writeGcode(dir, 'priced.gcode', withThumbnail(SLICED));
+const svg = writeGcode(dir, 'svg.gcode', `; thumbnail begin 16x16 72\n; ${Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="window.pwned=1"/>').toString('base64')}\n; thumbnail end\n${SLICED}`);
+const exports = join(dir, 'exports');
+mkdirSync(exports);
 const unsafe = writeGcode(dir, 'unsafe.gcode', UNSAFE);
 const long = writeGcode(dir, 'long-part.gcode', SLICED);
 
@@ -389,6 +393,162 @@ await check('search, keyboard shortcuts and visible focus', async () => {
   await page.keyboard.press('Control+2');
   await waitText('.op-head-text', 'Queue');
   await page.keyboard.press('Control+1');
+});
+
+async function queueFile(path, printer) {
+  await page.keyboard.press('Control+o');
+  const d = dialog('job');
+  await d.locator('[data-testid="job-path"]').fill(path);
+  if (printer) await d.locator('select[aria-label="Check against the limits of"]').selectOption({ label: printer });
+  await d.locator('button', { hasText: 'Check file' }).click();
+  await d.locator('[data-testid="check-result"] .ou-ok').waitFor();
+  return d;
+}
+const textOf = async (loc, ...want) => { let r = ''; await eventually(async () => { r = await loc.innerText(); return want.every((w) => r.includes(w)); }, () => `${want} not in: ${r}`); };
+const editSpool = async (fields) => {
+  await nav('Filament').click();
+  await page.locator('.op-spools tbody tr', { hasText: 'Galaxy Black' }).dblclick();
+  for (const [k, v] of Object.entries(fields)) await dialog('spool').locator(`input[aria-label="${k}"]`).fill(v);
+  await dialog('spool').locator('button[type="submit"]').click();
+  await dialog('spool').waitFor({ state: 'detached' });
+};
+
+await check('costs: a print without prices is "not known"; prices are entered and checked', async () => {
+  await nav('History').click();
+  await page.locator('.op-history tbody tr', { hasText: 'cube.gcode' }).click();
+  await textOf(detail().locator('[data-testid="cost"]'), 'not known', 'no spool with a price', 'no power set');
+  await page.locator('.ou-toolbar button[aria-label="Settings"]').click();
+  const s = dialog('settings');
+  await eventually(async () => await s.locator('input[aria-label="Currency"]').inputValue() === 'CHF', 'CHF by default');
+  await s.locator('input[aria-label="Electricity price per kWh (CHF)"]').fill('abc');
+  await s.locator('button[type="submit"]').click();
+  await textOf(s.locator('[role="alert"]'), 'Electricity price');
+  await s.locator('input[aria-label="Electricity price per kWh (CHF)"]').fill('0,30');
+  await s.locator('button[type="submit"]').click();
+  await s.waitFor({ state: 'detached' });
+  await editSpool({ 'Price of the spool (CHF)': '25', 'Net weight (g)': '1000', 'Remaining (g)': '900' });
+  await nav('Printers').click();
+  await prow('Voron Bench').click();
+  await detail().locator('.op-foot button', { hasText: 'Edit' }).click();
+  await dialog('printer').locator('input[aria-label="Average power (W)"]').fill('150');
+  await dialog('printer').locator('input[aria-label="Wear per print hour (CHF)"]').fill('0.5');
+  await dialog('printer').locator('button[type="submit"]').click();
+  await dialog('printer').waitFor({ state: 'detached' });
+});
+
+await check('preview: the slicer thumbnail and layer height are shown, SVG is never used', async () => {
+  let d = await queueFile(svg);
+  await d.locator('[data-testid="preview-none"]').waitFor();
+  await d.locator('button', { hasText: 'Cancel' }).click();
+  await d.waitFor({ state: 'detached' });
+  assert(await page.evaluate(() => window.pwned === undefined), 'nothing ran');
+  d = await queueFile(priced, 'Voron Bench · Generic FDM');
+  await eventually(async () => await d.locator('img[data-testid="preview"]').evaluate((i) => i.naturalWidth) === 160, 'thumbnail decoded');
+  await textOf(d, 'Layer height', '0.20 mm');
+  await d.locator('button[type="submit"]').click();
+  await d.waitFor({ state: 'detached' });
+  await detail().locator('img[data-testid="preview"]').waitFor();
+});
+
+await check('expected cost and filament check in the queue and start dialog; a short spool warns but does not block', async () => {
+  const cost = detail().locator('[data-testid="cost"]');
+  await textOf(cost, 'CHF 0.24', 'CHF 0.05', 'CHF 0.52', 'CHF 0.80', '9.6 g × CHF 0.025/g');
+  await eventually(async () => await detail().locator('[data-testid="supply"]').getAttribute('data-supply') === 'ok', 'spool is enough');
+  await editSpool({ 'Remaining (g)': '5' });
+  await nav('Queue').click();
+  const row = page.locator('.op-queue tbody tr', { hasText: 'priced.gcode' });
+  await row.locator('[data-testid="supply-mark"]').waitFor({ state: 'attached' });
+  await row.click();
+  await detail().locator('button', { hasText: 'Start…' }).click();
+  const d = dialog('start');
+  await d.locator('img[data-testid="preview"]').waitFor();
+  await textOf(d.locator('[data-testid="supply"]'), 'likely not to be enough', '5.0 g');
+  await textOf(d.locator('[data-testid="cost"]'), 'CHF 0.80');
+  assert(await d.locator('[data-testid="start-confirm"]').isDisabled(), 'bed-clear is still needed');
+  await d.locator('[data-testid="bed-clear"]').check();
+  await eventually(async () => !(await d.locator('[data-testid="start-confirm"]').isDisabled()), 'a warning, not a block');
+  if (shots) await page.screenshot({ path: join(shots, 'new-start-light-1280.png') });
+  await d.locator('button', { hasText: 'Cancel' }).click();
+  await editSpool({ 'Remaining (g)': '900' });
+});
+
+await check('the finished print keeps its cost when prices change later', async () => {
+  await nav('Queue').click();
+  await page.locator('.op-queue tbody tr', { hasText: 'priced.gcode' }).click();
+  await detail().locator('button', { hasText: 'Start…' }).click();
+  await dialog('start').locator('[data-testid="bed-clear"]').check();
+  await dialog('start').locator('[data-testid="start-confirm"]').click();
+  await toastHas('priced.gcode started');
+  await nav('History').click();
+  const row = page.locator('.op-history tbody tr', { hasText: 'priced.gcode' });
+  await until(async () => (await row.innerText()).includes('Finished'), 'print finished', 60_000);
+  await row.click();
+  await detail().locator('img[data-testid="preview"]').waitFor();
+  const cost = detail().locator('[data-testid="cost"]');
+  await textOf(cost, 'Total', '150 W', 'CHF 0.30/kWh');
+  const before = await cost.innerText();
+  await editSpool({ 'Price of the spool (CHF)': '99' });
+  await nav('History').click();
+  await row.click();
+  await textOf(cost, before);
+});
+
+await check('statistics: totals, period, printer filter, table view and CSV export without overwriting', async () => {
+  await page.keyboard.press('Control+9');
+  await textOf(page.locator('[data-testid="stat-prints"]'), '3', '1 cancelled, 0 failed');
+  await textOf(page.locator('[data-testid="stat-success"]'), '67 %', '2 of 3 finished');
+  await textOf(page.locator('[data-testid="stat-cost"]'), 'CHF', 'incomplete for 2 prints');
+  await textOf(page.locator('.op-st-printers'), 'Voron Bench', 'Octo Shelf');
+  assert(await page.locator('.op-col').count() >= 30, 'one column per day');
+  await page.locator('.op-head select[aria-label="Period"]').selectOption('1y');
+  await page.locator('.op-stats[data-period="1y"]').waitFor();
+  await page.locator('.op-head select[aria-label="Printer"]').selectOption({ label: 'Octo Shelf' });
+  await textOf(page.locator('[data-testid="stat-success"]'), '0 of 1 finished');
+  await page.locator('.op-head button', { hasText: 'As table' }).click();
+  await textOf(page.locator('.op-st-time tbody'), new Date().getFullYear().toString());
+  assert(await page.locator('.op-col').count() === 0, 'charts replaced');
+  await page.locator('.op-head button', { hasText: 'As table' }).click();
+  await page.locator('.op-head select[aria-label="Printer"]').selectOption('');
+  await textOf(page.locator('[data-testid="stat-prints"]'), '3');
+  for (const n of [1, 2]) {
+    await page.locator('.op-head button', { hasText: 'Export CSV' }).click();
+    await dialog('export').locator('input[aria-label="Folder"]').fill(exports);
+    await dialog('export').locator('button[type="submit"]').click();
+    await dialog('export').waitFor({ state: 'detached' });
+    await eventually(() => readdirSync(exports).length === n, `${n} files`);
+  }
+  const text = readFileSync(join(exports, readdirSync(exports)[0]), 'utf8');
+  assert(text.trim().split('\r\n').length === 4 && text.includes('priced.gcode'), text);
+});
+
+await check('German at 960 px: new pages fit', async () => {
+  await page.setViewportSize({ width: 960, height: 620 });
+  await page.evaluate(() => { localStorage.setItem('openprint.lang', 'de'); localStorage.setItem('openprint.theme', 'dark'); });
+  await page.reload();
+  await waitText('.ou-nav', 'Warteschlange');
+  await page.locator('.op-printers tbody tr').first().waitFor();
+  const fits = (sel) => page.locator(sel).evaluate((e) => e.scrollWidth <= e.clientWidth + 1);
+  for (const [n, name] of [[9, 'Statistik'], [4, 'Verlauf'], [2, 'Warteschlange']]) {
+    await page.keyboard.press(`Control+${n}`);
+    await waitText('.op-head-text', name);
+    if (n === 9) await page.locator('.op-stats').waitFor();
+    else await page.locator('.op-tablewrap tbody tr').first().click();
+    for (const s of ['.op-toolbar', '.ou-statusbar', '.op-head', '.op-tablewrap']) await eventually(() => fits(s), `${name}: ${s} overflows`);
+    if (n !== 9) await eventually(() => fits('.op-details-scroll'), `${name}: details overflow`);
+    if (shots) await page.screenshot({ path: join(shots, `new-960-${n}.png`) });
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+  if (shots) for (const [n, name] of [[9, 'statistics'], [4, 'history'], [2, 'queue-cost']]) {
+    await page.keyboard.press(`Control+${n}`);
+    if (n === 9) await page.locator('.op-stats').waitFor();
+    else await page.locator('.op-tablewrap tbody tr', { hasText: 'priced.gcode' }).click();
+    if (n !== 9) await page.locator('img[data-testid="preview"]').waitFor();
+    await page.screenshot({ path: join(shots, `openprint-${name}-de-dark-1280.png`) });
+  }
+  await page.evaluate(() => { localStorage.setItem('openprint.lang', 'en'); localStorage.setItem('openprint.theme', 'system'); });
+  await page.reload();
+  await waitText('.ou-nav', 'Queue');
+  await waitText('.ou-statusbar', '3 printers');
 });
 
 await check('German with de-CH number formats', async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chartSeries, checkTarget, clampTarget, fmtDuration, fmtGrams, fmtNumber, fmtDay, fmtPercent, matchesMaterial, parseNumber, stateTone } from './model';
+import { chartSeries, checkTarget, clampTarget, fmtDuration, fmtGrams, fmtNumber, fmtDay, fmtPercent, fmtBucket, fmtMoney, fmtPrice, matchesMaterial, niceMax, parseNumber, stateTone } from './model';
 
 const lim = { max: 260, profile_max: 280, firmware_max: 260, confirm_above: 240 };
 
@@ -17,6 +17,23 @@ describe('formats', () => {
     expect(fmtGrams(9.55, 'en-GB')).toBe('9.6 g');
     expect(fmtGrams(1250, 'de-CH')).toBe('1.25 kg');
     expect(fmtPercent(0.426, 'en-GB')).toBe('43 %');
+  });
+  it('formats money with the currency code and the locale grouping', () => {
+    expect(fmtMoney(1234.5, 'CHF', 'de-CH')).toBe('CHF 1’234.50');
+    expect(fmtMoney(1234.5, 'EUR', 'en-GB')).toBe('EUR 1,234.50');
+    expect(fmtMoney(1234.5, 'JPY', 'en-GB')).toBe('JPY 1,235');
+    expect(fmtMoney(0.001, 'CHF', 'en-GB')).toBe('< CHF 0.01');
+    expect(fmtMoney(0, 'CHF', 'en-GB')).toBe('CHF 0.00');
+    expect(fmtMoney(1, 'X', 'en-GB')).toBe('X 1.00');
+    expect(fmtPrice(0.025, 'CHF', 'de-CH')).toBe('CHF 0.025');
+  });
+  it('formats statistics axes', () => {
+    expect(fmtBucket('2026-12-03', 'de-CH')).toBe('03.12.');
+    expect(fmtBucket('2026-12-03', 'en-GB', true)).toBe('03/12/2026');
+    expect(fmtBucket('2026-12', 'de-CH')).toBe('12.26');
+    expect(fmtBucket('2026', 'en-GB')).toBe('2026');
+    expect([0, 1, 3, 7, 11, 95].map((v) => niceMax(v, true))).toEqual([1, 1, 4, 8, 20, 100]);
+    expect(niceMax(0.3, false)).toBeCloseTo(0.4);
   });
   it('parses numbers typed with either separator', () => {
     expect(parseNumber('215')).toBe(215);

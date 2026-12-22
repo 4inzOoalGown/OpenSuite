@@ -32,6 +32,8 @@ pub struct Meta {
     pub nozzle_diameter: Option<f64>,
     pub max_nozzle: Option<f64>,
     pub max_bed: Option<f64>,
+    #[serde(default)]
+    pub layer_height: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -223,6 +225,11 @@ pub fn parse_duration(v: &str) -> Option<f64> {
     any.then_some(total)
 }
 
+fn layer(v: &str) -> Option<f64> {
+    let v = v.trim().trim_end_matches("mm").trim();
+    v.parse::<f64>().ok().filter(|x| *x > 0.0 && *x <= 5.0)
+}
+
 impl MetaAcc {
     fn comment(&mut self, c: &str) {
         let c = c.trim();
@@ -276,6 +283,10 @@ impl MetaAcc {
             m.est_time_s = t.trim().parse().ok();
         } else if lower.starts_with("filament_type") {
             m.material = value('=').map(|v| v.split(';').next().unwrap_or(&v).trim().to_string());
+        } else if lower.starts_with("layer_height =") || lower.starts_with("layer height:") {
+            m.layer_height = value('=').or_else(|| value(':')).and_then(|v| layer(&v));
+        } else if lower.starts_with("layerheight,") {
+            m.layer_height = value(',').and_then(|v| layer(&v));
         } else if lower.starts_with("nozzle_diameter") {
             m.nozzle_diameter =
                 value('=').and_then(|v| v.split(',').next().and_then(|x| x.trim().parse().ok()));

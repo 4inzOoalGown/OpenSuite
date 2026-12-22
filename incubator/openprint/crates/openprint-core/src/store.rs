@@ -1,12 +1,15 @@
+use crate::cost::Cost;
 use crate::gcode::Meta;
+use crate::preview::{Thumb, ThumbView};
 use crate::printer::{FirmwareLimits, Status};
 use crate::{now_ms, Error, Result};
+use base64::Engine;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 pub const DB_FILE: &str = "openprint.sqlite";
-const VERSION: i64 = 1;
+const VERSION: i64 = 2;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
@@ -45,6 +48,22 @@ CREATE TABLE IF NOT EXISTS pstate (
   fw_limits TEXT, status TEXT, updated INTEGER NOT NULL);
 "#;
 
+const TO_V2: &str = r#"
+ALTER TABLE spools ADD COLUMN price REAL;
+ALTER TABLE printers ADD COLUMN avg_w REAL;
+ALTER TABLE printers ADD COLUMN wear_h REAL;
+ALTER TABLE history ADD COLUMN sha256 TEXT;
+ALTER TABLE history ADD COLUMN meta TEXT;
+ALTER TABLE history ADD COLUMN material TEXT;
+ALTER TABLE history ADD COLUMN cost TEXT;
+CREATE TABLE previews (sha256 TEXT PRIMARY KEY, mime TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, data BLOB NOT NULL);
+UPDATE history SET (sha256, meta) = (SELECT j.sha256, j.meta FROM jobs j WHERE j.history_id = history.id);
+UPDATE history SET material = COALESCE(
+  (SELECT s.material FROM spools s WHERE s.id = history.spool_id AND s.created <= COALESCE(history.ended, history.started)),
+  CASE WHEN json_valid(meta) THEN substr(json_extract(meta, '$.material'), 1, 40) END)
+  WHERE state != 'printing';
+"#;
+
 pub fn open(data: &Path) -> Result<Connection> {
     static SETUP: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _setup = SETUP.lock().unwrap_or_else(|e| e.into_inner());
@@ -73,12 +92,25 @@ fn open_unlocked(data: &Path) -> Result<Connection> {
                 .with("path", p.display().to_string()),
         );
     }
-    c.execute_batch(SCHEMA)?;
     if v < VERSION {
-        c.pragma_update(None, "user_version", VERSION)?;
-        seed(&c)?;
+        migrate(&c)?;
     }
     Ok(c)
+}
+
+fn migrate(c: &Connection) -> Result<()> {
+    let tx = rusqlite::Transaction::new_unchecked(c, rusqlite::TransactionBehavior::Immediate)?;
+    let v: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    if v < VERSION {
+        tx.execute_batch(SCHEMA)?;
+        if v < 1 {
+            seed(&tx)?;
+        }
+        tx.execute_batch(TO_V2)?;
+        tx.pragma_update(None, "user_version", VERSION)?;
+    }
+    tx.commit()?;
+    Ok(())
 }
 
 fn seed(c: &Connection) -> Result<()> {
@@ -101,6 +133,14 @@ pub struct Settings {
     pub notify_paused: bool,
     pub discovery: bool,
     pub temp_minutes: u32,
+    #[serde(default = "default_currency")]
+    pub currency: String,
+    #[serde(default)]
+    pub kwh_price: Option<f64>,
+}
+
+fn default_currency() -> String {
+    "CHF".into()
 }
 
 impl Settings {
@@ -112,6 +152,8 @@ impl Settings {
             notify_paused: true,
             discovery: false,
             temp_minutes: 30,
+            currency: default_currency(),
+            kwh_price: None,
         }
     }
 }
@@ -219,9 +261,11 @@ pub struct Printer {
     pub filament_mm: f64,
     pub created: i64,
     pub notes: String,
+    pub avg_w: Option<f64>,
+    pub wear_h: Option<f64>,
 }
 
-const PRINTER_COLS: &str = "id, name, kind, url, profile_id, auth, user, secret_in, auto_start, spool_id, print_s, filament_mm, created, notes";
+const PRINTER_COLS: &str = "id, name, kind, url, profile_id, auth, user, secret_in, auto_start, spool_id, print_s, filament_mm, created, notes, avg_w, wear_h";
 
 fn printer_row(r: &Row) -> rusqlite::Result<Printer> {
     Ok(Printer {
@@ -239,6 +283,8 @@ fn printer_row(r: &Row) -> rusqlite::Result<Printer> {
         filament_mm: r.get(11)?,
         created: r.get(12)?,
         notes: r.get(13)?,
+        avg_w: r.get(14)?,
+        wear_h: r.get(15)?,
     })
 }
 
@@ -264,17 +310,17 @@ pub fn printer(c: &Connection, id: i64) -> Result<Printer> {
 
 pub fn insert_printer(c: &Connection, p: &Printer) -> Result<i64> {
     c.execute(
-        "INSERT INTO printers (name, kind, url, profile_id, auth, user, secret_in, auto_start, spool_id, print_s, filament_mm, created, notes)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,0,0,?10,?11)",
-        params![p.name, p.kind, p.url, p.profile_id, p.auth, p.user, p.secret_in, p.auto_start, p.spool_id, now_ms(), p.notes],
+        "INSERT INTO printers (name, kind, url, profile_id, auth, user, secret_in, auto_start, spool_id, print_s, filament_mm, created, notes, avg_w, wear_h)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,0,0,?10,?11,?12,?13)",
+        params![p.name, p.kind, p.url, p.profile_id, p.auth, p.user, p.secret_in, p.auto_start, p.spool_id, now_ms(), p.notes, p.avg_w, p.wear_h],
     )?;
     Ok(c.last_insert_rowid())
 }
 
 pub fn update_printer(c: &Connection, p: &Printer) -> Result<()> {
     c.execute(
-        "UPDATE printers SET name=?2, kind=?3, url=?4, profile_id=?5, auth=?6, user=?7, secret_in=?8, auto_start=?9, spool_id=?10, notes=?11 WHERE id=?1",
-        params![p.id, p.name, p.kind, p.url, p.profile_id, p.auth, p.user, p.secret_in, p.auto_start, p.spool_id, p.notes],
+        "UPDATE printers SET name=?2, kind=?3, url=?4, profile_id=?5, auth=?6, user=?7, secret_in=?8, auto_start=?9, spool_id=?10, notes=?11, avg_w=?12, wear_h=?13 WHERE id=?1",
+        params![p.id, p.name, p.kind, p.url, p.profile_id, p.auth, p.user, p.secret_in, p.auto_start, p.spool_id, p.notes, p.avg_w, p.wear_h],
     )?;
     Ok(())
 }
@@ -296,10 +342,20 @@ pub struct Spool {
     pub created: i64,
     #[serde(default)]
     pub notes: String,
+    #[serde(default)]
+    pub price: Option<f64>,
+}
+
+impl Spool {
+    pub fn price_g(&self) -> Option<f64> {
+        self.price
+            .filter(|_| self.total_g > 0.0)
+            .map(|p| p / self.total_g)
+    }
 }
 
 const SPOOL_COLS: &str =
-    "id, name, material, colour, vendor, diameter, density, total_g, remaining_g, created, notes";
+    "id, name, material, colour, vendor, diameter, density, total_g, remaining_g, created, notes, price";
 
 fn spool_row(r: &Row) -> rusqlite::Result<Spool> {
     Ok(Spool {
@@ -314,6 +370,7 @@ fn spool_row(r: &Row) -> rusqlite::Result<Spool> {
         remaining_g: r.get(8)?,
         created: r.get(9)?,
         notes: r.get(10)?,
+        price: r.get(11)?,
     })
 }
 
@@ -340,8 +397,8 @@ pub fn spool(c: &Connection, id: i64) -> Result<Spool> {
 pub fn save_spool(c: &Connection, s: &Spool) -> Result<i64> {
     if s.id > 0 {
         let n = c.execute(
-            "UPDATE spools SET name=?2, material=?3, colour=?4, vendor=?5, diameter=?6, density=?7, total_g=?8, remaining_g=?9, notes=?10 WHERE id=?1",
-            params![s.id, s.name, s.material, s.colour, s.vendor, s.diameter, s.density, s.total_g, s.remaining_g, s.notes],
+            "UPDATE spools SET name=?2, material=?3, colour=?4, vendor=?5, diameter=?6, density=?7, total_g=?8, remaining_g=?9, notes=?10, price=?11 WHERE id=?1",
+            params![s.id, s.name, s.material, s.colour, s.vendor, s.diameter, s.density, s.total_g, s.remaining_g, s.notes, s.price],
         )?;
         if n == 0 {
             return Err(Error::not_found("spool", s.id));
@@ -349,8 +406,8 @@ pub fn save_spool(c: &Connection, s: &Spool) -> Result<i64> {
         Ok(s.id)
     } else {
         c.execute(
-            "INSERT INTO spools (name, material, colour, vendor, diameter, density, total_g, remaining_g, created, notes) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
-            params![s.name, s.material, s.colour, s.vendor, s.diameter, s.density, s.total_g, s.remaining_g, now_ms(), s.notes],
+            "INSERT INTO spools (name, material, colour, vendor, diameter, density, total_g, remaining_g, created, notes, price) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+            params![s.name, s.material, s.colour, s.vendor, s.diameter, s.density, s.total_g, s.remaining_g, now_ms(), s.notes, s.price],
         )?;
         Ok(c.last_insert_rowid())
     }
@@ -429,6 +486,40 @@ pub fn insert_job(c: &Connection, j: &Job) -> Result<i64> {
     Ok(c.last_insert_rowid())
 }
 
+pub fn save_preview(c: &Connection, sha: &str, t: &Thumb) -> Result<()> {
+    c.execute(
+        "INSERT OR IGNORE INTO previews (sha256, mime, width, height, data) VALUES (?1,?2,?3,?4,?5)",
+        params![sha, t.mime, t.width, t.height, t.data],
+    )?;
+    Ok(())
+}
+
+pub fn preview(c: &Connection, sha: &str) -> Result<Option<ThumbView>> {
+    Ok(c.query_row(
+        "SELECT mime, width, height, data FROM previews WHERE sha256 = ?1",
+        [sha],
+        |r| {
+            let data: Vec<u8> = r.get(3)?;
+            Ok(ThumbView {
+                mime: r.get(0)?,
+                width: r.get(1)?,
+                height: r.get(2)?,
+                data: base64::engine::general_purpose::STANDARD.encode(data),
+            })
+        },
+    )
+    .optional()?)
+}
+
+pub fn drop_unused_previews(c: &Connection) -> Result<()> {
+    c.execute(
+        "DELETE FROM previews WHERE NOT EXISTS (SELECT 1 FROM jobs j WHERE j.sha256 = previews.sha256)
+           AND NOT EXISTS (SELECT 1 FROM history h WHERE h.sha256 = previews.sha256)",
+        [],
+    )?;
+    Ok(())
+}
+
 pub fn next_job(c: &Connection, printer_id: i64) -> Result<Option<Job>> {
     Ok(c.query_row(
         &format!("SELECT {JOB_COLS} FROM jobs WHERE state = 'queued' AND (printer_id = ?1 OR printer_id IS NULL) ORDER BY position, id LIMIT 1"),
@@ -455,11 +546,17 @@ pub struct History {
     pub spool_id: Option<i64>,
     pub overridden: bool,
     pub message: Option<String>,
+    pub sha256: Option<String>,
+    pub meta: Option<Meta>,
+    pub material: Option<String>,
+    pub cost: Option<Cost>,
 }
 
-const HISTORY_COLS: &str = "id, printer_id, printer_name, file, job_id, source, started, ended, state, duration_s, filament_g, filament_source, spool_id, overridden, message";
+const HISTORY_COLS: &str = "id, printer_id, printer_name, file, job_id, source, started, ended, state, duration_s, filament_g, filament_source, spool_id, overridden, message, sha256, meta, material, cost";
 
 fn history_row(r: &Row) -> rusqlite::Result<History> {
+    let meta: Option<String> = r.get(16)?;
+    let cost: Option<String> = r.get(18)?;
     Ok(History {
         id: r.get(0)?,
         printer_id: r.get(1)?,
@@ -476,6 +573,10 @@ fn history_row(r: &Row) -> rusqlite::Result<History> {
         spool_id: r.get(12)?,
         overridden: r.get(13)?,
         message: r.get(14)?,
+        sha256: r.get(15)?,
+        meta: meta.and_then(|s| serde_json::from_str(&s).ok()),
+        material: r.get(17)?,
+        cost: cost.and_then(|s| serde_json::from_str(&s).ok()),
     })
 }
 
@@ -501,9 +602,10 @@ pub fn history_item(c: &Connection, id: i64) -> Result<History> {
 
 pub fn insert_history(c: &Connection, h: &History) -> Result<i64> {
     c.execute(
-        "INSERT INTO history (printer_id, printer_name, file, job_id, source, started, state, spool_id, overridden)
-         VALUES (?1,?2,?3,?4,?5,?6,'printing',?7,?8)",
-        params![h.printer_id, h.printer_name, h.file, h.job_id, h.source, h.started, h.spool_id, h.overridden],
+        "INSERT INTO history (printer_id, printer_name, file, job_id, source, started, state, spool_id, overridden, sha256, meta)
+         VALUES (?1,?2,?3,?4,?5,?6,'printing',?7,?8,?9,?10)",
+        params![h.printer_id, h.printer_name, h.file, h.job_id, h.source, h.started, h.spool_id, h.overridden, h.sha256,
+            h.meta.as_ref().and_then(|m| serde_json::to_string(m).ok())],
     )?;
     Ok(c.last_insert_rowid())
 }

@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -45,6 +45,9 @@ export const SLICED = [
   '; filament_type = PLA',
   '',
 ].join('\n');
+
+const png = readFileSync(resolve(here, '../../crates/openprint-fake/src/snapshot.png')).toString('base64');
+export const withThumbnail = (body) => ['; thumbnail begin 160x120 ' + png.length, ...png.match(/.{1,78}/g).map((l) => `; ${l}`), '; thumbnail end', '; layer_height = 0.2', body].join('\n');
 
 export const UNSAFE = ['; SYNTHETIC FIXTURE', 'G28', 'M104 S300', 'M500', 'M211 S0', 'G1 X10 E1', ''].join('\n');
 

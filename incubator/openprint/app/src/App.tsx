@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  api, parseError, type Detail, type Event, type History, type Info, type Job, type Printer, type Profile, type Prompt,
-  type RemoteFile, type Settings, type Snapshot, type Spool, type TaskView,
+  api, parseError, type Detail, type Estimate, type Event, type History, type Info, type Job, type Printer, type Profile, type Prompt,
+  type RemoteFile, type Settings, type Snapshot, type Spool, type Stats, type TaskView,
 } from './api';
+import { CostList, costText, EstimateBox, FilePreview, layerText } from './costs';
 import {
   AddJobDialog, DiscoverDialog, PrinterDialog, ProfileDialog, SettingsDialog, SpoolDialog, StartDialog, TaskDialog, TaskDoneDialog,
   type StartSpec,
@@ -12,6 +13,7 @@ import {
   active, chartSeries, checkTarget, clampTarget, fmtBytes, fmtCount, fmtDate, fmtDay, fmtDuration, fmtGrams, fmtHours, fmtMetres, fmtNumber,
   fmtPercent, fmtTemp, fmtTime, heater, parseNumber, startable, stateTone, type Locale, type View,
 } from './model';
+import { ExportDialog, printerOptions, StatsView, type StatsQuery } from './stats';
 import { Confirm, Icon, Toasts, useSplitter, type ConfirmSpec, type Toast } from './ui';
 
 type Dlg =
@@ -22,7 +24,7 @@ type Dlg =
   | { k: 'profile'; p: Profile | null }
   | { k: 'task'; task: TaskView | null; printer: number | null }
   | { k: 'done'; task: TaskView }
-  | { k: 'settings' } | { k: 'discover' }
+  | { k: 'settings' } | { k: 'discover' } | { k: 'export' }
   | null;
 
 function applyTheme(theme: string) {
@@ -61,6 +63,10 @@ export function App() {
   const [spools, setSpools] = useState<Spool[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [history, setHistory] = useState<History[]>([]);
+  const [estimates, setEstimates] = useState<Estimate[]>([]);
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [statsQuery, setStatsQuery] = useState<StatsQuery>({ period: '30d', printer: null });
+  const [statsTable, setStatsTable] = useState(false);
   const [tasks, setTasks] = useState<TaskView[]>([]);
   const [events, setEvents] = useState<Event[]>([]);
   const [lastPoll, setLastPoll] = useState<number | null>(null);
@@ -95,8 +101,8 @@ export function App() {
   const fail = useCallback((e: unknown) => toast('error', t('failed'), tErr(e)), [t, tErr, toast]);
 
   const loadLists = useCallback(async () => {
-    const [qq, sp, pr, hi, ta, ev] = await Promise.all([api.queue(), api.spools(), api.profiles(), api.history(), api.maintenance(), api.events()]);
-    setQueue(qq); setSpools(sp); setProfiles(pr); setHistory(hi); setTasks(ta); setEvents(ev);
+    const [qq, sp, pr, hi, ta, ev, es] = await Promise.all([api.queue(), api.spools(), api.profiles(), api.history(), api.maintenance(), api.events(), api.queueEstimates()]);
+    setQueue(qq); setSpools(sp); setProfiles(pr); setHistory(hi); setTasks(ta); setEvents(ev); setEstimates(es);
   }, []);
 
   const loadAll = useCallback(async () => {
@@ -193,11 +199,18 @@ export function App() {
     if (filesFor == null && id != null) setFilesFor(id);
   }, [view, filesFor, printers, files, loadFiles]);
 
+  useEffect(() => {
+    if (view !== 'stats') return;
+    let live = true;
+    api.stats(statsQuery.period, statsQuery.printer).then((x) => { if (live) setStats(x); }, (e) => { if (live) fail(e); });
+    return () => { live = false; };
+  }, [view, statsQuery, history, fail]);
+
   async function openPrompt(pr: Prompt, list: Printer[]) {
     const fresh = await api.queue();
     setQueue(fresh);
     const job = fresh.find((j) => j.id === pr.job_id);
-    setDlg({ k: 'start', spec: { kind: 'job', jobId: pr.job_id, jobName: pr.job_name, meta: job?.meta ?? null, printerId: pr.printer_id, prompt: true, printers: list } });
+    setDlg({ k: 'start', spec: { kind: 'job', jobId: pr.job_id, jobName: pr.job_name, sha256: job?.sha256, meta: job?.meta ?? null, printerId: pr.printer_id, prompt: true, printers: list } });
   }
 
   const run = async (label: string, f: () => Promise<unknown>, ok?: string) => {
@@ -251,9 +264,9 @@ export function App() {
     else if (mod && e.key.toLowerCase() === 'n') { e.preventDefault(); setDlg({ k: 'printer', p: null }); }
     else if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); setDlg({ k: 'job', printer: null }); }
     else if (e.key === 'F5') { e.preventDefault(); void pollNow(); }
-    else if (mod && /^[1-8]$/.test(e.key)) {
+    else if (mod && /^[1-9]$/.test(e.key)) {
       e.preventDefault();
-      setView((['printers', 'queue', 'files', 'history', 'filament', 'maintenance', 'profiles', 'events'] as View[])[Number(e.key) - 1]);
+      setView((['printers', 'queue', 'files', 'history', 'filament', 'maintenance', 'profiles', 'events', 'stats'] as View[])[Number(e.key) - 1]);
     }
   }, [pollNow]);
   useEffect(() => { window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, [onKey]);
@@ -267,6 +280,7 @@ export function App() {
     { v: 'maintenance', icon: 'gear', count: due, warn: due > 0 },
     { v: 'profiles', icon: 'shield', count: profiles.length },
     { v: 'events', icon: 'alert', count: unread, warn: unread > 0 },
+    { v: 'stats', icon: 'tree' },
   ];
 
   const temps = (p: Printer) => (
@@ -435,13 +449,15 @@ export function App() {
     );
   })();
 
+  const currency = settings?.currency ?? 'CHF';
+  const estOf = (id: number) => estimates.find((e) => e.job_id === id) ?? null;
   const job = queue.find((j) => j.id === selJob) ?? null;
   const pname = (id: number | null) => (id == null ? t('anyPrinter') : printers?.find((p) => p.id === id)?.name ?? `#${id}`);
-  const startJob = (j: Job) => setDlg({ k: 'start', spec: { kind: 'job', jobId: j.id, jobName: j.name, meta: j.meta, printerId: j.printer_id, prompt: false, printers: printers ?? [] } });
+  const startJob = (j: Job) => setDlg({ k: 'start', spec: { kind: 'job', jobId: j.id, jobName: j.name, sha256: j.sha256, meta: j.meta, printerId: j.printer_id, prompt: false, printers: printers ?? [] } });
   const queueView = (
     <table className="ou-table op-queue">
-      <colgroup><col className="op-c-pos" /><col /><col className="op-c-state" /><col className="op-c-pr" /><col className="op-c-time" /><col className="op-c-time" /><col className="op-c-mat" /></colgroup>
-      <thead><tr><th className="ou-num">#</th><th>{t('col.file')}</th><th>{t('col.state')}</th><th>{t('col.printer')}</th><th className="ou-num">{t('col.estTime')}</th><th className="ou-num">{t('col.filament')}</th><th>{t('col.material')}</th></tr></thead>
+      <colgroup><col className="op-c-pos" /><col /><col className="op-c-state" /><col className="op-c-pr" /><col className="op-c-time" /><col className="op-c-time" /><col className="op-c-mat" /><col className="op-c-cost" /></colgroup>
+      <thead><tr><th className="ou-num">#</th><th>{t('col.file')}</th><th>{t('col.state')}</th><th>{t('col.printer')}</th><th className="ou-num">{t('col.estTime')}</th><th className="ou-num">{t('col.filament')}</th><th>{t('col.material')}</th><th className="ou-num" title={t('expectedCost')}>{t('col.cost')}</th></tr></thead>
       <tbody>
         {queue.filter((j) => match(j.name, j.path, pname(j.printer_id))).map((j, i) => (
           <tr key={j.id} data-id={j.id} aria-selected={j.id === selJob} onClick={() => setSelJob(j.id)} onDoubleClick={() => j.state === 'queued' && startJob(j)}>
@@ -450,8 +466,9 @@ export function App() {
             <td><span className={`ou-badge ${j.state === 'done' ? 'ou-ok' : j.state === 'failed' ? 'ou-error' : j.state === 'printing' || j.state === 'uploading' ? 'ou-info' : ''}`}>{t(`job.${j.state}` as Key)}</span>{j.error && <span className="op-warn op-inline" title={j.error}>!</span>}</td>
             <td>{pname(j.printer_id)}</td>
             <td className="ou-num">{fmtDuration(j.meta.est_time_s)}</td>
-            <td className="ou-num">{fmtGrams(j.meta.filament_g, locale)}</td>
+            <td className="ou-num">{fmtGrams(j.meta.filament_g, locale)}{['short', 'tight'].includes(estOf(j.id)?.supply ?? '') && <span className="op-warn op-inline" data-testid="supply-mark" title={t(`supply.${estOf(j.id)!.supply!}`, { n: fmtGrams(estOf(j.id)!.needed_g, locale), r: fmtGrams(estOf(j.id)!.remaining_g, locale) })}>!</span>}</td>
             <td>{j.meta.material ?? '–'}</td>
+            <td className="ou-num" title={t('expectedCost')}>{estOf(j.id) ? costText(t, estOf(j.id)!.cost, locale) : '–'}</td>
           </tr>
         ))}
       </tbody>
@@ -462,6 +479,7 @@ export function App() {
       <div className="op-dhead"><b>{job.name}</b><span className="ou-badge">{t(`job.${job.state}` as Key)}</span></div>
       {job.error && <p className="ou-inline-msg ou-error">{job.error}</p>}
       {job.override_sha && <p className="ou-inline-msg ou-warn">{t('overrideHint', { n: job.override_findings })}</p>}
+      <FilePreview t={t} sha={job.sha256} />
       <div className="ou-props op-props">
         <span className="ou-key">{t('field.path')}</span><span className="ou-val ou-mono">{job.path}</span>
         <span className="ou-key">{t('field.size')}</span><span className="ou-val">{fmtBytes(job.bytes, locale)}</span>
@@ -469,6 +487,7 @@ export function App() {
         <span className="ou-key">{t('col.estTime')}</span><span className="ou-val">{job.meta.est_time_s != null ? fmtDuration(job.meta.est_time_s) : t('notInFile')}</span>
         <span className="ou-key">{t('col.filament')}</span><span className="ou-val">{job.meta.filament_g != null ? fmtGrams(job.meta.filament_g, locale) : job.meta.filament_mm != null ? fmtMetres(job.meta.filament_mm / 1000, locale) : t('notInFile')}</span>
         <span className="ou-key">{t('col.material')}</span><span className="ou-val">{job.meta.material ?? t('notInFile')}</span>
+        <span className="ou-key">{t('field.layer')}</span><span className="ou-val">{layerText(t, job.meta, locale)}</span>
         <span className="ou-key">{t('field.maxTemps')}</span><span className="ou-val">{fmtTemp(job.meta.max_nozzle, locale)} / {fmtTemp(job.meta.max_bed, locale)}</span>
         <span className="ou-key">{t('field.sha')}</span><span className="ou-val ou-mono" title={job.sha256}>{job.sha256.slice(0, 16)}…</span>
         <span className="ou-key">{t('field.added')}</span><span className="ou-val">{fmtDate(job.created, locale)}</span>
@@ -481,6 +500,7 @@ export function App() {
               {(printers ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </label>
+          {estOf(job.id) ? <EstimateBox t={t} e={estOf(job.id)!} locale={locale} /> : <p className="op-side-note">{t('estimateNoPrinter')}</p>}
           <div className="op-actions">
             <button className="ou-btn ou-primary" onClick={() => startJob(job)}><Icon name="play" />{t('startJob')}</button>
             <button className="ou-btn" onClick={() => void run('move', () => api.queueMove(job.id, -1))} aria-label={t('moveUp')} title={t('moveUp')}>↑</button>
@@ -507,7 +527,7 @@ export function App() {
               <td>{f.modified ? fmtDate(f.modified, locale) : '–'}</td>
               <td className="ou-num">{fmtDuration(f.est_time_s)}</td>
               <td className="ou-num">{f.filament_mm != null ? fmtMetres(f.filament_mm / 1000, locale) : '–'}</td>
-              <td><button className="ou-btn op-small" disabled={!fp || !startable(fp)} onClick={() => fp && setDlg({ k: 'start', spec: { kind: 'remote', path: f.path, jobName: f.name, meta: null, printerId: fp.id, prompt: false, printers: printers ?? [] } })}><Icon name="play" />{t('print')}</button></td>
+              <td><button className="ou-btn op-small" disabled={!fp || !startable(fp)} onClick={() => fp && setDlg({ k: 'start', spec: { kind: 'remote', path: f.path, jobName: f.name, remote: { filament_mm: f.filament_mm, est_time_s: f.est_time_s }, meta: null, printerId: fp.id, prompt: false, printers: printers ?? [] } })}><Icon name="play" />{t('print')}</button></td>
             </tr>
           ))}
         </tbody>
@@ -521,8 +541,8 @@ export function App() {
   const histTotals = shownHistory.reduce((a, h) => ({ s: a.s + (h.duration_s ?? 0), g: a.g + (h.filament_g ?? 0) }), { s: 0, g: 0 });
   const historyView = (
     <table className="ou-table op-history">
-      <colgroup><col className="op-c-date" /><col className="op-c-pr" /><col /><col className="op-c-state" /><col className="op-c-time" /><col className="op-c-time" /><col className="op-c-src" /></colgroup>
-      <thead><tr><th>{t('col.started')}</th><th>{t('col.printer')}</th><th>{t('col.file')}</th><th>{t('col.result')}</th><th className="ou-num">{t('col.duration')}</th><th className="ou-num">{t('col.filament')}</th><th>{t('col.source')}</th></tr></thead>
+      <colgroup><col className="op-c-date" /><col className="op-c-pr" /><col /><col className="op-c-state" /><col className="op-c-time" /><col className="op-c-time" /><col className="op-c-src" /><col className="op-c-cost" /></colgroup>
+      <thead><tr><th>{t('col.started')}</th><th>{t('col.printer')}</th><th>{t('col.file')}</th><th>{t('col.result')}</th><th className="ou-num">{t('col.duration')}</th><th className="ou-num">{t('col.filament')}</th><th>{t('col.source')}</th><th className="ou-num">{t('col.cost')}</th></tr></thead>
       <tbody>
         {shownHistory.map((h) => (
           <tr key={h.id} data-id={h.id} aria-selected={h.id === selRow} onClick={() => setSelRow(h.id)}>
@@ -533,10 +553,32 @@ export function App() {
             <td className="ou-num">{fmtDuration(h.duration_s)}</td>
             <td className="ou-num" title={h.filament_source ? t(`fsrc.${h.filament_source}` as Key) : t('fsrc.none')}>{fmtGrams(h.filament_g, locale)}{h.filament_source === 'estimated' && <span className="op-mark">*</span>}</td>
             <td>{t(`src.${h.source}` as Key)}</td>
+            <td className="ou-num" data-testid="row-cost">{h.state === 'printing' ? '–' : costText(t, h.cost, locale)}</td>
           </tr>
         ))}
       </tbody>
     </table>
+  );
+
+  const hist = history.find((h) => h.id === selRow) ?? null;
+  const historyDetail = !hist ? <p className="op-side-note op-pad">{t('selectHistory')}</p> : (
+    <div className="op-detail-body" data-history={hist.id}>
+      <div className="op-dhead"><b>{hist.file || t('unknownFile')}</b><span className="ou-badge">{t(`hist.${hist.state}` as Key)}</span></div>
+      {hist.message && <p className="ou-inline-msg ou-warn">{hist.message === 'ATTENTION' ? t('attention') : hist.message}</p>}
+      <FilePreview t={t} sha={hist.sha256} />
+      <div className="ou-props op-props">
+        <span className="ou-key">{t('col.printer')}</span><span className="ou-val">{hist.printer_name}</span>
+        <span className="ou-key">{t('col.started')}</span><span className="ou-val">{fmtDate(hist.started, locale)}</span>
+        <span className="ou-key">{t('col.duration')}</span><span className="ou-val">{fmtDuration(hist.duration_s)}</span>
+        <span className="ou-key">{t('col.filament')}</span><span className="ou-val" title={hist.filament_source ? t(`fsrc.${hist.filament_source}` as Key) : t('fsrc.none')}>{hist.filament_g != null ? fmtGrams(hist.filament_g, locale) : t('notKnown')}{hist.filament_source === 'estimated' && <span className="op-mark">*</span>}</span>
+        <span className="ou-key">{t('col.material')}</span><span className="ou-val">{hist.material ?? hist.meta?.material ?? t('notKnown')}</span>
+        <span className="ou-key">{t('col.source')}</span><span className="ou-val">{t(`src.${hist.source}` as Key)}</span>
+        {hist.meta && <><span className="ou-key">{t('field.slicer')}</span><span className="ou-val">{hist.meta.slicer ?? t('notInFile')}</span>
+          <span className="ou-key">{t('col.estTime')}</span><span className="ou-val">{hist.meta.est_time_s != null ? fmtDuration(hist.meta.est_time_s) : t('notInFile')}</span>
+          <span className="ou-key">{t('field.layer')}</span><span className="ou-val">{layerText(t, hist.meta, locale)}</span></>}
+      </div>
+      {hist.state !== 'printing' && <section className="op-section"><h4>{t('costs')}</h4><CostList t={t} c={hist.cost} locale={locale} />{hist.cost && <p className="op-side-note">{t('costStored')}</p>}</section>}
+    </div>
   );
 
   const spoolSel = spools.find((s) => s.id === selRow) ?? null;
@@ -657,6 +699,23 @@ export function App() {
         </select>
       );
       main = history.length ? historyView : empty(t('emptyHistory'), t('emptyHistoryHint'));
+      side = history.length ? historyDetail : null;
+      break;
+    case 'stats':
+      headActions = (
+        <>
+          <select className="ou-select" aria-label={t('col.printer')} value={statsQuery.printer ?? ''} onChange={(e) => setStatsQuery((x) => ({ ...x, printer: e.target.value || null }))}>
+            <option value="">{t('allPrinters')}</option>
+            {printerOptions(stats, printers ?? [], statsQuery.printer).map(([k, n]) => <option key={k} value={k}>{n}</option>)}
+          </select>
+          <select className="ou-select" aria-label={t('period')} value={statsQuery.period} onChange={(e) => setStatsQuery((x) => ({ ...x, period: e.target.value as StatsQuery['period'] }))}>
+            {(['30d', '1y', 'all'] as const).map((p) => <option key={p} value={p}>{t(`period.${p}`)}</option>)}
+          </select>
+          <button className="ou-btn" aria-pressed={statsTable} onClick={() => setStatsTable(!statsTable)}>{t('asTable')}</button>
+          <button className="ou-btn" disabled={!stats?.total.prints} onClick={() => setDlg({ k: 'export' })}><Icon name="download" />{t('exportCsv')}</button>
+        </>
+      );
+      main = <StatsView t={t} locale={locale} query={statsQuery} st={stats} asTable={statsTable} currency={currency} />;
       break;
     case 'filament':
       headActions = (
@@ -704,6 +763,7 @@ export function App() {
     maintenance: t('sub.maintenance', { d: due, s: tasks.filter((x) => x.status === 'soon').length }),
     profiles: t('sub.profiles'),
     events: t('sub.events', { n: unread }),
+    stats: t('sub.stats'),
   };
 
   return (
@@ -773,7 +833,7 @@ export function App() {
         <span className="op-sb-item">{lastPoll ? t('sbPolled', { d: fmtTime(lastPoll, locale), s: pollS }) : t('loading')}</span>
       </footer>
       {dlg?.k === 'printer' && (
-        <PrinterDialog t={t} tErr={tErr} printer={dlg.p} prefill={dlg.prefill} profiles={profiles} onClose={() => setDlg(null)}
+        <PrinterDialog t={t} tErr={tErr} currency={currency} printer={dlg.p} prefill={dlg.prefill} profiles={profiles} onClose={() => setDlg(null)}
           onSaved={async (p, plain) => { setDlg(null); toast(plain ? 'warn' : 'ok', t('printerSaved', { n: p.name }), plain ? t('savedPlaintext') : undefined); setSel(p.id); setView('printers'); setInfo(await api.info()); await pollNow(); await loadLists(); }} />
       )}
       {dlg?.k === 'job' && (
@@ -787,12 +847,13 @@ export function App() {
         }}
           onStarted={async (pid) => { setDlg(null); toast('ok', t('startedToast', { n: dlg.spec.jobName })); setSel(pid); await pollNow(); await loadLists(); }} />
       )}
-      {dlg?.k === 'spool' && <SpoolDialog t={t} tErr={tErr} spool={dlg.s} onClose={() => setDlg(null)} onSaved={async (s) => { setDlg(null); toast('ok', t('saved', { n: s.name })); setSelRow(s.id); await loadLists(); }} />}
+      {dlg?.k === 'spool' && <SpoolDialog t={t} tErr={tErr} locale={locale} currency={currency} spool={dlg.s} onClose={() => setDlg(null)} onSaved={async (s) => { setDlg(null); toast('ok', t('saved', { n: s.name })); setSelRow(s.id); await loadLists(); }} />}
       {dlg?.k === 'profile' && <ProfileDialog t={t} tErr={tErr} profile={dlg.p} onClose={() => setDlg(null)} onSaved={async (p) => { setDlg(null); toast('ok', t('saved', { n: p.name })); await loadLists(); }} />}
       {dlg?.k === 'task' && <TaskDialog t={t} tErr={tErr} task={dlg.task} printerId={dlg.printer} printers={printers ?? []} onClose={() => setDlg(null)} onSaved={async (x) => { setDlg(null); toast('ok', t('saved', { n: x.name })); await loadLists(); }} />}
       {dlg?.k === 'done' && <TaskDoneDialog t={t} tErr={tErr} locale={locale} task={dlg.task} onClose={() => setDlg(null)} onDone={async () => { setDlg(null); toast('ok', t('taskDone', { n: dlg.task.name })); await loadLists(); }} />}
-      {dlg?.k === 'settings' && <SettingsDialog t={t} tErr={tErr} lang={lang} setLang={setLang} theme={theme} setTheme={setTheme} info={info} onClose={() => setDlg(null)} onSaved={(s) => { setSettings(s); setDlg(null); toast('ok', t('settingsSaved')); void api.info().then(setInfo); }} />}
+      {dlg?.k === 'settings' && <SettingsDialog t={t} tErr={tErr} lang={lang} setLang={setLang} theme={theme} setTheme={setTheme} info={info} onClose={() => setDlg(null)} onSaved={(s) => { setSettings(s); setDlg(null); toast('ok', t('settingsSaved')); void api.info().then(setInfo); void loadLists(); }} />}
       {dlg?.k === 'discover' && <DiscoverDialog t={t} tErr={tErr} onClose={() => setDlg(null)} onPick={(f) => setDlg({ k: 'printer', p: null, prefill: { kind: f.kind, url: f.url, name: f.name } })} />}
+      {dlg?.k === 'export' && <ExportDialog t={t} tErr={tErr} lang={lang} query={statsQuery} onClose={() => setDlg(null)} onDone={(path, n) => { setDlg(null); toast('ok', t('exported', { n }), path); }} />}
       <Confirm spec={confirm} cancelLabel={t('cancel')} onClose={() => setConfirm(null)} />
     </div>
   );

@@ -1,10 +1,13 @@
+pub mod cost;
 pub mod discovery;
 pub mod drivers;
 pub mod gcode;
 pub mod net;
+pub mod preview;
 pub mod printer;
 pub mod secrets;
 pub mod service;
+pub mod stats;
 pub mod store;
 
 use serde_json::{json, Map, Value};

@@ -1,10 +1,11 @@
+use crate::cost::{self, Cost, Rates};
 use crate::drivers;
 use crate::gcode::{self, Check, TempLimits};
 use crate::net::{Auth, BaseUrl};
 use crate::printer::{safe_name, Driver, FirmwareLimits, Kind, State, Status};
 use crate::secrets::{Secrets, Where};
 use crate::store::{self, History, Job, PState, Printer, Profile, Settings, Spool, Task};
-use crate::{now_ms, Error, Result};
+use crate::{now_ms, preview, stats, Error, Result};
 use base64::Engine;
 use rusqlite::{params, Connection};
 use serde::de::DeserializeOwned;
@@ -15,6 +16,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 const STARTING_GRACE_MS: i64 = 90_000;
+const STALE_MS: i64 = 120_000;
 const DEFAULT_DIAMETER: f64 = 1.75;
 const DEFAULT_DENSITY: f64 = 1.24;
 
@@ -75,6 +77,10 @@ fn range(field: &str, v: f64, min: f64, max: f64) -> Result<f64> {
         .with("max", max));
     }
     Ok(v)
+}
+
+fn optional(field: &str, v: Option<f64>, max: f64) -> Result<Option<f64>> {
+    v.map(|x| range(field, x, 0.0, max)).transpose()
 }
 
 fn to_json<T: Serialize>(v: T) -> Result<Value> {
@@ -162,6 +168,22 @@ struct PrinterInput {
     auto_start: bool,
     #[serde(default)]
     notes: String,
+    #[serde(default)]
+    avg_w: Option<f64>,
+    #[serde(default)]
+    wear_h: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Estimate {
+    pub job_id: Option<i64>,
+    pub printer_id: i64,
+    pub spool_id: Option<i64>,
+    pub needed_g: Option<f64>,
+    pub remaining_g: Option<f64>,
+    pub supply: Option<&'static str>,
+    pub printing: bool,
+    pub cost: Cost,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -229,6 +251,15 @@ impl Host {
             "emergency_stop" => self.control(need(a, "id")?, "emergency_stop", flag(a, "confirm")?),
             "set_auto_start" => self.set_auto_start(need(a, "id")?, need(a, "auto_start")?),
             "check_file" => self.check_file(a),
+            "preview" => to_json(store::preview(&self.db()?, &need::<String>(a, "sha256")?)?),
+            "estimate" => self.estimate(a),
+            "queue_estimates" => self.queue_estimates(),
+            "stats" => to_json(stats::stats(
+                &self.db()?,
+                stats::Period::parse(&need::<String>(a, "period")?)?,
+                arg::<String>(a, "printer")?.as_deref(),
+            )?),
+            "stats_export" => self.stats_export(a),
             "queue" => to_json(store::jobs(&self.db()?)?),
             "queue_add" => self.queue_add(a),
             "queue_move" => self.queue_move(need(a, "id")?, need(a, "dir")?),
@@ -290,9 +321,17 @@ impl Host {
     }
 
     fn save_settings(&self, a: &Value) -> Result<Value> {
-        let s: Settings = need(a, "settings")?;
+        let mut s: Settings = need(a, "settings")?;
         range("poll_s", s.poll_s as f64, 1.0, 60.0)?;
         range("temp_minutes", s.temp_minutes as f64, 5.0, 240.0)?;
+        s.currency = s.currency.trim().to_ascii_uppercase();
+        if s.currency.len() != 3 || !s.currency.chars().all(|c| c.is_ascii_uppercase()) {
+            return Err(Error::invalid(
+                "currency",
+                "the currency must be a three-letter code such as CHF",
+            ));
+        }
+        optional("kwh_price", s.kwh_price, 1000.0)?;
         let c = self.db()?;
         store::save_settings(&c, &s)?;
         to_json(s)
@@ -446,6 +485,8 @@ impl Host {
             filament_mm: 0.0,
             created: 0,
             notes: text("notes", &i.notes, 500, false)?,
+            avg_w: optional("avg_w", i.avg_w, 10_000.0)?,
+            wear_h: optional("wear_h", i.wear_h, 10_000.0)?,
         })
     }
 
@@ -681,6 +722,10 @@ impl Host {
                 spool_id: p.spool_id,
                 overridden: false,
                 message: None,
+                sha256: None,
+                meta: None,
+                material: None,
+                cost: None,
             };
             ps.history_id = Some(store::insert_history(c, &h)?);
             ev.push(store::add_event(
@@ -742,11 +787,13 @@ impl Host {
         let h = store::history_item(c, hid)?;
         let now = now_ms();
         let prev_st = prev.status.as_ref();
-        let elapsed = st
+        let same_file = st.file.is_some() && st.file == prev.file;
+        let fresh = same_file || now - prev.updated <= STALE_MS;
+        let reported_s = st
             .elapsed_s
             .filter(|_| st.file.is_some() && st.file == prev.file)
-            .or(prev_st.and_then(|s| s.elapsed_s))
-            .unwrap_or(((now - h.started) as f64 / 1000.0).max(0.0));
+            .or(prev_st.and_then(|s| s.elapsed_s));
+        let elapsed = reported_s.unwrap_or(((now - h.started) as f64 / 1000.0).max(0.0));
         let reported_mm = st
             .filament_used_mm
             .filter(|_| st.file.is_some() && st.file == prev.file)
@@ -765,11 +812,12 @@ impl Host {
             .map_or((DEFAULT_DIAMETER, DEFAULT_DENSITY), |s| {
                 (s.diameter, s.density)
             });
-        let factor = if fin == "finished" {
-            1.0
+        let reached = if fin == "finished" {
+            Some(1.0)
         } else {
-            st.progress.or(prev.progress).unwrap_or(0.0).clamp(0.0, 1.0)
+            st.progress.or(prev.progress).map(|p| p.clamp(0.0, 1.0))
         };
+        let factor = reached.unwrap_or(0.0);
         let (used_mm, used_g, source) = if let Some(mm) = reported_mm {
             (
                 Some(mm),
@@ -793,6 +841,20 @@ impl Host {
         } else {
             (None, None, None)
         };
+        let material = spool
+            .as_ref()
+            .map(|s| s.material.clone())
+            .or(job.as_ref().and_then(|j| j.meta.material.clone()))
+            .map(|m| m.trim().chars().take(40).collect::<String>())
+            .filter(|m| !m.is_empty());
+        let cost = cost::cost(
+            &rates(&store::settings(c)?, p, spool.as_ref()),
+            used_g.filter(|_| match source {
+                Some("reported") => fresh,
+                _ => fin == "finished" || (fresh && reached.is_some()),
+            }),
+            reported_s.filter(|_| fresh),
+        );
         if let (Some(s), Some(g)) = (&spool, used_g) {
             c.execute(
                 "UPDATE spools SET remaining_g = MAX(0, remaining_g - ?2) WHERE id = ?1",
@@ -804,8 +866,9 @@ impl Host {
             params![p.id, elapsed, used_mm.unwrap_or(0.0)],
         )?;
         c.execute(
-            "UPDATE history SET ended = ?2, state = ?3, duration_s = ?4, filament_g = ?5, filament_source = ?6, message = ?7 WHERE id = ?1",
-            params![hid, now, fin, elapsed, used_g, source, st.message.clone().filter(|_| fin == "error")],
+            "UPDATE history SET ended = ?2, state = ?3, duration_s = ?4, filament_g = ?5, filament_source = ?6, message = ?7, material = ?8, cost = ?9 WHERE id = ?1",
+            params![hid, now, fin, elapsed, used_g, source, st.message.clone().filter(|_| fin == "error"),
+                material, serde_json::to_string(&cost).ok()],
         )?;
         if let Some(j) = &job {
             let js = match fin {
@@ -1042,7 +1105,8 @@ impl Host {
         let limits = self.check_limits(&self.db()?, arg(a, "printer_id")?)?;
         let ch = gcode::check(&data, limits);
         Ok(
-            json!({ "name": name, "path": path.display().to_string(), "blocked": ch.blocked(), "check": ch }),
+            json!({ "name": name, "path": path.display().to_string(), "blocked": ch.blocked(), "check": ch,
+                "preview": preview::extract(&data).map(|t| t.view()) }),
         )
     }
 
@@ -1079,6 +1143,9 @@ impl Host {
             error: None,
         };
         let id = store::insert_job(&c, &j)?;
+        if let Some(t) = preview::extract(&data) {
+            store::save_preview(&c, &j.sha256, &t)?;
+        }
         to_json(store::job(&c, id)?)
     }
 
@@ -1140,7 +1207,88 @@ impl Host {
             ));
         }
         c.execute("DELETE FROM jobs WHERE id = ?1", [id])?;
+        store::drop_unused_previews(&c)?;
         Ok(Value::Null)
+    }
+
+    fn estimate_for(
+        &self,
+        c: &Connection,
+        s: &Settings,
+        printer_id: i64,
+        meta: &gcode::Meta,
+    ) -> Result<Estimate> {
+        let p = store::printer(c, printer_id)?;
+        let spool = p.spool_id.and_then(|id| store::spool(c, id).ok());
+        let known = |v: Option<f64>| v.filter(|x| x.is_finite() && *x > 0.0);
+        let needed_g = known(meta.filament_g).or(known(meta.filament_mm)
+            .zip(spool.as_ref())
+            .map(|(mm, s)| gcode::grams_from_mm(mm, s.diameter, s.density)));
+        let remaining_g = spool.as_ref().map(|s| s.remaining_g);
+        Ok(Estimate {
+            job_id: None,
+            printer_id,
+            spool_id: spool.as_ref().map(|s| s.id),
+            needed_g,
+            remaining_g,
+            supply: cost::supply(needed_g, remaining_g),
+            printing: store::pstate(c, p.id)?.is_some_and(|s| s.history_id.is_some()),
+            cost: cost::cost(
+                &rates(s, &p, spool.as_ref()),
+                needed_g,
+                known(meta.est_time_s),
+            ),
+        })
+    }
+
+    fn estimate(&self, a: &Value) -> Result<Value> {
+        let c = self.db()?;
+        let job: Option<i64> = arg(a, "job_id")?;
+        let meta = match job {
+            Some(id) => store::job(&c, id)?.meta,
+            None => gcode::Meta {
+                filament_mm: arg(a, "filament_mm")?,
+                est_time_s: arg(a, "est_time_s")?,
+                ..gcode::Meta::default()
+            },
+        };
+        let mut e = self.estimate_for(&c, &store::settings(&c)?, need(a, "printer_id")?, &meta)?;
+        e.job_id = job;
+        to_json(e)
+    }
+
+    fn queue_estimates(&self) -> Result<Value> {
+        let c = self.db()?;
+        let s = store::settings(&c)?;
+        let mut out = Vec::new();
+        for j in store::jobs(&c)?.iter().filter(|j| j.state == "queued") {
+            let Some(pid) = j.printer_id else { continue };
+            if let Ok(mut e) = self.estimate_for(&c, &s, pid, &j.meta) {
+                e.job_id = Some(j.id);
+                out.push(e);
+            }
+        }
+        to_json(out)
+    }
+
+    fn stats_export(&self, a: &Value) -> Result<Value> {
+        let german = arg::<String>(a, "lang")?.as_deref() == Some("de");
+        let folder = PathBuf::from(need::<String>(a, "folder")?.trim());
+        let c = self.db()?;
+        let (text, rows) = stats::csv(
+            &c,
+            stats::Period::parse(&need::<String>(a, "period")?)?,
+            arg::<String>(a, "printer")?.as_deref(),
+            german,
+        )?;
+        let day: String = c.query_row("SELECT date('now','localtime')", [], |r| r.get(0))?;
+        let stem = if german {
+            "openprint-statistik"
+        } else {
+            "openprint-statistics"
+        };
+        let path = stats::write_new(&folder, &format!("{stem}-{day}"), "csv", &text)?;
+        Ok(json!({ "path": path.display().to_string(), "rows": rows }))
     }
 
     fn begin_print(
@@ -1166,6 +1314,10 @@ impl Host {
             spool_id: p.spool_id,
             overridden: job.is_some_and(|j| j.override_sha.is_some()),
             message: None,
+            sha256: job.map(|j| j.sha256.clone()),
+            meta: job.map(|j| j.meta.clone()),
+            material: None,
+            cost: None,
         };
         let hid = store::insert_history(c, &h)?;
         let mut ps = store::pstate(c, p.id)?.unwrap_or_default();
@@ -1190,7 +1342,7 @@ impl Host {
         let (p, job, d, data, name) = {
             let _g = self.guard();
             let c = self.db()?;
-            let job = store::job(&c, id)?;
+            let mut job = store::job(&c, id)?;
             if job.state != "queued" {
                 return Err(Error::new("not_queued", "this job is not waiting"));
             }
@@ -1212,9 +1364,13 @@ impl Host {
                 return Err(blocked_error(&ch));
             }
             let d = self.driver(&p)?;
+            if let Some(t) = preview::extract(&data) {
+                store::save_preview(&c, &job.sha256, &t)?;
+            }
+            job.meta = ch.meta;
             c.execute(
-                "UPDATE jobs SET state = 'uploading', printer_id = ?2, error = NULL WHERE id = ?1",
-                params![id, printer_id],
+                "UPDATE jobs SET state = 'uploading', printer_id = ?2, error = NULL, meta = ?3 WHERE id = ?1",
+                params![id, printer_id, serde_json::to_string(&job.meta).unwrap_or_default()],
             )?;
             (p, job, d, data, name)
         };
@@ -1306,6 +1462,7 @@ impl Host {
         range("density", s.density, 0.5, 3.0)?;
         range("total_g", s.total_g, 1.0, 10_000.0)?;
         range("remaining_g", s.remaining_g, 0.0, s.total_g)?;
+        optional("price", s.price, 100_000.0)?;
         let _g = self.guard();
         let c = self.db()?;
         let id = store::save_spool(&c, &s)?;
@@ -1462,6 +1619,16 @@ impl Host {
                 })
                 .collect(),
         ))
+    }
+}
+
+fn rates(s: &Settings, p: &Printer, spool: Option<&Spool>) -> Rates {
+    Rates {
+        currency: s.currency.clone(),
+        price_g: spool.and_then(Spool::price_g),
+        kwh_price: s.kwh_price,
+        avg_w: p.avg_w,
+        wear_h: p.wear_h,
     }
 }
 

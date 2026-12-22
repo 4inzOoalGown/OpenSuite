@@ -56,8 +56,24 @@ async fn pick_file<R: Runtime>(app: AppHandle<R>) -> Result<Option<String>, Stri
         .map(|p| p.display().to_string()))
 }
 
+#[tauri::command]
+async fn pick_folder<R: Runtime>(app: AppHandle<R>) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    Ok(app
+        .dialog()
+        .file()
+        .blocking_pick_folder()
+        .and_then(|p| p.into_path().ok())
+        .map(|p| p.display().to_string()))
+}
+
 pub fn with_commands<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
-    b.invoke_handler(tauri::generate_handler![call, notify, pick_file])
+    b.invoke_handler(tauri::generate_handler![
+        call,
+        notify,
+        pick_file,
+        pick_folder
+    ])
 }
 
 pub fn run() {

@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
-  api, isDesktop, KINDS, parseError, type ApiError, type AuthKind, type FileCheck, type Found, type Info, type Job, type Kind, type Meta,
+  api, ApiError, isDesktop, KINDS, parseError, type AuthKind, type Estimate, type FileCheck, type Found, type Info, type Job, type Kind, type Meta,
   type Printer, type PrinterInput, type Profile, type Settings, type Spool, type Task, type TaskView,
 } from './api';
+import { EstimateBox, FilePreview, layerText, PreviewImage } from './costs';
 import type { Key, Lang, Tr } from './i18n';
-import { fmtBytes, fmtDuration, fmtGrams, fmtHours, fmtMetres, fmtNumber, fmtTemp, matchesMaterial, parseNumber, startable, type Locale } from './model';
+import { fmtBytes, fmtDuration, fmtGrams, fmtHours, fmtMetres, fmtNumber, fmtPrice, fmtTemp, matchesMaterial, parseNumber, startable, type Locale } from './model';
 import { Icon } from './ui';
 
 export type TErr = (e: unknown) => string;
@@ -14,6 +15,8 @@ export interface StartSpec {
   jobId?: number;
   path?: string;
   jobName: string;
+  sha256?: string;
+  remote?: { filament_mm: number | null; est_time_s: number | null };
   meta: Meta | null;
   printerId: number | null;
   prompt: boolean;
@@ -49,15 +52,21 @@ function Field({ label, error, children, wide, hint }: { label: string; error?: 
 
 const fieldError = (err: ApiError | null, field: string, tErr: TErr) => (err && err.params.field === field ? tErr(err) : undefined);
 const num = (s: string) => parseNumber(s);
+const optNum = (field: string, s: string) => {
+  if (!s.trim()) return null;
+  const v = num(s);
+  if (v == null) throw new ApiError('invalid', field, { field });
+  return v;
+};
 
-export function PrinterDialog({ t, tErr, printer, prefill, profiles, onClose, onSaved }: {
-  t: Tr; tErr: TErr; printer: Printer | null; prefill?: { kind: Kind; url: string; name: string }; profiles: Profile[];
+export function PrinterDialog({ t, tErr, currency, printer, prefill, profiles, onClose, onSaved }: {
+  t: Tr; tErr: TErr; currency: string; printer: Printer | null; prefill?: { kind: Kind; url: string; name: string }; profiles: Profile[];
   onClose: () => void; onSaved: (p: Printer, plaintext: boolean) => void;
 }) {
   const [f, setF] = useState(() => ({
     name: printer?.name ?? prefill?.name ?? '', kind: (printer?.kind ?? prefill?.kind ?? 'moonraker') as Kind | 'bambu', url: printer?.url ?? prefill?.url ?? '',
     profile_id: printer?.profile_id ?? profiles[0]?.id ?? 1, auth: (printer?.auth ?? 'none') as AuthKind, user: printer?.user ?? '', secret: '', notes: printer?.notes ?? '',
-    auto_start: printer?.auto_start ?? false,
+    auto_start: printer?.auto_start ?? false, avg_w: printer?.avg_w != null ? String(printer.avg_w) : '', wear_h: printer?.wear_h != null ? String(printer.wear_h) : '',
   }));
   const [err, setErr] = useState<ApiError | null>(null);
   const [needPlain, setNeedPlain] = useState(false);
@@ -67,7 +76,7 @@ export function PrinterDialog({ t, tErr, printer, prefill, profiles, onClose, on
   const set = <K extends keyof typeof f>(k: K) => (v: (typeof f)[K]) => { setF((x) => ({ ...x, [k]: v })); setTest(null); };
   const bambu = f.kind === 'bambu';
   const http = f.url.trim().toLowerCase().startsWith('http://');
-  const input = (): PrinterInput => ({ id: printer?.id, name: f.name, kind: f.kind as Kind, url: f.url, profile_id: f.profile_id, auth: f.auth, user: f.auth === 'digest' ? f.user : null, auto_start: f.auto_start, notes: f.notes });
+  const input = (): PrinterInput => ({ id: printer?.id, name: f.name, kind: f.kind as Kind, url: f.url, profile_id: f.profile_id, auth: f.auth, user: f.auth === 'digest' ? f.user : null, auto_start: f.auto_start, notes: f.notes, avg_w: optNum('avg_w', f.avg_w), wear_h: optNum('wear_h', f.wear_h) });
   const save = async () => {
     setBusy(true); setErr(null);
     try {
@@ -134,6 +143,12 @@ export function PrinterDialog({ t, tErr, printer, prefill, profiles, onClose, on
         <Field label={t('field.notes')} wide>
           <input className="ou-input" aria-label={t('field.notes')} value={f.notes} onChange={(e) => set('notes')(e.target.value)} />
         </Field>
+        <Field label={t('field.avgW')} error={fieldError(err, 'avg_w', tErr)} hint={t('avgWHint')}>
+          <input className="ou-input" inputMode="decimal" aria-label={t('field.avgW')} value={f.avg_w} onChange={(e) => set('avg_w')(e.target.value)} />
+        </Field>
+        <Field label={t('field.wearH', { c: currency })} error={fieldError(err, 'wear_h', tErr)} hint={t('wearHint')}>
+          <input className="ou-input" inputMode="decimal" aria-label={t('field.wearH', { c: currency })} value={f.wear_h} onChange={(e) => set('wear_h')(e.target.value)} />
+        </Field>
         <label className="ou-check op-wide"><input type="checkbox" checked={f.auto_start} onChange={(e) => set('auto_start')(e.target.checked)} />{t('autoStartLabel')}</label>
       </div>
       {test && <p className={`ou-inline-msg ${test.ok ? 'ou-ok' : 'ou-error'}`} role="status" data-testid="test-result">{test.text}</p>}
@@ -146,7 +161,7 @@ export function PrinterDialog({ t, tErr, printer, prefill, profiles, onClose, on
           </div>
         </div>
       )}
-      {err && !['name', 'url', 'kind', 'auth', 'user', 'secret', 'profile_id'].includes(String(err.params.field)) && err.code !== 'keychain_unavailable' && <p className="ou-inline-msg ou-error" role="alert">{tErr(err)}</p>}
+      {err && !['name', 'url', 'kind', 'auth', 'user', 'secret', 'profile_id', 'avg_w', 'wear_h'].includes(String(err.params.field)) && err.code !== 'keychain_unavailable' && <p className="ou-inline-msg ou-error" role="alert">{tErr(err)}</p>}
     </Modal>
   );
 }
@@ -220,14 +235,15 @@ export function AddJobDialog({ t, tErr, locale, printers, printer, onClose, onAd
       {check && (
         <div className="op-check" data-testid="check-result">
           <p className={`ou-inline-msg ${check.blocked ? 'ou-error' : 'ou-ok'}`}>{check.blocked ? t('checkBlocked', { n: check.check.findings.length + check.check.more_findings }) : t('checkOk', { n: fmtNumber(check.check.lines, locale) })}</p>
-          <div className="op-props-grid">
+          <div className="op-with-preview"><PreviewImage t={t} p={check.preview} /><div className="op-props-grid">
             <span>{t('field.size')}</span><b>{fmtBytes(check.check.bytes, locale)}</b>
             <span>{t('field.slicer')}</span><b>{m?.slicer ?? t('notInFile')}</b>
             <span>{t('col.estTime')}</span><b>{m?.est_time_s != null ? fmtDuration(m.est_time_s) : t('notInFile')}</b>
             <span>{t('col.filament')}</span><b>{m?.filament_g != null ? fmtGrams(m.filament_g, locale) : m?.filament_mm != null ? fmtMetres(m.filament_mm / 1000, locale) : t('notInFile')}</b>
             <span>{t('col.material')}</span><b>{m?.material ?? t('notInFile')}</b>
+            <span>{t('field.layer')}</span><b>{layerText(t, m, locale)}</b>
             <span>{t('field.limitsUsed')}</span><b>{fmtTemp(check.check.limits.nozzle_max, locale)} / {fmtTemp(check.check.limits.bed_max, locale)}</b>
-          </div>
+          </div></div>
           {check.blocked && <FindingsTable t={t} check={check} locale={locale} />}
           {check.blocked && (
             <label className="ou-check op-override"><input type="checkbox" checked={override} onChange={(e) => setOverride(e.target.checked)} data-testid="override" /><span>{t('overrideLabel')}</span></label>
@@ -252,7 +268,14 @@ export function StartDialog({ t, tErr, locale, spec, spools, onClose, onStarted 
   const p = choices.find((x) => x.id === pid) ?? null;
   const spool = p?.spool_id != null ? spools.find((s) => s.id === p.spool_id) ?? null : null;
   const mat = matchesMaterial(spec.meta?.material, spool?.material);
-  const short = spool && spec.meta?.filament_g != null && spool.remaining_g < spec.meta.filament_g;
+  const [est, setEst] = useState<Estimate | null>(null);
+  useEffect(() => {
+    setEst(null);
+    if (pid == null) return;
+    let live = true;
+    api.estimate({ printer_id: pid, job_id: spec.jobId, ...spec.remote }).then((e) => { if (live) setEst(e); }, () => undefined);
+    return () => { live = false; };
+  }, [pid, spec.jobId, p?.spool_id, spool?.remaining_g]);
   const start = async () => {
     if (!p || !clear) return;
     setBusy(true); setErr('');
@@ -278,15 +301,16 @@ export function StartDialog({ t, tErr, locale, spec, spools, onClose, onStarted 
           </select>
         </Field>
       </div>
-      <div className="op-props-grid">
+      <div className="op-with-preview"><FilePreview t={t} sha={spec.sha256} /><div className="op-props-grid">
         <span>{t('col.file')}</span><b className="ou-mono">{spec.jobName}</b>
         {spec.meta && <><span>{t('col.estTime')}</span><b>{spec.meta.est_time_s != null ? fmtDuration(spec.meta.est_time_s) : t('notInFile')}</b></>}
         {spec.meta && <><span>{t('col.filament')}</span><b>{spec.meta.filament_g != null ? fmtGrams(spec.meta.filament_g, locale) : t('notInFile')}</b></>}
+        {spec.meta && <><span>{t('col.material')}</span><b>{spec.meta.material ?? t('notInFile')}</b><span>{t('field.layer')}</span><b>{layerText(t, spec.meta, locale)}</b></>}
         <span>{t('loadedSpool')}</span><b>{spool ? `${spool.name} · ${spool.material} · ${fmtGrams(spool.remaining_g, locale)}` : t('noSpool')}</b>
-      </div>
+      </div></div>
+      {est && <EstimateBox t={t} e={est} locale={locale} />}
       {spec.kind === 'remote' && <p className="ou-inline-msg ou-warn">{t('remoteNotChecked')}</p>}
       {mat === false && <p className="ou-inline-msg ou-warn">{t('materialMismatch', { f: spec.meta?.material ?? '', s: spool?.material ?? '' })}</p>}
-      {short && <p className="ou-inline-msg ou-warn">{t('spoolShort')}</p>}
       <label className="ou-check op-bedclear"><input type="checkbox" checked={clear} onChange={(e) => setClear(e.target.checked)} data-testid="bed-clear" /><span>{t('bedClear')}</span></label>
       {err && <p className="ou-inline-msg ou-error" role="alert">{err}</p>}
     </Modal>
@@ -295,10 +319,10 @@ export function StartDialog({ t, tErr, locale, spec, spools, onClose, onStarted 
 
 const MATERIALS = ['PLA', 'PETG', 'ABS', 'ASA', 'TPU', 'PA', 'PC', 'PVA', 'HIPS'];
 
-export function SpoolDialog({ t, tErr, spool, onClose, onSaved }: { t: Tr; tErr: TErr; spool: Spool | null; onClose: () => void; onSaved: (s: Spool) => void }) {
+export function SpoolDialog({ t, tErr, locale, currency, spool, onClose, onSaved }: { t: Tr; tErr: TErr; locale: Locale; currency: string; spool: Spool | null; onClose: () => void; onSaved: (s: Spool) => void }) {
   const [f, setF] = useState(() => ({
     name: spool?.name ?? '', material: spool?.material ?? 'PLA', colour: spool?.colour ?? '#3a6ea5', vendor: spool?.vendor ?? '',
-    diameter: String(spool?.diameter ?? 1.75), density: String(spool?.density ?? 1.24), total_g: String(spool?.total_g ?? 1000), remaining_g: String(spool?.remaining_g ?? 1000), notes: spool?.notes ?? '',
+    diameter: String(spool?.diameter ?? 1.75), density: String(spool?.density ?? 1.24), total_g: String(spool?.total_g ?? 1000), remaining_g: String(spool?.remaining_g ?? 1000), notes: spool?.notes ?? '', price: spool?.price != null ? String(spool.price) : '',
   }));
   const [err, setErr] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
@@ -306,10 +330,12 @@ export function SpoolDialog({ t, tErr, spool, onClose, onSaved }: { t: Tr; tErr:
   const save = async () => {
     setBusy(true); setErr(null);
     try {
-      onSaved(await api.saveSpool({ id: spool?.id ?? 0, name: f.name, material: f.material, colour: f.colour, vendor: f.vendor, diameter: num(f.diameter) ?? NaN, density: num(f.density) ?? NaN, total_g: num(f.total_g) ?? NaN, remaining_g: num(f.remaining_g) ?? NaN, notes: f.notes }));
+      onSaved(await api.saveSpool({ id: spool?.id ?? 0, name: f.name, material: f.material, colour: f.colour, vendor: f.vendor, diameter: num(f.diameter) ?? NaN, density: num(f.density) ?? NaN, total_g: num(f.total_g) ?? NaN, remaining_g: num(f.remaining_g) ?? NaN, notes: f.notes, price: optNum('price', f.price) }));
     } catch (e) { setErr(parseError(e)); } finally { setBusy(false); }
   };
   const fe = (k: string) => fieldError(err, k, tErr);
+  const [price, total] = [num(f.price), num(f.total_g)];
+  const perG = price != null && price >= 0 && total != null && total > 0 ? price / total : null;
   return (
     <Modal id="spool" title={spool ? t('editSpool', { n: spool.name }) : t('addSpool')} onClose={onClose} onSubmit={() => void save()}
       footer={<><button type="button" className="ou-btn" onClick={onClose}>{t('cancel')}</button><button type="submit" className="ou-btn ou-primary" disabled={busy}>{t('save')}</button></>}>
@@ -331,7 +357,8 @@ export function SpoolDialog({ t, tErr, spool, onClose, onSaved }: { t: Tr; tErr:
         <Field label={t('field.density')} error={fe('density')} hint={t('densityHint')}><input className="ou-input" inputMode="decimal" aria-label={t('field.density')} value={f.density} onChange={(e) => set('density')(e.target.value)} /></Field>
         <Field label={t('field.totalG')} error={fe('total_g')}><input className="ou-input" inputMode="decimal" aria-label={t('field.totalG')} value={f.total_g} onChange={(e) => set('total_g')(e.target.value)} /></Field>
         <Field label={t('field.remainingG')} error={fe('remaining_g')} hint={t('remainingHint')}><input className="ou-input" inputMode="decimal" aria-label={t('field.remainingG')} value={f.remaining_g} onChange={(e) => set('remaining_g')(e.target.value)} /></Field>
-        <Field label={t('field.notes')} wide><input className="ou-input" aria-label={t('field.notes')} value={f.notes} onChange={(e) => set('notes')(e.target.value)} /></Field>
+        <Field label={t('field.price', { c: currency })} error={fe('price')} hint={perG != null ? t('pricePerG', { p: fmtPrice(perG, currency, locale) }) : t('priceHint')}><input className="ou-input" inputMode="decimal" aria-label={t('field.price', { c: currency })} value={f.price} onChange={(e) => set('price')(e.target.value)} /></Field>
+        <Field label={t('field.notes')}><input className="ou-input" aria-label={t('field.notes')} value={f.notes} onChange={(e) => set('notes')(e.target.value)} /></Field>
       </div>
       {err && !err.params.field && <p className="ou-inline-msg ou-error" role="alert">{tErr(err)}</p>}
     </Modal>
@@ -445,11 +472,12 @@ export function SettingsDialog({ t, tErr, lang, setLang, theme, setTheme, info, 
   const [s, setS] = useState<Settings | null>(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  useEffect(() => { api.settings().then(setS, (e) => setErr(tErr(e))); }, [tErr]);
+  const [kwh, setKwh] = useState('');
+  useEffect(() => { api.settings().then((x) => { setS(x); setKwh(x.kwh_price != null ? String(x.kwh_price) : ''); }, (e) => setErr(tErr(e))); }, []);
   const save = async () => {
     if (!s) return;
     setBusy(true); setErr('');
-    try { onSaved(await api.saveSettings(s)); } catch (e) { setErr(tErr(e)); } finally { setBusy(false); }
+    try { onSaved(await api.saveSettings({ ...s, kwh_price: optNum('kwh_price', kwh) })); } catch (e) { setErr(tErr(e)); } finally { setBusy(false); }
   };
   const sw = (k: 'notify_finished' | 'notify_failed' | 'notify_paused' | 'discovery', label: string, hint: string) => (
     <div className="ou-setting">
@@ -482,6 +510,19 @@ export function SettingsDialog({ t, tErr, lang, setLang, theme, setTheme, info, 
             <input className="ou-input" inputMode="numeric" aria-label={t('field.tempMinutes')} value={s?.temp_minutes ?? ''} disabled={!s} onChange={(e) => setS((x) => (x ? { ...x, temp_minutes: Number(e.target.value) || 0 } : x))} />
           </Field>
         </div>
+      </div>
+      <div className="op-section">
+        <h4>{t('costs')}</h4>
+        <div className="op-form">
+          <Field label={t('currency')} hint={t('currencyHint')}>
+            <input className="ou-input" aria-label={t('currency')} list="op-currencies" maxLength={3} value={s?.currency ?? ''} disabled={!s} onChange={(e) => setS((x) => (x ? { ...x, currency: e.target.value.toUpperCase() } : x))} />
+            <datalist id="op-currencies">{['CHF', 'EUR', 'USD', 'GBP'].map((c) => <option key={c} value={c} />)}</datalist>
+          </Field>
+          <Field label={t('field.kwh', { c: s?.currency ?? '' })} hint={t('kwhHint')}>
+            <input className="ou-input" inputMode="decimal" aria-label={t('field.kwh', { c: s?.currency ?? '' })} value={kwh} disabled={!s} onChange={(e) => setKwh(e.target.value)} />
+          </Field>
+        </div>
+        <p className="op-side-note">{t('costsHint')}</p>
       </div>
       <div className="op-section">
         <h4>{t('notifications')}</h4>
