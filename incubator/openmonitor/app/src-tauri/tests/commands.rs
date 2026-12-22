@@ -174,3 +174,59 @@ fn history_size_hidden_window_and_tray_settings() {
     );
     call(&w, "stop", json!({})).unwrap();
 }
+
+#[test]
+fn process_details_and_end_through_tauri_ipc() {
+    let (_app, w) = app(Ctx::default());
+    let mut child = std::process::Command::new(if cfg!(windows) { "ping" } else { "sleep" })
+        .args(if cfg!(windows) {
+            &["-n", "60", "127.0.0.1"][..]
+        } else {
+            &["60"][..]
+        })
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    let d = call(&w, "process_details", json!({"pid": pid})).unwrap();
+    assert_eq!((&d["pid"], &d["blocked"]), (&json!(pid), &Value::Null));
+    let force = !d["polite"].as_bool().unwrap();
+    let r = call(
+        &w,
+        "end_process",
+        json!({"pid": pid, "key": "x", "force": force}),
+    )
+    .unwrap();
+    assert_eq!(r["state"], "gone");
+    assert!(child.try_wait().unwrap().is_none());
+    let r = call(
+        &w,
+        "end_process",
+        json!({"pid": pid, "key": d["key"], "force": force}),
+    )
+    .unwrap();
+    assert_eq!(r["state"], "ended", "{r}");
+    child.wait().unwrap();
+    assert_eq!(
+        call(&w, "process_details", json!({"pid": pid})).unwrap(),
+        Value::Null
+    );
+    let me = std::process::id();
+    let r = call(
+        &w,
+        "end_process",
+        json!({"pid": me, "key": "x", "force": force}),
+    )
+    .unwrap();
+    assert_eq!(r["reason"]["code"], "proc.own", "{r}");
+    assert!(call(&w, "end_process", json!({"pid": pid})).is_err());
+}
+
+#[test]
+fn notifications_are_on_by_default_and_can_be_switched_off() {
+    let (_app, w) = app(Ctx::default());
+    let n = call(&w, "set_notify", json!({"enabled": true, "lang": "de"})).unwrap();
+    assert_eq!(n, json!({"enabled": true, "lang": "de"}));
+    let n = call(&w, "set_notify", json!({"enabled": false})).unwrap();
+    assert_eq!(n, json!({"enabled": false, "lang": "de"}));
+}

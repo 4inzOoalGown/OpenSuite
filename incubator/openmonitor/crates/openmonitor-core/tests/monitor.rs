@@ -1,4 +1,4 @@
-use openmonitor_core::alerts::{default_rules, Engine, Metric, Rule};
+use openmonitor_core::alerts::{default_rules, notice_text, Engine, Metric, Rule};
 use openmonitor_core::record::{part_path, Recorder};
 use openmonitor_core::service::Service;
 use openmonitor_core::stats::history_stats;
@@ -235,6 +235,90 @@ fn alerts_fire_after_the_duration_and_rearm() {
     assert_eq!(ev[0].subject, "Radeon, Pro");
     assert_eq!(ev[1].value, 25.0);
     assert_eq!(default_rules().len(), 4);
+}
+
+#[test]
+fn notice_text_names_the_measurement_in_both_languages() {
+    let mut e = Engine::new(vec![
+        rule(1, Metric::Cpu, 10.0, 0),
+        rule(2, Metric::DiskFree, 30.0, 0),
+    ]);
+    let ev = e.evaluate(&fake(0, None));
+    let (title, body) = notice_text("de", &ev);
+    assert_eq!(title, "OpenMonitor: Warnung");
+    assert_eq!(
+        body,
+        "Prozessorlast: 12.3 % (über 10 %)\nFreier Speicherplatz (/): 25 % (unter 30 %)"
+    );
+    let (title, body) = notice_text("en", &ev[1..]);
+    assert_eq!(title, "OpenMonitor: Alert");
+    assert_eq!(body, "Free disk space (/): 25 % (below 30 %)");
+    let many = vec![ev[0].clone(); 7];
+    let (_, body) = notice_text("de", &many);
+    assert_eq!(body.lines().count(), 5);
+    assert!(body.ends_with("und 3 weitere"));
+}
+
+fn wait_for(f: impl Fn() -> bool) -> bool {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !f() {
+        if std::time::Instant::now() > end {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    true
+}
+
+#[test]
+fn a_firing_rule_notifies_once_even_while_hidden() {
+    use openmonitor_core::throttle::Hidden;
+    use std::sync::{Arc, Mutex};
+    let s = Service::new(None);
+    let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+    let log = seen.clone();
+    s.set_notifier(Arc::new(move |t: &str, b: &str| {
+        log.lock().unwrap().push(format!("{t}|{b}"));
+    }));
+    s.set_notify(true, Some("de".into()));
+    s.set_alert_rules(vec![rule(1, Metric::Cpu, -1.0, 0)])
+        .unwrap();
+    s.start(250, false);
+    s.set_hidden(Hidden::Tray, true);
+    assert!(s.throttle().background);
+    assert!(wait_for(|| !seen.lock().unwrap().is_empty()));
+    s.set_hidden(Hidden::Tray, false);
+    let n = s.samples(-1).len();
+    assert!(wait_for(|| s.samples(-1).len() >= n + 3));
+    let got = seen.lock().unwrap().clone();
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert!(got[0].starts_with("OpenMonitor: Warnung|Prozessorlast: "));
+    assert_eq!(s.alert_events(0).len(), 1);
+
+    let off = s.set_notify(false, None);
+    assert!(!off.enabled && off.lang == "de");
+    s.set_alert_rules(vec![rule(2, Metric::Cpu, -1.0, 0)])
+        .unwrap();
+    assert!(wait_for(|| s.alert_events(0).len() == 2));
+    let n = s.samples(-1).len();
+    assert!(wait_for(|| s.samples(-1).len() >= n + 2));
+    assert_eq!(seen.lock().unwrap().len(), 1);
+    s.stop();
+}
+
+#[test]
+fn a_failing_notification_does_not_stop_alerts_or_sampling() {
+    let s = Service::new(None);
+    s.set_notifier(std::sync::Arc::new(|_: &str, _: &str| {
+        panic!("no notification service (expected in this test)")
+    }));
+    s.set_alert_rules(vec![rule(1, Metric::Cpu, -1.0, 0)])
+        .unwrap();
+    s.start(250, false);
+    assert!(wait_for(|| s.samples(-1).len() >= 4));
+    assert_eq!(s.alert_events(0).len(), 1);
+    assert!(s.set_notify(true, None).enabled);
+    s.stop();
 }
 
 #[test]

@@ -55,6 +55,24 @@ export interface ProcRow { pid: number; name: string; cpu: number; rss: number; 
 export type ProcSort = 'cpu' | 'memory' | 'name' | 'pid' | 'read' | 'write';
 export interface ProcSnapshot { enabled: boolean; interval_ms: number; unix_ms: number; refresh_ms: number; count: number; rows: ProcRow[]; unchanged?: boolean }
 
+export interface Reason { code: string; reason: string }
+export interface ProcDetails {
+  pid: number;
+  key: string;
+  name: string;
+  path: Avail<string>;
+  command: Avail<string>;
+  parent: Avail<{ pid: number; name: string | null }>;
+  start_ms: Avail<number>;
+  user: Avail<string>;
+  threads: Avail<number>;
+  rss: Avail<number>;
+  cpu: Avail<number>;
+  polite: boolean;
+  blocked: Reason | null;
+}
+export interface EndResult { state: 'ended' | 'running' | 'refused' | 'denied' | 'gone' | 'failed'; reason: Reason | null }
+
 export interface Stat { key: string; label: string; unit: string; min: number; max: number; avg: number; last: number; count: number }
 
 export type Metric = 'cpu' | 'memory' | 'swap' | 'temperature' | 'cpu_temperature' | 'disk_free' | 'gpu_util' | 'gpu_temperature';
@@ -65,6 +83,7 @@ export interface RecordStatus { active: boolean; path: string; file: string; par
 
 export interface ThrottleStatus { background: boolean; hidden: string[]; base_ms: number; sample_ms: number; recording: boolean; processes_enabled: boolean; processes_active: boolean }
 export interface HistoryInfo { cap: number; len: number; approx_bytes: number; bytes_per_sample: number }
+export interface NotifyStatus { enabled: boolean; lang: string }
 export interface TrayState { tray: boolean; close_to_tray: boolean; error: string | null }
 
 export const isDesktop = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -95,6 +114,8 @@ export const api = {
   info: () => call<Info>('info'),
   processes: (sort: ProcSort, desc: boolean, since?: number) => call<ProcSnapshot>('processes', { sort, desc, since }),
   setProcesses: (enabled: boolean, interval_ms?: number) => inOrder(() => call<ProcSnapshot>('set_processes', { enabled, interval_ms })),
+  processDetails: (pid: number, key?: string) => call<ProcDetails | null>('process_details', { pid, key }),
+  endProcess: (pid: number, key: string, force: boolean) => call<EndResult>('end_process', { pid, key, force }),
   stats: (window_ms?: number) => call<Stat[]>('stats', { window_ms }),
   setHidden: (hidden: boolean) => call<ThrottleStatus>('set_hidden', { hidden }),
   throttle: () => call<ThrottleStatus>('throttle'),
@@ -105,6 +126,7 @@ export const api = {
   alertsSet: (rules: Rule[]) => call<Rule[]>('alerts_set', { rules }),
   alertEvents: (since: number) => call<AlertEvent[]>('alert_events', { since }),
   alertsClear: () => call<void>('alerts_clear'),
+  setNotify: (enabled: boolean, lang: string) => call<NotifyStatus>('set_notify', { enabled, lang }),
   recordStart: (max_mb: number) => call<RecordStatus>('record_start', { max_mb }),
   recordStop: () => call<RecordStatus>('record_stop'),
   recordStatus: () => call<RecordStatus>('record_status'),

@@ -2,6 +2,7 @@ import { mkdtempSync, existsSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -60,6 +61,24 @@ await check('processes view keeps rows and DOM nodes bounded while it refreshes'
   assert(full.rows.length > 0 && !full.unchanged, 'full process reply');
   assert(same.unix_ms !== full.unix_ms || (same.unchanged && same.rows.length === 0 && JSON.stringify(same).length < 200), JSON.stringify(same).slice(0, 200));
   console.log(`     rows ${b.rows} (bound ${bound}), DOM ${a.dom} -> ${b.dom} over 18 s; full reply ${JSON.stringify(full).length} bytes, unchanged reply ${JSON.stringify(same).length} bytes`);
+});
+
+await check('process details, refusal and ending a process reach the core through Tauri IPC', async () => {
+  const invoke = (cmd, args = {}) => s.exec('return window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1])', [cmd, args]);
+  const win = process.platform === 'win32';
+  const c = win ? spawn('ping', ['-n', '60', '127.0.0.1'], { stdio: 'ignore' }) : spawn('sleep', ['60'], { stdio: 'ignore' });
+  try {
+    const d = await invoke('process_details', { pid: c.pid });
+    assert(d.key && !d.blocked && d.polite === !win && d.path.state === 'available', JSON.stringify(d));
+    const other = await invoke('end_process', { pid: c.pid, key: 'x', force: win });
+    assert(other.state === 'gone' && c.exitCode === null && c.signalCode === null, JSON.stringify(other));
+    const r = await invoke('end_process', { pid: c.pid, key: d.key, force: win });
+    assert(r.state === 'ended', JSON.stringify(r));
+    const list = await invoke('processes', { sort: 'cpu', desc: true });
+    const blocked = [];
+    for (const row of list.rows.filter((x) => /openmonitor|webkit|msedgewebview2/i.test(x.name))) blocked.push((await invoke('process_details', { pid: row.pid }))?.blocked?.code);
+    assert(blocked.includes('proc.own') && blocked.includes('proc.own_view'), blocked.join(','));
+  } finally { c.kill('SIGKILL'); }
 });
 
 await check('history size, background throttling and tray reach the service through Tauri IPC', async () => {

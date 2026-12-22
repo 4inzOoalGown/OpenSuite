@@ -21,6 +21,34 @@ impl Metric {
         matches!(self, Metric::DiskFree)
     }
 
+    fn label(self, de: bool) -> &'static str {
+        match (self, de) {
+            (Metric::Cpu, false) => "Processor load",
+            (Metric::Cpu, true) => "Prozessorlast",
+            (Metric::Memory, false) => "Memory load",
+            (Metric::Memory, true) => "Speicherauslastung",
+            (Metric::Swap, false) => "Swap load",
+            (Metric::Swap, true) => "Auslagerung",
+            (Metric::Temperature, false) => "Temperature",
+            (Metric::Temperature, true) => "Temperatur",
+            (Metric::CpuTemperature, false) => "Processor temperature",
+            (Metric::CpuTemperature, true) => "Prozessortemperatur",
+            (Metric::DiskFree, false) => "Free disk space",
+            (Metric::DiskFree, true) => "Freier Speicherplatz",
+            (Metric::GpuUtil, false) => "Graphics load",
+            (Metric::GpuUtil, true) => "Grafiklast",
+            (Metric::GpuTemperature, false) => "Graphics temperature",
+            (Metric::GpuTemperature, true) => "Grafiktemperatur",
+        }
+    }
+
+    fn unit(self) -> &'static str {
+        match self {
+            Metric::Temperature | Metric::CpuTemperature | Metric::GpuTemperature => "°C",
+            _ => "%",
+        }
+    }
+
     pub fn values(self, s: &Sample) -> Vec<(String, f64)> {
         let pct = |a: u64, b: u64| {
             if b == 0 {
@@ -101,6 +129,43 @@ pub struct Event {
     pub value: f64,
     pub threshold: f64,
     pub seconds: u32,
+}
+
+const NOTICE_LINES: usize = 4;
+
+pub fn notice_text(lang: &str, events: &[Event]) -> (String, String) {
+    let de = lang == "de";
+    let line = |e: &Event| {
+        let (m, u) = (e.metric, e.metric.unit());
+        let subject = match e.subject.as_str() {
+            "" => String::new(),
+            s => format!(" ({s})"),
+        };
+        let cond = match (m.below(), de) {
+            (true, true) => "unter",
+            (true, false) => "below",
+            (false, true) => "über",
+            (false, false) => "above",
+        };
+        let n = |v: f64| (v * 10.0).round() / 10.0;
+        let (v, t) = (n(e.value), n(e.threshold));
+        format!("{}{subject}: {v} {u} ({cond} {t} {u})", m.label(de))
+    };
+    let mut body: Vec<String> = events.iter().take(NOTICE_LINES).map(line).collect();
+    let more = events.len().saturating_sub(NOTICE_LINES);
+    if more > 0 {
+        body.push(if de {
+            format!("und {more} weitere")
+        } else {
+            format!("and {more} more")
+        });
+    }
+    let title = if de {
+        "OpenMonitor: Warnung"
+    } else {
+        "OpenMonitor: Alert"
+    };
+    (title.into(), body.join("\n"))
 }
 
 pub fn default_rules() -> Vec<Rule> {

@@ -67,6 +67,13 @@ line.om-grid { stroke: var(--ou-line); stroke-width: 1; }
 .om-filter { position: relative; width: 220px; }
 .om-filter .ou-icon { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); color: var(--ou-text-3); }
 .om-proc-scroll { flex: 1; min-height: 0; overflow: auto; }
+.om-procinfo { flex: none; max-height: 50%; overflow: auto; border-top: 1px solid var(--ou-line); background: var(--ou-surface); }
+.om-procinfo .om-card-head { flex-wrap: nowrap; }
+.om-procinfo .ou-grow { flex: 1; }
+.om-procprops { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); user-select: text; }
+.om-end p { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
+.om-end p b { color: var(--ou-text); }
+.om-notify { padding: 8px 10px; border-top: 1px solid var(--ou-line); }
 .om-proc-table { table-layout: fixed; }
 .om-proc-table thead th { position: sticky; top: 0; z-index: 1; }
 .om-proc-table tbody tr { height: 28px; }

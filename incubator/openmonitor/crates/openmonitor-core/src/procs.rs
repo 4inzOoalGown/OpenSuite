@@ -13,6 +13,8 @@ pub struct ProcRow {
     pub read_bps: f64,
     pub write_bps: f64,
     pub io: bool,
+    #[serde(skip)]
+    pub start: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -67,22 +69,38 @@ fn kind() -> ProcessRefreshKind {
         .with_cmd(UpdateKind::OnlyIfNotSet)
 }
 
-fn full_name(p: &sysinfo::Process) -> String {
-    let short = p.name().to_string_lossy().into_owned();
+pub(crate) fn long_name(short: &str, exe: Option<&str>, cmd: &[String]) -> String {
     if short.len() < 15 {
-        return short;
+        return short.into();
     }
-    let base = |s: &std::ffi::OsStr| {
+    let base = |s: &str| {
         std::path::Path::new(s)
             .file_name()
             .map(|f| f.to_string_lossy().into_owned())
     };
-    p.exe()
-        .and_then(|e| base(e.as_os_str()))
+    exe.and_then(base)
         .into_iter()
-        .chain(p.cmd().iter().take(2).filter_map(|c| base(c)))
-        .find(|n| n.len() > short.len() && n.starts_with(&short))
-        .unwrap_or(short)
+        .chain(cmd.iter().take(2).filter_map(|c| base(c)))
+        .find(|n| n.len() > short.len() && n.starts_with(short))
+        .unwrap_or(short.into())
+}
+
+fn full_name(p: &sysinfo::Process) -> String {
+    let short = p.name().to_string_lossy();
+    if short.len() < 15 {
+        return short.into_owned();
+    }
+    let cmd: Vec<String> = p
+        .cmd()
+        .iter()
+        .take(2)
+        .map(|c| c.to_string_lossy().into_owned())
+        .collect();
+    long_name(
+        &short,
+        p.exe().map(|e| e.to_string_lossy()).as_deref(),
+        &cmd,
+    )
 }
 
 impl ProcMonitor {
@@ -131,6 +149,7 @@ impl ProcMonitor {
                     read_bps: if io { rate(d.read_bytes, secs) } else { 0.0 },
                     write_bps: if io { rate(d.written_bytes, secs) } else { 0.0 },
                     io,
+                    start: p.start_time(),
                 }
             })
             .collect()
@@ -150,6 +169,7 @@ mod tests {
             read_bps: r,
             write_bps: 0.0,
             io: true,
+            start: 0,
         }
     }
 

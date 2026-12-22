@@ -2,6 +2,7 @@ pub mod alerts;
 pub mod cpu;
 pub mod csv;
 pub mod gpu;
+pub mod procctl;
 pub mod procs;
 pub mod record;
 pub mod selfstat;

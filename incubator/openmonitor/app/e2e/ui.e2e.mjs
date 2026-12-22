@@ -291,6 +291,104 @@ await check('processes view stays bounded: rows, DOM nodes, JS heap and unchange
   console.log(`     ${replies.length} replies in 20 s: ${full.length} full (${Math.round(full.reduce((n, x) => n + x.len, 0) / full.length)} bytes avg), ${same.length} unchanged (${Math.max(...same.map((x) => x.len))} bytes max); DOM ${a.dom} -> ${b.dom}; heap after GC ${(a.heap / 1e6).toFixed(2)} -> ${(b.heap / 1e6).toFixed(2)} MB`);
 });
 
+const owned = [];
+const own = (cmd, args) => { const c = spawn(cmd, args, { stdio: 'ignore' }); owned.push(c); return c; };
+process.on('exit', () => owned.forEach((c) => c.kill('SIGKILL')));
+const running = (c) => c.exitCode === null && c.signalCode === null;
+const win = process.platform === 'win32';
+const sleeper = () => (win ? own('ping', ['-n', '120', '127.0.0.1']) : own('sleep', ['120']));
+const panel = page.locator('section[aria-label="Details"]');
+const dialog = page.locator('dialog.om-end[open]');
+const endButton = panel.locator('button:has-text("End process")');
+const pickProcess = async (pid) => {
+  await page.fill('input[aria-label="Filter by name"]', String(pid));
+  await page.locator(`table[aria-label="Processes"] tbody tr:has(td:nth-child(2):text-is("${pid}"))`).click({ timeout: 15000 });
+  await eventually(async () => (await panel.locator('.om-card-head b').innerText()).includes(`(PID ${pid})`) && await panel.locator('.om-props').count() === 2, `details of ${pid}`);
+};
+
+await check('process details show path, command line, parent, start, user, threads, memory and share', async () => {
+  await go('processes');
+  await page.selectOption('select[aria-label="Process list refresh"]', '1000');
+  const c = sleeper();
+  await pickProcess(c.pid);
+  await eventually(async () => /CPU\s+[\d.]+ %/.test(await panel.innerText()), async () => `processor share ${await panel.innerText()}`);
+  const text = await panel.innerText();
+  assert(win ? /Path\s+.*ping/i.test(text) : /Path\s+\/\S+/.test(text), text);
+  assert(/Command line\s+.*120/.test(text), text);
+  assert(text.includes(`PID ${process.pid})`), `parent ${text}`);
+  assert(/Started\s+\d\d\/\d\d\/\d{4}, \d\d:\d\d:\d\d/.test(text), text);
+  assert(/User\s+\S/.test(text) && /Threads\s+\d/.test(text) && /Memory\s+[\d.]+ (B|kB|MB)/.test(text), text);
+  assert(await endButton.isEnabled(), 'can be ended');
+  await fits();
+  if (shots) await page.screenshot({ path: join(shots, 'openmonitor-process-details-1280.png') });
+  const r = await bridge('end_process', { pid: c.pid, key: 'x', force: win });
+  assert(r.state === 'gone' && r.reason.code === 'proc.changed' && running(c), `other start time: ${JSON.stringify(r)}`);
+  c.kill('SIGKILL');
+  await eventually(async () => (await panel.innerText()).includes('no longer running') && await endButton.isDisabled(), 'ended process is marked');
+});
+
+await check('OpenMonitor refuses to end itself and says why', async () => {
+  await go('processes');
+  await page.fill('input[aria-label="Filter by name"]', 'openmonitor');
+  const row = page.locator('table[aria-label="Processes"] tbody tr:not(.om-spacer)').first();
+  let own;
+  await eventually(async () => {
+    for (const n of await page.locator('table[aria-label="Processes"] tbody tr:not(.om-spacer) td:nth-child(2)').allInnerTexts()) {
+      if ((await bridge('process_details', { pid: num(n) }))?.blocked?.code === 'proc.own') { own = num(n); return true; }
+    }
+    return false;
+  }, 'own process in the list');
+  await row.waitFor();
+  await pickProcess(own);
+  assert((await panel.innerText()).includes('This is OpenMonitor itself.'), await panel.innerText());
+  assert(await endButton.isDisabled(), 'button is off');
+  const d = await bridge('process_details', { pid: own });
+  for (const force of [false, true]) {
+    const r = await bridge('end_process', { pid: own, key: d.key, force });
+    assert(r.state === 'refused', JSON.stringify(r));
+  }
+  const parent = await bridge('process_details', { pid: process.pid });
+  assert(parent.blocked.code === 'proc.own_parent', JSON.stringify(parent.blocked));
+});
+
+await check('ending a process needs the confirmation and ends only that one', async () => {
+  const c = sleeper();
+  const other = sleeper();
+  await pickProcess(c.pid);
+  await endButton.click();
+  const text = await dialog.innerText();
+  assert(text.includes(`(PID ${c.pid})`) && text.includes('Unsaved data is lost.'), text);
+  assert(text.includes(win ? 'at once' : 'asked to quit first'), text);
+  if (shots) await page.screenshot({ path: join(shots, 'openmonitor-end-process-1280.png') });
+  await page.keyboard.press('Enter');
+  await eventually(async () => await dialog.count() === 0, 'Enter cancels');
+  assert(running(c), 'cancelled dialog ended the process');
+  await endButton.click();
+  await dialog.locator('button:has-text("End process")').click();
+  await page.locator('.ou-toast:has-text("Process ended")').waitFor();
+  await eventually(() => !running(c), 'process ended');
+  assert(await dialog.count() === 0, 'dialog closed');
+  assert(running(other), 'the other process still runs');
+  other.kill('SIGKILL');
+});
+
+if (!win) await check('a program that ignores the request can be forced in a second step', async () => {
+  const c = own('sh', ['-c', "trap '' TERM; while :; do sleep 0.2; done"]);
+  await pickProcess(c.pid);
+  await endButton.click();
+  assert(await dialog.locator('button:has-text("Force end")').count() === 0, 'no force in the first step');
+  await dialog.locator('button:has-text("End process")').click();
+  await dialog.locator('text=is still running').waitFor();
+  assert(running(c), 'still running');
+  await dialog.locator('button:has-text("Force end")').click();
+  await eventually(() => !running(c), 'process ended');
+  await eventually(async () => await dialog.count() === 0, 'dialog closed');
+  assert(c.signalCode === 'SIGKILL', `${c.signalCode}`);
+  await panel.locator('button[aria-label="Close"]').click();
+  assert(await panel.count() === 0, 'panel closed');
+  await page.fill('input[aria-label="Filter by name"]', '');
+});
+
 await check('temperatures view: sensors with min/max/avg or a reason', async () => {
   await go('sensors');
   const ready = (t) => /Minimum[\s\S]*Average[\s\S]*Maximum/.test(t) || t.includes('No temperature sensor is exposed');
@@ -337,6 +435,19 @@ await check('alerts: a rule fires, is listed, persists and is removed', async ()
   await fits();
 });
 
+await check('system notifications are on by default and can be switched off', async () => {
+  await go('alerts');
+  const box = page.locator('label:has-text("Also show a system notification") input');
+  assert(await box.isChecked(), 'on by default');
+  const [off] = await Promise.all([page.waitForResponse((r) => r.url().endsWith('/__bridge/set_notify')), box.uncheck()]);
+  assert((await off.json()).ok.enabled === false, 'service switched off');
+  await page.reload();
+  await go('alerts');
+  await eventually(async () => !(await box.isChecked()), 'kept after a reload');
+  const [on] = await Promise.all([page.waitForResponse((r) => r.url().endsWith('/__bridge/set_notify')), box.check()]);
+  assert((await on.json()).ok.enabled === true, 'service switched on');
+});
+
 await check('recording writes rotating CSV files to the data folder', async () => {
   await go('overview');
   await page.click('button:has-text("Record")');
@@ -363,6 +474,16 @@ await check('settings: German, dark theme', async () => {
   assert((await page.locator('table[aria-label="Quellen"]').innerText()).includes('NVML'), 'German sources');
   await go('alerts');
   await page.locator('text=Regel hinzufügen').waitFor();
+  await go('processes');
+  const c = sleeper();
+  await page.fill('input[aria-label="Nach Namen filtern"]', String(c.pid));
+  await page.locator(`table[aria-label="Prozesse"] tbody tr:has(td:nth-child(2):text-is("${c.pid}"))`).click({ timeout: 15000 });
+  await panel.locator('button:has-text("Prozess beenden")').click();
+  await dialog.locator('text=Nicht gespeicherte Daten gehen verloren.').waitFor();
+  if (shots) await page.screenshot({ path: join(shots, 'openmonitor-end-process-de-1280.png') });
+  await dialog.locator('button:has-text("Abbrechen")').click();
+  assert(running(c), 'cancelled');
+  c.kill('SIGKILL');
   await go('overview');
 });
 

@@ -1,13 +1,14 @@
 use crate::alerts::{self, Engine, Event, Rule};
 use crate::cpu::CpuInfo;
 use crate::gpu::ProviderStatus;
+use crate::procctl::{self, EndResult, EndState, ProcDetails};
 use crate::procs::{sort_rows, ProcMonitor, ProcRow, ProcSort};
 use crate::record::{RecordStatus, Recorder, DEFAULT_MAX_BYTES};
 use crate::stats::{history_stats, Stat};
 use crate::throttle::{
     processes_active, sample_interval, Hidden, ThrottleStatus, Visibility, Wake,
 };
-use crate::{to_csv_full, unix_ms, History, Monitor, MonitorOptions, Sample};
+use crate::{to_csv_full, unix_ms, Avail, History, Monitor, MonitorOptions, Sample};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -20,6 +21,19 @@ use std::time::{Duration, Instant};
 pub const HISTORY: usize = 3600;
 pub const HISTORY_MIN: usize = 60;
 pub const HISTORY_MAX: usize = 36_000;
+
+pub type Notifier = Arc<dyn Fn(&str, &str) + Send + Sync>;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NotifyStatus {
+    pub enabled: bool,
+    pub lang: String,
+}
+
+struct Notify {
+    status: NotifyStatus,
+    notifier: Option<Notifier>,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HistoryInfo {
@@ -68,6 +82,8 @@ struct Shared {
     record: Mutex<RecState>,
     procs: Mutex<ProcState>,
     info: Mutex<Option<Info>>,
+    notify: Mutex<Notify>,
+    asked: Mutex<Option<(u32, String)>>,
     history_cap: AtomicUsize,
     base_ms: AtomicU64,
     recording: AtomicBool,
@@ -82,6 +98,19 @@ impl Shared {
             self.vis.background(),
             self.recording.load(Ordering::SeqCst),
         )
+    }
+
+    fn notify(&self, fired: &[Event]) {
+        if fired.is_empty() {
+            return;
+        }
+        let n = self.notify.lock().unwrap();
+        let Some(show) = n.notifier.clone().filter(|_| n.status.enabled) else {
+            return;
+        };
+        let (title, body) = alerts::notice_text(&n.status.lang, fired);
+        drop(n);
+        let _ = std::thread::Builder::new().spawn(move || show(&title, &body));
     }
 }
 
@@ -168,6 +197,14 @@ impl Service {
                     rows: vec![],
                 }),
                 info: Mutex::new(None),
+                notify: Mutex::new(Notify {
+                    status: NotifyStatus {
+                        enabled: true,
+                        lang: "en".into(),
+                    },
+                    notifier: None,
+                }),
+                asked: Mutex::new(None),
                 history_cap: AtomicUsize::new(HISTORY),
                 base_ms: AtomicU64::new(1000),
                 recording: AtomicBool::new(false),
@@ -207,7 +244,8 @@ impl Service {
             {
                 last = Instant::now();
                 let s = m.sample();
-                shared.alerts.lock().unwrap().evaluate(&s);
+                let fired = shared.alerts.lock().unwrap().evaluate(&s);
+                shared.notify(&fired);
                 {
                     let mut r = shared.record.lock().unwrap();
                     if let Some(rec) = r.rec.as_mut() {
@@ -353,6 +391,37 @@ impl Service {
         }
     }
 
+    pub fn process_details(
+        &self,
+        pid: u32,
+        key: Option<&str>,
+    ) -> Result<Option<ProcDetails>, String> {
+        let Some(mut d) = procctl::details(pid, key)? else {
+            return Ok(None);
+        };
+        let start = d.start_ms.get().map_or(0, |ms| ms / 1000);
+        let p = self.shared.procs.lock().unwrap();
+        if let Some(r) = p
+            .rows
+            .iter()
+            .find(|r| r.pid == pid && r.start.abs_diff(start) <= 2)
+        {
+            d.cpu = Avail::ok(r.cpu);
+        }
+        Ok(Some(d))
+    }
+
+    pub fn end_process(&self, pid: u32, key: &str, force: bool) -> EndResult {
+        let mut asked = self.shared.asked.lock().unwrap();
+        let target = Some((pid, key.to_string()));
+        if force && procctl::POLITE && *asked != target {
+            return EndResult::ask_first();
+        }
+        let r = procctl::end(pid, key, force);
+        *asked = target.filter(|_| r.state == EndState::Running);
+        r
+    }
+
     pub fn set_hidden(&self, who: Hidden, hidden: bool) -> ThrottleStatus {
         self.shared.vis.set(who, hidden);
         self.shared.wake.notify();
@@ -423,6 +492,19 @@ impl Service {
 
     pub fn clear_alerts(&self) {
         self.shared.alerts.lock().unwrap().clear();
+    }
+
+    pub fn set_notifier(&self, notifier: Notifier) {
+        self.shared.notify.lock().unwrap().notifier = Some(notifier);
+    }
+
+    pub fn set_notify(&self, enabled: bool, lang: Option<String>) -> NotifyStatus {
+        let mut n = self.shared.notify.lock().unwrap();
+        n.status.enabled = enabled;
+        if let Some(l) = lang {
+            n.status.lang = l;
+        }
+        n.status.clone()
     }
 
     pub fn record_start(
@@ -515,6 +597,15 @@ impl Service {
                 arg(args, "enabled")?.unwrap_or(false),
                 arg(args, "interval_ms")?
             )),
+            "process_details" => json!(self.process_details(
+                arg(args, "pid")?.ok_or("argument pid is missing")?,
+                arg::<String>(args, "key")?.as_deref()
+            )?),
+            "end_process" => json!(self.end_process(
+                arg(args, "pid")?.ok_or("argument pid is missing")?,
+                &arg::<String>(args, "key")?.ok_or("argument key is missing")?,
+                arg(args, "force")?.unwrap_or(false)
+            )),
             "stats" => json!(self.stats(arg(args, "window_ms")?)),
             "set_hidden" => json!(self.set_hidden(
                 arg(args, "source")?.unwrap_or(Hidden::Page),
@@ -529,6 +620,9 @@ impl Service {
             "alerts_clear" => {
                 self.clear_alerts();
                 Value::Null
+            }
+            "set_notify" => {
+                json!(self.set_notify(arg(args, "enabled")?.unwrap_or(true), arg(args, "lang")?))
             }
             "record_start" => json!(self.record_start(
                 arg::<String>(args, "path")?

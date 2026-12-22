@@ -23,10 +23,19 @@ Shows processor, memory, disk, network, graphics and temperature readings as liv
   - Rows that did not change are not re-rendered, and the table does not re-render when a new sample arrives for the other views.
   - The list is read on a separate thread at its own rate (1, 2, 5 or 10 s), and only while the Processes view is open and the window is visible.
   - On Linux, the disk rates of other users' processes are shown as "–", because `/proc/<pid>/io` is not readable for them.
+  - **Details:** selecting a row shows path, command line, parent process, user, start time, threads, memory and processor share. They are read every 2 s while selected. Values the account may not read are shown as unavailable with the reason.
+  - **End process** (German: "Prozess beenden") ends the selected process, and only that one, never its children.
+    - It needs a click and then a confirmation that names the program and PID and says that unsaved data is lost. Cancel has the focus.
+    - The process is identified by PID and start time. The core (`procctl`) checks both again right before the end and acts on a handle of that process (`pidfd` on Linux, a process handle on Windows), so a reused PID is never hit. Linux before 5.3 has no `pidfd`; there it checks and then calls `kill`.
+    - Linux: the program is asked to quit first (`SIGTERM`). Only if it is still running after 1.5 s does the dialog offer "Force end" (`SIGKILL`) as a second step; the core refuses a forced end without the request before it.
+    - Windows: only an immediate end exists (`TerminateProcess`), and the dialog says so.
+    - The core refuses, with a reason: OpenMonitor itself, its parent and its web view processes; PID 0, 1 and 4; processes it cannot identify; on Windows the system processes (System, Registry, Memory Compression, smss, csrss, wininit, winlogon, services, lsass, svchost, dwm, fontdrvhost and others) and every process Windows marks as critical; on Linux kernel threads, init, `systemd*`, the D-Bus daemon and the display server or desktop shell (Xorg, gnome-shell, KWin).
+    - No elevated rights are requested. "Access denied" is reported as such.
 - **Alerts:** rules are kept and checked in the core on every sample, also while the window is hidden (then every 5 s, see "Memory and background use").
   - Each rule has a measurement (processor load, memory load, swap, any temperature sensor, processor temperature, free disk space, graphics load, graphics temperature), a threshold and a minimum duration.
   - A rule fires once when its condition has held for the duration, and re-arms when the condition clears.
-  - Triggered alerts are listed in the app with time, measurement, sensor or device, value and threshold. They also appear as in-app notices. There are no operating-system notifications.
+  - Triggered alerts are listed in the app with time, measurement, sensor or device, value and threshold. They also appear as in-app notices.
+  - The desktop app also shows an operating-system notification, also while the window is hidden. It can be switched off in the Alerts view (on by default). Alerts that fire in the same sample share one notification with up to four lines. If the notification fails, the alert, the list and the in-app notice are not affected.
   - Rules are saved as `alerts.json` in the app data folder.
 - **Statistics:** minimum, average, maximum and current value per measurement over the last 2 minutes, the last 10 minutes or the whole history (3,600 samples by default; see "Memory and background use"). The Temperatures view shows the same figures per sensor.
 - **Recording:** Record or Stop recording in the toolbar, or `--record <file>` in the CLI.
@@ -69,7 +78,9 @@ Memory cost of the history (`openmonitor history`, on this VM: 4 logical cores, 
 
   The NVML and PDH/DXGI code is compile-checked for Windows (`cargo check --target x86_64-pc-windows-msvc`) but has not run on Windows.
 - RAPL power was tested only on a fixture directory. This VM exposes no `/sys/class/powercap`.
-- No operating-system notifications. The process list has no per-process details or kill action.
+- Process details and "End process" were tested on Linux only (core, browser UI and desktop app). The Windows code is type-checked (`cargo check --target x86_64-pc-windows-gnu`) but has not run on Windows. On macOS both report that they are not supported.
+- Operating-system notifications: on Linux the desktop app was seen to send exactly one `Notify` call on the session bus, but no notification service was running, so none was seen on screen. Not tested on Windows. Windows may drop notifications of a program without a registered application ID (a Start menu shortcut of an installer sets it), such as a portable copy.
+- Changing or adding an alert rule re-arms all rules, so a condition that still holds is reported again.
 - Windows and macOS have not been measured. WebView2 on Windows has its own process model and memory behaviour; none of the desktop numbers below apply to it, and the WebKitGTK compositing switch does not exist there.
 - The tray icon was created under Xvfb without a StatusNotifier host, so it was not seen or clicked; the menu actions are not covered by an automated test.
 

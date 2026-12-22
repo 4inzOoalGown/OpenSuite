@@ -1,9 +1,9 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { api, type AlertEvent, type GpuReading, type Info, type Metric, type ProcRow, type ProcSnapshot, type ProcSort, type Rule, type Sample, type Stat } from './api';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api, type AlertEvent, type Avail, type GpuReading, type Info, type Metric, type ProcDetails, type ProcRow, type ProcSnapshot, type ProcSort, type Rule, type Sample, type Stat } from './api';
 import type { Key } from './i18n';
 import { formatBytes, formatCount, formatMHz, formatNumber, formatPct, formatRate, formatSize, formatTemp, formatTime, formatUnit, formatWatts, METRICS, nextRuleId, niceMax, val, visibleRange, type ChartId } from './model';
 import { AvailText, Chart, Props, reasonText, SLOTS, Unavail, type Series, type T } from './parts';
-import { Icon } from './ui';
+import { Icon, type Toast } from './ui';
 
 export interface Ctx { t: T; locale: string; samples: Sample[]; cur: Sample; info: Info | null }
 
@@ -286,13 +286,111 @@ const ProcLine = memo(function ProcLine({ r, selected, onSelect, t, locale }: { 
   );
 }, (a, b) => a.selected === b.selected && a.onSelect === b.onSelect && a.t === b.t && a.locale === b.locale && sameRow(a.r, b.r));
 
-export const Processes = memo(function Processes({ t, locale, onError, active = true }: { t: T; locale: string; onError: (e: unknown) => void; active?: boolean }) {
+type EndStep = 'ask' | 'waiting' | 'stuck' | 'failed';
+
+function EndDialog({ d, gone, t, onClose, onEnded }: { d: ProcDetails; gone: boolean; t: T; onClose: () => void; onEnded: () => void }) {
+  const [step, setStep] = useState<EndStep>('ask');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const who = { name: d.name, pid: d.pid };
+  const run = async (force: boolean) => {
+    setBusy(true);
+    try {
+      const r = await api.endProcess(d.pid, d.key, force);
+      if (r.state === 'ended') return onEnded();
+      if (r.state === 'running') setStep(force ? 'stuck' : 'waiting');
+      else { setError(r.reason ? reasonText(t, r.reason) : ''); setStep('failed'); }
+    } catch (e) {
+      setError(String((e as Error)?.message ?? e));
+      setStep('failed');
+    }
+    setBusy(false);
+  };
+  useEffect(() => { if (gone && !busy && (step === 'waiting' || step === 'stuck')) onEnded(); }, [gone, busy, step]);
+  return (
+    <dialog className="ou-dialog om-end" ref={(e) => { if (e && !e.open) e.showModal(); }} onClose={onClose} aria-labelledby="end-title">
+      <header id="end-title">{step === 'failed' ? t('endFailed', who) : t('endTitle')}</header>
+      <div className="ou-dialog-body">
+        {step === 'ask' && <><p><b>{t('endAsk', who)}</b></p><p>{d.polite ? t('endPolite') : t('endHard')}</p><p>{t('endLoss')}</p></>}
+        {step === 'waiting' && <><p><b>{t('endWaiting', who)}</b></p><p>{t('endForceInfo')}</p></>}
+        {step === 'stuck' && <p><b>{t('endStuck', who)}</b></p>}
+        {step === 'failed' && <p>{error}</p>}
+      </div>
+      <footer>
+        <button key="cancel" className="ou-btn" autoFocus onClick={onClose}>{step === 'ask' || step === 'waiting' ? t('cancel') : t('close')}</button>
+        {step === 'ask' && <button key="ask" className="ou-btn ou-danger" disabled={busy} onClick={() => void run(!d.polite)}>{t('endProcess')}</button>}
+        {step === 'waiting' && <button key="force" className="ou-btn ou-danger" disabled={busy} onClick={() => void run(true)}>{t('endForce')}</button>}
+      </footer>
+    </dialog>
+  );
+}
+
+function ProcInfo({ pid, t, locale, active, onClose, onError, toast }: { pid: number; t: T; locale: string; active: boolean; onClose: () => void; onError: (e: unknown) => void; toast: (x: Omit<Toast, 'id'>) => void }) {
+  const [d, setD] = useState<ProcDetails | null>(null);
+  const [gone, setGone] = useState(false);
+  const [ending, setEnding] = useState<ProcDetails | null>(null);
+  const key = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (!active || gone) return;
+    let alive = true;
+    const load = () => api.processDetails(pid, key.current).then((x) => {
+      if (!alive) return;
+      if (!x) { setGone(true); return; }
+      key.current = x.key;
+      setD(x);
+    });
+    load().catch((e) => { if (alive) onError(e); });
+    const id = setInterval(() => void load().catch(() => undefined), 2000);
+    return () => { alive = false; clearInterval(id); };
+  }, [pid, active, gone]);
+
+  const text = <V,>(a: Avail<V>, fmt: (v: V) => string) => (a.state === 'available' ? <span title={fmt(a.value)}>{fmt(a.value)}</span> : <AvailText t={t} a={a} fmt={fmt} />);
+  const blocked = d?.blocked ? reasonText(t, d.blocked) : '';
+  return (
+    <section className="om-procinfo" aria-label={t('procDetails')}>
+      <div className="om-card-head">
+        <b className="om-trunc" title={d?.name}>{d ? `${d.name} (${t('pid')} ${d.pid})` : `${t('pid')} ${pid}`}</b>
+        <button className="ou-btn ou-danger om-mini" disabled={!d || gone || !!d.blocked} title={blocked || undefined} onClick={() => setEnding(d)}>{t('endProcess')}</button>
+        <span className="ou-grow" />
+        <button className="ou-icon-btn" aria-label={t('close')} title={t('close')} onClick={onClose}><Icon name="x" /></button>
+      </div>
+      {gone && <p className="om-note">{t('procGone')}</p>}
+      {!gone && blocked && <p className="om-note">{blocked}</p>}
+      {d && !gone && (
+        <div className="om-procprops">
+          <Props rows={[
+            [t('path'), text(d.path, String)],
+            [t('command'), text(d.command, String)],
+            [t('parentProc'), text(d.parent, (p) => `${p.name ?? '–'} (${t('pid')} ${p.pid})`)],
+            [t('user'), text(d.user, String)],
+          ]} />
+          <Props rows={[
+            [t('started'), text(d.start_ms, (ms) => formatTime(ms, locale))],
+            [t('threads'), text(d.threads, (n) => formatCount(n, locale))],
+            [t('memory'), text(d.rss, (n) => formatSize(n, locale))],
+            [t('cpuCol'), text(d.cpu, (n) => formatPct(n, locale))],
+          ]} />
+        </div>
+      )}
+      {ending && <EndDialog d={ending} gone={gone} t={t} onClose={() => setEnding(null)} onEnded={() => {
+        setEnding(null);
+        setGone(true);
+        toast({ kind: 'ok', title: t('endDone'), text: `${ending.name} (${t('pid')} ${ending.pid})` });
+      }} />}
+    </section>
+  );
+}
+
+export const Processes = memo(function Processes({ t, locale, onError, toast, active = true }: { t: T; locale: string; onError: (e: unknown) => void; toast: (x: Omit<Toast, 'id'>) => void; active?: boolean }) {
   const [sort, setSort] = useState<ProcSort>('cpu');
   const [desc, setDesc] = useState(true);
   const [every, setEvery] = useState(() => Number(localStorage.getItem('openmonitor.procInterval')) || 2000);
   const [snap, setSnap] = useState<ProcSnapshot | null>(null);
   const [filter, setFilter] = useState('');
   const [sel, setSel] = useState<number | null>(null);
+  const [pick, setPick] = useState(0);
+  const select = useCallback((pid: number) => { setSel(pid); setPick((n) => n + 1); }, []);
   const [scroll, setScroll] = useState(0);
   const [height, setHeight] = useState(600);
   const box = useRef<HTMLDivElement>(null);
@@ -353,11 +451,12 @@ export const Processes = memo(function Processes({ t, locale, onError, active = 
           <thead><tr>{head('name', 'name', false)}{head('pid', 'pid')}{head('cpu', 'cpuCol')}{head('memory', 'memory')}{head('read', 'diskRead')}{head('write', 'diskWrite')}</tr></thead>
           <tbody>
             {start > 0 && <tr className="om-spacer" style={{ height: start * ROW }} aria-hidden="true"><td colSpan={6} /></tr>}
-            {rows.slice(start, end).map((r) => <ProcLine key={r.pid} r={r} selected={sel === r.pid} onSelect={setSel} t={t} locale={locale} />)}
+            {rows.slice(start, end).map((r) => <ProcLine key={r.pid} r={r} selected={sel === r.pid} onSelect={select} t={t} locale={locale} />)}
             {end < rows.length && <tr className="om-spacer" style={{ height: (rows.length - end) * ROW }} aria-hidden="true"><td colSpan={6} /></tr>}
           </tbody>
         </table>
       </div>
+      {sel !== null && <ProcInfo key={`${sel}-${pick}`} pid={sel} t={t} locale={locale} active={active} onClose={() => setSel(null)} onError={onError} toast={toast} />}
       <div className="om-subbar om-foot"><span className="om-muted">{t('procNote')}</span></div>
     </div>
   );
@@ -444,7 +543,7 @@ export function Statistics({ c }: { c: Ctx }) {
 
 const METRIC_KEYS = Object.keys(METRICS) as Metric[];
 
-export function Alerts({ t, locale, rules, setRules, events, clear, dir }: { t: T; locale: string; rules: Rule[]; setRules: (r: Rule[]) => void; events: AlertEvent[]; clear: () => void; dir: string }) {
+export function Alerts({ t, locale, rules, setRules, events, clear, dir, osNotify, setOsNotify }: { t: T; locale: string; rules: Rule[]; setRules: (r: Rule[]) => void; events: AlertEvent[]; clear: () => void; dir: string; osNotify: boolean; setOsNotify: (on: boolean) => void }) {
   const edit = (id: number, patch: Partial<Rule>) => setRules(rules.map((r) => (r.id === id ? { ...r, ...patch } : r)));
   const cond = (m: Metric) => (METRICS[m].below ? t('below') : t('above'));
   return (
@@ -475,6 +574,7 @@ export function Alerts({ t, locale, rules, setRules, events, clear, dir }: { t: 
             ))}
           </tbody>
         </table>
+        <label className="ou-check om-notify"><input type="checkbox" checked={osNotify} onChange={(e) => setOsNotify(e.target.checked)} />{t('osNotify')}</label>
         <p className="om-note">{t('alertsNote', { dir })}</p>
       </section>
       <section className="ou-panel om-card om-wide" aria-labelledby="events-t">

@@ -31,6 +31,7 @@ export function App() {
   const [histCap, setHistCap] = useState(() => stored('openmonitor.history', 3600));
   const [trayOn, setTrayOn] = useState(() => localStorage.getItem('openmonitor.tray') === 'on');
   const [closeToTray, setCloseToTray] = useState(() => localStorage.getItem('openmonitor.closeToTray') === 'on');
+  const [osNotify, setOsNotify] = useState(() => localStorage.getItem('openmonitor.notify') !== 'off');
   const [view, setView] = useState<View>(() => (VIEWS as readonly string[]).includes(localStorage.getItem('openmonitor.view') ?? '') ? localStorage.getItem('openmonitor.view') as View : 'overview');
   const t = useCallback<T>((k, v) => translate(lang, k, v), [lang]);
   const locale = lang === 'de' ? 'de-CH' : 'en-GB';
@@ -110,6 +111,11 @@ export function App() {
       if (st.error) toast({ kind: 'error', title: t('trayError', { reason: st.error }) });
     }, fail);
   }, [trayOn, closeToTray, lang]);
+
+  useEffect(() => {
+    localStorage.setItem('openmonitor.notify', osNotify ? 'on' : 'off');
+    void api.setNotify(osNotify, lang).catch(fail);
+  }, [osNotify, lang]);
 
   useEffect(() => {
     if (paused) { void api.stop(); return; }
@@ -225,8 +231,8 @@ export function App() {
   };
 
   const body = () => {
-    if (view === 'processes') return <Processes t={t} locale={locale} onError={fail} active={plan.processesMs !== null} />;
-    if (view === 'alerts') return <div className="om-view"><Alerts t={t} locale={locale} rules={rules} setRules={setRules} events={events} clear={clearEvents} dir={dir} /></div>;
+    if (view === 'processes') return <Processes t={t} locale={locale} onError={fail} toast={toast} active={plan.processesMs !== null} />;
+    if (view === 'alerts') return <div className="om-view"><Alerts t={t} locale={locale} rules={rules} setRules={setRules} events={events} clear={clearEvents} dir={dir} osNotify={osNotify} setOsNotify={setOsNotify} /></div>;
     if (!ctx) return <div className="ou-empty"><span className="ou-spinner" /><span>{paused ? t('paused') : t('waiting')}</span></div>;
     const inner = {
       overview: <Overview c={ctx} charts={charts} />,

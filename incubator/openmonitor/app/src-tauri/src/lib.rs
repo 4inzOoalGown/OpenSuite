@@ -1,13 +1,15 @@
 use openmonitor_core::alerts::{Event, Rule};
+use openmonitor_core::procctl::{EndResult, ProcDetails};
 use openmonitor_core::procs::ProcSort;
 use openmonitor_core::record::RecordStatus;
-use openmonitor_core::service::{HistoryInfo, Info, ProcSnapshot, Service};
+use openmonitor_core::service::{HistoryInfo, Info, Notifier, NotifyStatus, ProcSnapshot, Service};
 use openmonitor_core::stats::Stat;
 use openmonitor_core::throttle::{Hidden, ThrottleStatus};
 use openmonitor_core::Sample;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Runtime, State, Window, WindowEvent};
@@ -67,6 +69,30 @@ fn processes(
 #[tauri::command(rename_all = "snake_case")]
 fn set_processes(ctx: State<Ctx>, enabled: bool, interval_ms: Option<u64>) -> ProcSnapshot {
     ctx.svc.set_processes(enabled, interval_ms)
+}
+
+#[tauri::command]
+async fn process_details(
+    ctx: State<'_, Ctx>,
+    pid: u32,
+    key: Option<String>,
+) -> Result<Option<ProcDetails>, String> {
+    ctx.svc.process_details(pid, key.as_deref())
+}
+
+#[tauri::command]
+async fn end_process(
+    ctx: State<'_, Ctx>,
+    pid: u32,
+    key: String,
+    force: bool,
+) -> Result<EndResult, String> {
+    Ok(ctx.svc.end_process(pid, &key, force))
+}
+
+#[tauri::command]
+fn set_notify(ctx: State<Ctx>, enabled: bool, lang: Option<String>) -> NotifyStatus {
+    ctx.svc.set_notify(enabled, lang)
 }
 
 #[tauri::command]
@@ -311,6 +337,9 @@ pub fn with_commands<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         info,
         processes,
         set_processes,
+        process_details,
+        end_process,
+        set_notify,
         stats,
         set_hidden,
         throttle,
@@ -343,13 +372,21 @@ pub fn run() {
     webkit_env();
     with_commands(tauri::Builder::default())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .on_window_event(window_event)
         .setup(|app| {
             main_window(app)?;
             let dir = std::env::var_os("OPENMONITOR_DATA")
                 .map(std::path::PathBuf::from)
                 .or_else(|| app.path().app_data_dir().ok());
-            app.manage(Ctx::new(dir));
+            let h = app.handle().clone();
+            let notifier: Notifier = Arc::new(move |title: &str, body: &str| {
+                use tauri_plugin_notification::NotificationExt;
+                let _ = h.notification().builder().title(title).body(body).show();
+            });
+            let ctx = Ctx::new(dir);
+            ctx.svc.set_notifier(notifier);
+            app.manage(ctx);
             Ok(())
         })
         .run(tauri::generate_context!())
