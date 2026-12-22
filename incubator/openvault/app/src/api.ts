@@ -30,7 +30,7 @@ export interface Report { logins: number; with_password: number; weak: ReportEnt
 export interface ItemInput {
   kind?: Kind; title?: string; username?: string; password?: string; urls?: string[]; notes?: string; totp?: string; folder?: string; tags?: string[]; favourite?: boolean;
 }
-export type ImportFormat = 'auto' | 'generic' | 'bitwarden' | 'keepassxc' | 'keepass2';
+export type ImportFormat = 'auto' | 'generic' | 'bitwarden' | 'keepassxc' | 'keepass2' | 'chromium' | 'firefox' | 'apple';
 export interface ImportProblem { row: number; code: string; field: string | null }
 export interface ImportSummary {
   format: ImportFormat; columns: string[]; items: number; logins: number; notes: number; with_totp: number; duplicates: number;
@@ -84,6 +84,18 @@ async function call<T>(cmd: string, args: Record<string, unknown> = {}): Promise
   }
 }
 
+const MAX_IMAGE_MB = 10;
+
+function base64(b: Blob): Promise<string> {
+  if (b.size > MAX_IMAGE_MB * 1024 * 1024) return Promise.reject(new ApiError('too_large', 'the file is too large', { max: MAX_IMAGE_MB }));
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(',')[1] ?? '');
+    r.onerror = () => reject(new ApiError('image_unreadable', 'the image cannot be read'));
+    r.readAsDataURL(b);
+  });
+}
+
 export const api = {
   status: () => call<Status>('status'),
   touch: () => call<null>('touch'),
@@ -106,6 +118,8 @@ export const api = {
   deleteFolder: (name: string) => call<null>('delete_folder', { name }),
   totpCodes: () => call<{ codes: TotpRow[]; now: number }>('totp_codes'),
   parseOtpauth: (uri: string) => call<TotpInfo>('parse_otpauth', { uri }),
+  readTotpQr: (path: string) => call<{ value: string }>('read_totp_qr', { path }),
+  readTotpQrImage: async (image: Blob) => call<{ value: string }>('read_totp_qr', { image: await base64(image) }),
   generate: (options: Partial<GenOptions>) => call<Generated>('generate', { options }),
   strength: (password: string, inputs: string[] = []) => call<Estimate>('strength', { password, inputs }),
   report: () => call<Report>('report'),
@@ -118,6 +132,6 @@ export const api = {
   exportCsv: (path: string) => call<{ path: string; items: number }>('export_csv', { path, confirm_plaintext: true }),
   importPreview: (path: string, format: ImportFormat, skip_duplicates: boolean, folder: string) => call<ImportSummary>('import_preview', { path, format, skip_duplicates, folder }),
   importCommit: (path: string, format: ImportFormat, skip_duplicates: boolean, folder: string) => call<ImportSummary>('import_commit', { path, format, skip_duplicates, folder }),
-  pickFile: (kind: 'csv' | 'vault') => raw<string | null>('pick_file', { kind }).catch((e) => { throw parseError(e); }),
+  pickFile: (kind: 'csv' | 'vault' | 'image') => raw<string | null>('pick_file', { kind }).catch((e) => { throw parseError(e); }),
   saveFile: (kind: 'csv' | 'vault', name: string) => raw<string | null>('save_file', { kind, name }).catch((e) => { throw parseError(e); }),
 };

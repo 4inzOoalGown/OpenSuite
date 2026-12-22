@@ -57,10 +57,14 @@ impl Clipboard for SystemClipboard {
 #[tauri::command]
 async fn call(ctx: State<'_, Ctx>, cmd: String, args: Option<Value>) -> Result<Value, String> {
     let host = ctx.host.clone();
-    let args = args.unwrap_or(Value::Null);
-    tauri::async_runtime::spawn_blocking(move || host.dispatch(&cmd, &args))
-        .await
-        .map_err(|e| e.to_string())?
+    let mut args = args.unwrap_or(Value::Null);
+    tauri::async_runtime::spawn_blocking(move || {
+        let out = host.dispatch(&cmd, &args);
+        openvault_core::wipe(&mut args);
+        out
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 fn filters<R: Runtime>(
@@ -69,6 +73,7 @@ fn filters<R: Runtime>(
 ) -> tauri_plugin_dialog::FileDialogBuilder<R> {
     match kind {
         "csv" => d.add_filter("CSV", &["csv", "txt"]),
+        "image" => d.add_filter("PNG, JPEG", &["png", "jpg", "jpeg"]),
         "vault" => d.add_filter("OpenVault", &["ovault"]),
         _ => d,
     }

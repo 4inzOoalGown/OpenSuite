@@ -588,6 +588,177 @@ fn import_generic_bitwarden_keepassxc_keepass2() {
 }
 
 #[test]
+fn import_browser_exports() {
+    let t = setup();
+    let d = t.dir.path();
+    let chromium = write(d, "chrome.csv", "name,url,username,password,note\nshop.example.test,https://shop.example.test/login,anna,pw-chrome-1,\"line1\nline2\"\n,https://forum.example.test/x,bob,pw-chrome-2,\n,android://c2lnbmF0dXJl==@com.example.app/,eve,pw-chrome-3,\n");
+    let opera = write(
+        d,
+        "opera.csv",
+        "\u{feff}\"name\",\"url\",\"username\",\"password\"\r\n\"a.example.test\",\"https://a.example.test/\",\"kim\",\"pw-opera-1\"\r\n",
+    );
+    let firefox = write(d, "firefox.csv", "\"url\",\"username\",\"password\",\"httpRealm\",\"formActionOrigin\",\"guid\",\"timeCreated\",\"timeLastUsed\",\"timePasswordChanged\"\n\"https://news.example.test\",\"carol\",\"pw-ff-1\",,\"https://news.example.test\",\"{11111111-1111-1111-1111-111111111111}\",\"1700000000000\",\"1710000000000\",\"1705000000000\"\n\"chrome://FirefoxAccounts\",\"0123abcd\",\"{\"\"token\"\":\"\"pw-ff-internal\"\"}\",\"Firefox Accounts credentials\",,\"{2}\",\"1700000000000\",\"1700000000000\",\"1700000000000\"\n\"http://router.example.test:8080\",\"admin\",\"pw-ff-2\",\"Router\",,\"{3}\",\"\",\"\",\"99999999999999999999\"\n\"https://later.example.test\",\"dora\",\"pw-ff-3\",,,\"{4}\",\"\",\"\",\"9000000000000\"\n");
+    let apple = write(d, "Passwords.csv", "Title,URL,Username,Password,Notes,OTPAuth\nExample (dave),https://apple.example.test/,dave,pw-apple-1,a note,otpauth://totp/Example:dave?secret=JBSWY3DPEHPK3PXP&issuer=Example\nCounter,https://hotp.example.test/,erin,pw-apple-2,,otpauth://hotp/x?secret=JBSWY3DPEHPK3PXP&counter=1\n");
+    for (file, format, items, titles, problems) in [
+        (
+            &chromium,
+            "chromium",
+            3,
+            json!(["shop.example.test", "forum.example.test", "com.example.app"]),
+            json!([]),
+        ),
+        (&opera, "chromium", 1, json!(["a.example.test"]), json!([])),
+        (
+            &firefox,
+            "firefox",
+            3,
+            json!([
+                "news.example.test",
+                "router.example.test:8080",
+                "later.example.test"
+            ]),
+            json!([{ "row": 3, "code": "browser_internal", "field": null }]),
+        ),
+        (
+            &apple,
+            "apple",
+            2,
+            json!(["Example (dave)", "Counter"]),
+            json!([{ "row": 3, "code": "totp_skipped", "field": "totp" }]),
+        ),
+    ] {
+        let p = call(&t.h, "import_preview", json!({ "path": file }));
+        assert_eq!(p["format"], format);
+        assert_eq!(p["items"], items);
+        let got: Vec<&Value> = p["titles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| &x["title"])
+            .collect();
+        assert_eq!(json!(got), titles);
+        assert_eq!(p["problems"], problems);
+        assert!(!p.to_string().contains("pw-"));
+        assert_eq!(
+            call(&t.h, "import_commit", json!({ "path": file }))["imported"],
+            items
+        );
+        let again = call(&t.h, "import_preview", json!({ "path": file }));
+        assert_eq!(
+            (again["items"].as_u64(), again["duplicates"].as_u64()),
+            (Some(0), Some(items))
+        );
+        assert!(Path::new(file).exists());
+    }
+    call(&t.h, "lock", json!({}));
+    call(&t.h, "unlock", json!({ "password": PW }));
+    let l = call(&t.h, "list", json!({}));
+    let find = |user: &str| {
+        l["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["username"] == user)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(find("carol")["password_changed"], 1_705_000_000_000i64);
+    for u in ["admin", "dora", "anna"] {
+        assert_eq!(find(u)["password_changed"], 1_796_299_200_000i64, "{u}");
+    }
+    let show = |user: &str, field: &str| {
+        call(
+            &t.h,
+            "reveal",
+            json!({ "id": find(user)["id"], "field": field }),
+        )["value"]
+            .clone()
+    };
+    assert_eq!(show("anna", "notes"), "line1\nline2");
+    assert_eq!(show("carol", "password"), "pw-ff-1");
+    assert_eq!(show("dave", "notes"), "a note");
+    assert!(show("dave", "totp")
+        .as_str()
+        .unwrap()
+        .contains("secret=JBSWY3DPEHPK3PXP"));
+    assert_eq!(show("erin", "totp"), "");
+}
+
+#[test]
+fn similar_headers_of_other_managers_stay_generic() {
+    let t = setup();
+    for (i, head) in [
+        "url,username,password,totp,extra,name,grouping,fav",
+        "Title,URL,Username,Password,Notes,TOTP",
+        "name,url,username,password,folder",
+        "name,username,password,url",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let f = write(t.dir.path(), &format!("{i}.csv"), &format!("{head}\n"));
+        let p = call(&t.h, "import_preview", json!({ "path": f }));
+        assert_eq!(p["format"], "generic", "{head}");
+    }
+}
+
+fn qr_png(text: &str) -> Vec<u8> {
+    let code = qrcode::QrCode::new(text).unwrap();
+    let (w, colors) = (code.width() as u32, code.to_colors());
+    let img = image::GrayImage::from_fn((w + 8) * 4, (w + 8) * 4, |x, y| {
+        let (x, y) = ((x / 4).wrapping_sub(4), (y / 4).wrapping_sub(4));
+        let dark = x < w && y < w && colors[(y * w + x) as usize] == qrcode::Color::Dark;
+        image::Luma([if dark { 0 } else { 255 }])
+    });
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+#[test]
+fn totp_from_a_qr_image_is_saved_only_with_the_item() {
+    let t = setup();
+    let img = qr_png("otpauth://totp/Example:anna?secret=JBSWY3DPEHPK3PXP&issuer=Example");
+    let file = t.dir.path().join("qr.png");
+    std::fs::write(&file, &img).unwrap();
+    let before = std::fs::read(&t.h.path).unwrap();
+    let a = call(&t.h, "read_totp_qr", json!({ "path": file }));
+    let b = call(
+        &t.h,
+        "read_totp_qr",
+        json!({ "image": data_encoding::BASE64.encode(&img) }),
+    );
+    assert_eq!(a, b);
+    assert!(a["value"]
+        .as_str()
+        .unwrap()
+        .starts_with("otpauth://totp/Example:anna?secret=JBSWY3DPEHPK3PXP"));
+    assert_eq!(std::fs::read(&t.h.path).unwrap(), before);
+    assert_eq!(std::fs::read(&file).unwrap(), img);
+    assert_eq!(std::fs::read_dir(t.dir.path()).unwrap().count(), 2);
+    let big = t.dir.path().join("big.png");
+    std::fs::File::create(&big)
+        .unwrap()
+        .set_len(openvault_core::qr::MAX_IMAGE as u64 + 1)
+        .unwrap();
+    for (args, want) in [
+        (json!({ "path": big }), "too_large"),
+        (json!({ "path": "qr.png" }), "not_absolute"),
+        (json!({ "path": t.dir.path().join("none.png") }), "io"),
+        (json!({ "path": t.h.path }), "image_format"),
+        (json!({ "image": 5 }), "required"),
+    ] {
+        let e = t.h.run("read_totp_qr", &args).unwrap_err();
+        assert_eq!((e.code, &e.params["field"]), (want, &json!("totp")));
+    }
+    call(&t.h, "lock", json!({}));
+    assert_eq!(
+        code(&t.h, "read_totp_qr", json!({ "path": file })),
+        "locked"
+    );
+}
+
+#[test]
 fn backup_and_plaintext_export() {
     let t = setup();
     add_login(&t.h, "A", "b", "export-SECRET-1");

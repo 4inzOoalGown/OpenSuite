@@ -50,10 +50,10 @@ export function App() {
   const tableRef = useRef<HTMLDivElement>(null);
   const unlocked = !!status?.unlocked;
 
-  const toast = useCallback<Notify>((kind, title, text) => {
+  const toast = useCallback<Notify>((kind, title, text, keep) => {
     const id = Date.now() + Math.random();
     setToasts((l) => [...l.slice(-2), { id, kind, title, text }]);
-    setTimeout(() => setToasts((l) => l.filter((y) => y.id !== id)), kind === 'error' ? 9000 : 4000);
+    if (!keep) setTimeout(() => setToasts((l) => l.filter((y) => y.id !== id)), kind === 'error' ? 9000 : 4000);
   }, []);
   const fail = useCallback((e: unknown) => toast('error', t('failed'), tErr(e)), [t, tErr, toast]);
 
@@ -368,7 +368,7 @@ export function App() {
         <SettingsDialog t={t} tErr={tErr} locale={locale} lang={lang} setLang={setLang} theme={theme} setTheme={setTheme} status={status} notify={toast}
           onClose={() => { setDlg(null); void refreshStatus(); }} />
       )}
-      {dlg?.k === 'import' && <ImportDialog t={t} tErr={tErr} locale={locale} onClose={() => setDlg(null)} onImported={(n) => { setDlg(null); toast('ok', t('importDone', { n }), t('deleteCsvHint')); void reload(); }} />}
+      {dlg?.k === 'import' && <ImportDialog t={t} tErr={tErr} locale={locale} onClose={() => setDlg(null)} onImported={(n, p) => { setDlg(null); toast('warn', t('importDone', { n }), t('deleteCsvHint', { p }), true); void reload(); }} />}
       {dlg?.k === 'export' && <ExportDialog t={t} tErr={tErr} locale={locale} notify={toast} onClose={() => setDlg(null)} />}
       {dlg?.k === 'folder' && (
         <FolderDialog t={t} tErr={tErr} rename={dlg.rename} onClose={() => setDlg(null)}

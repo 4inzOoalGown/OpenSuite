@@ -36,7 +36,7 @@ describe('i18n', () => {
     for (const k of ['login', 'note']) expect(has(`kind.${k}`), k).toBe(true);
     for (const k of ['lower', 'upper', 'digits', 'symbols', 'avoid_ambiguous', 'capitalize', 'add_digit', 'mode.chars', 'mode.words']) expect(has(`gen.${k}`), k).toBe(true);
     for (const k of ['password', 'username', 'totp_code', 'notes', 'url']) expect(has(`copied.${k}`), k).toBe(true);
-    for (const k of ['auto', 'generic', 'bitwarden', 'keepassxc', 'keepass2']) expect(has(`fmt.${k}`), k).toBe(true);
+    for (const k of ['auto', 'generic', 'bitwarden', 'keepassxc', 'keepass2', 'chromium', 'firefox', 'apple']) expect(has(`fmt.${k}`), k).toBe(true);
     for (const k of ['system', 'light', 'dark']) expect(has(`theme.${k}`), k).toBe(true);
     for (const k of ['idle', 'sleep', 'exit']) expect(has(`lockReason.${k}`), k).toBe(true);
   });
@@ -53,7 +53,7 @@ describe('i18n', () => {
     expect(hints.size).toBe(4);
     for (const h of hints) expect(has(`hint.${h}`), h).toBe(true);
     const problems = new Set([...core.matchAll(/code: "([a-z_]+)"/g)].map((m) => m[1]));
-    expect(problems.size).toBe(4);
+    expect(problems.size).toBe(5);
     for (const p of [...problems, 'required', 'too_long', 'control_chars', 'too_many_urls', 'too_many_tags', 'totp_invalid']) expect(has(`imp.${p}`), p).toBe(true);
   });
 

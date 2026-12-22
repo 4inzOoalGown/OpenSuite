@@ -377,6 +377,131 @@ await check('locks automatically after inactivity and shows why', async () => {
   await unlockedUi();
 });
 
+const fixture = (name) => join(here, 'fixtures', name);
+const pasteImage = async (name) => {
+  await page.evaluate(async (b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': new Blob([bytes], { type: 'image/png' }) })]);
+  }, readFileSync(fixture(name)).toString('base64'));
+  await page.keyboard.press('Control+v');
+};
+const itemCount = (n) => page.waitForFunction((x) => document.querySelectorAll('.ov-items tbody tr').length === x, n);
+const removeByUser = async (names) => {
+  const items = (await bridge('list')).ok.items.filter((i) => names.includes(i.username));
+  await bridge('delete', { ids: items.map((i) => i.id) });
+};
+
+await check('reads a TOTP secret from a pasted or picked QR image and saves it only with the item', async () => {
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const file = readFileSync(vault);
+  await page.keyboard.press('Control+n');
+  const d = dialog('item');
+  await d.waitFor();
+  const field = d.getByTestId('item-totp');
+  await d.getByLabel('Title').fill('Synthetic QR');
+  await pasteImage('migration.png');
+  await d.getByRole('alert').filter({ hasText: 'export of an authenticator app' }).waitFor();
+  await pasteImage('two.png');
+  await d.getByRole('alert').filter({ hasText: 'shows 2 different QR codes' }).waitFor();
+  assert((await field.inputValue()) === '' && (await d.getByLabel('Title').inputValue()) === 'Synthetic QR', 'refused codes change nothing');
+  await pasteImage('totp.png');
+  await d.getByTestId('totp-preview').filter({ hasText: 'Issuer Example Shop' }).waitFor();
+  await eventually(async () => (await field.inputValue()).includes(`secret=${SECRET}`), 'secret in the field');
+  await eventually(async () => await d.getByRole('alert').count() === 0, 'message gone');
+  await field.fill('');
+  await d.getByTestId('totp-preview').waitFor({ state: 'detached' });
+  let picked = csvPath;
+  await page.route('**/__bridge/pick_file', (r) => r.fulfill({ json: { ok: picked } }));
+  await d.getByTestId('totp-qr').click();
+  await d.getByRole('alert').filter({ hasText: 'Only PNG and JPEG images' }).waitFor();
+  picked = fixture('totp.jpg');
+  await d.getByTestId('totp-qr').click();
+  await d.getByTestId('totp-preview').filter({ hasText: 'Issuer Example Shop' }).waitFor();
+  await page.unroute('**/__bridge/pick_file');
+  assert(readFileSync(vault).equals(file), 'nothing written before saving');
+  assert((await bridge('list')).ok.items.length === 5, 'no item before saving');
+  await d.getByLabel('Username').fill('qr-user');
+  await save('item');
+  await d.waitFor({ state: 'detached' });
+  await row('Synthetic QR').click();
+  await eventually(async () => validCodes().includes((await page.getByTestId('detail-code').locator('b').innerText()).replace(/\s/g, '')), 'code from the QR secret');
+  await page.evaluate(() => navigator.clipboard.writeText('plain text'));
+  await page.keyboard.press('Control+n');
+  await d.waitFor();
+  await d.getByLabel('Title').focus();
+  await page.keyboard.press('Control+v');
+  await eventually(async () => (await d.getByLabel('Title').inputValue()) === 'plain text', 'text paste unchanged');
+  await d.getByRole('button', { name: 'Cancel' }).click();
+});
+
+await check('imports browser exports by name, lists skipped rows and reminds of the file', async () => {
+  const files = {
+    chrome: ['name,url,username,password,note', 'chrome.example.test,https://chrome.example.test/,c-user,Pw-chrome-synthetic-1,hello'],
+    firefox: ['"url","username","password","httpRealm","formActionOrigin","guid","timeCreated","timeLastUsed","timePasswordChanged"',
+      '"chrome://FirefoxAccounts","0123","{""token"":""synthetic""}","Firefox Accounts credentials",,"{1}","1700000000000","1700000000000","1700000000000"',
+      '"https://firefox.example.test","f-user","Pw-firefox-synthetic-2",,"https://firefox.example.test","{2}","1700000000000","1700000000000","1705000000000"'],
+    safari: ['Title,URL,Username,Password,Notes,OTPAuth', `Apple Example,https://apple.example.test/,a-user,Pw-apple-synthetic-3,,otpauth://totp/Apple:a?secret=${SECRET}&issuer=Apple`],
+  };
+  const paths = {};
+  for (const [k, v] of Object.entries(files)) { paths[k] = join(dir, `${k}.csv`); writeFileSync(paths[k], v.join('\n') + '\n'); }
+  const d = dialog('import');
+  for (const [k, want] of [['chrome', 'Chrome, Edge, Brave, Opera CSV: 1 items (1 logins, 0 notes, 0 with TOTP)'], ['firefox', 'Firefox CSV: 1 items'], ['safari', 'Safari / Apple Passwords CSV: 1 items (1 logins, 0 notes, 1 with TOTP)']]) {
+    await page.getByRole('button', { name: 'Import' }).first().click();
+    await d.waitFor();
+    if (k === 'chrome') {
+      await d.getByRole('button', { name: 'Where do I find the export of my browser?' }).click();
+      await d.getByTestId('import-where').filter({ hasText: 'Google Password Manager' }).waitFor();
+    }
+    await d.getByTestId('import-path').fill(paths[k]);
+    await d.getByRole('button', { name: 'Check file' }).click();
+    await d.getByTestId('import-summary').filter({ hasText: want }).waitFor();
+    const s = await d.getByTestId('import-summary').innerText();
+    assert(s.includes('internal entry of the browser') === (k === 'firefox') && !s.includes('synthetic'), s);
+    await d.getByRole('button', { name: 'Import 1 item' }).click();
+    await d.waitFor({ state: 'detached' });
+    await toastHas(paths[k]);
+    assert(existsSync(paths[k]), 'file is left alone');
+  }
+  await itemCount(9);
+  await page.waitForTimeout(4500);
+  assert((await page.locator('.ou-toast').last().innerText()).includes('still on the disk and not protected'), 'reminder stays');
+  assert((await bridge('list')).ok.items.find((i) => i.username === 'f-user').password_changed === 1705000000000, 'password date kept');
+  await row('firefox.example.test').click();
+  await eventually(async () => (await details().innerText()).includes('11/01/2024'), async () => details().innerText());
+  await page.evaluate(() => document.querySelectorAll('.ou-toast button').forEach((b) => b.click()));
+  await eventually(async () => await page.locator('.ou-toast').count() === 0, 'reminder can be closed');
+});
+
+if (shots) {
+  await page.evaluate(() => { localStorage.setItem('openvault.theme', 'dark'); localStorage.setItem('openvault.lang', 'de'); });
+  await page.reload();
+  await page.locator('.ov-items tbody tr').first().waitFor();
+  await page.keyboard.press('Control+n');
+  await dialog('item').getByLabel('Titel').fill('Synthetic Shop');
+  await pasteImage('totp.png');
+  await dialog('item').getByTestId('totp-preview').waitFor();
+  await page.screenshot({ path: join(shots, 'openvault-qr-de-dark-1280.png') });
+  await pasteImage('migration.png');
+  await dialog('item').getByRole('alert').waitFor();
+  await page.screenshot({ path: join(shots, 'openvault-qr-refused-de-dark-1280.png') });
+  await dialog('item').getByRole('button', { name: 'Abbrechen' }).click();
+  await page.getByRole('button', { name: 'Import' }).first().click();
+  await dialog('import').locator('.ov-linkbtn').click();
+  await dialog('import').getByTestId('import-path').fill(join(dir, 'firefox.csv'));
+  await page.screenshot({ path: join(shots, 'openvault-import-where-de-dark-1280.png') });
+  await dialog('import').locator('.ov-linkbtn').click();
+  await dialog('import').getByRole('checkbox').uncheck();
+  await dialog('import').getByRole('button', { name: 'Datei prüfen' }).click();
+  await dialog('import').getByTestId('import-summary').waitFor();
+  await page.screenshot({ path: join(shots, 'openvault-import-firefox-de-dark-1280.png') });
+  await dialog('import').getByRole('button', { name: '1 Eintrag importieren' }).click();
+  await toastHas('ungeschützt');
+  await page.screenshot({ path: join(shots, 'openvault-import-reminder-de-dark-1280.png') });
+  await page.evaluate(() => { localStorage.setItem('openvault.theme', 'light'); localStorage.setItem('openvault.lang', 'en'); });
+}
+await removeByUser(['qr-user', 'c-user', 'f-user', 'a-user']);
+await page.reload();
+
 await check('no console errors', async () => { assert(errors.length === 0, errors.join(' | ')); });
 
 if (shots) {

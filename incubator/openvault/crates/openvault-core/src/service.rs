@@ -2,7 +2,7 @@ use crate::crypto::{self, KdfParams};
 use crate::item::{self, Field, Input, Item, Kind};
 use crate::store::{self, Fault, Step};
 use crate::vault::{self, Header, Settings, Vault, HEADER_LEN, MAX_FILE};
-use crate::{csvio, generator, report, strength, totp, Error, Result};
+use crate::{csvio, generator, qr, report, strength, totp, Error, Result};
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -211,6 +211,9 @@ impl Host {
                 let uri = secret_arg(args, "uri")?;
                 Ok(serde_json::to_value(totp::Totp::parse(&uri)?.info()).unwrap_or(Value::Null))
             }
+            "read_totp_qr" => self
+                .read_totp_qr(args)
+                .map_err(|e| e.with("field", "totp")),
             "calibrate" => self.calibrate(args),
             "clipboard_test" if self.test_mode => Ok(json!(self.clipboard.get().map(|s| s.to_string()))),
             "test_idle" if self.test_mode => {
@@ -654,6 +657,24 @@ impl Host {
             }
             Ok(d)
         })
+    }
+
+    fn read_totp_qr(&self, args: &Value) -> Result<Value> {
+        if !self.is_unlocked() {
+            return Err(Error::locked());
+        }
+        let bytes = match args.get("image") {
+            Some(Value::String(s)) => qr::from_base64(s)?,
+            _ => {
+                let path = abs_path(args, "path")?;
+                Zeroizing::new(store::read_limited(&path, qr::MAX_IMAGE)?)
+            }
+        };
+        let t = qr::read_totp(&bytes)?;
+        if !self.is_unlocked() {
+            return Err(Error::locked());
+        }
+        Ok(json!({ "value": t.to_uri() }))
     }
 
     fn totp_codes(&self) -> Result<Value> {

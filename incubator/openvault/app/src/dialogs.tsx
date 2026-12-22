@@ -1,11 +1,11 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { api, isDesktop, parseError, type ApiError, type Detail, type ImportFormat, type ImportSummary, type ItemInput, type Kdf, type Kind, type Status, type TotpInfo, type VaultSettings } from './api';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { api, ApiError, isDesktop, parseError, type Detail, type ImportFormat, type ImportSummary, type ItemInput, type Kdf, type Kind, type Status, type TotpInfo, type VaultSettings } from './api';
 import type { Key, Lang, Tr } from './i18n';
 import { Ic } from './icons';
 import { fmtNumber, linesToList, mib, parseTags, type Locale } from './model';
 import { isWeakKdf, KdfFields, StrengthMeter, useStrength } from './views';
 
-export type Notify = (kind: 'ok' | 'warn' | 'error' | 'info', title: string, text?: string) => void;
+export type Notify = (kind: 'ok' | 'warn' | 'error' | 'info', title: string, text?: string, keep?: boolean) => void;
 export type TErr = (e: unknown) => string;
 
 export function Modal({ id, title, onClose, children, footer, className = '', onSubmit }: {
@@ -73,6 +73,32 @@ export function ItemDialog({ t, tErr, locale, edit, kind, password, folders, tag
   const loadNotes = async () => { if (!edit) return; try { set('notes')((await api.reveal(edit.id, 'notes')).value); setNotesLoaded(true); } catch (e) { setErr(parseError(e)); } };
   const loadPassword = async () => { if (!edit) return; try { set('password')((await api.reveal(edit.id, 'password')).value); setShow(true); } catch (e) { setErr(parseError(e)); } };
   const gen = async () => { try { set('password')((await api.generate(JSON.parse(localStorage.getItem('openvault.generator') ?? '{}'))).password); setShow(true); } catch (e) { setErr(parseError(e)); } };
+  const [reading, setReading] = useState(false);
+  const readQr = async (read: () => Promise<{ value: string } | null>) => {
+    if (reading) return;
+    setReading(true);
+    try {
+      const r = await read();
+      if (r) { set('totp')(r.value); setErr((x) => (x?.params.field === 'totp' ? null : x)); }
+    } catch (e) {
+      const x = parseError(e);
+      setErr(new ApiError(x.code, x.message, { ...x.params, field: 'totp' }));
+    } finally { setReading(false); }
+  };
+  const pickQr = () => readQr(async () => { const p = await api.pickFile('image'); return p ? api.readTotpQr(p) : null; });
+  const onPaste = useRef<(e: ClipboardEvent) => void>(() => {});
+  onPaste.current = (e) => {
+    const c = e.clipboardData;
+    const image = [...(c?.files ?? [])].find((x) => x.type.startsWith('image/'));
+    if (k !== 'login' || !image || c?.getData('text/plain')) return;
+    e.preventDefault();
+    void readQr(() => api.readTotpQrImage(image));
+  };
+  useEffect(() => {
+    const h = (e: ClipboardEvent) => onPaste.current(e);
+    document.addEventListener('paste', h);
+    return () => document.removeEventListener('paste', h);
+  }, []);
   const valid = f.title.trim() !== '';
   const save = async () => {
     if (!valid || busy) return;
@@ -110,8 +136,11 @@ export function ItemDialog({ t, tErr, locale, edit, kind, password, folders, tag
             </Field>
             <Field label={t('field.urls')} error={fe('urls')} hint={t('urlsHint')} wide><textarea className="ou-textarea ou-mono" rows={2} aria-label={t('field.urls')} value={f.urls} spellCheck={false} onChange={(x) => set('urls')(x.target.value)} /></Field>
             <Field label={t('field.totp')} error={fe('totp')} hint={edit?.has_totp && !f.totp ? t('totpKeep') : t('totpHint')} wide>
-              <input className="ou-input ou-mono" aria-label={t('field.totp')} value={f.totp} autoComplete="off" spellCheck={false} placeholder={edit?.has_totp ? t('totpConfigured') : 'otpauth://totp/…'}
-                onChange={(x) => set('totp')(x.target.value)} data-testid="item-totp" />
+              <div className="ov-pwrow">
+                <input className="ou-input ou-mono" aria-label={t('field.totp')} value={f.totp} autoComplete="off" spellCheck={false} placeholder={edit?.has_totp ? t('totpConfigured') : 'otpauth://totp/…'}
+                  onChange={(x) => set('totp')(x.target.value)} data-testid="item-totp" />
+                <button type="button" className="ou-btn" disabled={reading} onClick={() => void pickQr()} data-testid="totp-qr">{reading ? <span className="ou-spinner" /> : <Ic name="folder" />}{t('totpQr')}</button>
+              </div>
             </Field>
             {totpInfo && <p className="ov-side-note ov-wide" data-testid="totp-preview">{t('totpPreview', { i: totpInfo.issuer || '–', a: totpInfo.account || '–', d: totpInfo.digits, p: totpInfo.period, h: totpInfo.algorithm })}</p>}
             {edit?.has_totp && !f.totp && <label className="ov-check ov-wide"><input type="checkbox" checked={removeTotp} onChange={(e) => setRemoveTotp(e.target.checked)} />{t('totpRemove')}</label>}
@@ -248,12 +277,13 @@ export function SettingsDialog({ t, tErr, locale, lang, setLang, theme, setTheme
   );
 }
 
-export function ImportDialog({ t, tErr, locale, onClose, onImported }: { t: Tr; tErr: TErr; locale: Locale; onClose: () => void; onImported: (n: string) => void }) {
+export function ImportDialog({ t, tErr, locale, onClose, onImported }: { t: Tr; tErr: TErr; locale: Locale; onClose: () => void; onImported: (n: string, path: string) => void }) {
   const [path, setPath] = useState('');
   const [format, setFormat] = useState<ImportFormat>('auto');
   const [skip, setSkip] = useState(true);
   const [folder, setFolder] = useState('');
   const [prev, setPrev] = useState<ImportSummary | null>(null);
+  const [where, setWhere] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { setPrev(null); }, [path, format, skip, folder]);
@@ -263,7 +293,7 @@ export function ImportDialog({ t, tErr, locale, onClose, onImported }: { t: Tr; 
   };
   const commit = async () => {
     setBusy(true);
-    try { const r = await api.importCommit(path.trim(), format, skip, folder); onImported(fmtNumber(r.imported ?? 0, locale)); } catch (e) { setErr(tErr(e)); } finally { setBusy(false); }
+    try { const r = await api.importCommit(path.trim(), format, skip, folder); onImported(fmtNumber(r.imported ?? 0, locale), path.trim()); } catch (e) { setErr(tErr(e)); } finally { setBusy(false); }
   };
   return (
     <Modal id="import" title={t('importTitle')} onClose={onClose} className="ov-wide-dlg"
@@ -271,11 +301,23 @@ export function ImportDialog({ t, tErr, locale, onClose, onImported }: { t: Tr; 
         <button type="button" className="ou-btn" disabled={!path.trim() || busy} onClick={() => void check()}>{t('checkFile')}</button>
         <button type="button" className="ou-btn ou-primary" disabled={!prev || !prev.items || busy} onClick={() => void commit()}>{t('importNow', { n: prev?.items ?? 0 })}</button></>}>
       <p className="ov-dlg-text">{t('importHelp')}</p>
+      <button type="button" className="ov-linkbtn" aria-expanded={where} onClick={() => setWhere(!where)}>{t('importWhere')}</button>
+      {where && (
+        <div className="ov-props-grid" data-testid="import-where">
+          <span>Chrome</span><div>{t('where.chrome')}</div>
+          <span>Edge</span><div>{t('where.edge')}</div>
+          <span>Brave</span><div>{t('where.brave')}</div>
+          <span>Opera</span><div>{t('where.opera')}</div>
+          <span>Firefox</span><div>{t('where.firefox')}</div>
+          <span>Safari</span><div>{t('where.safari')}</div>
+          <span /><div className="ov-side-note">{t('where.note')}</div>
+        </div>
+      )}
       <div className="ov-form">
         <Field label={t('importFile')} wide><PathInput value={path} onChange={setPath} placeholder={t('filePlaceholder')} browse={() => api.pickFile('csv')} label={t('importFile')} t={t} testid="import-path" /></Field>
         <Field label={t('importFormat')} hint={t('formatNote')}>
           <select className="ou-select" aria-label={t('importFormat')} value={format} onChange={(e) => setFormat(e.target.value as ImportFormat)}>
-            {(['auto', 'generic', 'bitwarden', 'keepassxc', 'keepass2'] as const).map((x) => <option key={x} value={x}>{t(`fmt.${x}` as Key)}</option>)}
+            {(['auto', 'generic', 'chromium', 'firefox', 'apple', 'bitwarden', 'keepassxc', 'keepass2'] as const).map((x) => <option key={x} value={x}>{t(`fmt.${x}` as Key)}</option>)}
           </select>
         </Field>
         <Field label={t('importFolder')} hint={t('importFolderHint')}><input className="ou-input" aria-label={t('importFolder')} value={folder} onChange={(e) => setFolder(e.target.value)} /></Field>

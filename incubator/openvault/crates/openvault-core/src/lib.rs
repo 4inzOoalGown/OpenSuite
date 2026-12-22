@@ -2,6 +2,7 @@ pub mod crypto;
 pub mod csvio;
 pub mod generator;
 pub mod item;
+pub mod qr;
 pub mod report;
 pub mod service;
 pub mod store;
@@ -11,6 +12,7 @@ pub mod vault;
 
 use serde_json::{json, Map, Value};
 use std::fmt;
+use zeroize::Zeroize;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Error {
@@ -106,6 +108,15 @@ pub fn iso(ms: i64) -> String {
     )
 }
 
+pub fn wipe(v: &mut Value) {
+    match v {
+        Value::String(s) => s.zeroize(),
+        Value::Array(a) => a.iter_mut().for_each(wipe),
+        Value::Object(o) => o.values_mut().for_each(wipe),
+        _ => {}
+    }
+}
+
 fn civil(days: i64) -> (i64, u32, u32) {
     let z = days + 719468;
     let era = z.div_euclid(146097);
@@ -126,6 +137,16 @@ mod tests {
         assert_eq!(super::iso(0), "1970-01-01T00:00:00Z");
         assert_eq!(super::iso(1_796_299_200_000), "2026-12-03T12:00:00Z");
         assert_eq!(super::stamp(1_796_299_200_000), "20261203-120000");
+    }
+
+    #[test]
+    fn wipe_clears_every_string() {
+        let mut v = serde_json::json!({ "a": "secret", "b": ["x", { "c": "y" }], "n": 1 });
+        super::wipe(&mut v);
+        assert_eq!(
+            v,
+            serde_json::json!({ "a": "", "b": ["", { "c": "" }], "n": 1 })
+        );
     }
 
     #[test]

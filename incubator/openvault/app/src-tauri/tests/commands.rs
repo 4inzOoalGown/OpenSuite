@@ -221,6 +221,20 @@ fn errors_and_file_commands_through_tauri_ipc() {
         )["imported"],
         1
     );
+    let qr = concat!(env!("CARGO_MANIFEST_DIR"), "/../e2e/fixtures/totp.png");
+    let read = ok(
+        w,
+        "read_totp_qr",
+        json!({ "path": std::path::absolute(qr).unwrap() }),
+    );
+    assert!(read["value"]
+        .as_str()
+        .unwrap()
+        .starts_with("otpauth://totp/Example%20Shop:anna?secret="));
+    assert_eq!(
+        err_code(w, "read_totp_qr", json!({ "path": csv })),
+        "image_format"
+    );
     let out = a.dir.path().join("export.csv");
     assert_eq!(
         err_code(w, "export_csv", json!({ "path": out })),
