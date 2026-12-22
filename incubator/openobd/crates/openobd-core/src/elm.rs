@@ -98,6 +98,7 @@ pub fn allowed_read(cmd: &str) -> bool {
     match cmd.get(..2) {
         Some("1A" | "21") => hex_len(cmd, 4),
         Some("22") => hex_len(cmd, 6),
+        Some("18") => cmd == "1802FFFF",
         _ => false,
     }
 }
@@ -580,6 +581,7 @@ mod tests {
             "ATFCSD72300000",
             "ATSH8210F1",
             "ATSPB",
+            "1802FFFF",
         ] {
             assert!(allowed_read(ok), "{ok}");
             assert!(!allowed(ok, true), "{ok}");
@@ -597,6 +599,10 @@ mod tests {
         }
         for no in [
             "22300001",
+            "1800FFFF",
+            "1802FF00",
+            "1802FFFF00",
+            "14FFFF",
             "1A8001",
             "ATSH7E0",
             "ATSH8210F2",

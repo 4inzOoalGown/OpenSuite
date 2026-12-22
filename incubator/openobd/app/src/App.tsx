@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  api, parseError, type ClearPrep, type CodingInfo, type CodingProgress, type ConnectArgs, type Dtc, type Info, type LiveRead, type LogInfo, type PidDef, type Port, type Profile,
+  api, parseError, type ClearPrep, type CodingInfo, type FaultScan, type CodingProgress, type ConnectArgs, type Dtc, type Info, type LiveRead, type LogInfo, type PidDef, type Port, type Profile,
   type ReportInfo, type Sample, type SourceKind, type Status, type Trace,
 } from './api';
 import { LineChart } from './chart';
 import { CodingDetails, CodingMain } from './coding';
+import { FaultsDetails, FaultsMain, faultRows } from './faults';
 import { ClearDialog, ExportDialog, Field, ReportDialog, SettingsDialog, localeOf, type Notify } from './dialogs';
 import { has, initialLang, translate, translateError, type Key, type Lang, type Tr } from './i18n';
 import {
@@ -21,7 +22,7 @@ type MenuItem = { label: string; kbd?: string; run: () => void; disabled?: boole
 type Menu = { x: number; y: number; items: MenuItem[] } | null;
 type Dlg =
   | { k: 'settings' } | { k: 'clear'; prep: ClearPrep } | { k: 'report' }
-  | { k: 'exportReport'; id: number } | { k: 'exportLog'; id: number } | { k: 'exportCoding'; id: number }
+  | { k: 'exportReport'; id: number } | { k: 'exportLog'; id: number } | { k: 'exportCoding'; id: number } | { k: 'exportFaults' }
   | null;
 type ReportBody = {
   created: number; notes: string; source: { kind: string; target: string; simulated: boolean };
@@ -104,6 +105,8 @@ export function App() {
   const [codings, setCodings] = useState<CodingInfo[] | null>(null);
   const [selCoding, setSelCoding] = useState<number | null>(null);
   const [coding, setCoding] = useState<CodingProgress | null>(null);
+  const [faults, setFaults] = useState<FaultScan | null>(null);
+  const [selFault, setSelFault] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [confirm, setConfirm] = useState<ConfirmSpec | null>(null);
   const [menu, setMenu] = useState<Menu>(null);
@@ -151,6 +154,7 @@ export function App() {
   const loadReports = useCallback(async () => { try { setReports(await api.reports()); } catch (e) { fail(e); } }, [fail]);
   const loadProfiles = useCallback(async () => { try { setProfiles(await api.profiles()); } catch (e) { fail(e); } }, [fail]);
 
+  const loadFaults = useCallback(async () => { try { const f = await api.faults(); setFaults(f); return f; } catch (e) { fail(e); return null; } }, [fail]);
   const loadCodings = useCallback(async () => { try { setCodings(await api.codings()); } catch (e) { fail(e); } }, [fail]);
 
   useEffect(() => {
@@ -176,6 +180,7 @@ export function App() {
     if (view === 'reports') void loadReports();
     if (view === 'profiles') void loadProfiles();
     if (view === 'coding') void loadCodings();
+    if (view === 'faults') void loadFaults();
     if (view === 'connection' && connected) void refreshTrace();
   }, [view]);
 
@@ -196,6 +201,15 @@ export function App() {
   const reading = !!coding?.running;
   const codingEnd = (p: CodingProgress) => {
     setCoding(p);
+    if (p.kind === 'faults') {
+      void refreshStatus();
+      setSelFault(null);
+      void loadFaults().then((f) => {
+        if (!f || p.error) return;
+        toast(p.complete ? 'ok' : 'info', t(p.complete ? 'faultsDone' : 'faultsStopped'), t('faultsDoneText', { n: f.units.reduce((n, u) => n + u.faults.length, 0), u: f.units.length }));
+      });
+      return;
+    }
     void loadCodings(); void refreshStatus();
     if (p.result !== null) {
       setSelCoding(p.result);
@@ -217,6 +231,9 @@ export function App() {
   }, [reading]);
   const startCoding = async (profile: string, deep: boolean) => {
     try { setLive(null); setCoding(await api.codingStart(profile, deep)); } catch (e) { fail(e); }
+  };
+  const startFaults = async () => {
+    try { setLive(null); setFaults(null); setSelFault(null); setCoding(await api.faultsStart()); } catch (e) { fail(e); void loadFaults(); }
   };
   const stopCoding = async () => { try { codingEnd(await api.codingStop()); } catch (e) { fail(e); } };
 
@@ -410,6 +427,7 @@ export function App() {
         else if (view === 'reports') void loadReports();
         else if (view === 'profiles') void loadProfiles();
         else if (view === 'coding') void loadCodings();
+        else if (view === 'faults' && connected && !reading && !busy) void startFaults();
         else if (view === 'connection') void refreshTrace();
         return;
       }
@@ -878,13 +896,20 @@ export function App() {
 
   const shownCodings = (codings ?? []).filter((c) => !q || [c.vin ?? '', `#${c.id}`].some((x) => x.toLowerCase().includes(q.toLowerCase())));
   const codingView = (
-    <CodingMain t={t} tErr={tErr} locale={locale} head={head} connected={connected} progress={coding} list={shownCodings} sel={selCoding} setSel={setSelCoding}
+    <CodingMain t={t} tErr={tErr} locale={locale} head={head} connected={connected} progress={coding?.kind === 'faults' ? null : coding} list={shownCodings} sel={selCoding} setSel={setSelCoding}
       onStart={(p, d) => void startCoding(p, d)} onStop={() => void stopCoding()} goConnect={() => go('connection')}
       onKeyDown={listKey(shownCodings, (c) => c.id, selCoding, setSelCoding as (k: never) => void)} />
   );
 
+  const shownFaults = faultRows(faults, q, (u) => tk(`unit.${u.name}`, ''));
+  const faultsView = (
+    <FaultsMain t={t} tk={tk} tErr={tErr} locale={locale} head={head} connected={connected} busy={!!busy || reading} progress={coding} scan={faults} rows={shownFaults} q={q}
+      sel={selFault} setSel={setSelFault} onStart={() => void startFaults()} onStop={() => void stopCoding()} onExport={() => setDlg({ k: 'exportFaults' })} goConnect={() => go('connection')}
+      onKeyDown={listKey(shownFaults, (r) => r.key, selFault, setSelFault as (k: never) => void)} />
+  );
+
   const main: Record<View, ReactNode> = {
-    connection: connectionView, vehicle: vehicleView, dtcs: dtcsView, live: liveView, graphs: graphsView, logs: logsView, reports: reportsView, profiles: profilesView, coding: codingView,
+    connection: connectionView, vehicle: vehicleView, dtcs: dtcsView, live: liveView, graphs: graphsView, logs: logsView, reports: reportsView, profiles: profilesView, coding: codingView, faults: faultsView,
   };
 
   let details: ReactNode = null;
@@ -1032,6 +1057,8 @@ export function App() {
         )}
       </div>
     );
+  } else if (view === 'faults') {
+    details = <FaultsDetails t={t} tk={tk} scan={faults} row={shownFaults.find((r) => r.key === selFault) ?? null} copy={(s) => void copy(s)} />;
   } else if (view === 'coding') {
     details = <CodingDetails t={t} fail={fail} locale={locale} id={selCoding} list={codings ?? []} onExport={(id) => setDlg({ k: 'exportCoding', id })} onDelete={removeCoding} />;
   } else if (view === 'profiles') {
@@ -1096,8 +1123,9 @@ export function App() {
   const nav: { group: Key; items: { v: View; icon: string; count?: string }[] }[] = [
     { group: 'nav.diagnosis', items: [
       { v: 'connection', icon: 'link' }, { v: 'vehicle', icon: 'box' }, { v: 'dtcs', icon: 'alert', count: scan ? num(scan.dtcs.length) : undefined },
+      { v: 'faults', icon: 'alert', count: reading && coding?.kind === 'faults' ? '…' : faults ? num(faults.units.reduce((n, u) => n + u.faults.length, 0)) : undefined },
       { v: 'live', icon: 'clock', count: running ? num(live?.pids.length ?? 0) : undefined }, { v: 'graphs', icon: 'up' },
-      { v: 'coding', icon: 'gear', count: reading ? '…' : codings ? num(codings.length) : undefined },
+      { v: 'coding', icon: 'gear', count: reading && coding?.kind !== 'faults' ? '…' : codings ? num(codings.length) : undefined },
     ] },
     { group: 'nav.data', items: [
       { v: 'logs', icon: 'file', count: logs ? num(logs.length) : undefined }, { v: 'reports', icon: 'copy', count: reports ? num(reports.length) : undefined },
@@ -1205,6 +1233,11 @@ export function App() {
         <ExportDialog t={t} tErr={tErr} kind="log" lang={lang} onClose={() => setDlg(null)}
           onDone={(p) => { setDlg(null); toast('ok', t('exported', { n: p.length }), p.join('\n')); }}
           run={async (dir) => [(await api.logExport(dlg.id, dir)).path]} />
+      )}
+      {dlg?.k === 'exportFaults' && (
+        <ExportDialog t={t} tErr={tErr} kind="log" lang={lang} onClose={() => setDlg(null)}
+          onDone={(p) => { setDlg(null); toast('ok', t('exported', { n: p.length }), p.join('\n')); }}
+          run={async (dir) => [(await api.faultsExport(dir)).path]} />
       )}
       {dlg?.k === 'exportCoding' && (
         <ExportDialog t={t} tErr={tErr} kind="log" lang={lang} onClose={() => setDlg(null)}

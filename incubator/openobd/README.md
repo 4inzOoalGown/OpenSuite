@@ -59,11 +59,20 @@ Answers are parsed with headers: CAN 11 bit (`7E8`) and 29 bit (`18DAF110`) with
 
 ## Coding values
 
-Reads identification and coding values as raw bytes, saves them, compares two readings and exports JSON (`openobd.coding` version 1). It never writes: only services 1A, 21 and 22 pass the separate allowlist `elm::allowed_read`; there is no session change, no security access and no way to write values back. The engine must be off.
+Reads identification and coding values as raw bytes, saves them, compares two readings and exports JSON (`openobd.coding` version 1). It never writes: only services 1A, 21, 22 and the fault request below pass the separate allowlist `elm::allowed_read`; there is no session change, no security access and no way to write values back. The engine must be off.
 
 - BMW E series with CAN (X5 E70): tester 6F1, answers on 6xx, addresses 00 to DE. Per unit 1A 80, 1A 9B, 22 3FFF, 22 F150, 22 F101 and coding blocks 22 3000 to 3EFF. The normal reading leaves a page (30xx, 31xx, …) after 48 (30xx) or 16 refused blocks in a row; "Thorough" tries every block.
 - K-line with KWP2000 (Peugeot 206): only the units that answer OBD on pin 7, usually the engine. 1A 80 to 9F and 21 80 to BF. The body computer (BSI) is not reached with an ELM327.
 - Unit names come from the public E70 address table (https://emdzej.github.io/ediabasx-docs-sgbd/), not from the car. Units can refuse blocks; refused and unanswered blocks are recorded.
+- Tested with the simulator only, not with a car or a real adapter.
+
+## Fault codes of all BMW control units
+
+BMW E series with CAN (X5 E70) only. Finds the units as above and asks each one for its fault memory with `18 02 FF FF` (KWP2000 ReadDTCByStatus), the only request with service 18 that passes `elm::allowed_read`. Each fault has a two-byte code and a status byte (ISO 14230-3: state, kind of fault, warning lamp). Nothing is cleared. The engine may run.
+
+- Units that refuse, stay silent or answer with a wrong length are listed as not read, never as free of faults.
+- The last result stays until the next connection and can be exported as JSON (`openobd.faults` version 1).
+- No descriptions of BMW codes: no freely licensed list was available.
 - Tested with the simulator only, not with a car or a real adapter.
 
 ## Fuel consumption estimate
@@ -85,7 +94,7 @@ Assumptions: petrol density 745 g/L, stoichiometric operation; during fuel cut-o
 - `can11`: petrol car, ISO 15765-4 CAN 11 bit 500 kbaud, engine (7E8) and transmission (7E9) control units, 3 stored, 1 pending, 1 permanent code, freeze frame for P0133.
 - `can29`: diesel car, CAN 29 bit, PID 5E, network code U0100.
 - `iso9141`: older petrol car on ISO 9141-2 (K-line headers and checksums), no MAF.
-- `bmw_e70`: BMW with four control units on CAN 11 bit with extended addresses, for coding values.
+- `bmw_e70`: BMW with four control units on CAN 11 bit with extended addresses, for coding values and fault codes.
 - `peugeot_206`: K-line (KWP2000), one engine control unit.
 - `no_vehicle`: adapter answers, no control unit does.
 
@@ -108,6 +117,7 @@ openobd live --sim can11 --pids 0C,0D,05,10 --seconds 10 --interval-ms 500 [--lo
 openobd clear-dtcs --serial COM3          # needs the setting, engine off and typing CLEAR
 openobd simulate --scenario can11 --tcp 127.0.0.1:0 | --pty
 openobd coding --serial COM3 [--profile auto|bmw_e|kwp] [--deep] [--dir FOLDER] | codings | coding-diff A B
+openobd faults --serial COM3 [--dir FOLDER]
 openobd decode-vin VIN | decode-dtc P0133
 openobd settings [--allow-clear true|false] [--poll-interval-ms N] [--log-interval-ms N] | profiles | reports | report-export | logs | log-export
 ```

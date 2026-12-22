@@ -1,8 +1,8 @@
 import type { Dtc, PidDef, Sample } from './api';
 
 export type Locale = 'de-CH' | 'en-GB';
-export type View = 'connection' | 'vehicle' | 'dtcs' | 'live' | 'graphs' | 'logs' | 'reports' | 'profiles' | 'coding';
-export const VIEWS: View[] = ['connection', 'vehicle', 'dtcs', 'live', 'graphs', 'logs', 'reports', 'profiles', 'coding'];
+export type View = 'connection' | 'vehicle' | 'dtcs' | 'live' | 'graphs' | 'logs' | 'reports' | 'profiles' | 'coding' | 'faults';
+export const VIEWS: View[] = ['connection', 'vehicle', 'dtcs', 'live', 'graphs', 'logs', 'reports', 'profiles', 'coding', 'faults'];
 
 const nf = new Map<string, Intl.NumberFormat>();
 function numberFormat(min: number, max: number) {

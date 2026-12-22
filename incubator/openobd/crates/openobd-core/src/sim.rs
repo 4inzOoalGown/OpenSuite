@@ -247,6 +247,16 @@ fn unit_reply(s: Scenario, changed: bool, addr: u8, r: &[u8]) -> Option<Vec<u8>>
             [0x1A, 0x80] => ok(&[0, 0, 0x09, 0x12, 0x34, 0x56, addr, 0x20, 0x09, 0x11, 0x02]),
             [0x1A, 0x9B] => ok(&[0x05]),
             [0x1A, _] => refuse(0x12),
+            [0x18, 0x02, 0xFF, 0xFF] => {
+                let mut v = vec![0x58];
+                v.extend(match addr {
+                    0x12 => vec![1, 0x2A, 0x82, 0x68],
+                    0x40 => return refuse(0x11),
+                    0x60 => vec![0],
+                    _ => vec![3, 0x9C, 0xAC, 0xE4, 0x9C, 0xBB, 0x21, 0x9C, 0xC2, 0x30],
+                });
+                Some(v)
+            }
             [0x22, ..] if addr == 0x12 => refuse(0x11),
             [0x22, 0x30, b @ 0..=3] => ok(&(0..12)
                 .map(|i| {

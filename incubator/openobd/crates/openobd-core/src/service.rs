@@ -1,5 +1,6 @@
 use crate::coding::{self, Plan, Progress, Session};
 use crate::elm::{AdapterInfo, Elm, Trace};
+use crate::faults as unit_faults;
 use crate::fuel::{self, Estimate, Fuel, Params};
 use crate::link::{self, Link, SerialLink, SimLink, TcpLink};
 use crate::obd::{self, DtcScan, Supported, VehicleInfo};
@@ -94,6 +95,7 @@ struct Inner {
     poller: Mutex<Option<Poller>>,
     reader: Mutex<Option<Poller>>,
     coding: Mutex<Progress>,
+    faults: Mutex<Option<Value>>,
     token: Mutex<Option<(String, i64)>>,
     counter: Mutex<u64>,
 }
@@ -163,6 +165,7 @@ impl Host {
                 poller: Mutex::new(None),
                 reader: Mutex::new(None),
                 coding: Mutex::new(Progress::default()),
+                faults: Mutex::new(None),
                 token: Mutex::new(None),
                 counter: Mutex::new(0),
             }),
@@ -209,6 +212,7 @@ impl Host {
                 | "live_start"
                 | "report_create"
                 | "coding_start"
+                | "faults_start"
         ) && lock(&self.inner.coding).running
         {
             return Err(Error::new(
@@ -225,7 +229,7 @@ impl Host {
                 "protocols": crate::elm::PROTOCOLS.iter().map(|p| json!({ "id": p.0, "name": p.1 })).collect::<Vec<_>>(),
                 "scenarios": Scenario::ALL.iter().map(|s| s.id()).collect::<Vec<_>>(),
                 "at_commands": ["ATZ", "ATE0", "ATL0", "ATS1", "ATH1", "ATAT1", "ATSPn", "ATI", "AT@1", "STI", "ATRV", "ATDPN"],
-                "modes": ["01", "02", "03", "07", "09", "0A", "04 (only after confirmation, off by default)", "1A, 21, 22 (coding values, read only)"],
+                "modes": ["01", "02", "03", "07", "09", "0A", "04 (only after confirmation, off by default)", "1A, 21, 22 (coding values, read only)", "18 (fault codes of all BMW units, read only)"],
             })),
             "settings" => Ok(j(&self.settings()?)),
             "save_settings" => {
@@ -250,7 +254,28 @@ impl Host {
                 ))
             }
             "connect" => self.connect(a),
-            "coding_start" => self.coding_start(a),
+            "coding_start" => self.coding_start(a, false),
+            "faults_start" => self.coding_start(a, true),
+            "faults" => Ok(lock(&self.inner.faults).clone().unwrap_or(Value::Null)),
+            "faults_export" => {
+                let dir = PathBuf::from(need::<String>(a, "dir")?.trim());
+                let c = lock(&self.inner.faults)
+                    .clone()
+                    .ok_or_else(|| Error::new("faults_none", "no fault codes have been read"))?;
+                let p = report::write_new(
+                    &dir,
+                    &report::file_base(
+                        "openobd-faults",
+                        c["vin"].as_str(),
+                        c["created"].as_i64().unwrap_or(0),
+                    ),
+                    "json",
+                    serde_json::to_string_pretty(&c)
+                        .unwrap_or_default()
+                        .as_bytes(),
+                )?;
+                Ok(json!({ "path": p.display().to_string() }))
+            }
             "coding_stop" => {
                 self.stop_coding();
                 Ok(j(&lock(&self.inner.coding).clone()))
@@ -293,6 +318,7 @@ impl Host {
                 self.stop_coding();
                 self.stop_live();
                 *lock(&self.inner.conn) = None;
+                *lock(&self.inner.faults) = None;
                 self.status()
             }
             "status" => self.status(),
@@ -556,6 +582,7 @@ impl Host {
     fn connect(&self, a: &Value) -> Result<Value> {
         self.stop_live();
         *lock(&self.inner.conn) = None;
+        *lock(&self.inner.faults) = None;
         let settings = self.settings()?;
         let kind: String = need(a, "kind")?;
         let protocol: u8 = arg(a, "protocol")?.unwrap_or(0);
@@ -877,7 +904,7 @@ impl Host {
         }
     }
 
-    fn coding_start(&self, a: &Value) -> Result<Value> {
+    fn coding_start(&self, a: &Value, faults: bool) -> Result<Value> {
         let deep: bool = arg(a, "deep")?.unwrap_or(false);
         let want: Option<String> = arg(a, "profile")?;
         self.stop_live();
@@ -897,6 +924,12 @@ impl Host {
                     "the vehicle type was not recognised; choose it",
                 )
             })?;
+            if faults && profile != coding::Profile::BmwE {
+                return Err(Error::new(
+                    "faults_bmw_only",
+                    "reading all control units works with BMW E series on CAN only",
+                ));
+            }
             if !profile.fits(p) {
                 return Err(Error::new(
                     "coding_protocol",
@@ -904,7 +937,7 @@ impl Host {
                 )
                 .with("protocol", c.adapter.protocol_name.clone()));
             }
-            if c.supported.all.contains(&0x0C) {
+            if !faults && c.supported.all.contains(&0x0C) {
                 if let Some((_, rpm)) = obd::read_value(&mut c.elm, 0x0C)? {
                     if rpm > 0.0 {
                         return Err(Error::new(
@@ -933,13 +966,15 @@ impl Host {
             ))
         })?;
         *lock(&self.inner.coding) = Progress {
+            kind: if faults { "faults" } else { "coding" }.into(),
             running: true,
             phase: "units".into(),
             ..Progress::default()
         };
         let stop = Arc::new(AtomicBool::new(false));
         let (h, s) = (self.clone(), stop.clone());
-        let handle = std::thread::spawn(move || h.coding_run(plan, protocol, vin, source, s));
+        let handle =
+            std::thread::spawn(move || h.coding_run(plan, faults, protocol, vin, source, s));
         *lock(&self.inner.reader) = Some(Poller { stop, handle });
         Ok(serde_json::to_value(lock(&self.inner.coding).clone()).unwrap_or_default())
     }
@@ -947,25 +982,29 @@ impl Host {
     fn coding_run(
         &self,
         plan: Plan,
+        faults: bool,
         protocol: u8,
         vin: Option<String>,
         source: Value,
         stop: Arc<AtomicBool>,
     ) {
         let mut units = vec![];
+        let mut found = vec![];
+        let mut p = lock(&self.inner.coding).clone();
         let res = self
             .with_conn(|c| Session::open(&mut c.elm, plan.profile))
             .and_then(|mut session| {
-                coding::read_all(
-                    &plan,
-                    &mut session,
-                    &mut |f| self.with_conn(|c| f(&mut c.elm)),
-                    &mut |p| {
-                        *lock(&self.inner.coding) = p.clone();
-                        !stop.load(Ordering::SeqCst)
-                    },
-                    &mut units,
-                )
+                let step: &mut coding::Step = &mut |f| self.with_conn(|c| f(&mut c.elm));
+                let report: &mut dyn FnMut(&Progress) -> bool = &mut |p| {
+                    *lock(&self.inner.coding) = p.clone();
+                    !stop.load(Ordering::SeqCst)
+                };
+                let (s, p) = (&mut session, &mut p);
+                if !faults {
+                    return coding::read_all(&plan, s, step, report, p, &mut units);
+                }
+                Ok(coding::find_units(&plan, s, step, report, p, &mut units)?
+                    && unit_faults::read(&plan, s, step, report, p, &units, &mut found)?)
             });
         let restored = self.with_conn(|c| {
             c.elm.init(protocol).or_else(|_| {
@@ -979,7 +1018,14 @@ impl Host {
         let complete = matches!(res, Ok(true));
         let mut error = res.err().or(restored.err());
         let mut result = None;
-        if units
+        if faults {
+            if !found.is_empty() {
+                let b = unit_faults::body(vin.as_deref(), &source, complete, &found);
+                *lock(&self.inner.faults) = Some(b);
+            } else if error.is_none() && complete {
+                error = Some(Error::new("faults_no_unit", "no control unit answered"));
+            }
+        } else if units
             .iter()
             .any(|u| !u.ident.is_empty() || !u.coding.is_empty())
         {

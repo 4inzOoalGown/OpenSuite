@@ -96,6 +96,81 @@ fn bmw_read_compare_export() {
 }
 
 #[test]
+fn bmw_faults_of_all_units() {
+    let (d, h) = host();
+    connect(&h, "bmw_e70", true, false);
+    assert_eq!(call(&h, "faults", json!({})), Value::Null);
+    assert_eq!(
+        code(&h, "faults_export", json!({ "dir": d.path() })),
+        "faults_none"
+    );
+    call(&h, "faults_start", json!({}));
+    let mut seen = std::collections::BTreeSet::new();
+    let p = loop {
+        for t in call(&h, "trace", json!({})).as_array().unwrap() {
+            if t["dir"] == "tx" {
+                seen.insert(t["text"].as_str().unwrap().to_string());
+            }
+        }
+        let p = call(&h, "coding_status", json!({}));
+        if p["running"] == false {
+            break p;
+        }
+        assert_eq!(p["kind"], "faults");
+    };
+    assert_eq!(
+        (&p["error"], &p["complete"]),
+        (&Value::Null, &Value::Bool(true))
+    );
+    assert!(seen.contains("1802FFFF"));
+    for c in &seen {
+        assert!(!c.starts_with("14") && !c.starts_with("04"), "{c}");
+    }
+    let f = call(&h, "faults", json!({}));
+    let u = f["units"].as_array().unwrap();
+    let got: Vec<_> = u
+        .iter()
+        .map(|x| {
+            (
+                x["addr"].as_str().unwrap(),
+                x["result"].as_str().unwrap(),
+                x["faults"].as_array().unwrap().len(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("12", "ok", 1),
+            ("40", "refused", 0),
+            ("60", "ok", 0),
+            ("72", "ok", 3)
+        ]
+    );
+    let x = &u[3]["faults"][0];
+    assert_eq!(
+        (&x["code"], &x["state"], &x["symptom"], &x["lamp"]),
+        (
+            &json!("9CAC"),
+            &json!("active"),
+            &json!("no_signal"),
+            &json!(true)
+        )
+    );
+    let e = call(&h, "faults_export", json!({ "dir": d.path() }));
+    let j: Value =
+        serde_json::from_slice(&std::fs::read(e["path"].as_str().unwrap()).unwrap()).unwrap();
+    assert_eq!(j["format"], "openobd.faults");
+    call(&h, "dtcs", json!({}));
+    assert_eq!(call(&h, "codings", json!({})), json!([]));
+    connect(&h, "can11", false, false);
+    assert_eq!(call(&h, "faults", json!({})), Value::Null);
+    assert_eq!(code(&h, "faults_start", json!({})), "coding_unknown");
+    connect(&h, "peugeot_206", false, false);
+    assert_eq!(code(&h, "faults_start", json!({})), "faults_bmw_only");
+}
+
+#[test]
 fn peugeot_reads_engine_unit_only() {
     let (_d, h) = host();
     connect(&h, "peugeot_206", false, false);

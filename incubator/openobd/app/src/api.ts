@@ -39,7 +39,10 @@ export interface LiveRead {
 }
 export interface LogInfo { id: number; vin: string | null; name: string; started: number; ended: number | null; interval_ms: number; channels: string[]; rows: number; source: string; simulated: boolean; truncated: boolean }
 export interface ReportInfo { id: number; vin: string | null; created: number; source: string; simulated: boolean; dtcs: number; mil: boolean }
-export interface CodingProgress { running: boolean; phase: 'units' | 'values' | ''; done: number; total: number; unit: string | null; units: number; values: number; result: number | null; complete: boolean; error: ErrorInfo | null }
+export interface CodingProgress { kind: 'coding' | 'faults' | ''; running: boolean; phase: 'units' | 'values' | 'faults' | ''; done: number; total: number; unit: string | null; units: number; values: number; result: number | null; complete: boolean; error: ErrorInfo | null }
+export interface Fault { code: string; status: string; state: 'none' | 'stored' | 'pending' | 'active'; symptom: 'above' | 'below' | 'no_signal' | 'implausible' | null; tested: boolean; lamp: boolean }
+export interface FaultUnit { addr: string; name: string | null; result: 'ok' | 'invalid' | 'refused' | 'silent'; detail: string | null; faults: Fault[] }
+export interface FaultScan { created: number; vin: string | null; complete: boolean; simulated: boolean; units: FaultUnit[] }
 export interface CodingInfo { id: number; vin: string | null; created: number; profile: string; complete: boolean; simulated: boolean; units: number; values: number }
 export interface CodingItem { id: string; data: string }
 export interface CodingUnit { addr: string; name: string | null; ident: CodingItem[]; coding: CodingItem[]; scanned: string | null; refused: string | null; gaps: number }
@@ -130,6 +133,9 @@ export const api = {
   reportExport: (id: number, dir: string, formats: string[], lang: string) => call<{ paths: string[] }>('report_export', { id, dir, formats, lang }),
   garageExport: (id: number, dir: string) => call<{ path: string }>('garage_export', { id, dir }),
   codingStart: (profile: string, deep: boolean) => call<CodingProgress>('coding_start', { profile, deep }),
+  faultsStart: () => call<CodingProgress>('faults_start', { profile: 'auto' }),
+  faults: () => call<FaultScan | null>('faults'),
+  faultsExport: (dir: string) => call<{ path: string }>('faults_export', { dir }),
   codingStop: () => call<CodingProgress>('coding_stop'),
   codingStatus: () => call<CodingProgress>('coding_status'),
   codings: () => call<CodingInfo[]>('codings'),

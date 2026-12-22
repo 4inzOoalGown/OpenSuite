@@ -213,6 +213,7 @@ pub enum Reply {
 
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct Progress {
+    pub kind: String,
     pub running: bool,
     pub phase: String,
     pub done: u32,
@@ -225,7 +226,7 @@ pub struct Progress {
     pub error: Option<Value>,
 }
 
-fn hex(b: &[u8]) -> String {
+pub fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02X}")).collect()
 }
 
@@ -311,9 +312,11 @@ pub fn parse_kwp(lines: &[String], addr: u8) -> Vec<Vec<u8>> {
 }
 
 pub fn pick(msgs: &[Vec<u8>], req: &[u8]) -> Option<Reply> {
+    // 18: Antwort wiederholt nur den Dienst
+    let echo = if req[0] == 0x18 { 1 } else { req.len() };
     for m in msgs {
-        if m[0] == req[0] + 0x40 && m.len() >= req.len() && m[1..req.len()] == req[1..] {
-            return Some(Reply::Data(m[req.len()..].to_vec()));
+        if m[0] == req[0] + 0x40 && m.len() >= echo && m[1..echo] == req[1..echo] {
+            return Some(Reply::Data(m[echo..].to_vec()));
         }
     }
     msgs.iter()
@@ -393,29 +396,26 @@ pub struct Plan {
     pub kwp_units: Vec<u8>,
 }
 
-type Step<'a> = dyn FnMut(&mut dyn FnMut(&mut Elm) -> Result<Reply>) -> Result<Reply> + 'a;
+pub type Step<'a> = dyn FnMut(&mut dyn FnMut(&mut Elm) -> Result<Reply>) -> Result<Reply> + 'a;
 
-// Liest nur: 1A, 21, 22
-pub fn read_all(
+pub fn find_units(
     plan: &Plan,
     session: &mut Session,
     step: &mut Step,
     report: &mut dyn FnMut(&Progress) -> bool,
+    p: &mut Progress,
     units: &mut Vec<Unit>,
 ) -> Result<bool> {
     let addrs: Vec<u8> = match plan.profile {
         Profile::BmwE => (0x00..=0xDE).collect(),
         Profile::Kwp => plan.kwp_units.clone(),
     };
-    let mut p = Progress {
-        running: true,
-        phase: "units".into(),
-        total: addrs.len() as u32,
-        ..Progress::default()
-    };
+    p.running = true;
+    p.phase = "units".into();
+    p.total = addrs.len() as u32;
     for a in addrs {
         p.unit = Some(format!("{a:02X}"));
-        if !report(&p) {
+        if !report(p) {
             return Ok(false);
         }
         let r = step(&mut |e| session.ask(e, a, &[0x1A, 0x80]))?;
@@ -441,7 +441,21 @@ pub fn read_all(
         units.push(u);
         p.units = units.len() as u32;
     }
+    Ok(true)
+}
 
+// Liest nur: 1A, 21, 22
+pub fn read_all(
+    plan: &Plan,
+    session: &mut Session,
+    step: &mut Step,
+    report: &mut dyn FnMut(&Progress) -> bool,
+    p: &mut Progress,
+    units: &mut Vec<Unit>,
+) -> Result<bool> {
+    if !find_units(plan, session, step, report, p, units)? {
+        return Ok(false);
+    }
     let groups: Vec<(u8, u32, u32, u32)> = match plan.profile {
         Profile::BmwE if plan.deep => vec![(0x22, 0x3000, 0x3EFF, u32::MAX)],
         Profile::BmwE => (0x30..=0x3E)
@@ -466,7 +480,7 @@ pub fn read_all(
                 &[0x22, 0xF1, 0x50],
                 &[0x22, 0xF1, 0x01],
             ] {
-                if !report(&p) {
+                if !report(p) {
                     return Ok(false);
                 }
                 if let Reply::Data(d) = step(&mut |e| session.ask(e, addr, req))? {
@@ -488,7 +502,7 @@ pub fn read_all(
             let mut last = from;
             let width = if sid == 0x22 { 4 } else { 2 };
             for id in from..=to {
-                if !report(&p) {
+                if !report(p) {
                     return Ok(false);
                 }
                 let req = if sid == 0x22 {
@@ -546,7 +560,7 @@ pub fn read_all(
         u.scanned = Some(ranges.join(", "));
         p.done = per * (i as u32 + 1);
     }
-    Ok(report(&p))
+    Ok(report(p))
 }
 
 pub fn body(

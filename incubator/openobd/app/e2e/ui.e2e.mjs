@@ -372,6 +372,32 @@ await check('coding values: read a BMW twice, compare, export and never write', 
   await toastHas('engine is running');
 });
 
+await check('BMW fault codes: all units, unread ones are named, export', async () => {
+  await connectSim('bmw_e70', true);
+  await nav('faults').click();
+  await page.locator('[data-testid="faults-start"]').click();
+  await toastHas('4 codes in 4 control units');
+  await closeToasts();
+  const rows = page.locator('[data-testid="faults-table"] tbody tr');
+  assert(await rows.count() === 4, 'four codes');
+  assert((await text('[data-testid="faults-unread"]')).includes('40 CAS'), await text('[data-testid="faults-unread"]'));
+  assert((await text('.ob-funit[data-unit="60"]')).includes('No faults'), 'cluster');
+  assert((await text('.ob-funit[data-unit="40"]')).includes('Refused (11)'), 'CAS');
+  await rows.filter({ hasText: '9CAC' }).click();
+  const d = await text('[data-testid="fault-details"]');
+  assert(d.includes('9CAC') && d.includes('No signal') && d.includes('Lights and windows'), d);
+  if (shots) await page.screenshot({ path: join(shots, 'faults.png') });
+  await page.locator('.ob-coding-bar button', { hasText: 'Export' }).click();
+  await page.locator('dialog[open] .ob-path input').fill(out);
+  await page.locator('dialog[open] button.ou-primary').click();
+  await eventually(() => outFiles().some((f) => /^openobd-faults-.*\.json$/.test(f)), 'faults file');
+  await connectSim('can11');
+  await nav('faults').click();
+  await page.locator('[data-testid="faults-start"]').click();
+  await toastHas('not recognised');
+  assert(!(await page.locator('[data-testid="faults-table"]').count()), 'old result is gone');
+});
+
 await check('no console errors', async () => {
   assert(errors.length === 0, errors.join('\n'));
 });

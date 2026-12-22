@@ -99,6 +99,14 @@ enum Cmd {
         #[arg(long)]
         dir: Option<PathBuf>,
     },
+    /// Read the fault codes of all control units of a BMW E series (read only)
+    Faults {
+        #[command(flatten)]
+        target: Target,
+        /// Also write a JSON file into this folder
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
     /// Saved coding values
     Codings,
     /// Compare two saved sets of coding values
@@ -318,6 +326,22 @@ fn ipc_serve(h: &Host) -> anyhow::Result<()> {
     Ok(())
 }
 
+fn wait_units(h: &Host) -> anyhow::Result<Value> {
+    let mut last = String::new();
+    loop {
+        let p = call(h, "coding_status", json!({}))?;
+        if p["running"] != true {
+            return Ok(p);
+        }
+        let l = format!("{} {}", p["phase"], p["unit"]);
+        if l != last {
+            eprintln!("{l} {}/{}", p["done"], p["total"]);
+            last = l;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+}
+
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     let data = cli.data.clone().unwrap_or_else(default_data);
@@ -452,19 +476,7 @@ fn main() -> anyhow::Result<()> {
                 "coding_start",
                 json!({ "profile": profile, "deep": deep }),
             )?;
-            let mut last = String::new();
-            let p = loop {
-                let p = call(&h, "coding_status", json!({}))?;
-                if p["running"] != true {
-                    break p;
-                }
-                let l = format!("{} {}", p["phase"], p["unit"]);
-                if l != last {
-                    eprintln!("{l} {}/{}", p["done"], p["total"]);
-                    last = l;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(200));
-            };
+            let p = wait_units(&h)?;
             if let Some(e) = p["error"].as_object() {
                 eprintln!("error: {}", e["message"].as_str().unwrap_or(""));
             }
@@ -494,6 +506,50 @@ fn main() -> anyhow::Result<()> {
                     &h,
                     "coding_export",
                     json!({ "id": id, "dir": std::path::absolute(d)? }),
+                )?;
+                println!("{}", f["path"].as_str().unwrap_or(""));
+            }
+        }
+        Cmd::Faults { target, dir } => {
+            call(&h, "connect", target.args()?)?;
+            call(&h, "faults_start", json!({}))?;
+            let p = wait_units(&h)?;
+            if let Some(e) = p["error"].as_object() {
+                eprintln!("error: {}", e["message"].as_str().unwrap_or(""));
+            }
+            let c = call(&h, "faults", json!({}))?;
+            if c.is_null() {
+                bail!("no control unit was read");
+            }
+            for u in c["units"].as_array().into_iter().flatten() {
+                let t = |k: &str| u[k].as_str().unwrap_or("").to_string();
+                let l = u["faults"].as_array().map_or(0, |f| f.len());
+                match u["result"].as_str() {
+                    Some("ok") => println!("{} {}: {l} fault codes", t("addr"), t("name")),
+                    _ => println!(
+                        "{} {}: not read ({} {})",
+                        t("addr"),
+                        t("name"),
+                        t("result"),
+                        t("detail")
+                    ),
+                }
+                for f in u["faults"].as_array().into_iter().flatten() {
+                    println!(
+                        "  {} {} {}{}",
+                        f["code"].as_str().unwrap_or(""),
+                        f["state"].as_str().unwrap_or(""),
+                        f["symptom"].as_str().unwrap_or("-"),
+                        if f["lamp"] == true { " lamp" } else { "" }
+                    );
+                }
+            }
+            println!("complete: {}", c["complete"]);
+            if let Some(d) = dir {
+                let f = call(
+                    &h,
+                    "faults_export",
+                    json!({ "dir": std::path::absolute(d)? }),
                 )?;
                 println!("{}", f["path"].as_str().unwrap_or(""));
             }

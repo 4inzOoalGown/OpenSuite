@@ -75,6 +75,12 @@ body { background: var(--ou-bg); }
 .ob-c-sys { width: 150px; }
 .ob-code { font-weight: 600; }
 .ob-ff { margin-left: 6px; font-size: var(--ou-fs-xs); vertical-align: 1px; }
+.ob-c-state { width: 150px; }
+.ou-badge.ob-f-active { background: var(--ou-error-soft); color: var(--ou-error); }
+.ou-badge.ob-f-pending { background: var(--ou-warn-soft); color: var(--ou-warn); }
+.ou-badge.ob-f-stored, .ou-badge.ob-f-none { background: var(--ou-surface-3); color: var(--ou-text); }
+.ob-funit { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--ou-line); }
+.ob-funit > span:last-child { text-align: right; }
 .ou-badge.ob-k-stored { background: var(--ou-error-soft); color: var(--ou-error); }
 .ou-badge.ob-k-pending { background: var(--ou-warn-soft); color: var(--ou-warn); }
 .ou-badge.ob-k-permanent { background: var(--ou-surface-3); color: var(--ou-text); }
