@@ -58,6 +58,7 @@ export class Viewer {
   private faint: THREE.MeshPhongMaterial;
   private ghost: Map<string, Set<number>> | null = null;
   private measureGroup = new THREE.Group();
+  private roomGroup = new THREE.Group();
   private labels: HTMLDivElement;
   private dirty = true;
   private raf = 0;
@@ -90,6 +91,7 @@ export class Viewer {
     this.camera.add(sun);
     this.scene.add(this.camera);
     this.scene.add(this.measureGroup);
+    this.scene.add(this.roomGroup);
     this.setTheme(false);
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(host);
@@ -546,6 +548,24 @@ export class Viewer {
     this.renderNow();
     return this.renderer.domElement.toDataURL('image/png');
   }
+
+  setRoom(points: V3[]) {
+    for (const o of [...this.roomGroup.children] as (THREE.Mesh | THREE.LineSegments)[]) {
+      this.roomGroup.remove(o);
+      o.geometry.dispose();
+      (o.material as THREE.Material).dispose();
+    }
+    this.invalidate();
+    if (!points.length) return null;
+    const v = points.map((p) => this.toView(p));
+    const g = new THREE.BufferGeometry().setFromPoints(v);
+    const line = new THREE.LineSegments(new THREE.EdgesGeometry(g, 20), new THREE.LineBasicMaterial({ color: 0xe8590c, depthTest: false }));
+    line.renderOrder = 9;
+    this.roomGroup.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xe8590c, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false })), line);
+    const b = new THREE.Box3().setFromPoints(v);
+    return { min: this.toWorld(b.min), max: this.toWorld(b.max) };
+  }
+  roomShown() { return this.roomGroup.children.length > 0; }
 
   setPending(p: V3 | null) {
     this.pending = p;

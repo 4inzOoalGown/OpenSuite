@@ -141,6 +141,19 @@ await check('quantities are grouped, selected and exported as XLSX', async () =>
   assert(readFileSync(join(out, 'quantities.xlsx')).subarray(0, 2).toString() === 'PK', 'xlsx');
 });
 
+await check('rooms are listed and exported', async () => {
+  await click('[role="tab"][data-tab="rooms"]');
+  await waitFor("return document.querySelector('table.ob-rooms tr[data-room=\"001\"]')?.innerText.includes('72.96')");
+  await s.exec("document.querySelector('table.ob-rooms tr[data-room=\"001\"]').click(); return null");
+  await s.find('[data-testid="room-inspector"]');
+  await click('[data-testid="room-export"]');
+  await s.find('dialog[open]');
+  await setValue('[data-testid="table-path"]', join(out, 'rooms.xlsx'));
+  await click('dialog[open] button[type="submit"]');
+  await waitFor("return !document.querySelector('dialog[open]')");
+  assert(readFileSync(join(out, 'rooms.xlsx')).subarray(0, 2).toString() === 'PK', 'xlsx');
+});
+
 await check('coordination report is written as HTML, Markdown and JSON', async () => {
   await click('[data-testid="report"]');
   await s.find('dialog[open]');

@@ -1,4 +1,4 @@
-import type { Changed, ChangeKind, ClashRow, Diff, ElementRow, ModelSummary, Transform, V3 } from './api';
+import type { Changed, ChangeKind, ClashRow, Diff, ElementRow, ModelSummary, Room, Transform, V3 } from './api';
 
 export type Locale = 'de-CH' | 'en-GB';
 
@@ -182,4 +182,20 @@ export function sharedGuids(models: Pick<ModelSummary, 'elements'>[]) {
   let n = 0;
   models.forEach((m, i) => { for (const e of m.elements) { const j = seen.get(e[0]); if (j === undefined) seen.set(e[0], i); else if (j !== i) n++; } });
   return n;
+}
+
+export function filterRooms(rooms: Room[], storey: string | null, q: string): Room[] {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  return rooms.filter((r) => (storey === null || r.storey === storey) && words.every((w) => `${r.number}\n${r.name}\n${r.usage}\n${r.guid}`.toLowerCase().includes(w)));
+}
+
+export function roomSums(rooms: Room[], k: 'area' | 'volume') {
+  const s = { file: 0, fileN: 0, calc: 0, calcN: 0, none: 0 };
+  for (const r of rooms) {
+    const a = r[k];
+    if (a.value === null) s.none++;
+    else if (a.calculated) { s.calc += a.value; s.calcN++; }
+    else { s.file += a.value; s.fileN++; }
+  }
+  return s;
 }

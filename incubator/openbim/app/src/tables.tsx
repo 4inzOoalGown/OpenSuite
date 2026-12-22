@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, type ChangeKind, type Diff, type ModelEntry, type ModelSummary, type PropName, type Quantities, type QtyKey, type QtyRow, type QtySum, type Tolerance } from './api';
+import { api, type ChangeKind, type Diff, type ModelEntry, type ModelSummary, type PropName, type Quantities, type QtyKey, type QtyRow, type QtySum, type Amount, type Room, type Rooms, type Tolerance } from './api';
 import type { C } from './dialogs';
 import type { Key } from './i18n';
-import { catLabel, changeRows, filterChanges, fmtCount, fmtLen, fmtMs, fmtNumber, parseNum, rowWindow, sharedGuids, type ChangeRow } from './model';
+import { catLabel, changeRows, filterChanges, filterRooms, roomSums, fmtCount, fmtLen, fmtMs, fmtNumber, parseNum, rowWindow, sharedGuids, type ChangeRow } from './model';
 import { Props, Unavailable, type Sel } from './panels';
 import { Icon } from './ui';
 
@@ -180,6 +180,123 @@ export function QuantityInspector({ c, row, by, total }: { c: C; row: QtyRow; by
       })}
       {row.conflicts > 0 && <p className="ob-side-note ob-warn">{t('qtyConflicts', { n: fmtCount(row.conflicts, locale) })}</p>}
       <p className="ob-side-note">{t('qtyHelp')}</p>
+    </div>
+  );
+}
+
+export interface RoomState { scope: string; storey: string; q: string }
+export const roomDefault: RoomState = { scope: '', storey: '', q: '' };
+export const roomKey = (r: Room) => `${r.model}#${r.index}`;
+export const roomTitle = (r: Room) => [r.number, r.name].filter(Boolean).join(' ') || r.guid;
+
+export function RoomsPanel({ c, models, summaries, state, setState, sel, onRow, onExport }: {
+  c: C; models: ModelEntry[]; summaries: Record<string, ModelSummary>; state: RoomState; setState: (s: RoomState) => void; sel: string; onRow: (r: Room) => void;
+  onExport: (models: string[], only: [string, number][] | null) => void;
+}) {
+  const { t, locale } = c;
+  const [res, setRes] = useState<Rooms | null>(null);
+  const [busy, setBusy] = useState(false);
+  const scope = models.some((m) => m.id === state.scope) ? state.scope : '';
+  const ids = (scope ? [scope] : models.filter((m) => m.visible).map((m) => m.id)).filter((id) => summaries[id]);
+  useEffect(() => {
+    if (!ids.length) { setRes(null); return; }
+    let live = true;
+    setBusy(true);
+    api.rooms(ids).then((r) => { if (live) setRes(r); }, (e) => { if (live) { setRes(null); c.fail(e); } }).finally(() => { if (live) setBusy(false); });
+    return () => { live = false; };
+  }, [ids.join('|')]);
+  const all = res?.rooms ?? [];
+  const storeys = useMemo(() => [...new Set(all.map((r) => r.storey))], [all]);
+  const storey = state.storey && storeys.includes(state.storey.slice(1)) ? state.storey : '';
+  const rows = useMemo(() => filterRooms(all, storey ? storey.slice(1) : null, state.q), [all, storey, state.q]);
+  const w = useRows(rows.length);
+  const wholes = rows.filter((r) => r.whole).length;
+  const onKey = (e: React.KeyboardEvent) => {
+    if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || !rows.length) return;
+    e.preventDefault();
+    const i = Math.max(0, Math.min(rows.length - 1, rows.findIndex((r) => roomKey(r) === sel) + (e.key === 'ArrowDown' ? 1 : -1)));
+    w.reveal(i);
+    onRow(rows[i]);
+  };
+  const cell = (a: Amount) => (a.value === null
+    ? <td className="ou-num ob-muted" title={t(`why.${a.missing}` as Key)}>–</td>
+    : <td className="ou-num" title={a.calculated ? t('calculated') : `${t('fromFile')}: ${a.basis}`}>{fmtNumber(a.value, locale, 2)}{a.calculated && '*'}</td>);
+  const sum = (k: 'area' | 'volume', unit: string) => {
+    const s = roomSums(rows, k), label = t(`m.${k}` as Key);
+    return (
+      <>
+        {s.fileN > 0 && <span>{label}, {t('fromFileShort')}: <b>{fmtNumber(s.file, locale, 2)} {unit}</b> ({fmtCount(s.fileN, locale)})</span>}
+        {s.calcN > 0 && <span>{label}, {t('calculatedShort')}: <b>{fmtNumber(s.calc, locale, 2)} {unit}</b> ({fmtCount(s.calcN, locale)})</span>}
+        {s.none > 0 && <span className="ob-warn">{t('roomsWithout', { k: label, n: fmtCount(s.none, locale) })}</span>}
+      </>
+    );
+  };
+  return (
+    <div className="ob-tab" data-testid="rooms-panel">
+      <div className="ob-tabbar">
+        <select className="ou-select" aria-label={t('field.model')} value={scope} onChange={(e) => setState({ ...state, scope: e.target.value })} data-testid="room-scope">
+          <option value="">{t('visibleModels')}</option>{models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+        </select>
+        <select className="ou-select" aria-label={t('col.storey')} value={storey} onChange={(e) => setState({ ...state, storey: e.target.value })} data-testid="room-storey">
+          <option value="">{t('allStoreys')}</option>{storeys.map((s) => <option key={s} value={`=${s}`}>{s || t('notAssigned')}</option>)}
+        </select>
+        <div className="ou-search ob-fsearch"><Icon name="search" /><input className="ou-input" type="search" aria-label={t('searchRooms')} placeholder={t('searchRooms')} value={state.q} onChange={(e) => setState({ ...state, q: e.target.value })} data-testid="room-search" /></div>
+        <button className="ou-btn" disabled={!rows.length || busy} onClick={() => onExport(ids, rows.length === all.length ? null : rows.map((r) => [r.model, r.index]))} data-testid="room-export"><Icon name="download" />{t('export')}</button>
+        {busy && <span className="ou-spinner" />}
+      </div>
+      {rows.length > 0 && (
+        <div className="ob-summary" data-testid="room-summary">
+          <span>{t('roomsN', { n: fmtCount(rows.length, locale) })}</span>{sum('area', 'm²')}{sum('volume', 'm³')}
+          {!!res?.twice && <span className="ob-warn" title={t('countedTwiceHelp')}>{t('roomsTwice', { n: fmtCount(res.twice, locale) })}</span>}
+          {wholes > 0 && <span className="ob-warn">{t('roomsWhole', { n: fmtCount(wholes, locale) })}</span>}
+        </div>
+      )}
+      <div className="ob-tablewrap" tabIndex={0} ref={w.ref} onScroll={w.onScroll} onKeyDown={onKey} aria-label={t('rooms')}>
+        {!res ? <div className="ou-empty">{busy ? <span className="ou-spinner" /> : <><Icon name="box" /><b>{t('qtyNoModel')}</b></>}</div>
+          : !all.length ? <div className="ou-empty"><Icon name="box" /><b>{t('noRooms')}</b><span>{t('noRoomsHelp')}</span></div>
+          : !rows.length ? <div className="ou-empty"><b>{t('noMatch')}</b></div> : (
+          <table className="ou-table ob-rooms" aria-rowcount={rows.length}>
+            <colgroup><col className="ob-c-rst" /><col className="ob-c-rno" /><col /><col className="ob-c-rq" /><col className="ob-c-rq" /><col className="ob-c-rv" /><col className="ob-c-ruse" /><col className="ob-c-rq" /></colgroup>
+            <thead><tr><th>{t('col.storey')}</th><th>{t('col.roomNo')}</th><th>{t('field.name')}</th><th className="ou-num">{t('m.area')} [m²]</th><th className="ou-num">{t('col.height')} [m]</th><th className="ou-num">{t('m.volume')} [m³]</th><th>{t('col.usage')}</th><th className="ou-num">{t('field.elements')}</th></tr></thead>
+            <tbody>
+              <Gap h={w.before} cols={8} />
+              {rows.slice(w.from, w.to).map((r, j) => (
+                <tr key={roomKey(r)} data-i={w.from + j} data-room={r.number} aria-selected={roomKey(r) === sel} onClick={() => onRow(r)}>
+                  <td title={r.storey}>{r.storey || '–'}</td><td title={r.number}>{r.number || '–'}</td><td title={r.name}>{r.name || '–'}</td>
+                  {cell(r.area)}{cell(r.height)}{cell(r.volume)}<td title={r.usage}>{r.usage || '–'}</td><td className="ou-num">{fmtCount(r.elements.length, locale)}</td>
+                </tr>
+              ))}
+              <Gap h={w.after} cols={8} />
+            </tbody>
+          </table>
+        )}
+      </div>
+      {rows.length > 0 && <p className="ob-note">{t('roomsNote')}</p>}
+    </div>
+  );
+}
+
+export function RoomInspector({ c, room, modelName, onZoom, onElements }: { c: C; room: Room; modelName: string; onZoom: () => void; onElements: () => void }) {
+  const { t, locale } = c;
+  const unset = <Unavailable text={t('na.notSet')} />;
+  const amount = (a: Amount, unit: string) => (a.value === null ? <Unavailable text={t(`why.${a.missing}` as Key)} /> : (
+    <span><b>{fmtNumber(a.value, locale, 3)} {unit}</b><span className="ob-basis">{a.calculated ? t('roomCalculated') : `${t('fromFile')}: ${a.basis}`}</span></span>
+  ));
+  return (
+    <div className="ob-insp" data-testid="room-inspector">
+      <div className="ob-ihead"><b title={roomTitle(room)}>{roomTitle(room)}</b><span className="ou-badge">{t('sp.space')}</span></div>
+      <div className="ob-actions">
+        <button className="ou-btn" onClick={onZoom}><Icon name="search" />{t('fit')}</button>
+        <button className="ou-btn" onClick={onElements} disabled={!room.elements.length} data-testid="room-elements">{t('selectElements')}</button>
+      </div>
+      <Props rows={[
+        [t('col.roomNo'), room.number || unset], [t('field.name'), room.name || unset], [t('col.usage'), room.usage || unset],
+        [t('field.storey'), room.storey || <Unavailable text={t('na.notContained')} />], [t('field.model'), modelName],
+        [t('m.area'), amount(room.area, 'm²')], [t('col.height'), amount(room.height, 'm')], [t('m.volume'), amount(room.volume, 'm³')],
+        [t('field.elements'), fmtCount(room.elements.length, locale)], [t('field.globalId'), <code className="ou-mono">{room.guid}</code>],
+      ]} />
+      {room.conflict && <p className="ob-side-note ob-warn">{t('roomConflict')}</p>}
+      <p className="ob-side-note">{t('roomHelp')}</p>
     </div>
   );
 }

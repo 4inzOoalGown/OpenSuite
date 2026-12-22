@@ -45,6 +45,7 @@ describe('i18n', () => {
     fam('basis', ['axis', 'wall', 'side', 'base', 'surface', 'mesh']);
     fam('by', ['storey', 'category', 'type', 'material', 'discipline', 'model']);
     fam('m', ['length', 'area', 'volume']);
+    fam('sp', ['space']);
     fam('format', ['csv', 'xlsx']);
     fam('section', ['x', 'y', 'z']);
     fam('field', ['tx', 'ty', 'tz', 'rz']);

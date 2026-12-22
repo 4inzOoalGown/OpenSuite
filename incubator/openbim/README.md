@@ -61,6 +61,10 @@ Name note: "openBIM" is a buildingSMART term/mark (registry nameCheck), so the p
   - Where the file has no value, it is calculated from the mesh, only if the element was meshed exactly and the mesh is closed. Length: linear elements and box-shaped walls. Area: one side of box-shaped walls, base area of slabs, roofs, plates and coverings, whole surface of linear elements. Volume: every closed body.
   - "From the file" and "calculated" are always separate columns with the number of elements behind each sum. The inspector shows the quantity name or method used, the reasons for missing values, and where openings are not deducted.
   - A click on a row selects its elements. Export as CSV or XLSX (with a sheet of all elements). Existing files are never replaced.
+- **Rooms:**
+  - A list of all `IfcSpace` with storey, number, name, usage, area, height, volume and the number of assigned elements, with search, storey filter and sums.
+  - Values from the file come first; net floor area before gross. Wall and ceiling areas are never used as the floor area. Without a value they are calculated, marked with `*`: the volume from a closed, exactly meshed body, area and height only for rooms with vertical walls, a level floor and a level ceiling.
+  - A click shows the room in the view. Export as CSV or XLSX (with a sheet of sums for each storey).
 - **Compare versions by GlobalId:**
   - Added, removed and changed elements. Changes are separated into geometry (including openings), position, storey and properties, with old and new values.
   - The order of the file and the STEP numbers do not matter. Tolerances for lengths (default 1 mm) and for numbers (default 0.01 %) can be set.
@@ -71,7 +75,7 @@ Name note: "openBIM" is a buildingSMART term/mark (registry nameCheck), so the p
   - BCF 2.1 and 3.0 import, which merges by topic GUID (new / updated). Import warnings are listed.
 - **Coordination report.** HTML, Markdown and JSON in English or German: models (schema, discipline, geometry coverage, unsupported types, CRS, transform), clash tests (summary, groups, up to 500 rows each), issues, optional revision comparison, and notes on the limits of the geometry.
 - **UI:**
-  - Compact desktop layout: toolbar, tree, viewport, bottom tabs (clashes, issues, quantities, compare versions, measurements, sections), inspector and status bar, with resizable panes.
+  - Compact desktop layout: toolbar, tree, viewport, bottom tabs (clashes, issues, quantities, rooms, compare versions, measurements, sections), inspector and status bar, with resizable panes.
   - English and German with de-CH formats (`03.12.2026`, `1’234.50`); light, dark and system theme.
   - Shortcuts:
 
@@ -95,7 +99,7 @@ Name note: "openBIM" is a buildingSMART term/mark (registry nameCheck), so the p
   - Openings are not cut out of walls or slabs.
   - Boolean differences are ignored (the first operand is shown).
   - Revolved solids, advanced B-rep / NURBS, swept area solids along curves, CSG primitives and fillets are not meshed. They appear as a box (if a bounding box is known) or not at all, and are listed as unsupported.
-- **Not shown in the view:** spaces (`IfcSpace`) and opening elements. They are in the tree and inspector.
+- **Not shown in the view:** opening elements. Spaces (`IfcSpace`) are only shown when a room is chosen in the room list.
 - **No section caps.** Cut solids are open.
 - **No model editing.** The only file written next to user files is the explicitly requested transformed copy or export.
 - **No servers or cloud:** no IFC server, no BCF API (OpenCDE), no network access, no cloud.
@@ -105,7 +109,6 @@ Name note: "openBIM" is a buildingSMART term/mark (registry nameCheck), so the p
   - Assemblies are counted as well as their parts (the number is shown). Two visible versions of a model are counted twice, with a warning.
   - Weights and counts from quantity sets are only shown in the element inspector.
 - **Comparison, limits:** an element whose GlobalId was changed by the authoring software appears as removed and added. The shape of elements that are not meshed exactly is only partly compared; their number is shown.
-- **No room list** (`IfcSpace` is only in the tree and inspector).
 
 ## BCF deviations from the specifications
 
@@ -146,12 +149,12 @@ Commands run on 22.12.2026 in this environment:
 | Suite | Command | Result |
 |---|---|---|
 | Rust unit (core) | `cargo test --workspace` | 29 passed |
-| Rust integration (core fixtures, quantities and comparison) | same | 15 passed |
+| Rust integration (core fixtures, quantities, rooms and comparison) | same | 20 passed |
 | Rust CLI integration | same | 3 passed |
 | Tauri mock runtime (not GUI tests) | same, `app/src-tauri/tests/commands.rs` | 2 passed |
-| vitest | `npm test` | 19 passed |
-| Browser end-to-end (Chromium, Vite bridge) | `node e2e/ui.e2e.mjs` | 27 passed, 0 failed |
-| Native GUI (Tauri app, WebKitGTK, tauri-driver, Xvfb) | `xvfb-run -a -s "-screen 0 1280x800x24" node e2e/native.e2e.mjs` | 7 passed, 0 failed |
+| vitest | `npm test` | 20 passed |
+| Browser end-to-end (Chromium, Vite bridge) | `node e2e/ui.e2e.mjs` | 28 passed, 0 failed |
+| Native GUI (Tauri app, WebKitGTK, tauri-driver, Xvfb) | `xvfb-run -a -s "-screen 0 1280x800x24" node e2e/native.e2e.mjs` | 8 passed, 0 failed |
 | Native window sizes (shared tool) | `node ecosystem/tools/native-sizes.mjs <dir> openbim` | 5 of 5 sizes ok, 1280×720 to 3840×2160 (10.12.2026, not repeated since) |
 
 Also run:
@@ -227,7 +230,7 @@ These load times include the debug CLI, which is started once per bridge call an
 - BCF exchange with other BCF tools. Only round trips through OpenBIM itself are tested.
 - Release-build performance, GPU rendering, large real models.
 - Windows and macOS native runs (only the Windows cross-check `cargo check` was run here), HiDPI scaling.
-- Quantities and comparison with files of real authoring tools.
+- Quantities, rooms and comparison with files of real authoring tools.
 
 ## Layout
 
@@ -236,6 +239,7 @@ These load times include the debug CLI, which is started once per bridge call an
   - `ifc.rs`: IFC model, placements, spatial tree, properties, CRS, geometry items;
   - `geom.rs`: meshing and triangulation;
   - `quantities.rs`: quantities, grouping and tables;
+  - `rooms.rs`: room list;
   - `sheet.rs`: CSV and XLSX writer;
   - `clash.rs`, `compare.rs`, `bcf.rs`, `report.rs`, `export.rs`;
   - `project.rs` / `service.rs`: project data and the command dispatcher shared by the CLI and the app;
@@ -275,8 +279,8 @@ Ports:
 
 **Browser screenshots** (Chromium, `SHOTS=<dir> node e2e/ui.e2e.mjs`):
 
-- light, 1280×720: `openbim-federated-light-1280.png`, `openbim-properties-light-1280.png`, `openbim-measure-light-1280.png`, `openbim-section-light-1280.png`, `openbim-clashes-light-1280.png`, `openbim-issues-light-1280.png`, `openbim-quantities-light-1280.png`, `openbim-compare-light-1280.png`;
-- German: `openbim-clashes-de-light-1280.png`, `openbim-quantities-de-dark-1280.png`, `openbim-compare-de-dark-1280.png`;
+- light, 1280×720: `openbim-federated-light-1280.png`, `openbim-properties-light-1280.png`, `openbim-measure-light-1280.png`, `openbim-section-light-1280.png`, `openbim-clashes-light-1280.png`, `openbim-issues-light-1280.png`, `openbim-quantities-light-1280.png`, `openbim-rooms-light-1280.png`, `openbim-compare-light-1280.png`;
+- German: `openbim-clashes-de-light-1280.png`, `openbim-quantities-de-dark-1280.png`, `openbim-rooms-de-dark-1280.png`, `openbim-compare-de-dark-1280.png`;
 - dark: `openbim-clashes-dark-{1280x720,1920x1080,2560x1440,3440x1440,3840x2160}.png`.
 
 **Native app screenshot** (WebKitGTK under Xvfb, from the native test): `openbim-native-linux-webdriver.png`.

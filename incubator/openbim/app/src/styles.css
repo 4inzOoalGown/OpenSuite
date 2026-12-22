@@ -95,6 +95,7 @@ body { background: var(--ou-bg); }
 .ob-legend { position: absolute; left: 10px; bottom: 10px; display: grid; gap: 2px; padding: 6px 10px; border: 1px solid var(--ou-line); border-radius: var(--ou-radius-sm); background: var(--ou-surface); color: var(--ou-text); font-size: var(--ou-fs-sm); pointer-events: none; }
 .ob-legend > span { display: flex; align-items: center; }
 .ob-qty { min-width: 1180px; }
+.ob-rooms { min-width: 860px; } .ob-c-rv { width: 112px; } .ob-c-rst { width: 90px; } .ob-c-rno { width: 82px; } .ob-c-rq { width: 98px; } .ob-c-ruse { width: 140px; }
 .ob-c-q { width: 142px; } .ob-c-cnt { width: 80px; }
 .ob-qty .ou-num { padding: 0 8px; } .ob-c-chg { width: 170px; } .ob-c-det { width: 34%; }
 .ob-qty .ob-qh { text-align: center; }

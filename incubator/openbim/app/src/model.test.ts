@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ClashRow, Diff, ModelSummary } from './api';
-import { applyM, changeRows, filterChanges, rowWindow, sharedGuids, b64f32, b64u32, buildTree, catLabel, setCategoryLang, collectElements, farFromOrigin, fmtBytes, fmtDate, fmtLen, fmtMm, fmtNumber, groupClashes, parseNum, transformMatrix } from './model';
+import type { ClashRow, Diff, ModelSummary, Room } from './api';
+import { applyM, changeRows, filterChanges, filterRooms, roomSums, rowWindow, sharedGuids, b64f32, b64u32, buildTree, catLabel, setCategoryLang, collectElements, farFromOrigin, fmtBytes, fmtDate, fmtLen, fmtMm, fmtNumber, groupClashes, parseNum, transformMatrix } from './model';
 
 describe('formats', () => {
   it('uses the Swiss apostrophe and a point for decimals', () => {
@@ -118,6 +118,14 @@ describe('changes and quantities', () => {
     const w = rowWindow(50000, 28000, 280, 28);
     expect(w).toEqual({ from: 990, to: 1020, before: 990 * 28, after: 48980 * 28 });
     expect(rowWindow(3, 100000, 280, 28).after).toBe(0);
+  });
+  it('filters rooms and sums file and calculated values apart', () => {
+    const amount = (value: number | null, calculated = false) => ({ value, calculated, basis: '', missing: value === null ? 'shape' : null });
+    const room = (number: string, name: string, storey: string, area: ReturnType<typeof amount>): Room => ({ model: 'A', index: 0, guid: number, number, name, usage: '', storey, area, height: amount(null), volume: amount(null), conflict: false, whole: false, elements: [] });
+    const all = [room('1', 'Living room', 'EG', amount(20)), room('2', 'Bath room', 'EG', amount(5, true)), room('11', 'Living', '', amount(null))];
+    const ids = (s: string | null, q: string) => filterRooms(all, s, q).map((r) => r.number).join();
+    expect([ids(null, ''), ids('EG', ''), ids('', ''), ids(null, 'room living'), ids('EG', 'bath')]).toEqual(['1,2,11', '1,2', '11', '1', '2']);
+    expect(roomSums(all, 'area')).toEqual({ file: 20, fileN: 1, calc: 5, calcN: 1, none: 1 });
   });
   it('counts elements that are in two models', () => {
     const m = (...g: string[]) => ({ elements: g.map((x) => [x, 'IFCWALL', '', 0, 0, 'mesh', ''] as ModelSummary['elements'][number]) });

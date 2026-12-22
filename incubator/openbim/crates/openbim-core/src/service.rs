@@ -4,6 +4,7 @@ use crate::geom::*;
 use crate::ifc::{self, Model};
 use crate::project::*;
 use crate::quantities::{self, ElementQuantity};
+use crate::rooms::{self, Room};
 use crate::sheet;
 use base64::Engine;
 use serde::de::DeserializeOwned;
@@ -62,12 +63,16 @@ pub struct Loaded {
     pub mesh_ms: f64,
     pub bytes: u64,
     quantities: OnceLock<Vec<ElementQuantity>>,
+    rooms: OnceLock<Vec<Room>>,
 }
 
 impl Loaded {
     pub fn quantities(&self) -> &[ElementQuantity] {
         self.quantities
             .get_or_init(|| quantities::measure(&self.model))
+    }
+    pub fn rooms(&self) -> &[Room] {
+        self.rooms.get_or_init(|| rooms::list(&self.model))
     }
 }
 
@@ -531,6 +536,7 @@ impl Host {
             mesh_ms,
             bytes: bytes.len() as u64,
             quantities: OnceLock::new(),
+            rooms: OnceLock::new(),
         });
         if let Ok(mut c) = self.cache.lock() {
             c.insert(key, l.clone());
@@ -604,6 +610,9 @@ impl Host {
                 | "quantities"
                 | "quantity_props"
                 | "export_quantities"
+                | "rooms"
+                | "room_mesh"
+                | "export_rooms"
         ) {
             None
         } else {
@@ -948,6 +957,49 @@ impl Host {
                 let by = group_keys(args)?;
                 let models = self.chosen(args, progress)?;
                 Ok(json!(quantities::group(&sources(&models), &by)))
+            }
+            "rooms" => {
+                let models = self.chosen(args, progress)?;
+                Ok(json!(all_rooms(&models)))
+            }
+            "room_mesh" => {
+                let p = self.project()?;
+                let id: String = need(args, "id")?;
+                let index: usize = need(args, "index")?;
+                let (_, l) = self.loaded(&p, &id, progress)?;
+                let node = l
+                    .model
+                    .spatial
+                    .get(index)
+                    .filter(|n| n.ty == "IFCSPACE")
+                    .ok_or_else(|| Error::invalid("index", "not a room"))?;
+                let (t, _) = ifc::space_mesh(&l.model, node.id);
+                let pos: Vec<P3> = t.idx.iter().map(|i| t.pos[*i as usize]).collect();
+                Ok(json!({ "pos": pos }))
+            }
+            "export_rooms" => {
+                let path = path_arg(args, "path")?;
+                let format: String = need(args, "format")?;
+                let only: Option<HashSet<(String, usize)>> = arg(args, "only")?;
+                let de = german(args)?;
+                let models = self.chosen(args, progress)?;
+                let names: HashMap<String, String> = models
+                    .iter()
+                    .map(|(e, _)| (e.id.clone(), e.name.clone()))
+                    .collect();
+                let mut list = all_rooms(&models).rooms;
+                if let Some(only) = &only {
+                    list.retain(|r| only.contains(&(r.model.clone(), r.index)));
+                }
+                let t = rooms::table(&list, &names, de);
+                let bytes = match format.as_str() {
+                    "csv" => sheet::csv(&t, delimiter(de)).into_bytes(),
+                    "xlsx" => sheet::xlsx(&[t, rooms::storey_table(&list, de)])?,
+                    _ => return Err(Error::invalid("format", format!("unknown format {format}"))),
+                };
+                let path = sheet::with_extension(&path, &format);
+                sheet::write_new(&path, &bytes)?;
+                Ok(json!({ "path": path.display().to_string(), "rows": list.len() }))
             }
             "quantity_props" => {
                 let models = self.chosen(args, progress)?;
@@ -1480,6 +1532,14 @@ fn sources(models: &[(ModelEntry, Arc<Loaded>)]) -> Vec<quantities::Source<'_>> 
             values: l.quantities(),
         })
         .collect()
+}
+
+fn all_rooms(models: &[(ModelEntry, Arc<Loaded>)]) -> rooms::Rooms {
+    let list: Vec<(&str, &[Room])> = models
+        .iter()
+        .map(|(e, l)| (e.id.as_str(), l.rooms()))
+        .collect();
+    rooms::collect(&list)
 }
 
 fn group_keys(args: &Value) -> Result<Vec<quantities::Key>> {

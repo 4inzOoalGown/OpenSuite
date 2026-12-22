@@ -7,6 +7,7 @@ pub mod ifc;
 pub mod project;
 pub mod quantities;
 pub mod report;
+pub mod rooms;
 pub mod service;
 pub mod sheet;
 pub mod step;

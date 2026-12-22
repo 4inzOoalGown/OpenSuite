@@ -1,6 +1,7 @@
 use crate::geom::{cross, dot, len, norm, sub, Tri, P3};
 use crate::ifc::{
-    body_shape, element_placement, element_props, element_quantities, materials, Element, Model,
+    body_shape, element_placement, element_props, element_quantities, materials, Element,
+    FileQuantity, GeomInfo, Model,
 };
 use crate::sheet::{round6, Cell, Table};
 use serde::{Deserialize, Serialize};
@@ -199,7 +200,7 @@ const LINEAR: &[&str] = &[
 ];
 const PANEL: &[&str] = &["IFCSLAB", "IFCROOF", "IFCPLATE", "IFCCOVERING"];
 
-fn plain(s: &str) -> String {
+pub(crate) fn plain(s: &str) -> String {
     s.chars()
         .filter(|c| c.is_alphanumeric())
         .flat_map(char::to_lowercase)
@@ -228,6 +229,36 @@ fn known_names(kind: usize, category: &str) -> Vec<&'static str> {
     }
 }
 
+pub(crate) fn pick<'a>(
+    all: &'a [FileQuantity],
+    kind: &str,
+    names: &[&str],
+) -> Option<(&'a FileQuantity, f64, bool)> {
+    let list: Vec<_> = all
+        .iter()
+        .filter(|q| q.kind == kind)
+        .filter_map(|q| {
+            q.value
+                .filter(|v| v.is_finite() && *v >= 0.0)
+                .map(|v| (q, v))
+        })
+        .collect();
+    let (_, q, v) = list
+        .iter()
+        .filter_map(|(q, v)| {
+            let n = plain(&q.name);
+            let rank = names.iter().position(|x| *x == n)?;
+            Some(((q.from_type, rank, !standard_set(&q.set)), *q, *v))
+        })
+        .min_by(|a, b| a.0.cmp(&b.0).then(a.2.total_cmp(&b.2)))?;
+    let conflict = list.iter().any(|(o, w)| {
+        o.from_type == q.from_type
+            && plain(&o.name) == plain(&q.name)
+            && (w - v).abs() > 0.005 * v.abs().max(w.abs()) + 1e-6
+    });
+    Some((q, v, conflict))
+}
+
 fn from_file(m: &Model, e: &Element, openings: bool) -> ([Option<Value>; 3], bool) {
     let all = element_quantities(m, e.id);
     let mut out = [None, None, None];
@@ -236,34 +267,22 @@ fn from_file(m: &Model, e: &Element, openings: bool) -> ([Option<Value>; 3], boo
         return (out, conflict);
     }
     for (k, slot) in out.iter_mut().enumerate() {
-        let list: Vec<_> = all
-            .iter()
-            .filter(|q| q.kind == MEASURES[k])
-            .filter_map(|q| {
-                q.value
-                    .filter(|v| v.is_finite() && *v >= 0.0)
-                    .map(|v| (q, v))
-            })
-            .collect();
-        let names = known_names(k, &e.category);
-        let best = list
-            .iter()
-            .filter_map(|(q, v)| {
-                let n = plain(&q.name);
-                let rank = names.iter().position(|x| *x == n)?;
-                Some(((q.from_type, rank, !standard_set(&q.set)), *q, *v))
-            })
-            .min_by(|a, b| a.0.cmp(&b.0).then(a.2.total_cmp(&b.2)));
-        let hit = match best {
-            Some((_, q, v)) => {
-                conflict |= list.iter().any(|(o, w)| {
-                    o.from_type == q.from_type
-                        && plain(&o.name) == plain(&q.name)
-                        && (w - v).abs() > 0.005 * v.abs().max(w.abs()) + 1e-6
-                });
+        let hit = match pick(&all, MEASURES[k], &known_names(k, &e.category)) {
+            Some((q, v, differs)) => {
+                conflict |= differs;
                 Some((q, v))
             }
-            None if k == 2 && list.len() == 1 => Some(list[0]),
+            None if k == 2 => {
+                let mut volumes = all
+                    .iter()
+                    .filter(|q| q.kind == MEASURES[k])
+                    .filter_map(|q| {
+                        q.value
+                            .filter(|v| v.is_finite() && *v >= 0.0)
+                            .map(|v| (q, v))
+                    });
+                volumes.next().filter(|_| volumes.next().is_none())
+            }
             None => None,
         };
         *slot = hit.map(|(q, v)| Value {
@@ -358,7 +377,7 @@ fn parts_overlap(t: &Tri, ids: &[u32], axes: &[P3; 3]) -> bool {
         })
 }
 
-fn solid(t: &Tri, items: usize, axes: &[P3; 3]) -> Result<(f64, f64), &'static str> {
+pub(crate) fn solid(t: &Tri, items: usize, axes: &[P3; 3]) -> Result<(f64, f64), &'static str> {
     if !t.closed || t.idx.is_empty() {
         return Err("open_mesh");
     }
@@ -395,14 +414,13 @@ fn solid(t: &Tri, items: usize, axes: &[P3; 3]) -> Result<(f64, f64), &'static s
     Ok((volume, surface))
 }
 
-fn inexact(e: &Element, tolerated: &[&str]) -> Option<&'static str> {
-    match e.geom.kind.as_str() {
+pub(crate) fn inexact(g: &GeomInfo, tolerated: &[&str]) -> Option<&'static str> {
+    match g.kind.as_str() {
         "mesh" => {}
         "none" => return Some("no_geometry"),
         _ => return Some("not_exact"),
     }
-    e.geom
-        .notes
+    g.notes
         .iter()
         .filter(|n| n.as_str() != "openings_not_subtracted" && !tolerated.contains(&n.as_str()))
         .map(|n| match n.as_str() {
@@ -433,12 +451,12 @@ fn calculate(m: &Model, i: usize, openings: bool, need: [bool; 3]) -> [Measured;
     let panel = PANEL.contains(&cat);
     let wall = cat == "IFCWALL";
     if e.geom.kind != "mesh" {
-        let r = inexact(e, &[]).unwrap_or("not_exact");
+        let r = inexact(&e.geom, &[]).unwrap_or("not_exact");
         return [Err(r), Err(r), Err(r)];
     }
     let axes = local_axes(m, e);
     let shape = body_shape(m, e.id);
-    let body = match inexact(e, &[]) {
+    let body = match inexact(&e.geom, &[]) {
         Some(r) => Err(r),
         None if need[1] || need[2] || wall => solid(t, shape.items, &axes),
         None => Err("shape"),
@@ -461,7 +479,11 @@ fn calculate(m: &Model, i: usize, openings: bool, need: [bool; 3]) -> [Measured;
             "fillet_ignored",
             "profile_triangulation_fallback",
         ];
-        match (inexact(e, &loose), shape.extrusion, shape.sweep_length) {
+        match (
+            inexact(&e.geom, &loose),
+            shape.extrusion,
+            shape.sweep_length,
+        ) {
             (Some(r), ..) => Err(r),
             (_, Some(v), _) if len(v) >= *across(v).end() => calc(len(v), "axis", false),
             (_, _, Some(l)) => calc(l, "axis", false),
@@ -524,7 +546,7 @@ pub fn measure(m: &Model) -> Vec<ElementQuantity> {
         .collect()
 }
 
-fn text(s: &str) -> Option<String> {
+pub(crate) fn text(s: &str) -> Option<String> {
     let t = s.trim();
     (!t.is_empty()).then(|| t.to_string())
 }
@@ -646,7 +668,7 @@ pub fn property_names(models: &[&Model]) -> Vec<PropName> {
         .collect()
 }
 
-fn l(de: bool, en: &str, d: &str) -> String {
+pub(crate) fn l(de: bool, en: &str, d: &str) -> String {
     if de { d } else { en }.to_string()
 }
 

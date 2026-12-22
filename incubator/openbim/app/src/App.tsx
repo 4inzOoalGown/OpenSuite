@@ -1,19 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, isDesktop, parseError, type ClashRow, type ClashTest, type Diff, type ElementDetail, type Info, type ChangeKind, type Issue, type ModelEntry, type ModelSummary, type ProjectState, type QtyKey, type QtyRow, type Tolerance, type V3, type Viewpoint } from './api';
+import { api, isDesktop, parseError, type ClashRow, type ClashTest, type Diff, type ElementDetail, type Info, type ChangeKind, type Issue, type ModelEntry, type ModelSummary, type ProjectState, type QtyKey, type QtyRow, type Room, type Tolerance, type V3, type Viewpoint } from './api';
 import { AddModelDialog, BcfExportDialog, BcfImportDialog, ClashTestDialog, ExportCopyDialog, ExportTableDialog, IssueDialog, ReportDialog, SettingsDialog, type C, type Notify } from './dialogs';
 import { initialLang, translate, translateError, type Key, type Lang, type Tr } from './i18n';
-import { catColor, catLabel, changeRows, setCategoryLang, farFromOrigin, fmtCount, fmtLen, fmtMs, isEditable, transformMatrix, type ChangeRow, type Locale, type TreeNode } from './model';
+import { catColor, catLabel, changeRows, setCategoryLang, farFromOrigin, fmtCount, fmtLen, fmtMs, isEditable, transformMatrix, applyM, type ChangeRow, type Locale, type TreeNode } from './model';
 import {
   ClashInspector, ClashPanel, ElementInspector, IssueInspector, IssuesPanel, MeasurePanel, ModelInspector, ModelTree, NodeInspector, SectionPanel,
   type Sel,
 } from './panels';
-import { ChangeInspector, ComparePanel, Legend, QuantitiesPanel, QuantityInspector, cmpDefault, cmpTolerance, detailText, oldNew, qtyDefault, type QtyResult } from './tables';
+import { ChangeInspector, ComparePanel, Legend, QuantitiesPanel, QuantityInspector, RoomInspector, RoomsPanel, roomDefault, roomKey, cmpDefault, cmpTolerance, detailText, oldNew, qtyDefault, type QtyResult } from './tables';
 import { Confirm, Icon, Toasts, useSplitter, type ConfirmSpec, type Toast } from './ui';
 import { Viewer, type Measure, type Section } from './viewer';
 
-type Focus = { k: 'element'; s: Sel } | { k: 'model'; id: string } | { k: 'node'; model: string; node: TreeNode; count: number } | { k: 'clash'; id: string } | { k: 'issue'; guid: string } | { k: 'change'; row: ChangeRow } | { k: 'qty'; row: QtyRow; by: QtyKey[]; total: boolean } | null;
-type Tab = 'clashes' | 'issues' | 'quantities' | 'compare' | 'measure' | 'sections';
-type Dlg = { k: 'add' } | { k: 'test'; test: ClashTest | null } | { k: 'issue'; issue: Issue | null } | { k: 'bcfExport' } | { k: 'bcfImport' } | { k: 'report' } | { k: 'copy'; id: string } | { k: 'settings' } | { k: 'qtyExport' } | { k: 'cmpExport'; guids: string[] | null } | null;
+type Focus = { k: 'element'; s: Sel } | { k: 'model'; id: string } | { k: 'node'; model: string; node: TreeNode; count: number } | { k: 'clash'; id: string } | { k: 'issue'; guid: string } | { k: 'change'; row: ChangeRow } | { k: 'room'; room: Room } | { k: 'qty'; row: QtyRow; by: QtyKey[]; total: boolean } | null;
+type Tab = 'clashes' | 'issues' | 'quantities' | 'rooms' | 'compare' | 'measure' | 'sections';
+type Dlg = { k: 'add' } | { k: 'test'; test: ClashTest | null } | { k: 'issue'; issue: Issue | null } | { k: 'bcfExport' } | { k: 'bcfImport' } | { k: 'report' } | { k: 'copy'; id: string } | { k: 'settings' } | { k: 'qtyExport' } | { k: 'roomExport'; models: string[]; only: [string, number][] | null } | { k: 'cmpExport'; guids: string[] | null } | null;
 type Menu = { x: number; y: number; items: Sel[]; model?: string; clash?: ClashRow } | null;
 type Tint = { model: string; index: number; color: V3 };
 
@@ -96,6 +96,7 @@ export function App() {
   const [cmp, setCmp] = useState(cmpDefault);
   const [qty, setQty] = useState(qtyDefault);
   const [qtyRes, setQtyRes] = useState<QtyResult | null>(null);
+  const [roomView, setRoomView] = useState(roomDefault);
   const [issuing, setIssuing] = useState(false);
   const [cmpColored, setCmpColored] = useState(false);
   const [comparing, setComparing] = useState(false);
@@ -112,7 +113,7 @@ export function App() {
   const [inspW, inspHandle] = useSplitter(Math.round(Math.min(460, Math.max(340, window.innerWidth * 0.24))), 280, 760, 'after', 'openbim.inspWidth');
   const [bottomH, bottomHandle] = useVSplit(Math.round(window.innerHeight * 0.3), 120, 'openbim.bottomHeight');
   const [tallH, tallHandle] = useVSplit(Math.round(window.innerHeight * 0.45), 120, 'openbim.tableHeight');
-  const tall = tab === 'quantities' || tab === 'compare';
+  const tall = tab === 'quantities' || tab === 'rooms' || tab === 'compare';
   const hostRef = useRef<HTMLDivElement>(null);
   const labelsRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<Viewer | null>(null);
@@ -412,6 +413,25 @@ export function App() {
     setFocus({ k: 'qty', row, by, total });
   };
 
+  const onRoom = (room: Room) => { V()?.setGhost(null); setSel([]); setFocus({ k: 'room', room }); };
+  const roomBox = useRef<{ min: V3; max: V3 } | null>(null);
+  const shownRoom = focus?.k === 'room' ? focus.room : null;
+  const roomPlace = shownRoom ? JSON.stringify(entryOf(shownRoom.model)?.transform) : '';
+  useEffect(() => {
+    let live = true;
+    roomBox.current = null;
+    V()?.setRoom([]);
+    if (!shownRoom) return;
+    api.roomMesh(shownRoom.model, shownRoom.index).then(({ pos }) => {
+      const v = V(), e = entryOf(shownRoom.model);
+      if (!live || !v || !e || !pos.length) return;
+      const m = transformMatrix(e.transform);
+      roomBox.current = v.setRoom(pos.map((p) => applyM(m, p)));
+      v.fit(roomBox.current);
+    }, (e) => { if (live) fail(e); });
+    return () => { live = false; };
+  }, [shownRoom && roomKey(shownRoom), roomPlace]);
+
   const onCanvasClick = (e: React.PointerEvent) => {
     const v = V();
     if (!v) return;
@@ -423,7 +443,7 @@ export function App() {
       return;
     }
     if (p) selectEl([{ model: p.model, index: p.index }], e.ctrlKey || e.metaKey);
-    else if (!e.ctrlKey && !e.metaKey) { setSel([]); if (focus?.k === 'element' || focus?.k === 'node') setFocus(null); }
+    else if (!e.ctrlKey && !e.metaKey) { setSel([]); if (focus?.k === 'element' || focus?.k === 'node' || focus?.k === 'room') setFocus(null); }
   };
   const onCanvasMenu = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -516,9 +536,15 @@ export function App() {
         onZoom={() => onCompareRow(focus.row)} onIssue={() => void issueFromChange(focus.row)} onSelect={(s) => { setSel([s]); setFocus({ k: 'element', s }); }} />
     );
   } else if (focus?.k === 'qty') inspector = <QuantityInspector c={c} row={focus.row} by={focus.by} total={focus.total} />;
+  else if (shownRoom) {
+    inspector = (
+      <RoomInspector c={c} room={shownRoom} modelName={entryOf(shownRoom.model)?.name ?? ''} onZoom={() => V()?.fit(roomBox.current)}
+        onElements={() => setSel(shownRoom.elements.map((index) => ({ model: shownRoom.model, index })))} />
+    );
+  }
 
   const tabs: { k: Tab; label: string; n?: number }[] = [
-    { k: 'clashes', label: t('clashes'), n: rows.length }, { k: 'issues', label: t('issues'), n: issues.length }, { k: 'quantities', label: t('quantities') }, { k: 'compare', label: t('compare') },
+    { k: 'clashes', label: t('clashes'), n: rows.length }, { k: 'issues', label: t('issues'), n: issues.length }, { k: 'quantities', label: t('quantities') }, { k: 'rooms', label: t('rooms') }, { k: 'compare', label: t('compare') },
     { k: 'measure', label: t('measurements'), n: measures.length }, { k: 'sections', label: t('sections'), n: sections.length },
   ];
   const models = entries.map((m) => m.entry);
@@ -604,6 +630,9 @@ export function App() {
               <QuantitiesPanel c={c} models={models} summaries={summaries} state={qty} setState={setQty} result={qtyRes} setResult={setQtyRes} sel={focus?.k === 'qty' ? focus.row : null} onRow={onQtyRow}
                 onExport={() => setDlg({ k: 'qtyExport' })} />
             )}
+            {tab === 'rooms' && (
+              <RoomsPanel c={c} models={models} summaries={summaries} state={roomView} setState={setRoomView} sel={shownRoom ? roomKey(shownRoom) : ''} onRow={onRoom} onExport={(ids, only) => setDlg({ k: 'roomExport', models: ids, only })} />
+            )}
             {tab === 'compare' && (
               <ComparePanel c={c} models={models} summaries={summaries} diff={curDiff} pair={pair} setPair={(p) => { if (cmpColored) stopCompare(); setPair(p); }} state={cmp} setState={setCmp} onRun={() => void runCompare()} running={comparing}
                 sel={focus?.k === 'change' ? focus.row.key : ''} onRow={onCompareRow} colored={cmpColored} setColored={(v) => { if (v) setCmpColored(true); else stopCompare(); }} onExport={(guids) => setDlg({ k: 'cmpExport', guids })} />
@@ -620,8 +649,8 @@ export function App() {
         </main>
         <div {...inspHandle} aria-label={t('resizeInspector')} />
         <aside className="ou-panel ob-inspector" style={{ flex: `0 0 ${inspW}px` }} aria-label={t('inspector')}>
-          <div className="ou-panel-head ob-phead"><span>{focus?.k === 'model' ? t('modelProps') : focus?.k === 'clash' ? t('clashProps') : focus?.k === 'issue' ? t('issueProps') : focus?.k === 'change' ? t('changeProps') : focus?.k === 'qty' ? t('quantityProps') : t('inspector')}</span>{sel.length > 1 && <span className="ob-tcount">{t('selectedN', { n: sel.length })}</span>}</div>
-          <div className="ou-panel-body ob-insp-scroll" key={focus ? `${focus.k}:${focus.k === 'element' ? `${focus.s.model}#${focus.s.index}` : focus.k === 'model' ? focus.id : focus.k === 'clash' ? focus.id : focus.k === 'issue' ? focus.guid : focus.k === 'change' ? focus.row.key : focus.k === 'qty' ? focus.row.key.join('|') : focus.node.key}` : ''}>{inspector}</div>
+          <div className="ou-panel-head ob-phead"><span>{focus?.k === 'model' ? t('modelProps') : focus?.k === 'clash' ? t('clashProps') : focus?.k === 'issue' ? t('issueProps') : focus?.k === 'change' ? t('changeProps') : focus?.k === 'qty' ? t('quantityProps') : focus?.k === 'room' ? t('sp.space') : t('inspector')}</span>{sel.length > 1 && <span className="ob-tcount">{t('selectedN', { n: sel.length })}</span>}</div>
+          <div className="ou-panel-body ob-insp-scroll" key={focus ? `${focus.k}:${focus.k === 'element' ? `${focus.s.model}#${focus.s.index}` : focus.k === 'model' ? focus.id : focus.k === 'clash' ? focus.id : focus.k === 'issue' ? focus.guid : focus.k === 'change' ? focus.row.key : focus.k === 'qty' ? focus.row.key.join('|') : focus.k === 'room' ? roomKey(focus.room) : focus.node.key}` : ''}>{inspector}</div>
         </aside>
       </div>
       <footer className="ou-statusbar">
@@ -674,6 +703,10 @@ export function App() {
       {dlg?.k === 'qtyExport' && qtyRes && (
         <ExportTableDialog c={c} title={t('exportQuantities')} formats={['xlsx', 'csv']} note={t('exportQuantitiesHelp')} write={(p, f) => api.exportQuantities(qtyRes.models, qtyRes.by, p, f, lang)}
           onClose={() => setDlg(null)} onDone={(m) => { setDlg(null); toast('ok', t('exportQuantities'), m); }} />
+      )}
+      {dlg?.k === 'roomExport' && (
+        <ExportTableDialog c={c} title={t('exportRooms')} formats={['xlsx', 'csv']} note={t('exportRoomsHelp')} write={(p, f) => api.exportRooms(dlg.models, dlg.only, p, f, lang)}
+          onClose={() => setDlg(null)} onDone={(m) => { setDlg(null); toast('ok', t('exportRooms'), m); }} />
       )}
       {dlg?.k === 'cmpExport' && diff && (
         <ExportTableDialog c={c} title={t('exportCompare')} formats={['csv']} note={t('exportCompareHelp', { n: fmtCount(dlg.guids?.length ?? diff.diff.added.length + diff.diff.removed.length + diff.diff.changed.length, locale) })}

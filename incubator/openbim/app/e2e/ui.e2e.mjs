@@ -366,6 +366,43 @@ await check('quantities are exported as XLSX and CSV and an existing file is kep
   assert(readFileSync(join(out, 'quantities.csv'), 'utf8') === csv, 'kept');
 });
 
+await check('rooms are listed, shown in the view, filtered and exported', async () => {
+  await tab('rooms');
+  const row = page.locator('table.ob-rooms tr[data-room="001"]');
+  await row.waitFor();
+  const cells = (await row.locator('td').allInnerTexts()).map((x) => x.trim());
+  assert(JSON.stringify(cells) === JSON.stringify(['EG', '001', 'Living room', '72.96*', '2.75*', '200.64*', '–', '0']), JSON.stringify(cells));
+  const sum = await page.getByTestId('room-summary').innerText();
+  assert(sum.includes('1 room') && sum.includes('72.96 m²') && sum.includes('200.64 m³'), sum);
+  await row.click();
+  await page.getByTestId('room-inspector').waitFor();
+  await eventually(() => view(() => window.__openbim.viewer.roomShown()), 'the room is drawn');
+  const i = await page.getByTestId('room-inspector').innerText();
+  assert(i.includes('72.960 m²') && i.includes('calculated from the shape'), i);
+  await shot('openbim-rooms-light-1280');
+  await page.getByTestId('room-search').fill('kitchen');
+  await eventually(async () => await page.locator('table.ob-rooms').count() === 0, 'nothing matches');
+  assert(await page.getByTestId('room-export').isDisabled(), 'nothing to export');
+  await page.getByTestId('room-search').fill('living');
+  await row.waitFor();
+  for (const [f, name] of [['csv', 'rooms.csv'], ['xlsx', 'rooms']]) {
+    await clearToasts();
+    await page.getByTestId('room-export').click();
+    await dlg().getByLabel('Format').selectOption(f);
+    await page.getByTestId('table-path').fill(join(out, name));
+    await dlg().locator('button[type="submit"]').click();
+    await toastHas('1 rows written');
+  }
+  const csv = readFileSync(join(out, 'rooms.csv'), 'utf8');
+  assert(csv.includes('EG,001,Living room,,72.96,calculated,2.75,calculated,200.64,calculated,0,architecture'), csv);
+  assert(readFileSync(join(out, 'rooms.xlsx')).subarray(0, 2).toString() === 'PK', 'xlsx');
+  await page.getByTestId('room-search').fill('');
+  await tab('quantities');
+  await showRow('Wall');
+  await qtyRow('Wall').click();
+  await eventually(async () => !(await view(() => window.__openbim.viewer.roomShown())), 'the outline goes away');
+});
+
 await check('revision comparison by GlobalId lists added, removed and changed elements', async () => {
   await addModel('architecture-rev2.ifc');
   await page.waitForFunction(() => window.__openbim.viewer.models.size === 4, null, { timeout: 30000 });
@@ -517,13 +554,19 @@ await check('quantities and comparison in German, dark, also at 960 px', async (
   const cut = await view(() => [...document.querySelectorAll('table.ob-qty .ou-num')].filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.innerText));
   assert(!cut.length, `numbers are cut off: ${cut.join()}`);
   await shot('openbim-quantities-de-dark-1280');
+  await tab('rooms');
+  await page.locator('table.ob-rooms tr[data-room="001"]').first().click();
+  await eventually(async () => (await page.getByTestId('room-inspector').innerText().catch(() => '')).includes('aus der Form berechnet'), 'German room');
+  const short = await view(() => [...document.querySelectorAll('table.ob-rooms :is(th, tbody td)')].filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.innerText));
+  assert(!short.length, `cut off: ${short.join()}`);
+  await shot('openbim-rooms-de-dark-1280');
   await tab('compare');
   await page.locator('.ob-tabbar label', { hasText: 'In Ansicht einfärben' }).locator('input').check();
   await page.locator('table.ob-cmp tr[data-change="changed"]', { hasText: 'W-03' }).click();
   await page.getByTestId('change-inspector').waitFor();
   await shot('openbim-compare-de-dark-1280');
   await page.setViewportSize({ width: 960, height: 640 });
-  for (const k of ['quantities', 'compare']) {
+  for (const k of ['quantities', 'rooms', 'compare']) {
     await tab(k);
     await page.waitForTimeout(300);
     const over = await view(() => {

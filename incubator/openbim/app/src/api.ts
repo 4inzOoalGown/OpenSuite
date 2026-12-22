@@ -60,6 +60,12 @@ export type QtyKey = { k: 'storey' | 'category' | 'type' | 'material' | 'discipl
 export interface QtySum { n: number; sum: number; openings: number; basis: Record<string, { n: number; sum: number }> }
 export interface QtyRow { key: (string | null)[]; count: number; conflicts: number; measures: { file: QtySum; calculated: QtySum; missing: Record<string, number> }[]; items: Record<string, number[]> }
 export interface Quantities { rows: QtyRow[]; total: QtyRow; assemblies: number; ms: number }
+export interface Amount { value: number | null; calculated: boolean; basis: string; missing: string | null }
+export interface Room {
+  model: string; index: number; guid: string; number: string; name: string; usage: string; storey: string;
+  area: Amount; height: Amount; volume: Amount; conflict: boolean; whole: boolean; elements: number[];
+}
+export interface Rooms { rooms: Room[]; twice: number }
 export interface PropName { set: string; name: string; n: number }
 export interface Info { version: string; data: string; project_file: string; os: string; schemas: string[]; disciplines: string[]; statuses: string[] }
 export interface BcfImport { added: number; updated: number; report: { version: string; topics: number; viewpoints: number; comments: number; snapshots: number; warnings: string[] } }
@@ -128,6 +134,9 @@ export const api = {
   compare: (old: string, neu: string, tolerance?: Tolerance) => call<Diff>('compare', { old, new: neu, tolerance }),
   exportCompare: (old: string, neu: string, tolerance: Tolerance, guids: string[] | null, path: string, lang: string) => call<{ path: string; rows: number }>('export_compare', { old, new: neu, tolerance, guids, path, lang }),
   quantities: (models: string[], by: QtyKey[]) => call<Quantities>('quantities', { models, by }),
+  rooms: (models: string[]) => call<Rooms>('rooms', { models }),
+  roomMesh: (id: string, index: number) => call<{ pos: V3[] }>('room_mesh', { id, index }),
+  exportRooms: (models: string[], only: [string, number][] | null, path: string, format: string, lang: string) => call<{ path: string; rows: number }>('export_rooms', { models, only, path, format, lang }),
   quantityProps: (models: string[]) => call<PropName[]>('quantity_props', { models }),
   exportQuantities: (models: string[], by: QtyKey[], path: string, format: string, lang: string) => call<{ path: string; rows: number }>('export_quantities', { models, by, path, format, lang }),
   issues: () => call<Issue[]>('issues'),

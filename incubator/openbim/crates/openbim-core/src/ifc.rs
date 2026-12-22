@@ -1813,6 +1813,11 @@ pub fn build(f: StepFile, segs: usize) -> Model {
             spatial[s].elements.push(i as u32);
         }
     }
+    for e in f.of_type("IFCSPACE") {
+        if let Some(p) = e.args.get(5).and_then(V::as_ref) {
+            ctx.placement(p, 0);
+        }
+    }
     let placements = std::mem::take(&mut ctx.placements);
     drop(ctx);
     Model {
@@ -1896,6 +1901,36 @@ fn new_element(
         host: None,
         geom: info,
     }
+}
+
+pub fn space_mesh(m: &Model, id: u64) -> (Tri, GeomInfo) {
+    let mut ctx = Ctx {
+        f: &m.file,
+        scale: m.unit.scale,
+        segs: 24,
+        placements: HashMap::new(),
+        geom_cache: HashMap::new(),
+    };
+    let rep = m
+        .file
+        .get(id)
+        .and_then(|e| e.args.get(6))
+        .and_then(V::as_ref)
+        .filter(|r| m.file.is(*r, "IFCPRODUCTDEFINITIONSHAPE"));
+    let Some(rep) = rep else {
+        let info = GeomInfo {
+            kind: "none".into(),
+            ..Default::default()
+        };
+        return (Tri::default(), info);
+    };
+    let (tri, info) = product_geometry(&mut ctx, rep);
+    let mut world = Tri {
+        closed: tri.closed,
+        ..Default::default()
+    };
+    world.append(&tri, &element_placement(m, id));
+    (world, info)
 }
 
 fn product_geometry(ctx: &mut Ctx, pds: u64) -> (Tri, GeomInfo) {
