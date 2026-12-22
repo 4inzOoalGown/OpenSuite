@@ -1,4 +1,4 @@
-import type { ClashRow, ElementRow, ModelSummary, Transform, V3 } from './api';
+import type { Changed, ChangeKind, ClashRow, Diff, ElementRow, ModelSummary, Transform, V3 } from './api';
 
 export type Locale = 'de-CH' | 'en-GB';
 
@@ -151,4 +151,35 @@ export function farFromOrigin(b: { min: V3; max: V3 } | null) {
 
 export function dist(a: V3, b: V3) {
   return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+}
+
+export interface ChangeRow {
+  key: string; k: 'added' | 'removed' | 'changed'; kinds: ChangeKind[]; guid: string; name: string; category: string; storey: string;
+  old: { model: string; index: number } | null; neu: { model: string; index: number } | null; changed: Changed | null;
+}
+export function changeRows(d: Diff, old: string, neu: string): ChangeRow[] {
+  return [
+    ...d.added.map((x) => ({ key: `added${x.guid}${x.index}`, k: 'added' as const, kinds: ['added' as const], guid: x.guid, name: x.name, category: x.category, storey: x.storey, old: null, neu: { model: neu, index: x.index }, changed: null })),
+    ...d.removed.map((x) => ({ key: `removed${x.guid}${x.index}`, k: 'removed' as const, kinds: ['removed' as const], guid: x.guid, name: x.name, category: x.category, storey: x.storey, old: { model: old, index: x.index }, neu: null, changed: null })),
+    ...d.changed.map((x) => ({ key: `changed${x.guid}${x.old_index}`, k: 'changed' as const, kinds: x.kinds, guid: x.guid, name: x.name, category: x.category, storey: x.storey, old: { model: old, index: x.old_index }, neu: { model: neu, index: x.new_index }, changed: x })),
+  ];
+}
+export function filterChanges(rows: ChangeRow[], filter: string, q: string): ChangeRow[] {
+  const s = q.trim().toLowerCase();
+  return rows.filter((r) => (!filter || r.k === filter || r.kinds.includes(filter as ChangeKind))
+    && (!s || [r.name, r.guid, r.storey, catLabel(r.category), ...(r.changed?.changes.flatMap((c) => [c.field, c.old, c.new]) ?? [])].some((x) => x.toLowerCase().includes(s))));
+}
+
+export function rowWindow(n: number, top: number, height: number, row: number, extra = 10) {
+  const from = Math.max(0, Math.min(n, Math.floor(top / row) - extra));
+  const to = Math.min(n, Math.ceil((top + height) / row) + extra);
+  return { from, to: Math.max(from, to), before: from * row, after: (n - Math.max(from, to)) * row };
+}
+
+export function sharedGuids(models: Pick<ModelSummary, 'elements'>[]) {
+  if (models.length < 2) return 0;
+  const seen = new Map<string, number>();
+  let n = 0;
+  models.forEach((m, i) => { for (const e of m.elements) { const j = seen.get(e[0]); if (j === undefined) seen.set(e[0], i); else if (j !== i) n++; } });
+  return n;
 }

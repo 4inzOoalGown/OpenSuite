@@ -64,7 +64,7 @@ const insp = () => page.locator('.ob-insp-scroll');
 const treeRow = (label, kind) => page.locator(`.ob-trow${kind ? `[data-kind="${kind}"]` : ''}`, { hasText: label }).first();
 const tab = (k) => page.locator(`[role="tab"][data-tab="${k}"]`).click();
 const sb = () => page.locator('.ou-statusbar').innerText();
-const clearToasts = async () => { for (const b of await page.locator('.ou-toast button').all()) await b.click().catch(() => undefined); };
+const clearToasts = () => eventually(() => page.evaluate(() => { const l = document.querySelectorAll('.ou-toast button'); l.forEach((b) => b.click()); return !l.length; }), 'toasts closed');
 const shot = async (name) => { if (!shots) return; await clearToasts(); await page.waitForTimeout(150); await page.screenshot({ path: join(shots, `${name}.png`) }); };
 const view = (fn, arg) => page.evaluate(fn, arg);
 const canvasCenter = async () => { const b = await page.locator('[data-testid="canvas"]').boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
@@ -298,6 +298,74 @@ await check('BCF 3.0 and 2.1 export; re-import restores a deleted issue', async 
   assert(back.comments.length === 1 && back.viewpoints.length === 1 && back.viewpoints[0].snapshot && back.assigned_to === 'hvac@example.org', JSON.stringify(back).slice(0, 300));
 });
 
+const qtyRow = (label) => page.locator('table.ob-qty tbody tr[data-i]', { hasText: label }).first();
+const showRow = (label) => eventually(() => view((x) => {
+  const box = document.querySelector('.ob-tablewrap');
+  const inside = (r) => { const a = r.getBoundingClientRect(), b = box.getBoundingClientRect(); return a.top > b.top + 50 && a.bottom < b.bottom - 25; };
+  const row = [...document.querySelectorAll('table.ob-qty tbody tr[data-i]')].find((r) => r.innerText.includes(x));
+  if (row && inside(row)) return true;
+  if (row) row.scrollIntoView({ block: 'center' });
+  else if (box) box.scrollTop = box.scrollTop + box.clientHeight >= box.scrollHeight ? 0 : box.scrollTop + box.clientHeight / 2;
+  return false;
+}, label), `row ${label}`);
+const by = (o) => JSON.stringify(o);
+const selected = () => view(() => window.__openbim.viewer.selection.length);
+
+await check('quantities by storey and category keep file values and calculated values apart', async () => {
+  await tab('quantities');
+  await showRow('Wall');
+  const cells = async (r) => (await r.locator('td').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim());
+  const wall = await cells(qtyRow('Wall'));
+  assert(JSON.stringify(wall) === JSON.stringify(['EG', 'Wall', '4', '10.00 1', '26.00 3', '–', '99.00* 4', '5.08 1', '14.30* 3']), JSON.stringify(wall));
+  const total = (await cells(page.getByTestId('qty-total')))[1];
+  assert(total === '27', total);
+  await qtyRow('Wall').click();
+  await page.getByTestId('qty-inspector').waitFor();
+  await eventually(async () => await selected() === 4, 'the four walls are selected');
+  const i = await page.getByTestId('qty-inspector').innerText();
+  assert(i.includes('NetVolume: 5.080 m³ (1)') && i.includes('volume of the mesh: 14.300 m³ (3)') && i.includes('openings not deducted: 2'), i);
+  await shot('openbim-quantities-light-1280');
+  await page.locator('.ob-tablewrap').press('ArrowDown');
+  await eventually(async () => await page.locator('table.ob-qty tr[aria-selected="true"]').count() === 1 && !(await page.locator('table.ob-qty tr[aria-selected="true"]').innerText()).includes('Wall'), 'the arrow key moves on');
+  await page.getByTestId('qty-total').click();
+  await eventually(async () => await selected() === 27, 'the total selects every element');
+});
+
+await check('quantities group by a property and for one model', async () => {
+  await page.getByTestId('qty-scope').selectOption({ label: 'architecture' });
+  await eventually(async () => (await page.getByTestId('qty-total').innerText()).includes('12'), 'only one model');
+  await page.getByTestId('qty-by-1').selectOption('');
+  await eventually(async () => await page.getByTestId('qty-by-0').locator('option', { hasText: 'FireRating' }).count() > 0, 'property names listed');
+  await page.getByTestId('qty-by-0').selectOption(by({ k: 'property', set: 'Pset_WallCommon', name: 'FireRating' }));
+  let t;
+  await eventually(async () => { t = await page.locator('table.ob-qty').innerText(); return t.includes('Pset_WallCommon.FireRating') && t.includes('EI 30') && t.includes('(not set)'); }, async () => t);
+  await page.getByTestId('qty-by-0').selectOption(by({ k: 'storey' }));
+  await page.getByTestId('qty-by-1').selectOption(by({ k: 'category' }));
+  await page.getByTestId('qty-scope').selectOption('');
+  await eventually(async () => (await page.getByTestId('qty-total').innerText()).includes('27'), 'all models again');
+});
+
+await check('quantities are exported as XLSX and CSV and an existing file is kept', async () => {
+  const run = async (format, file) => {
+    await page.getByTestId('qty-export').click();
+    await dlg().getByLabel('Format').selectOption(format);
+    await page.getByTestId('table-path').fill(join(out, file));
+    await dlg().locator('button[type="submit"]').click();
+  };
+  await run('xlsx', 'quantities');
+  await toastHas('rows written');
+  await clearToasts();
+  assert(readFileSync(join(out, 'quantities.xlsx')).subarray(0, 2).toString() === 'PK', 'xlsx');
+  await run('csv', 'quantities.csv');
+  await toastHas('rows written');
+  const csv = readFileSync(join(out, 'quantities.csv'), 'utf8');
+  assert(csv.includes('Volume from the file [m3]') && csv.includes('Volume calculated [m3]') && csv.includes('EG,Wall,4,10,1,Length (1),26,3'), csv.slice(0, 900));
+  await run('csv', 'quantities.csv');
+  await eventually(async () => (await dlg().locator('.ou-inline-msg').innerText().catch(() => '')).includes('already exists'), 'refused');
+  await dlg().getByText('Cancel').click();
+  assert(readFileSync(join(out, 'quantities.csv'), 'utf8') === csv, 'kept');
+});
+
 await check('revision comparison by GlobalId lists added, removed and changed elements', async () => {
   await addModel('architecture-rev2.ifc');
   await page.waitForFunction(() => window.__openbim.viewer.models.size === 4, null, { timeout: 30000 });
@@ -314,7 +382,62 @@ await check('revision comparison by GlobalId lists added, removed and changed el
   await page.locator('.ob-tabbar label', { hasText: 'Colour in view' }).locator('input').check();
   await page.waitForFunction(() => [...window.__openbim.viewer.tint.values()].reduce((a, m) => a + m.size, 0) === 5, null, { timeout: 5000 });
   await shot('openbim-compare-light-1280');
+  assert(await view(() => window.__openbim.viewer.hiddenCount()) === 11, 'unchanged and changed old elements are hidden');
   await page.locator('.ob-tabbar label', { hasText: 'Colour in view' }).locator('input').uncheck();
+  await eventually(async () => await view(() => window.__openbim.viewer.hiddenCount() === 0 && !window.__openbim.viewer.ghosted() && window.__openbim.viewer.tint.size === 0), 'view restored');
+});
+
+await check('changes are filtered by kind and exported', async () => {
+  const rows = page.locator('table.ob-cmp tbody tr[data-i]');
+  await page.getByTestId('cmp-filter').selectOption('properties');
+  await eventually(async () => await rows.count() === 2, async () => `${await rows.count()} rows`);
+  await page.getByTestId('cmp-filter').selectOption('position');
+  await eventually(async () => await rows.count() === 1 && (await rows.first().innerText()).includes('W-03'), 'moved wall');
+  await page.getByTestId('cmp-filter').selectOption('');
+  await page.getByTestId('cmp-search').fill('EI 60');
+  await eventually(async () => await rows.count() === 1 && (await rows.first().innerText()).includes('W-01'), 'found by the new value');
+  await page.getByTestId('cmp-export').click();
+  await page.getByTestId('table-path').fill(join(out, 'changes'));
+  await clearToasts();
+  await dlg().locator('button[type="submit"]').click();
+  await toastHas('rows written');
+  const csv = readFileSync(join(out, 'changes.csv'), 'utf8');
+  assert(csv.includes('Pset_WallCommon.FireRating,EI 30,EI 60') && !csv.includes('W-03'), csv);
+  await page.getByTestId('cmp-search').fill('');
+  await page.getByTestId('cmp-tol').click();
+  await page.getByTestId('cmp-tol-length').fill('600');
+  await eventually(async () => await page.getByTestId('cmp-summary').count() === 0, 'a new tolerance needs a new comparison');
+  await page.getByTestId('cmp-tol-length').fill('1');
+  await page.getByTestId('cmp-summary').waitFor();
+});
+
+await check('an issue is created from a change with old and new values', async () => {
+  await page.locator('.ob-tabbar label', { hasText: 'Colour in view' }).locator('input').check();
+  await page.getByTestId('legend').waitFor();
+  await page.locator('table.ob-cmp tr[data-change="changed"]', { hasText: 'W-03' }).click();
+  await page.getByTestId('change-inspector').waitFor();
+  const t = await page.getByTestId('old-new').innerText();
+  assert(t.includes('5.000 / 7.900 / 1.375 m') && t.includes('5.000 / 8.400 / 1.375 m') && t.includes('Openings'), t);
+  const n = issuesFile().length;
+  await clearToasts();
+  await page.getByTestId('change-issue').click();
+  await toastHas('Issue created');
+  const i = issuesFile().find((x) => x.title.startsWith('W-03'));
+  assert(issuesFile().length === n + 1 && i.title === 'W-03 North: Geometry, Position' && i.description.includes('5.000 / 8.400 / 1.375 m'), JSON.stringify(i).slice(0, 400));
+  const vp = i.viewpoints[0];
+  assert(i.ifc_files.join() === 'architecture.ifc,architecture-rev2.ifc' && vp.selection.length === 1 && vp.snapshot && vp.coloring.length === 1, JSON.stringify(vp).slice(0, 400));
+  assert(vp.exceptions.length === 0, `the hidden old version is not stored: ${vp.exceptions.length}`);
+  await page.locator('.ob-tabbar label', { hasText: 'Colour in view' }).locator('input').uncheck();
+  await tab('issues');
+  await page.locator('tr[data-issue]', { hasText: 'W-03' }).click();
+  await page.getByTestId('issue-inspector').locator('button', { hasText: 'Delete' }).click();
+  await dlg().locator('button.ou-danger').click();
+  await eventually(async () => issuesFile().length === n, 'removed again');
+});
+
+await check('two visible versions are reported as counted twice', async () => {
+  await tab('quantities');
+  await eventually(async () => (await page.getByTestId('qty-twice').innerText().catch(() => '')).startsWith('11 elements'), async () => await page.getByTestId('qty-twice').innerText().catch(() => 'no warning'));
 });
 
 await check('model transform is applied in the view only; transformed copy is a new file', async () => {
@@ -379,6 +502,46 @@ await check('dark theme', async () => {
     await shot(`openbim-clashes-dark-${w}x${h}`);
   }
   await page.setViewportSize({ width: 1280, height: 720 });
+});
+
+await check('quantities and comparison in German, dark, also at 960 px', async () => {
+  await page.getByTestId('settings').click();
+  await dlg().getByLabel('Language').selectOption('de');
+  await dlg().locator('footer button', { hasText: 'Schliessen' }).click();
+  await tab('quantities');
+  await page.getByTestId('qty-scope').selectOption({ label: 'architecture' });
+  await eventually(async () => (await page.locator('table.ob-qty').innerText()).includes('Wand') && (await page.getByTestId('qty-total').innerText()).includes('12'), 'German table');
+  await showRow('Wand');
+  await qtyRow('Wand').click();
+  await eventually(async () => (await page.getByTestId('qty-inspector').innerText().catch(() => '')).includes('Öffnungen nicht abgezogen'), 'German inspector');
+  const cut = await view(() => [...document.querySelectorAll('table.ob-qty .ou-num')].filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.innerText));
+  assert(!cut.length, `numbers are cut off: ${cut.join()}`);
+  await shot('openbim-quantities-de-dark-1280');
+  await tab('compare');
+  await page.locator('.ob-tabbar label', { hasText: 'In Ansicht einfärben' }).locator('input').check();
+  await page.locator('table.ob-cmp tr[data-change="changed"]', { hasText: 'W-03' }).click();
+  await page.getByTestId('change-inspector').waitFor();
+  await shot('openbim-compare-de-dark-1280');
+  await page.setViewportSize({ width: 960, height: 640 });
+  for (const k of ['quantities', 'compare']) {
+    await tab(k);
+    await page.waitForTimeout(300);
+    const over = await view(() => {
+      const bad = [];
+      for (const css of ['.ob-toolbar', '.ou-statusbar', '.ob-tabbar', '.ob-summary']) {
+        const e = document.querySelector(css);
+        if (!e) continue;
+        const r = e.getBoundingClientRect();
+        for (const x of e.children) { const b = x.getBoundingClientRect(); if (b.width && (b.right > r.right + 1 || b.bottom > r.bottom + 1)) bad.push(`${css}: ${(x.innerText || x.className).slice(0, 30)} ${Math.round(b.right)} > ${Math.round(r.right)}`); }
+      }
+      if (document.documentElement.scrollWidth > innerWidth) bad.push('page');
+      return bad;
+    });
+    await shot(`openbim-${k}-de-dark-960`);
+    assert(!over.length, `${k}: ${over.join('; ')}`);
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.locator('.ob-tabbar label', { hasText: 'In Ansicht einfärben' }).locator('input').uncheck();
 });
 
 await check('no errors in the browser console', async () => {

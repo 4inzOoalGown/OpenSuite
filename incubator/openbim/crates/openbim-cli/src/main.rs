@@ -1,7 +1,7 @@
 use anyhow::{anyhow, bail, Context};
 use clap::{Parser, Subcommand};
 use openbim_core::service::{Host, CIRCLE_SEGMENTS};
-use openbim_core::{clash, compare, ifc, synth};
+use openbim_core::{clash, compare, ifc, quantities, synth};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -465,6 +465,20 @@ fn main() -> anyhow::Result<()> {
                 &|_| {},
             );
             let clash_ms = t1.elapsed().as_secs_f64() * 1000.0;
+            let t2 = Instant::now();
+            let values = quantities::measure(&s);
+            let measure_ms = t2.elapsed().as_secs_f64() * 1000.0;
+            let groups = quantities::group(
+                &[quantities::Source {
+                    id: "s",
+                    name: "structure",
+                    discipline: "structural",
+                    model: &s,
+                    values: &values,
+                }],
+                &[quantities::Key::Storey, quantities::Key::Category],
+            );
+            let same = compare::diff(&s, &s);
             let expected =
                 storeys * (nx - 1) * ny.div_ceil(5) + storeys * nx.div_ceil(7) * (ny - 1);
             let out = json!({
@@ -481,6 +495,11 @@ fn main() -> anyhow::Result<()> {
                 "clash_candidates": st.candidates,
                 "clash_triangle_tests": st.narrow_tests,
                 "clashes": hits.len(),
+                "quantities_elements": groups.total.count,
+                "quantities_measure_ms": measure_ms,
+                "quantities_group_ms": groups.ms,
+                "compare_elements": same.unchanged,
+                "compare_ms": same.ms,
                 "clashes_expected_by_construction": expected,
                 "build": if cfg!(debug_assertions) { "debug" } else { "release" },
             });

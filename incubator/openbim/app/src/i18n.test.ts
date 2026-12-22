@@ -38,7 +38,14 @@ describe('i18n', () => {
     fam('gk', ['mesh', 'bbox', 'partial', 'none']);
     fam('gkHelp', ['bbox', 'partial', 'none']);
     fam('kind', ['hard', 'clearance']);
-    fam('chg', ['added', 'removed', 'changed']);
+    fam('chg', ['added', 'removed', 'changed', ...consts('KINDS')]);
+    expect(consts('KINDS').length).toBe(4);
+    expect(consts('REASONS').length).toBe(8);
+    fam('why', consts('REASONS'));
+    fam('basis', ['axis', 'wall', 'side', 'base', 'surface', 'mesh']);
+    fam('by', ['storey', 'category', 'type', 'material', 'discipline', 'model']);
+    fam('m', ['length', 'area', 'volume']);
+    fam('format', ['csv', 'xlsx']);
     fam('section', ['x', 'y', 'z']);
     fam('field', ['tx', 'ty', 'tz', 'rz']);
     fam('stage', [...core.matchAll(/progress\("([a-z]+)"/g)].map((m) => m[1]));

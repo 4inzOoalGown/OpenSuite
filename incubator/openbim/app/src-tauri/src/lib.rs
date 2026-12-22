@@ -53,6 +53,8 @@ async fn pick_file<R: Runtime>(
     let d = match kind.as_str() {
         "ifc" => d.add_filter("IFC", &["ifc"]),
         "bcf" => d.add_filter("BCF", &["bcf", "bcfzip"]),
+        "csv" => d.add_filter("CSV", &["csv"]),
+        "xlsx" => d.add_filter("Excel", &["xlsx"]),
         _ => d,
     };
     let d = d.add_filter("All files", &["*"]);

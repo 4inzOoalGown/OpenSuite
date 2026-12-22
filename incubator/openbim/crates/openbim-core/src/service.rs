@@ -3,13 +3,15 @@ use crate::clash::{self, Item, Kind, Settings};
 use crate::geom::*;
 use crate::ifc::{self, Model};
 use crate::project::*;
+use crate::quantities::{self, ElementQuantity};
+use crate::sheet;
 use base64::Engine;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const CIRCLE_SEGMENTS: usize = 24;
@@ -59,6 +61,14 @@ pub struct Loaded {
     pub parse_ms: f64,
     pub mesh_ms: f64,
     pub bytes: u64,
+    quantities: OnceLock<Vec<ElementQuantity>>,
+}
+
+impl Loaded {
+    pub fn quantities(&self) -> &[ElementQuantity] {
+        self.quantities
+            .get_or_init(|| quantities::measure(&self.model))
+    }
 }
 
 #[derive(Clone)]
@@ -520,6 +530,7 @@ impl Host {
             parse_ms,
             mesh_ms,
             bytes: bytes.len() as u64,
+            quantities: OnceLock::new(),
         });
         if let Ok(mut c) = self.cache.lock() {
             c.insert(key, l.clone());
@@ -552,6 +563,20 @@ impl Host {
         Ok((e, l))
     }
 
+    fn chosen(
+        &self,
+        args: &Value,
+        progress: &dyn Fn(&str, f64),
+    ) -> Result<Vec<(ModelEntry, Arc<Loaded>)>> {
+        let ids: Vec<String> = need(args, "models")?;
+        let p = self.project()?;
+        let mut seen = HashSet::new();
+        ids.iter()
+            .filter(|i| seen.insert(i.as_str()))
+            .map(|i| self.loaded(&p, i, progress))
+            .collect()
+    }
+
     pub fn dispatch(&self, cmd: &str, args: &Value) -> std::result::Result<Value, String> {
         self.dispatch_with(cmd, args, &|_, _| {})
     }
@@ -568,7 +593,17 @@ impl Host {
     fn run(&self, cmd: &str, args: &Value, progress: &dyn Fn(&str, f64)) -> Result<Value> {
         let _g = if matches!(
             cmd,
-            "info" | "model" | "mesh" | "element" | "issues" | "project"
+            "info"
+                | "model"
+                | "mesh"
+                | "element"
+                | "issues"
+                | "project"
+                | "compare"
+                | "export_compare"
+                | "quantities"
+                | "quantity_props"
+                | "export_quantities"
         ) {
             None
         } else {
@@ -890,7 +925,52 @@ impl Host {
                 let new: String = need(args, "new")?;
                 let (_, a) = self.loaded(&p, &old, progress)?;
                 let (_, b) = self.loaded(&p, &new, progress)?;
-                Ok(json!(crate::compare::diff(&a.model, &b.model)))
+                let tol = tolerance(args)?;
+                Ok(json!(crate::compare::diff_with(&a.model, &b.model, &tol)))
+            }
+            "export_compare" => {
+                let p = self.project()?;
+                let old: String = need(args, "old")?;
+                let new: String = need(args, "new")?;
+                let path = path_arg(args, "path")?;
+                let only: Option<HashSet<String>> = arg(args, "guids")?;
+                let (_, a) = self.loaded(&p, &old, progress)?;
+                let (_, b) = self.loaded(&p, &new, progress)?;
+                let tol = tolerance(args)?;
+                let de = german(args)?;
+                let d = crate::compare::diff_with(&a.model, &b.model, &tol);
+                let t = crate::compare::table(&d, only.as_ref(), de);
+                let path = sheet::with_extension(&path, "csv");
+                sheet::write_new(&path, sheet::csv(&t, delimiter(de)).as_bytes())?;
+                Ok(json!({ "path": path.display().to_string(), "rows": t.rows.len() }))
+            }
+            "quantities" => {
+                let by = group_keys(args)?;
+                let models = self.chosen(args, progress)?;
+                Ok(json!(quantities::group(&sources(&models), &by)))
+            }
+            "quantity_props" => {
+                let models = self.chosen(args, progress)?;
+                let list: Vec<&Model> = models.iter().map(|(_, l)| &l.model).collect();
+                Ok(json!(quantities::property_names(&list)))
+            }
+            "export_quantities" => {
+                let by = group_keys(args)?;
+                let path = path_arg(args, "path")?;
+                let format: String = need(args, "format")?;
+                let de = german(args)?;
+                let models = self.chosen(args, progress)?;
+                let src = sources(&models);
+                let t = quantities::table(&quantities::group(&src, &by), &by, de);
+                let rows = t.rows.len();
+                let bytes = match format.as_str() {
+                    "csv" => sheet::csv(&t, delimiter(de)).into_bytes(),
+                    "xlsx" => sheet::xlsx(&[t, quantities::element_table(&src, de)])?,
+                    _ => return Err(Error::invalid("format", format!("unknown format {format}"))),
+                };
+                let path = sheet::with_extension(&path, &format);
+                sheet::write_new(&path, &bytes)?;
+                Ok(json!({ "path": path.display().to_string(), "rows": rows }))
             }
             "issues" => Ok(json!(self.issues()?)),
             "save_issue" => {
@@ -1386,6 +1466,50 @@ impl Host {
             skipped_hosted: skipped.into_inner(),
             missing_models: missing,
         })
+    }
+}
+
+fn sources(models: &[(ModelEntry, Arc<Loaded>)]) -> Vec<quantities::Source<'_>> {
+    models
+        .iter()
+        .map(|(e, l)| quantities::Source {
+            id: &e.id,
+            name: &e.name,
+            discipline: &e.discipline,
+            model: &l.model,
+            values: l.quantities(),
+        })
+        .collect()
+}
+
+fn group_keys(args: &Value) -> Result<Vec<quantities::Key>> {
+    let by: Vec<quantities::Key> = need(args, "by")?;
+    if by.is_empty() || by.len() > 3 {
+        return Err(Error::invalid("by", "one to three groupings are needed"));
+    }
+    Ok(by)
+}
+
+fn tolerance(args: &Value) -> Result<crate::compare::Tolerance> {
+    let t: crate::compare::Tolerance = arg(args, "tolerance")?.unwrap_or_default();
+    if !(t.length >= 0.0 && t.length <= 1.0) || !(t.number >= 0.0 && t.number <= 1.0) {
+        return Err(Error::invalid(
+            "tolerance",
+            "tolerances must be between 0 and 1",
+        ));
+    }
+    Ok(t)
+}
+
+fn german(args: &Value) -> Result<bool> {
+    Ok(arg::<String>(args, "lang")?.is_some_and(|l| l == "de"))
+}
+
+fn delimiter(de: bool) -> char {
+    if de {
+        ';'
+    } else {
+        ','
     }
 }
 

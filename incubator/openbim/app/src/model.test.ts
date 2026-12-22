@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ClashRow, ModelSummary } from './api';
-import { applyM, b64f32, b64u32, buildTree, catLabel, setCategoryLang, collectElements, farFromOrigin, fmtBytes, fmtDate, fmtLen, fmtMm, fmtNumber, groupClashes, parseNum, transformMatrix } from './model';
+import type { ClashRow, Diff, ModelSummary } from './api';
+import { applyM, changeRows, filterChanges, rowWindow, sharedGuids, b64f32, b64u32, buildTree, catLabel, setCategoryLang, collectElements, farFromOrigin, fmtBytes, fmtDate, fmtLen, fmtMm, fmtNumber, groupClashes, parseNum, transformMatrix } from './model';
 
 describe('formats', () => {
   it('uses the Swiss apostrophe and a point for decimals', () => {
@@ -91,5 +91,37 @@ describe('tree and clash grouping', () => {
     expect(groupClashes(rows, 'storey', { status: 'new', q: '' }).map((x) => x.key)).toEqual(['EG']);
     expect(groupClashes(rows, 'status', { status: '', q: 'beam' })).toHaveLength(3);
     expect(groupClashes(rows, 'status', { status: '', q: 'nothing' })).toHaveLength(0);
+  });
+});
+
+describe('changes and quantities', () => {
+  const ref = (guid: string, index: number) => ({ guid, name: `N-${guid}`, category: 'IFCWALL', index, storey: 'EG' });
+  const diff: Diff = {
+    added: [ref('a', 4)], removed: [ref('r', 2)], unchanged: 7, duplicate_guids_old: [], duplicate_guids_new: [], not_comparable: 0, storeys: [], ms: 1,
+    changed: [{
+      guid: 'c', name: 'Wall', category: 'IFCWALL', old_index: 1, new_index: 3, geometry: true, moved: 0.5, changes: [{ field: 'Pset.Fire', old: 'EI 30', new: 'EI 60' }],
+      kinds: ['position', 'properties'], rotated: false, storey: '1.OG', old_size: null, new_size: null, old_center: null, new_center: null,
+    }],
+  };
+  it('lists every change with its place in both models', () => {
+    const rows = changeRows(diff, 'O', 'N');
+    expect(rows.map((r) => [r.k, r.old, r.neu])).toEqual([['added', null, { model: 'N', index: 4 }], ['removed', { model: 'O', index: 2 }, null], ['changed', { model: 'O', index: 1 }, { model: 'N', index: 3 }]]);
+  });
+  it('filters by kind and by old and new values', () => {
+    const rows = changeRows(diff, 'O', 'N');
+    const guids = (f: string, q = '') => filterChanges(rows, f, q).map((r) => r.guid).join();
+    expect([guids(''), guids('changed'), guids('position'), guids('properties'), guids('geometry'), guids('removed')]).toEqual(['a,r,c', 'c', 'c', 'c', '', 'r']);
+    expect([guids('', 'ei 60'), guids('', '1.og'), guids('added', 'ei 60')]).toEqual(['c', 'c', '']);
+  });
+  it('draws only the rows near the visible part', () => {
+    expect(rowWindow(5, 0, 300, 28)).toEqual({ from: 0, to: 5, before: 0, after: 0 });
+    const w = rowWindow(50000, 28000, 280, 28);
+    expect(w).toEqual({ from: 990, to: 1020, before: 990 * 28, after: 48980 * 28 });
+    expect(rowWindow(3, 100000, 280, 28).after).toBe(0);
+  });
+  it('counts elements that are in two models', () => {
+    const m = (...g: string[]) => ({ elements: g.map((x) => [x, 'IFCWALL', '', 0, 0, 'mesh', ''] as ModelSummary['elements'][number]) });
+    expect(sharedGuids([m('a', 'b')])).toBe(0);
+    expect(sharedGuids([m('a', 'b', 'b'), m('b', 'c')])).toBe(1);
   });
 });

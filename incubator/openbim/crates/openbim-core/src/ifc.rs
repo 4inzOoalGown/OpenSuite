@@ -99,6 +99,8 @@ pub struct Model {
     pub file: StepFile,
     pub schema: String,
     pub unit: Unit,
+    pub area_scale: f64,
+    pub volume_scale: f64,
     pub crs: Crs,
     pub spatial: Vec<SpatialNode>,
     pub elements: Vec<Element>,
@@ -379,6 +381,7 @@ impl<'a> Ctx<'a> {
                 Some(out)
             }
             "IFCCIRCLE" => {
+                info.notes.push("arc_tessellated".into());
                 let m = self.axis3(e.args.first());
                 let r = e.args.get(1)?.as_f64()? * self.scale;
                 Some(
@@ -460,12 +463,16 @@ impl<'a> Ctx<'a> {
                     holes: vec![rect(w - 2. * t, h - 2. * t)],
                 })
             }
-            "IFCCIRCLEPROFILEDEF" => place(Profile {
-                outer: circle(num(3)?, self.segs),
-                holes: vec![],
-            }),
+            "IFCCIRCLEPROFILEDEF" => {
+                info.notes.push("arc_tessellated".into());
+                place(Profile {
+                    outer: circle(num(3)?, self.segs),
+                    holes: vec![],
+                })
+            }
             "IFCCIRCLEHOLLOWPROFILEDEF" => {
                 let (r, t) = (num(3)?, num(4)?);
+                info.notes.push("arc_tessellated".into());
                 place(Profile {
                     outer: circle(r, self.segs),
                     holes: vec![circle(r - t, self.segs)],
@@ -861,6 +868,7 @@ impl<'a> Ctx<'a> {
                 let r = a.get(1)?.as_f64()? * self.scale;
                 let inner = a.get(2).and_then(V::as_f64).map(|x| x * self.scale);
                 let path = self.curve3(a.first()?.as_ref()?, info)?;
+                info.notes.push("arc_tessellated".into());
                 if a.get(3).map(|v| !v.is_null()).unwrap_or(false)
                     || a.get(4).map(|v| !v.is_null()).unwrap_or(false)
                 {
@@ -1104,6 +1112,217 @@ fn unit_scale(f: &StepFile) -> (Unit, Vec<String>) {
     (def, warn)
 }
 
+fn si_prefix(p: Option<&str>) -> f64 {
+    match p {
+        Some("NANO") => 1e-9,
+        Some("MICRO") => 1e-6,
+        Some("MILLI") => 1e-3,
+        Some("CENTI") => 1e-2,
+        Some("DECI") => 1e-1,
+        Some("DECA") => 1e1,
+        Some("HECTO") => 1e2,
+        Some("KILO") => 1e3,
+        Some("MEGA") => 1e6,
+        _ => 1.0,
+    }
+}
+
+fn unit_to_si(f: &StepFile, id: u64, kind: &str, depth: u32) -> Option<f64> {
+    let e = f.get(id)?;
+    if depth > 4 || e.args.get(1).and_then(V::as_enum) != Some(kind) {
+        return None;
+    }
+    let s = match f.type_name(e) {
+        "IFCSIUNIT" => {
+            let p = si_prefix(e.args.get(2).and_then(V::as_enum));
+            match e.args.get(3).and_then(V::as_enum)? {
+                "METRE" => p,
+                "SQUARE_METRE" => p * p,
+                "CUBIC_METRE" => p * p * p,
+                _ => return None,
+            }
+        }
+        "IFCCONVERSIONBASEDUNIT" | "IFCCONVERSIONBASEDUNITWITHOFFSET" => {
+            let m = f.get(e.args.get(3)?.as_ref()?)?;
+            m.args.first()?.as_f64()? * unit_to_si(f, m.args.get(1)?.as_ref()?, kind, depth + 1)?
+        }
+        _ => return None,
+    };
+    (s.is_finite() && s > 0.0).then_some(s)
+}
+
+fn area_volume_scale(f: &StepFile, length: f64) -> (f64, f64) {
+    let units: Vec<u64> = f
+        .of_type("IFCPROJECT")
+        .next()
+        .and_then(|p| p.args.get(8))
+        .and_then(V::as_ref)
+        .and_then(|u| f.get(u))
+        .and_then(|u| u.args.first())
+        .map(V::refs)
+        .unwrap_or_default();
+    let find = |kind: &str| units.iter().find_map(|u| unit_to_si(f, *u, kind, 0));
+    (
+        find("AREAUNIT").unwrap_or(length * length),
+        find("VOLUMEUNIT").unwrap_or(length * length * length),
+    )
+}
+
+fn quantity_si(m: &Model, q: &Entity, kind: &str) -> Option<f64> {
+    let v = q.args.get(3).and_then(V::as_f64)?;
+    let (unit, scale) = match kind {
+        "length" => ("LENGTHUNIT", m.unit.scale),
+        "area" => ("AREAUNIT", m.area_scale),
+        "volume" => ("VOLUMEUNIT", m.volume_scale),
+        _ => return Some(v),
+    };
+    match q.args.get(2).and_then(V::as_ref) {
+        Some(u) => Some(v * unit_to_si(&m.file, u, unit, 0)?),
+        None => Some(v * scale),
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct FileQuantity {
+    pub set: String,
+    pub name: String,
+    pub kind: String,
+    pub value: Option<f64>,
+    pub from_type: bool,
+}
+
+pub fn element_quantities(m: &Model, id: u64) -> Vec<FileQuantity> {
+    let f = &m.file;
+    let own = m.prop_index.get(&id).into_iter().flatten().copied();
+    let typed = m
+        .type_of
+        .get(&id)
+        .and_then(|t| f.get(*t))
+        .and_then(|t| t.args.get(5))
+        .map(V::refs)
+        .unwrap_or_default();
+    let mut out = Vec::new();
+    for (d, from_type) in own
+        .map(|d| (d, false))
+        .chain(typed.into_iter().map(|d| (d, true)))
+    {
+        let Some(set) = f.get(d).filter(|s| f.type_name(s) == "IFCELEMENTQUANTITY") else {
+            continue;
+        };
+        for q in set.args.get(5).map(V::refs).unwrap_or_default() {
+            let Some(qe) = f.get(q) else { continue };
+            let Some(kind) = f.type_name(qe).strip_prefix("IFCQUANTITY") else {
+                continue;
+            };
+            let kind = kind.to_ascii_lowercase();
+            out.push(FileQuantity {
+                set: s(set.args.get(2)).unwrap_or_default(),
+                name: s(qe.args.first()).unwrap_or_default(),
+                value: quantity_si(m, qe, &kind),
+                kind,
+                from_type,
+            });
+        }
+    }
+    out
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct BodyShape {
+    pub items: usize,
+    pub extrusion: Option<P3>,
+    pub sweep_length: Option<f64>,
+}
+
+pub fn element_placement(m: &Model, id: u64) -> Mat4 {
+    m.file
+        .get(id)
+        .and_then(|e| e.args.get(5))
+        .and_then(V::as_ref)
+        .and_then(|p| m.placements.get(&p))
+        .copied()
+        .unwrap_or(Mat4::IDENTITY)
+}
+
+pub fn body_shape(m: &Model, id: u64) -> BodyShape {
+    let f = &m.file;
+    let ctx = Ctx {
+        f,
+        scale: m.unit.scale,
+        segs: 8,
+        placements: HashMap::new(),
+        geom_cache: HashMap::new(),
+    };
+    let mut out = BodyShape::default();
+    let mut mx = element_placement(m, id);
+    let reps = f
+        .get(id)
+        .and_then(|e| e.args.get(6))
+        .and_then(V::as_ref)
+        .and_then(|r| f.get(r))
+        .and_then(|e| e.args.get(2))
+        .map(V::refs)
+        .unwrap_or_default();
+    let named = |n: &str| {
+        reps.iter().copied().find(|r| {
+            f.get(*r)
+                .and_then(|e| e.args.get(1))
+                .and_then(V::as_str)
+                .is_some_and(|x| x.eq_ignore_ascii_case(n))
+        })
+    };
+    let mut rep = named("body").or_else(|| named("facetation"));
+    for _ in 0..16 {
+        let items = rep
+            .and_then(|r| f.get(r))
+            .and_then(|e| e.args.get(3))
+            .map(V::refs)
+            .unwrap_or_default();
+        out.items = items.len();
+        let [only] = items.as_slice() else {
+            return out;
+        };
+        let Some(e) = f.get(*only) else { return out };
+        match f.type_name(e) {
+            "IFCMAPPEDITEM" => {
+                let Some(src) = e.args.first().and_then(V::as_ref).and_then(|r| f.get(r)) else {
+                    return out;
+                };
+                mx = mx.mul(&ctx.cto(e.args.get(1)).mul(&ctx.axis3(src.args.first())));
+                rep = src.args.get(1).and_then(V::as_ref);
+            }
+            "IFCEXTRUDEDAREASOLID" => {
+                let pos = ctx.axis3(e.args.get(1));
+                let dir = ctx
+                    .dir(e.args.get(2))
+                    .and_then(norm)
+                    .unwrap_or([0., 0., 1.]);
+                out.extrusion = e
+                    .args
+                    .get(3)
+                    .and_then(V::as_f64)
+                    .map(|d| mx.mul(&pos).apply_dir(scale(dir, d * ctx.scale)));
+                return out;
+            }
+            "IFCSWEPTDISKSOLID" => {
+                out.sweep_length = e
+                    .args
+                    .first()
+                    .and_then(V::as_ref)
+                    .and_then(|c| ctx.curve3(c, &mut GeomInfo::default()))
+                    .map(|p| {
+                        p.windows(2)
+                            .map(|w| len(mx.apply_dir(sub(w[1], w[0]))))
+                            .sum()
+                    });
+                return out;
+            }
+            _ => return out,
+        }
+    }
+    out
+}
+
 fn compound_angle(v: Option<&V>) -> Option<f64> {
     let l: Vec<f64> = v?.as_list().iter().filter_map(V::as_f64).collect();
     if l.is_empty() {
@@ -1265,15 +1484,8 @@ pub fn element_props(m: &Model, id: u64) -> Vec<Prop> {
                     let Some(qe) = f.get(q) else { continue };
                     let name = s(qe.args.first()).unwrap_or_default();
                     let ty = f.type_name(qe);
-                    let v = qe.args.get(3).and_then(V::as_f64);
                     let kind = ty.trim_start_matches("IFCQUANTITY").to_ascii_lowercase();
-                    let k = m.unit.scale;
-                    let v = match (kind.as_str(), v) {
-                        ("length", Some(x)) => Some(x * k),
-                        ("area", Some(x)) => Some(x * k * k),
-                        ("volume", Some(x)) => Some(x * k * k * k),
-                        (_, x) => x,
-                    };
+                    let v = quantity_si(m, qe, &kind);
                     out.push(Prop {
                         set: set.clone(),
                         name,
@@ -1363,6 +1575,7 @@ pub fn build(f: StepFile, segs: usize) -> Model {
     }
     let (unit, uw) = unit_scale(&f);
     warnings.extend(uw);
+    let (area_scale, volume_scale) = area_volume_scale(&f, unit.scale);
     let mut prop_index: HashMap<u64, Vec<u64>> = HashMap::new();
     let mut type_of: HashMap<u64, u64> = HashMap::new();
     let mut material_of: HashMap<u64, u64> = HashMap::new();
@@ -1605,6 +1818,8 @@ pub fn build(f: StepFile, segs: usize) -> Model {
     Model {
         schema,
         unit,
+        area_scale,
+        volume_scale,
         crs,
         spatial,
         elements,

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { api, type ClashRow, type ClashTest, type Diff, type ElementDetail, type Info, type Issue, type ModelEntry, type ModelState, type ModelSummary, type Transform, type V3, type Viewpoint } from './api';
+import { api, type ClashRow, type ClashTest, type ElementDetail, type Info, type Issue, type ModelEntry, type ModelState, type ModelSummary, type Transform, type V3, type Viewpoint } from './api';
 import type { C } from './dialogs';
 import type { Key } from './i18n';
 import {
@@ -129,7 +129,7 @@ export function ModelTree({ c, models, summaries, sel, q, onSelect, onModel, onV
   );
 }
 
-function Props({ rows }: { rows: [string, React.ReactNode][] }) {
+export function Props({ rows }: { rows: [string, React.ReactNode][] }) {
   return <div className="ou-props ob-props">{rows.map(([k, v], i) => [<span key={`k${i}`} className="ou-key">{k}</span>, <span key={`v${i}`} className="ou-val">{v}</span>])}</div>;
 }
 
@@ -547,74 +547,6 @@ export function IssuesPanel({ c, issues, sel, setSel, onNew, onImport, onExport,
   );
 }
 
-export type CompareRow = { k: 'added' | 'removed' | 'changed'; guid: string; name: string; category: string; model: string; index: number; detail: string };
-
-export function ComparePanel({ c, models, diff, pair, setPair, onRun, running, onRow, colored, setColored }: {
-  c: C; models: ModelEntry[]; diff: Diff | null; pair: { old: string; neu: string }; setPair: (p: { old: string; neu: string }) => void; onRun: () => void; running: boolean;
-  onRow: (r: CompareRow) => void; colored: boolean; setColored: (v: boolean) => void;
-}) {
-  const { t, locale } = c;
-  const [filter, setFilter] = useState('');
-  const rows: CompareRow[] = useMemo(() => {
-    if (!diff) return [];
-    const r: CompareRow[] = [
-      ...diff.added.map((x) => ({ k: 'added' as const, guid: x.guid, name: x.name, category: x.category, model: pair.neu, index: x.index, detail: '' })),
-      ...diff.removed.map((x) => ({ k: 'removed' as const, guid: x.guid, name: x.name, category: x.category, model: pair.old, index: x.index, detail: '' })),
-      ...diff.changed.map((x) => ({
-        k: 'changed' as const, guid: x.guid, name: x.name, category: x.category, model: pair.neu, index: x.new_index,
-        detail: [x.moved !== null ? t('movedBy', { d: fmtLen(x.moved, locale) }) : x.geometry ? t('geometryChanged') : '', ...x.changes.map((ch) => `${ch.field}: ${ch.old || '∅'} → ${ch.new || '∅'}`)].filter(Boolean).join('; '),
-      })),
-    ];
-    return filter ? r.filter((x) => x.k === filter) : r;
-  }, [diff, pair, filter, locale, t]);
-  return (
-    <div className="ob-tab" data-testid="compare-panel">
-      <div className="ob-tabbar">
-        <label className="ob-inl">{t('compareOld')}
-          <select className="ou-select" aria-label={t('compareOld')} value={pair.old} onChange={(e) => setPair({ ...pair, old: e.target.value })} data-testid="cmp-old">
-            <option value="">–</option>{models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-          </select>
-        </label>
-        <label className="ob-inl">{t('compareNew')}
-          <select className="ou-select" aria-label={t('compareNew')} value={pair.neu} onChange={(e) => setPair({ ...pair, neu: e.target.value })} data-testid="cmp-new">
-            <option value="">–</option>{models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-          </select>
-        </label>
-        <button className="ou-btn ou-primary" disabled={!pair.old || !pair.neu || pair.old === pair.neu || running} onClick={onRun} data-testid="cmp-run">{running ? <span className="ou-spinner" /> : <Icon name="refresh" />}{t('compare')}</button>
-        <span className="ou-sep" />
-        <select className="ou-select" aria-label={t('filterChange')} value={filter} onChange={(e) => setFilter(e.target.value)}>
-          <option value="">{t('allChanges')}</option><option value="added">{t('chg.added')}</option><option value="removed">{t('chg.removed')}</option><option value="changed">{t('chg.changed')}</option>
-        </select>
-        <label className="ou-check"><input type="checkbox" checked={colored} disabled={!diff} onChange={(e) => setColored(e.target.checked)} />{t('colourChanges')}</label>
-      </div>
-      {diff && (
-        <div className="ob-summary" data-testid="cmp-summary">
-          <span><span className="ob-chg ob-chg-added" />{t('chg.added')}: {fmtCount(diff.added.length, locale)}</span>
-          <span><span className="ob-chg ob-chg-removed" />{t('chg.removed')}: {fmtCount(diff.removed.length, locale)}</span>
-          <span><span className="ob-chg ob-chg-changed" />{t('chg.changed')}: {fmtCount(diff.changed.length, locale)}</span>
-          <span>{t('unchanged')}: {fmtCount(diff.unchanged, locale)}</span>
-          <span className="ob-muted">{fmtMs(diff.ms, locale)}</span>
-          {(diff.duplicate_guids_old.length > 0 || diff.duplicate_guids_new.length > 0) && <span className="ob-warn">{t('dupGuids', { n: diff.duplicate_guids_old.length + diff.duplicate_guids_new.length })}</span>}
-        </div>
-      )}
-      <div className="ob-tablewrap" tabIndex={0} aria-label={t('compare')}>
-        {!diff ? <div className="ou-empty"><Icon name="refresh" /><b>{t('compareHint')}</b><span>{t('compareHelp')}</span></div> : !rows.length ? <div className="ou-empty"><Icon name="check" /><b>{t('noChanges')}</b></div> : (
-          <table className="ou-table ob-cmp">
-            <colgroup><col className="ob-c-st" /><col /><col className="ob-c-storey" /><col className="ob-c-guid" /><col /></colgroup>
-            <thead><tr><th>{t('col.change')}</th><th>{t('field.name')}</th><th>{t('field.category')}</th><th>{t('field.globalId')}</th><th>{t('col.detail')}</th></tr></thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={`${r.k}${r.guid}`} data-change={r.k} onClick={() => onRow(r)}>
-                  <td><span className={`ob-chg ob-chg-${r.k}`} />{t(`chg.${r.k}` as Key)}</td><td>{r.name || '–'}</td><td>{catLabel(r.category)}</td><td className="ou-mono">{r.guid}</td><td title={r.detail}>{r.detail}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-    </div>
-  );
-}
 
 export function MeasurePanel({ c, measures, measuring, pending, onToggle, onRemove, onClear }: {
   c: C; measures: Measure[]; measuring: boolean; pending: boolean; onToggle: () => void; onRemove: (id: number) => void; onClear: () => void;

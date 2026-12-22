@@ -124,6 +124,23 @@ await check('an issue is created from a clash and exported as BCF 3.0', async ()
   assert(z.startsWith('PK') && z.includes('markup.bcf') && z.includes('viewpoint.bcfv'), 'bcf content');
 });
 
+await check('quantities are grouped, selected and exported as XLSX', async () => {
+  await click('[role="tab"][data-tab="quantities"]');
+  await waitFor("return document.querySelector('[data-testid=\"qty-total\"]')?.innerText.includes('27')");
+  const row = "[...document.querySelectorAll('table.ob-qty tbody tr[data-i]')].find((x) => x.innerText.includes('Wall'))";
+  await waitFor(`const r = ${row}; if (r) return true; const e = document.querySelector('.ob-tablewrap'); e.scrollTop = e.scrollTop + e.clientHeight >= e.scrollHeight ? 0 : e.scrollTop + e.clientHeight / 2; return false`);
+  await s.exec(`const r = ${row}; r.scrollIntoView({ block: 'center' }); r.click(); return null`);
+  await s.find('[data-testid="qty-inspector"]');
+  const t = (await text('[data-testid="qty-inspector"]')).trim();
+  assert(t.includes('NetVolume') && t.includes('openings not deducted'), t);
+  await click('[data-testid="qty-export"]');
+  await s.find('dialog[open]');
+  await setValue('[data-testid="table-path"]', join(out, 'quantities.xlsx'));
+  await click('dialog[open] button[type="submit"]');
+  await toastHas('rows written');
+  assert(readFileSync(join(out, 'quantities.xlsx')).subarray(0, 2).toString() === 'PK', 'xlsx');
+});
+
 await check('coordination report is written as HTML, Markdown and JSON', async () => {
   await click('[data-testid="report"]');
   await s.find('dialog[open]');

@@ -55,14 +55,23 @@ Name note: "openBIM" is a buildingSMART term/mark (registry nameCheck), so the p
   - Results are grouped (category pair, storey or status) and given stable IDs.
   - Statuses: new / active / reviewed / approved / resolved. They are kept across re-runs.
   - A clash can be zoomed to, isolated or turned into an issue with a viewpoint.
-- **Revision comparison by GlobalId.** Reports elements that were added, removed, changed in geometry (with the distance moved) and changed in properties (each property old → new), and the unchanged count. Changes can be coloured in the view.
+- **Quantities:**
+  - A table of number, length, area and volume, grouped by up to three of: storey, category, type, material, discipline, model or any property. It covers the visible models or one model.
+  - Values from the quantity sets in the file come first (any set name; recognised quantity names in English, German, French, Italian, Spanish, Dutch and a few others; units of the file are respected).
+  - Where the file has no value, it is calculated from the mesh, only if the element was meshed exactly and the mesh is closed. Length: linear elements and box-shaped walls. Area: one side of box-shaped walls, base area of slabs, roofs, plates and coverings, whole surface of linear elements. Volume: every closed body.
+  - "From the file" and "calculated" are always separate columns with the number of elements behind each sum. The inspector shows the quantity name or method used, the reasons for missing values, and where openings are not deducted.
+  - A click on a row selects its elements. Export as CSV or XLSX (with a sheet of all elements). Existing files are never replaced.
+- **Compare versions by GlobalId:**
+  - Added, removed and changed elements. Changes are separated into geometry (including openings), position, storey and properties, with old and new values.
+  - The order of the file and the STEP numbers do not matter. Tolerances for lengths (default 1 mm) and for numbers (default 0.01 %) can be set.
+  - Filter, search, colours in the view with a legend, CSV export, and an issue (BCF topic) from a change with viewpoint and old/new values.
 - **Issues and BCF:**
   - Issue list with title, type, status, priority, labels, assignee, due date, stage, description, comments, and viewpoints with snapshot.
   - BCF 2.1 and 3.0 export.
   - BCF 2.1 and 3.0 import, which merges by topic GUID (new / updated). Import warnings are listed.
 - **Coordination report.** HTML, Markdown and JSON in English or German: models (schema, discipline, geometry coverage, unsupported types, CRS, transform), clash tests (summary, groups, up to 500 rows each), issues, optional revision comparison, and notes on the limits of the geometry.
 - **UI:**
-  - Compact desktop layout: toolbar, tree, viewport, bottom tabs (clashes, issues, compare, measurements, sections), inspector and status bar, with resizable panes.
+  - Compact desktop layout: toolbar, tree, viewport, bottom tabs (clashes, issues, quantities, compare versions, measurements, sections), inspector and status bar, with resizable panes.
   - English and German with de-CH formats (`03.12.2026`, `1’234.50`); light, dark and system theme.
   - Shortcuts:
 
@@ -90,7 +99,13 @@ Name note: "openBIM" is a buildingSMART term/mark (registry nameCheck), so the p
 - **No section caps.** Cut solids are open.
 - **No model editing.** The only file written next to user files is the explicitly requested transformed copy or export.
 - **No servers or cloud:** no IFC server, no BCF API (OpenCDE), no network access, no cloud.
-- **No 4D/5D:** no scheduling, cost or quantity take-off.
+- **No 4D/5D:** no scheduling and no costs.
+- **Quantities, limits:**
+  - Calculated values do not deduct openings and are marked. Curved, clipped, overlapping or open bodies get no calculated value.
+  - Assemblies are counted as well as their parts (the number is shown). Two visible versions of a model are counted twice, with a warning.
+  - Weights and counts from quantity sets are only shown in the element inspector.
+- **Comparison, limits:** an element whose GlobalId was changed by the authoring software appears as removed and added. The shape of elements that are not meshed exactly is only partly compared; their number is shown.
+- **No room list** (`IfcSpace` is only in the tree and inspector).
 
 ## BCF deviations from the specifications
 
@@ -122,7 +137,7 @@ Name note: "openBIM" is a buildingSMART term/mark (registry nameCheck), so the p
 
 ## Verification
 
-Commands run on 10.12.2026 in this environment:
+Commands run on 22.12.2026 in this environment:
 
 - Linux container, kernel 6.18, 4 vCPU Intel Xeon @ 2.10 GHz, 15 GB RAM;
 - rustc 1.97.0, Node 22.23.5, Playwright 1.63.0;
@@ -130,21 +145,21 @@ Commands run on 10.12.2026 in this environment:
 
 | Suite | Command | Result |
 |---|---|---|
-| Rust unit (core) | `cargo test --workspace` | 22 passed |
-| Rust integration (core fixtures) | same | 9 passed |
+| Rust unit (core) | `cargo test --workspace` | 29 passed |
+| Rust integration (core fixtures, quantities and comparison) | same | 15 passed |
 | Rust CLI integration | same | 3 passed |
 | Tauri mock runtime (not GUI tests) | same, `app/src-tauri/tests/commands.rs` | 2 passed |
-| vitest | `npm test` | 15 passed |
-| Browser end-to-end (Chromium, Vite bridge) | `node e2e/ui.e2e.mjs` | 20 passed, 0 failed |
-| Native GUI (Tauri app, WebKitGTK, tauri-driver, Xvfb) | `xvfb-run -a -s "-screen 0 1280x800x24" node e2e/native.e2e.mjs` | 6 passed, 0 failed |
-| Native window sizes (shared tool) | `node ecosystem/tools/native-sizes.mjs <dir> openbim` | 5 of 5 sizes ok, 1280×720 to 3840×2160 |
+| vitest | `npm test` | 19 passed |
+| Browser end-to-end (Chromium, Vite bridge) | `node e2e/ui.e2e.mjs` | 27 passed, 0 failed |
+| Native GUI (Tauri app, WebKitGTK, tauri-driver, Xvfb) | `xvfb-run -a -s "-screen 0 1280x800x24" node e2e/native.e2e.mjs` | 7 passed, 0 failed |
+| Native window sizes (shared tool) | `node ecosystem/tools/native-sizes.mjs <dir> openbim` | 5 of 5 sizes ok, 1280×720 to 3840×2160 (10.12.2026, not repeated since) |
 
 Also run:
 
-- `cargo clippy --workspace --all-targets -- -D warnings`: clean with clippy 1.97. CI uses 1.100, which was not run here.
+- `cargo clippy --workspace --all-targets -- -D warnings`: clean with clippy 1.97 and 1.100 (CI).
 - `cargo fmt --all --check`.
-- `cargo check --target x86_64-pc-windows-msvc -p openbim-core -p openbim-cli`.
-- `npm run typecheck`, `npm run build`.
+- `npx tsc --noEmit`.
+- On 10.12.2026, not repeated since: `cargo check --target x86_64-pc-windows-msvc -p openbim-core -p openbim-cli`.
 
 The native test uses the same "typing workaround" as the other OpenSuite apps. It sets input values with the native value setter and an `input`/`change` event (`setValue` in `e2e/native.e2e.mjs`) instead of WebDriver key events, because WebDriver typing is unreliable across WebKitGTK and WebView2. It waits for real state (rows in the DOM, `project.json`, `issues.json`, exported files on disk). Windows: not run here. The test uses only temp folders and path-neutral code. CI runs it on windows-latest (not verified at the time of writing).
 
@@ -178,6 +193,16 @@ Benchmark on a synthetic 50k-element model:
 
 `/usr/bin/time`: 8.30 s wall, 390’700 KB max RSS.
 
+Quantities and comparison (22.12.2026, debug build, structure model with 33’640 elements):
+
+| Step | Time |
+|---|---|
+| quantities of all elements, once per loaded model | 0.9 s |
+| grouping by storey and category | 0.1 s |
+| comparison with a second version (all lines shuffled, all STEP numbers changed, 200 beams removed, 1’000 columns renamed) | 1.4 s |
+
+The comparison found exactly 200 removed and 1’000 changed elements. In the browser test bridge, which reads both files again for each call, the quantities of both versions (67’080 elements) took 11 s and the comparison 5.4 s.
+
 Rendering was measured with `node e2e/perf.mjs`:
 
 - **Renderer:** headless Chromium (Playwright 1.63.0) with the **software renderer** SwiftShader (`ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)`). No GPU.
@@ -202,7 +227,7 @@ These load times include the debug CLI, which is started once per bridge call an
 - BCF exchange with other BCF tools. Only round trips through OpenBIM itself are tested.
 - Release-build performance, GPU rendering, large real models.
 - Windows and macOS native runs (only the Windows cross-check `cargo check` was run here), HiDPI scaling.
-- clippy 1.100 (CI) lints.
+- Quantities and comparison with files of real authoring tools.
 
 ## Layout
 
@@ -210,6 +235,8 @@ These load times include the debug CLI, which is started once per bridge call an
   - `step.rs`: STEP parser;
   - `ifc.rs`: IFC model, placements, spatial tree, properties, CRS, geometry items;
   - `geom.rs`: meshing and triangulation;
+  - `quantities.rs`: quantities, grouping and tables;
+  - `sheet.rs`: CSV and XLSX writer;
   - `clash.rs`, `compare.rs`, `bcf.rs`, `report.rs`, `export.rs`;
   - `project.rs` / `service.rs`: project data and the command dispatcher shared by the CLI and the app;
   - `synth.rs`: synthetic model generator.
@@ -248,8 +275,8 @@ Ports:
 
 **Browser screenshots** (Chromium, `SHOTS=<dir> node e2e/ui.e2e.mjs`):
 
-- light, 1280×720: `openbim-federated-light-1280.png`, `openbim-properties-light-1280.png`, `openbim-measure-light-1280.png`, `openbim-section-light-1280.png`, `openbim-clashes-light-1280.png`, `openbim-issues-light-1280.png`, `openbim-compare-light-1280.png`;
-- German: `openbim-clashes-de-light-1280.png`;
+- light, 1280×720: `openbim-federated-light-1280.png`, `openbim-properties-light-1280.png`, `openbim-measure-light-1280.png`, `openbim-section-light-1280.png`, `openbim-clashes-light-1280.png`, `openbim-issues-light-1280.png`, `openbim-quantities-light-1280.png`, `openbim-compare-light-1280.png`;
+- German: `openbim-clashes-de-light-1280.png`, `openbim-quantities-de-dark-1280.png`, `openbim-compare-de-dark-1280.png`;
 - dark: `openbim-clashes-dark-{1280x720,1920x1080,2560x1440,3440x1440,3840x2160}.png`.
 
 **Native app screenshot** (WebKitGTK under Xvfb, from the native test): `openbim-native-linux-webdriver.png`.
@@ -259,7 +286,7 @@ Ports:
 | Dependency | Use | Licence |
 |---|---|---|
 | serde, serde_json | data and IPC | MIT OR Apache-2.0 |
-| zip 9 (deflate only) | BCF archives | MIT |
+| zip 9 (deflate only) | BCF archives, XLSX | MIT |
 | quick-xml 0.42 | BCF XML | MIT |
 | base64 0.22 | mesh and snapshot transfer | MIT OR Apache-2.0 |
 | clap 4, anyhow | CLI | MIT OR Apache-2.0 |

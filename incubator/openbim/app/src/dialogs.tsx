@@ -305,6 +305,32 @@ export function ReportDialog({ c, models, onClose, onDone }: { c: C; models: Mod
   );
 }
 
+export function ExportTableDialog({ c, title, formats, note, write, onClose, onDone }: {
+  c: C; title: string; formats: ('csv' | 'xlsx')[]; note: string; write: (path: string, format: string) => Promise<{ path: string; rows: number }>; onClose: () => void; onDone: (m: string) => void;
+}) {
+  const { t, locale } = c;
+  const [path, setPath] = useState('');
+  const [format, setFormat] = useState(formats[0]);
+  const { busy, err, run } = useBusy();
+  const save = () => run(async () => { const r = await write(path.trim(), format); onDone(t('tableWritten', { p: r.path, n: fmtCount(r.rows, locale) })); });
+  return (
+    <Modal id="export-table" title={title} onClose={onClose} onSubmit={() => void save()} footer={<Footer t={t} busy={busy} ok={path.trim() !== ''} label={t('export')} onClose={onClose} />}>
+      {err && <div className="ou-inline-msg ou-error" role="alert">{c.tErr(err)}</div>}
+      <p className="ob-side-note">{note}</p>
+      {formats.length > 1 && (
+        <Field label={t('field.format')} wide>
+          <select className="ou-select" aria-label={t('field.format')} value={format} onChange={(e) => setFormat(e.target.value as typeof format)}>
+            {formats.map((f) => <option key={f} value={f}>{t(`format.${f}` as Key)}</option>)}
+          </select>
+        </Field>
+      )}
+      <Field label={`${t('field.targetFile')} *`} hint={t('newFileOnly')} wide>
+        <PathInput value={path} onChange={setPath} placeholder={t('tablePlaceholder')} browse={() => api.pickFile(format, true)} label={t('field.targetFile')} t={t} testid="table-path" autoFocus />
+      </Field>
+    </Modal>
+  );
+}
+
 export function ExportCopyDialog({ c, model, onClose, onDone }: { c: C; model: ModelEntry; onClose: () => void; onDone: (m: string) => void }) {
   const { t, locale } = c;
   const [path, setPath] = useState('');

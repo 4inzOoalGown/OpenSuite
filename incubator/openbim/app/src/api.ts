@@ -47,9 +47,20 @@ export interface Issue {
   creation_date: string; creation_author: string; modified_date: string | null; modified_author: string | null; reference_links: string[]; comments: Comment[]; viewpoints: Viewpoint[];
   ifc_files: string[]; clash: string | null;
 }
-export interface DiffRef { guid: string; name: string; category: string; index: number }
-export interface Changed { guid: string; name: string; category: string; old_index: number; new_index: number; geometry: boolean; moved: number | null; changes: { field: string; old: string; new: string }[] }
-export interface Diff { added: DiffRef[]; removed: DiffRef[]; changed: Changed[]; unchanged: number; duplicate_guids_old: string[]; duplicate_guids_new: string[]; ms: number }
+export type ChangeKind = 'added' | 'removed' | 'geometry' | 'position' | 'storey' | 'properties';
+export interface FieldChange { field: string; old: string; new: string }
+export interface DiffRef { guid: string; name: string; category: string; index: number; storey: string }
+export interface Changed {
+  guid: string; name: string; category: string; old_index: number; new_index: number; geometry: boolean; moved: number | null; changes: FieldChange[];
+  kinds: ChangeKind[]; rotated: boolean; storey: string; old_size: V3 | null; new_size: V3 | null; old_center: V3 | null; new_center: V3 | null;
+}
+export interface Diff { added: DiffRef[]; removed: DiffRef[]; changed: Changed[]; unchanged: number; duplicate_guids_old: string[]; duplicate_guids_new: string[]; not_comparable: number; storeys: FieldChange[]; ms: number }
+export interface Tolerance { length: number; number: number }
+export type QtyKey = { k: 'storey' | 'category' | 'type' | 'material' | 'discipline' | 'model' } | { k: 'property'; set: string; name: string };
+export interface QtySum { n: number; sum: number; openings: number; basis: Record<string, { n: number; sum: number }> }
+export interface QtyRow { key: (string | null)[]; count: number; conflicts: number; measures: { file: QtySum; calculated: QtySum; missing: Record<string, number> }[]; items: Record<string, number[]> }
+export interface Quantities { rows: QtyRow[]; total: QtyRow; assemblies: number; ms: number }
+export interface PropName { set: string; name: string; n: number }
 export interface Info { version: string; data: string; project_file: string; os: string; schemas: string[]; disciplines: string[]; statuses: string[] }
 export interface BcfImport { added: number; updated: number; report: { version: string; topics: number; viewpoints: number; comments: number; snapshots: number; warnings: string[] } }
 
@@ -114,7 +125,11 @@ export const api = {
   deleteClashTest: (id: string) => call<unknown>('delete_clash_test', { id }),
   runClash: (id: string) => call<ClashTest>('run_clash', { id }),
   clashStatus: (test: string, clashes: string[], status: string) => call<{ updated: number }>('clash_status', { test, clashes, status }),
-  compare: (old: string, neu: string) => call<Diff>('compare', { old, new: neu }),
+  compare: (old: string, neu: string, tolerance?: Tolerance) => call<Diff>('compare', { old, new: neu, tolerance }),
+  exportCompare: (old: string, neu: string, tolerance: Tolerance, guids: string[] | null, path: string, lang: string) => call<{ path: string; rows: number }>('export_compare', { old, new: neu, tolerance, guids, path, lang }),
+  quantities: (models: string[], by: QtyKey[]) => call<Quantities>('quantities', { models, by }),
+  quantityProps: (models: string[]) => call<PropName[]>('quantity_props', { models }),
+  exportQuantities: (models: string[], by: QtyKey[], path: string, format: string, lang: string) => call<{ path: string; rows: number }>('export_quantities', { models, by, path, format, lang }),
   issues: () => call<Issue[]>('issues'),
   saveIssue: (issue: Issue) => call<Issue>('save_issue', { issue }),
   deleteIssue: (guid: string) => call<unknown>('delete_issue', { guid }),
@@ -126,6 +141,6 @@ export const api = {
   bcfImport: (path: string) => call<BcfImport>('bcf_import', { path }),
   report: (dir: string, lang: string, old?: string, neu?: string) => call<{ files: string[]; models: number; clashes: number; issues: number }>('report', { dir, lang, old, new: neu }),
   exportCopy: (id: string, path: string) => call<{ path: string; placements: number; bytes: number }>('export_copy', { id, path }),
-  pickFile: (kind: 'ifc' | 'bcf', save = false) => raw<string | null>('pick_file', { kind, save }).catch((e) => { throw parseError(e); }),
+  pickFile: (kind: 'ifc' | 'bcf' | 'csv' | 'xlsx', save = false) => raw<string | null>('pick_file', { kind, save }).catch((e) => { throw parseError(e); }),
   pickFolder: () => raw<string | null>('pick_folder', {}).catch((e) => { throw parseError(e); }),
 };

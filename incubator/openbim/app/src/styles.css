@@ -53,7 +53,8 @@ body { background: var(--ou-bg); }
 .ob-hint-far { top: auto; bottom: 10px; }
 .ob-viewport .ou-toasts { position: absolute; right: 12px; bottom: 12px; width: min(420px, calc(100% - 24px)); }
 .ob-bottom { flex: none; display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--ou-line); background: var(--ou-surface); }
-.ob-bottom .ou-tabs [role="tab"] { display: inline-flex; align-items: center; gap: 4px; }
+.ob-bottom .ou-tabs { overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+.ob-bottom .ou-tabs [role="tab"] { display: inline-flex; align-items: center; gap: 4px; flex: none; white-space: nowrap; }
 .ob-tab { flex: 1 1 0; display: flex; flex-direction: column; min-height: 0; }
 .ob-tabbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 5px 8px; border-bottom: 1px solid var(--ou-line); flex: none; min-width: 0; }
 .ob-tabbar .ou-select { width: auto; max-width: 240px; flex: 0 0 auto; }
@@ -72,7 +73,7 @@ body { background: var(--ou-bg); }
 .ob-clashes { min-width: 880px; }
 .ob-issues { min-width: 1040px; }
 .ob-issues .ob-c-st { width: 96px; } .ob-issues .ob-c-who { width: 140px; } .ob-issues .ob-c-date { width: 120px; } .ob-issues .ob-c-n { width: 52px; }
-.ob-cmp { min-width: 820px; }
+.ob-cmp { min-width: 1080px; }
 .ob-measures { min-width: 760px; }
 .ob-c-n { width: 64px; } .ob-c-st { width: 110px; } .ob-c-kind { width: 90px; } .ob-c-val { width: 100px; } .ob-c-storey { width: 140px; } .ob-c-iss { width: 56px; }
 .ob-c-who { width: 150px; } .ob-c-date { width: 140px; } .ob-c-guid { width: 200px; }
@@ -89,7 +90,27 @@ body { background: var(--ou-bg); }
 .ob-ab { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: 0; }
 .ob-ab-a { background: rgb(255, 59, 48); } .ob-ab-b { background: rgb(0, 122, 255); }
 .ob-chg { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
-.ob-chg-added { background: rgb(46, 179, 77); } .ob-chg-removed { background: rgb(224, 51, 51); } .ob-chg-changed { background: rgb(250, 153, 26); }
+.ob-chg-added { background: rgb(46, 179, 77); } .ob-chg-removed { background: rgb(224, 51, 51); } .ob-chg-geometry { background: rgb(250, 153, 26); }
+.ob-chg-position { background: rgb(38, 128, 235); } .ob-chg-storey { background: rgb(153, 89, 217); } .ob-chg-properties { background: rgb(217, 199, 38); }
+.ob-legend { position: absolute; left: 10px; bottom: 10px; display: grid; gap: 2px; padding: 6px 10px; border: 1px solid var(--ou-line); border-radius: var(--ou-radius-sm); background: var(--ou-surface); color: var(--ou-text); font-size: var(--ou-fs-sm); pointer-events: none; }
+.ob-legend > span { display: flex; align-items: center; }
+.ob-qty { min-width: 1180px; }
+.ob-c-q { width: 142px; } .ob-c-cnt { width: 80px; }
+.ob-qty .ou-num { padding: 0 8px; } .ob-c-chg { width: 170px; } .ob-c-det { width: 34%; }
+.ob-qty .ob-qh { text-align: center; }
+.ob-tablewrap .ou-table thead th.ob-th2 { top: var(--ou-row); font-weight: 400; }
+.ob-qty tfoot td { position: sticky; bottom: 0; background: var(--ou-surface-2); font-weight: 600; border-top: 1px solid var(--ou-line); }
+.ob-qty tfoot tr[aria-selected="true"] td { background: var(--ou-selection); color: var(--ou-selection-text); }
+.ob-qn { display: inline-block; min-width: 18px; margin-left: 4px; color: var(--ou-text-3); font-size: var(--ou-fs-xs); font-weight: 400; }
+tr[aria-selected="true"] .ob-qn { color: inherit; }
+.ob-gap td { padding: 0; border: 0; }
+.ob-basis { display: block; }
+.ob-tol .ou-input { width: 64px; }
+.ob-tols { flex-wrap: wrap; flex-basis: 100%; gap: 4px 14px; }
+.ob-tabbar .ob-inl .ou-select { max-width: 150px; }
+.ob-oldnew { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: var(--ou-fs-sm); }
+.ob-oldnew th, .ob-oldnew td { padding: 4px 6px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--ou-line); overflow-wrap: anywhere; }
+.ob-oldnew th { color: var(--ou-text-2); font-weight: 600; }
 .ob-range { width: 100%; accent-color: var(--ou-accent); }
 .ob-small { height: 24px; padding: 0 6px; width: auto; }
 .ob-small-icon { width: 22px; height: 22px; }

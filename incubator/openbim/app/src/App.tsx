@@ -1,24 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, isDesktop, parseError, type ClashRow, type ClashTest, type Diff, type ElementDetail, type Info, type Issue, type ModelEntry, type ModelSummary, type ProjectState, type V3, type Viewpoint } from './api';
-import { AddModelDialog, BcfExportDialog, BcfImportDialog, ClashTestDialog, ExportCopyDialog, IssueDialog, ReportDialog, SettingsDialog, type C, type Notify } from './dialogs';
+import { api, isDesktop, parseError, type ClashRow, type ClashTest, type Diff, type ElementDetail, type Info, type ChangeKind, type Issue, type ModelEntry, type ModelSummary, type ProjectState, type QtyKey, type QtyRow, type Tolerance, type V3, type Viewpoint } from './api';
+import { AddModelDialog, BcfExportDialog, BcfImportDialog, ClashTestDialog, ExportCopyDialog, ExportTableDialog, IssueDialog, ReportDialog, SettingsDialog, type C, type Notify } from './dialogs';
 import { initialLang, translate, translateError, type Key, type Lang, type Tr } from './i18n';
-import { catColor, catLabel, setCategoryLang, farFromOrigin, fmtCount, fmtLen, fmtMs, isEditable, transformMatrix, type Locale, type TreeNode } from './model';
+import { catColor, catLabel, changeRows, setCategoryLang, farFromOrigin, fmtCount, fmtLen, fmtMs, isEditable, transformMatrix, type ChangeRow, type Locale, type TreeNode } from './model';
 import {
-  ClashInspector, ClashPanel, ComparePanel, ElementInspector, IssueInspector, IssuesPanel, MeasurePanel, ModelInspector, ModelTree, NodeInspector, SectionPanel,
-  type CompareRow, type Sel,
+  ClashInspector, ClashPanel, ElementInspector, IssueInspector, IssuesPanel, MeasurePanel, ModelInspector, ModelTree, NodeInspector, SectionPanel,
+  type Sel,
 } from './panels';
+import { ChangeInspector, ComparePanel, Legend, QuantitiesPanel, QuantityInspector, cmpDefault, cmpTolerance, detailText, oldNew, qtyDefault, type QtyResult } from './tables';
 import { Confirm, Icon, Toasts, useSplitter, type ConfirmSpec, type Toast } from './ui';
 import { Viewer, type Measure, type Section } from './viewer';
 
-type Focus = { k: 'element'; s: Sel } | { k: 'model'; id: string } | { k: 'node'; model: string; node: TreeNode; count: number } | { k: 'clash'; id: string } | { k: 'issue'; guid: string } | null;
-type Tab = 'clashes' | 'issues' | 'compare' | 'measure' | 'sections';
-type Dlg = { k: 'add' } | { k: 'test'; test: ClashTest | null } | { k: 'issue'; issue: Issue | null } | { k: 'bcfExport' } | { k: 'bcfImport' } | { k: 'report' } | { k: 'copy'; id: string } | { k: 'settings' } | null;
+type Focus = { k: 'element'; s: Sel } | { k: 'model'; id: string } | { k: 'node'; model: string; node: TreeNode; count: number } | { k: 'clash'; id: string } | { k: 'issue'; guid: string } | { k: 'change'; row: ChangeRow } | { k: 'qty'; row: QtyRow; by: QtyKey[]; total: boolean } | null;
+type Tab = 'clashes' | 'issues' | 'quantities' | 'compare' | 'measure' | 'sections';
+type Dlg = { k: 'add' } | { k: 'test'; test: ClashTest | null } | { k: 'issue'; issue: Issue | null } | { k: 'bcfExport' } | { k: 'bcfImport' } | { k: 'report' } | { k: 'copy'; id: string } | { k: 'settings' } | { k: 'qtyExport' } | { k: 'cmpExport'; guids: string[] | null } | null;
 type Menu = { x: number; y: number; items: Sel[]; model?: string; clash?: ClashRow } | null;
 type Tint = { model: string; index: number; color: V3 };
 
 const CLASH_A: V3 = [1, 0.23, 0.19];
 const CLASH_B: V3 = [0, 0.48, 1];
-const CHG: Record<string, V3> = { added: [0.18, 0.7, 0.3], removed: [0.88, 0.2, 0.2], changed: [0.98, 0.6, 0.1] };
+const CHG: Record<ChangeKind, V3> = { added: [0.18, 0.7, 0.3], removed: [0.88, 0.2, 0.2], geometry: [0.98, 0.6, 0.1], position: [0.15, 0.5, 0.92], storey: [0.6, 0.35, 0.85], properties: [0.85, 0.78, 0.15] };
+const CHG_ORDER = Object.keys(CHG) as ChangeKind[];
+const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 const MODEL_COLORS: V3[] = [[0.78, 0.76, 0.72], [0.55, 0.62, 0.78], [0.35, 0.68, 0.62], [0.9, 0.72, 0.3], [0.8, 0.5, 0.35], [0.62, 0.5, 0.75]];
 const hex = (c: V3) => `FF${c.map((x) => Math.round(x * 255).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
 const unhex = (h: string): V3 | null => {
@@ -89,7 +92,11 @@ export function App() {
   const [issueSel, setIssueSel] = useState<string[]>([]);
   const [running, setRunning] = useState(false);
   const [pair, setPair] = useState({ old: '', neu: '' });
-  const [diff, setDiff] = useState<{ diff: Diff; old: string; neu: string } | null>(null);
+  const [diff, setDiff] = useState<{ diff: Diff; old: string; neu: string; tol: Tolerance } | null>(null);
+  const [cmp, setCmp] = useState(cmpDefault);
+  const [qty, setQty] = useState(qtyDefault);
+  const [qtyRes, setQtyRes] = useState<QtyResult | null>(null);
+  const [issuing, setIssuing] = useState(false);
   const [cmpColored, setCmpColored] = useState(false);
   const [comparing, setComparing] = useState(false);
   const [q, setQ] = useState('');
@@ -104,6 +111,8 @@ export function App() {
   const [sideW, sideHandle] = useSplitter(280, 200, 520, 'before', 'openbim.sideWidth');
   const [inspW, inspHandle] = useSplitter(Math.round(Math.min(460, Math.max(340, window.innerWidth * 0.24))), 280, 760, 'after', 'openbim.inspWidth');
   const [bottomH, bottomHandle] = useVSplit(Math.round(window.innerHeight * 0.3), 120, 'openbim.bottomHeight');
+  const [tallH, tallHandle] = useVSplit(Math.round(window.innerHeight * 0.45), 120, 'openbim.tableHeight');
+  const tall = tab === 'quantities' || tab === 'compare';
   const hostRef = useRef<HTMLDivElement>(null);
   const labelsRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<Viewer | null>(null);
@@ -111,6 +120,7 @@ export function App() {
   const searchRef = useRef<HTMLInputElement>(null);
   const down = useRef<{ x: number; y: number } | null>(null);
   const nextId = useRef(1);
+  const cmpHidden = useRef<Sel[]>([]);
 
   const toast = useCallback<Notify>((kind, title, text) => {
     const id = Date.now() + Math.random();
@@ -249,11 +259,12 @@ export function App() {
     const e = entryOf(id);
     setConfirm({
       title: t('removeModelTitle', { n: e?.name ?? id }), body: t('removeModelBody'), action: t('removeModel'), danger: true,
-      run: () => void api.removeModel(id).then(() => { setSel((s) => s.filter((x) => x.model !== id)); setFocus(null); toast('ok', t('modelRemoved', { n: e?.name ?? id })); return reload(); }, fail),
+      run: () => void api.removeModel(id).then(() => { if (diff && (diff.old === id || diff.neu === id)) { stopCompare(); setDiff(null); } setSel((s) => s.filter((x) => x.model !== id)); setFocus(null); toast('ok', t('modelRemoved', { n: e?.name ?? id })); return reload(); }, fail),
     });
   };
 
   const zoomClash = (r: ClashRow) => {
+    leaveCompare();
     const v = V();
     const tt: Tint[] = [{ model: r.a.model, index: r.a.index, color: CLASH_A }, { model: r.b.model, index: r.b.index, color: CLASH_B }];
     setTints(tt);
@@ -268,6 +279,12 @@ export function App() {
     v.fit({ min: r.region.min.map((x) => x - g) as V3, max: r.region.max.map((x) => x + g) as V3 });
   };
 
+  const hiddenGuids = (v: Viewer) => {
+    const hidden = v.hiddenItems();
+    const keys = new Set(hidden.map((x) => `${x.model}#${x.index}`));
+    const shown = (g: string) => guidIndex.get(g)?.some((s) => entryOf(s.model)?.visible && !keys.has(`${s.model}#${s.index}`));
+    return [...new Set(hidden.map(guidOf).filter((x): x is string => !!x && !shown(x)))];
+  };
   const capture = async (): Promise<Viewpoint> => {
     const v = V();
     if (!v) return { guid: '', camera: null, selection: sel.map(guidOf).filter((x): x is string => !!x), default_visibility: true, exceptions: [], coloring: [], clipping: [], snapshot: null };
@@ -278,13 +295,14 @@ export function App() {
     for (const x of tints) { const g = guidOf(x); if (g) { const k = hex(x.color); coloring.set(k, [...(coloring.get(k) ?? []), g]); } }
     return {
       guid: '', camera: v.getCamera(), selection: sel.map(guidOf).filter((x): x is string => !!x), default_visibility: true,
-      exceptions: v.hiddenItems().slice(0, 5000).map(guidOf).filter((x): x is string => !!x), coloring: [...coloring.entries()], clipping: v.clippingPlanes(), snapshot,
+      exceptions: hiddenGuids(v).slice(0, 5000), coloring: [...coloring.entries()], clipping: v.clippingPlanes(), snapshot,
     };
   };
 
   const applyViewpoint = (vp: Viewpoint) => {
     const v = V();
     if (!v) return;
+    leaveCompare();
     const items = (gs: string[]) => gs.flatMap((g) => guidIndex.get(g) ?? []);
     v.setGhost(null);
     v.showAll();
@@ -342,20 +360,57 @@ export function App() {
     run: () => void api.deleteIssue(i.guid).then(() => { setFocus(null); setIssueSel([]); return Promise.all([reloadIssues(), reload()]); }, fail),
   });
 
+  const leaveCompare = () => { V()?.show(cmpHidden.current); cmpHidden.current = []; setCmpColored(false); };
+  const stopCompare = () => { leaveCompare(); setTints([]); V()?.setGhost(null); };
   const runCompare = async () => {
+    const tol = cmpTolerance(cmp);
+    if (!tol) return;
     setComparing(true);
-    try { const d = await api.compare(pair.old, pair.neu); setDiff({ diff: d, old: pair.old, neu: pair.neu }); } catch (e) { fail(e); } finally { setComparing(false); }
+    try { const d = await api.compare(pair.old, pair.neu, tol); setDiff({ diff: d, old: pair.old, neu: pair.neu, tol }); setFocus((f) => (f?.k === 'change' ? null : f)); } catch (e) { fail(e); } finally { setComparing(false); }
   };
   useEffect(() => {
-    if (!cmpColored || !diff) { if (!cmpColored) setTints((x) => (x.length && x.every((y) => Object.values(CHG).includes(y.color)) ? [] : x)); return; }
-    const d = diff.diff;
-    setTints([
-      ...d.added.map((x) => ({ model: diff.neu, index: x.index, color: CHG.added })),
-      ...d.removed.map((x) => ({ model: diff.old, index: x.index, color: CHG.removed })),
-      ...d.changed.map((x) => ({ model: diff.neu, index: x.new_index, color: CHG.changed })),
-    ]);
+    const v = V();
+    if (!cmpColored || !diff) return;
+    const tt = changeRows(diff.diff, diff.old, diff.neu).map((r) => ({ ...(r.neu ?? r.old!), color: CHG[r.kinds[0]] }));
+    setTints(tt);
+    if (!v) return;
+    v.show(cmpHidden.current);
+    const removed = new Set(diff.diff.removed.map((x) => x.index));
+    const old = v.models.get(diff.old);
+    cmpHidden.current = old ? Array.from({ length: old.count }, (_, index) => ({ model: diff.old, index })).filter((x) => !removed.has(x.index) && !old.hidden[x.index]) : [];
+    v.hide(cmpHidden.current);
+    v.setGhost(tt);
   }, [cmpColored, diff]);
-  const onCompareRow = (r: CompareRow) => { const s = { model: r.model, index: r.index }; setSel([s]); setFocus({ k: 'element', s }); fitSel([s]); };
+  const onCompareRow = (r: ChangeRow) => {
+    const s = r.neu ?? r.old!;
+    setSel([s]); setFocus({ k: 'change', row: r }); fitSel([s]);
+  };
+  const issueFromChange = async (r: ChangeRow) => {
+    if (issuing || !diff) return;
+    setIssuing(true);
+    try {
+      onCompareRow(r);
+      const vp = await capture();
+      vp.selection = [r.guid];
+      vp.coloring = [[hex(CHG[r.kinds[0]]), [r.guid]]];
+      const kinds = r.kinds.map((k) => t(`chg.${k}` as Key));
+      const files = [diff.old, diff.neu].map((id) => entryOf(id)).filter((x): x is ModelEntry => !!x);
+      const i = await api.saveIssue({
+        guid: '', title: t('changeIssueTitle', { n: r.name || catLabel(r.category), k: kinds.join(', ') }).slice(0, 250),
+        description: [`${files.map((f) => f.name).join(' → ')}`, `GlobalId: ${r.guid}`, detailText(c, r), ...oldNew(c, r).map(([f, a, b]) => `${f}: ${a || '∅'} → ${b || '∅'}`)].filter((x, j, l) => x && l.indexOf(x) === j).join('\n').slice(0, 20000),
+        topic_type: 'Issue', status: 'Open', priority: 'Normal', labels: kinds, assigned_to: '', due_date: null, stage: '', creation_date: '', creation_author: project?.author ?? '', modified_date: null, modified_author: null,
+        reference_links: [], comments: [], viewpoints: [vp], ifc_files: [...new Set(files.map((f) => baseName(f.path)))], clash: null,
+      });
+      await Promise.all([reload(), reloadIssues()]);
+      toast('ok', t('issueCreated'), i.title);
+    } catch (e) { fail(e); } finally { setIssuing(false); }
+  };
+  const onQtyRow = (row: QtyRow, by: QtyKey[]) => {
+    const total = row === qtyRes?.q.total;
+    V()?.setGhost(null);
+    setSel((total ? qtyRes!.q.rows : [row]).flatMap((r) => Object.entries(r.items).flatMap(([model, l]) => l.map((index) => ({ model, index })))));
+    setFocus({ k: 'qty', row, by, total });
+  };
 
   const onCanvasClick = (e: React.PointerEvent) => {
     const v = V();
@@ -388,7 +443,7 @@ export function App() {
       if (e.key === 'F5') { e.preventDefault(); void reload(); void reloadIssues(); return; }
       if (isEditable(document.activeElement) || mod || e.altKey) return;
       const k = e.key.toLowerCase();
-      if (e.key === 'Escape') { if (pending) setPending(null); else if (tool === 'measure') setTool('select'); else { setSel([]); setTints([]); V()?.setGhost(null); } return; }
+      if (e.key === 'Escape') { if (pending) setPending(null); else if (tool === 'measure') setTool('select'); else { setSel([]); if (cmpColored) stopCompare(); else { setTints([]); V()?.setGhost(null); } } return; }
       if (k === 'f') { e.preventDefault(); fitSel(); }
       else if (k === 'm') { e.preventDefault(); setTool((x) => (x === 'measure' ? 'select' : 'measure')); setPending(null); setTab('measure'); }
       else if (k === 'h' && e.shiftKey) { e.preventDefault(); showAll(); }
@@ -421,6 +476,9 @@ export function App() {
   const totalElements = Object.values(summaries).reduce((a, s) => a + s.elements.length, 0);
   const far = farFromOrigin(vstat.box);
 
+  const curTol = cmpTolerance(cmp);
+  const curDiff = diff && diff.old === pair.old && diff.neu === pair.neu && curTol && diff.tol.length === curTol.length && diff.tol.number === curTol.number ? diff.diff : null;
+
   let inspector: React.ReactNode = <p className="ob-side-note ob-pad">{t('inspectorEmpty')}</p>;
   if (focus?.k === 'element') {
     inspector = detail && detail.model === focus.s.model && detail.index === focus.s.index
@@ -452,8 +510,15 @@ export function App() {
     );
   }
 
+  if (focus?.k === 'change') {
+    inspector = (
+      <ChangeInspector c={c} row={focus.row} busy={issuing} oldName={focus.row.old ? entryOf(focus.row.old.model)?.name ?? '' : ''} newName={focus.row.neu ? entryOf(focus.row.neu.model)?.name ?? '' : ''}
+        onZoom={() => onCompareRow(focus.row)} onIssue={() => void issueFromChange(focus.row)} onSelect={(s) => { setSel([s]); setFocus({ k: 'element', s }); }} />
+    );
+  } else if (focus?.k === 'qty') inspector = <QuantityInspector c={c} row={focus.row} by={focus.by} total={focus.total} />;
+
   const tabs: { k: Tab; label: string; n?: number }[] = [
-    { k: 'clashes', label: t('clashes'), n: rows.length }, { k: 'issues', label: t('issues'), n: issues.length }, { k: 'compare', label: t('compare') },
+    { k: 'clashes', label: t('clashes'), n: rows.length }, { k: 'issues', label: t('issues'), n: issues.length }, { k: 'quantities', label: t('quantities') }, { k: 'compare', label: t('compare') },
     { k: 'measure', label: t('measurements'), n: measures.length }, { k: 'sections', label: t('sections'), n: sections.length },
   ];
   const models = entries.map((m) => m.entry);
@@ -475,7 +540,7 @@ export function App() {
         <button className="ou-btn ob-tb-sec" disabled={!sel.length} onClick={() => isolate()} title={`${t('isolate')} (I)`} aria-label={t('isolate')} data-testid="isolate"><Icon name="filter" /><span>{t('isolate')}</span></button>
         <button className="ou-btn ob-tb-sec" disabled={!sel.length} onClick={() => hide()} title={`${t('hide')} (H)`} aria-label={t('hide')} data-testid="hide"><Icon name="x" /><span>{t('hide')}</span></button>
         <button className="ou-btn ob-tb-sec" disabled={!vstat.hidden} onClick={showAll} title={`${t('showAll')} (Shift+H)`} aria-label={t('showAll')} data-testid="show-all"><Icon name="undo" /><span>{t('showAll')}</span></button>
-        <button className="ou-btn ob-tb-sec" disabled={!tints.length && !V()?.ghosted()} onClick={() => { setTints([]); setCmpColored(false); V()?.setGhost(null); }} title={t('resetColours')} aria-label={t('resetColours')}><Icon name="refresh" /><span>{t('resetColours')}</span></button>
+        <button className="ou-btn ob-tb-sec" disabled={!tints.length && !V()?.ghosted()} onClick={() => { stopCompare(); }} title={t('resetColours')} aria-label={t('resetColours')}><Icon name="refresh" /><span>{t('resetColours')}</span></button>
         <select className="ou-select ob-colormode" aria-label={t('colourBy')} title={t('colourBy')} value={colorMode} onChange={(e) => setColorMode(e.target.value as typeof colorMode)}>
           <option value="category">{t('colour.category')}</option><option value="discipline">{t('colour.discipline')}</option><option value="model">{t('colour.model')}</option>
         </select>
@@ -514,11 +579,12 @@ export function App() {
             )}
             {glError && <div className="ou-empty ob-overlay-empty" role="alert"><Icon name="alert" /><b>{t('noWebGl')}</b><span>{glError}</span></div>}
             {tool === 'measure' && <div className="ob-hint" role="status">{pending ? t('measureSecond') : t('measureFirst')}</div>}
+            {cmpColored && diff && <Legend c={c} items={CHG_ORDER.map((k) => ({ k, n: tints.filter((x) => x.color === CHG[k]).length })).filter((x) => x.n > 0)} />}
             {far && <div className="ob-hint ob-hint-far" role="status">{t('farNote')}</div>}
             <Toasts items={toasts} dismiss={(id) => setToasts((l) => l.filter((x) => x.id !== id))} closeLabel={t('close')} />
           </div>
-          <div {...bottomHandle} aria-label={t('resizeBottom')} />
-          <section className="ob-bottom" style={{ height: bottomH }}>
+          <div {...(tall ? tallHandle : bottomHandle)} aria-label={t('resizeBottom')} />
+          <section className="ob-bottom" style={{ height: tall ? tallH : bottomH }}>
             <div className="ou-tabs" role="tablist" aria-label={t('coordination')}>
               {tabs.map((x) => (
                 <button key={x.k} role="tab" aria-selected={tab === x.k} data-tab={x.k} onClick={() => setTab(x.k)}>
@@ -534,9 +600,13 @@ export function App() {
             {tab === 'issues' && (
               <IssuesPanel c={c} issues={issues} sel={issueSel} setSel={setIssueSel} canNew onNew={() => setDlg({ k: 'issue', issue: null })} onImport={() => setDlg({ k: 'bcfImport' })} onExport={() => setDlg({ k: 'bcfExport' })} />
             )}
+            {tab === 'quantities' && (
+              <QuantitiesPanel c={c} models={models} summaries={summaries} state={qty} setState={setQty} result={qtyRes} setResult={setQtyRes} sel={focus?.k === 'qty' ? focus.row : null} onRow={onQtyRow}
+                onExport={() => setDlg({ k: 'qtyExport' })} />
+            )}
             {tab === 'compare' && (
-              <ComparePanel c={c} models={models} diff={diff && diff.old === pair.old && diff.neu === pair.neu ? diff.diff : null} pair={pair} setPair={setPair} onRun={() => void runCompare()} running={comparing}
-                onRow={onCompareRow} colored={cmpColored} setColored={setCmpColored} />
+              <ComparePanel c={c} models={models} summaries={summaries} diff={curDiff} pair={pair} setPair={(p) => { if (cmpColored) stopCompare(); setPair(p); }} state={cmp} setState={setCmp} onRun={() => void runCompare()} running={comparing}
+                sel={focus?.k === 'change' ? focus.row.key : ''} onRow={onCompareRow} colored={cmpColored} setColored={(v) => { if (v) setCmpColored(true); else stopCompare(); }} onExport={(guids) => setDlg({ k: 'cmpExport', guids })} />
             )}
             {tab === 'measure' && (
               <MeasurePanel c={c} measures={measures} measuring={tool === 'measure'} pending={!!pending} onToggle={() => { setTool((x) => (x === 'measure' ? 'select' : 'measure')); setPending(null); }}
@@ -550,8 +620,8 @@ export function App() {
         </main>
         <div {...inspHandle} aria-label={t('resizeInspector')} />
         <aside className="ou-panel ob-inspector" style={{ flex: `0 0 ${inspW}px` }} aria-label={t('inspector')}>
-          <div className="ou-panel-head ob-phead"><span>{focus?.k === 'model' ? t('modelProps') : focus?.k === 'clash' ? t('clashProps') : focus?.k === 'issue' ? t('issueProps') : t('inspector')}</span>{sel.length > 1 && <span className="ob-tcount">{t('selectedN', { n: sel.length })}</span>}</div>
-          <div className="ou-panel-body ob-insp-scroll" key={focus ? `${focus.k}:${focus.k === 'element' ? `${focus.s.model}#${focus.s.index}` : focus.k === 'model' ? focus.id : focus.k === 'clash' ? focus.id : focus.k === 'issue' ? focus.guid : focus.node.key}` : ''}>{inspector}</div>
+          <div className="ou-panel-head ob-phead"><span>{focus?.k === 'model' ? t('modelProps') : focus?.k === 'clash' ? t('clashProps') : focus?.k === 'issue' ? t('issueProps') : focus?.k === 'change' ? t('changeProps') : focus?.k === 'qty' ? t('quantityProps') : t('inspector')}</span>{sel.length > 1 && <span className="ob-tcount">{t('selectedN', { n: sel.length })}</span>}</div>
+          <div className="ou-panel-body ob-insp-scroll" key={focus ? `${focus.k}:${focus.k === 'element' ? `${focus.s.model}#${focus.s.index}` : focus.k === 'model' ? focus.id : focus.k === 'clash' ? focus.id : focus.k === 'issue' ? focus.guid : focus.k === 'change' ? focus.row.key : focus.k === 'qty' ? focus.row.key.join('|') : focus.node.key}` : ''}>{inspector}</div>
         </aside>
       </div>
       <footer className="ou-statusbar">
@@ -601,6 +671,14 @@ export function App() {
       {dlg?.k === 'bcfImport' && <BcfImportDialog c={c} onClose={() => setDlg(null)} onDone={(m, w) => { setDlg(null); toast(w.length ? 'warn' : 'ok', m, w.slice(0, 3).join('; ')); void reloadIssues(); }} />}
       {dlg?.k === 'report' && <ReportDialog c={c} models={models} onClose={() => setDlg(null)} onDone={(m) => { setDlg(null); toast('ok', t('report'), m); }} />}
       {dlg?.k === 'copy' && entryOf(dlg.id) && <ExportCopyDialog c={c} model={entryOf(dlg.id)!} onClose={() => setDlg(null)} onDone={(m) => { setDlg(null); toast('ok', t('exportCopy'), m); }} />}
+      {dlg?.k === 'qtyExport' && qtyRes && (
+        <ExportTableDialog c={c} title={t('exportQuantities')} formats={['xlsx', 'csv']} note={t('exportQuantitiesHelp')} write={(p, f) => api.exportQuantities(qtyRes.models, qtyRes.by, p, f, lang)}
+          onClose={() => setDlg(null)} onDone={(m) => { setDlg(null); toast('ok', t('exportQuantities'), m); }} />
+      )}
+      {dlg?.k === 'cmpExport' && diff && (
+        <ExportTableDialog c={c} title={t('exportCompare')} formats={['csv']} note={t('exportCompareHelp', { n: fmtCount(dlg.guids?.length ?? diff.diff.added.length + diff.diff.removed.length + diff.diff.changed.length, locale) })}
+          write={(p) => api.exportCompare(diff.old, diff.neu, diff.tol, dlg.guids, p, lang)} onClose={() => setDlg(null)} onDone={(m) => { setDlg(null); toast('ok', t('exportCompare'), m); }} />
+      )}
       {dlg?.k === 'settings' && <SettingsDialog c={c} info={info} theme={theme} setTheme={setTheme} setLang={setLang} project={project} onClose={() => setDlg(null)} onSaved={() => { setDlg(null); toast('ok', t('settingsSaved')); void reload(); }} />}
       <Confirm spec={confirm} cancelLabel={t('cancel')} onClose={() => setConfirm(null)} />
     </div>
