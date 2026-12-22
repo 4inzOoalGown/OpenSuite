@@ -256,7 +256,7 @@ export function RoomsPanel({ c, models, summaries, state, setState, sel, onRow, 
           : !all.length ? <div className="ou-empty"><Icon name="box" /><b>{t('noRooms')}</b><span>{t('noRoomsHelp')}</span></div>
           : !rows.length ? <div className="ou-empty"><b>{t('noMatch')}</b></div> : (
           <table className="ou-table ob-rooms" aria-rowcount={rows.length}>
-            <colgroup><col className="ob-c-rst" /><col className="ob-c-rno" /><col /><col className="ob-c-rq" /><col className="ob-c-rq" /><col className="ob-c-rv" /><col className="ob-c-ruse" /><col className="ob-c-rq" /></colgroup>
+            <colgroup><col className="ob-c-rst" /><col className="ob-c-rno" /><col /><col className="ob-c-ra" /><col className="ob-c-rq" /><col className="ob-c-rv" /><col className="ob-c-ruse" /><col className="ob-c-rq" /></colgroup>
             <thead><tr><th>{t('col.storey')}</th><th>{t('col.roomNo')}</th><th>{t('field.name')}</th><th className="ou-num">{t('m.area')} [m²]</th><th className="ou-num">{t('col.height')} [m]</th><th className="ou-num">{t('m.volume')} [m³]</th><th>{t('col.usage')}</th><th className="ou-num">{t('field.elements')}</th></tr></thead>
             <tbody>
               <Gap h={w.before} cols={8} />
