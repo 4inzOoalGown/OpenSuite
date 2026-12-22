@@ -30,9 +30,9 @@ function cumulative(ft: ArrayLike<number>): Float64Array {
 
 export const PAD = { l: 46, r: 10, t: 8, b: 20 };
 
-export function FrameGraph({ series, theme, onRender, label, empty, fmt, yFloor = 20, testid }: {
+export function FrameGraph({ series, theme, onRender, label, empty, fmt, yFloor = 20, testid, startMs = 0, firstFrame = 0, marks, focus }: {
   series: Series[]; theme: string; onRender?: (ms: number, frames: number) => void; label: string; empty?: string;
-  fmt: (v: number, d?: number) => string; yFloor?: number; testid?: string;
+  fmt: (v: number, d?: number) => string; yFloor?: number; testid?: string; startMs?: number; firstFrame?: number; marks?: number[]; focus?: number | null;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -92,9 +92,10 @@ export function FrameGraph({ series, theme, onRender, label, empty, fmt, yFloor 
     if (longest > 0) {
       const secs = longest / 1000;
       const step = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600].find((s) => secs / s <= Math.max(2, pw / 90)) ?? 7200;
-      for (let s = 0; s <= secs + 1e-9; s += step) {
-        const xx = PAD.l + (s / secs) * pw;
-        g.fillText(`${fmt(s, step < 1 ? 1 : 0)} s`, Math.min(PAD.l + pw - 12, xx), PAD.t + ph + 4);
+      const s0 = startMs / 1000;
+      for (let s = Math.max(0, Math.ceil(s0 / step - 1e-9)) * step; s <= s0 + secs + 1e-9; s += step) {
+        const xx = PAD.l + ((s - s0) / secs) * pw;
+        g.fillText(`${fmt(s, step < 1 ? 1 : 0)} s`, Math.max(PAD.l + (startMs > 0 ? 12 : 0), Math.min(PAD.l + pw - 12, xx)), PAD.t + ph + 4);
       }
     }
     series.forEach((s, si) => {
@@ -123,6 +124,22 @@ export function FrameGraph({ series, theme, onRender, label, empty, fmt, yFloor 
       g.stroke();
       g.lineWidth = 1;
     });
+    const n0 = series[0]?.ft.length ?? 0;
+    const xOf = (frame: number) => PAD.l + ((frame - firstFrame - 0.5) / n0) * pw;
+    if (n0 && focus != null) {
+      g.strokeStyle = css('--ou-error', '#c33');
+      g.setLineDash([4, 3]);
+      g.beginPath(); g.moveTo(xOf(focus), PAD.t); g.lineTo(xOf(focus), PAD.t + ph); g.stroke();
+      g.setLineDash([]);
+    }
+    let shown = 0;
+    g.fillStyle = css('--ou-error', '#c33');
+    for (const f of marks ?? []) {
+      if (f <= firstFrame || f > firstFrame + n0) continue;
+      const x = xOf(f);
+      g.beginPath(); g.moveTo(x - 4, PAD.t); g.lineTo(x + 4, PAD.t); g.lineTo(x, PAD.t + 7); g.fill();
+      shown++;
+    }
     g.strokeStyle = line;
     g.strokeRect(PAD.l + 0.5, PAD.t + 0.5, pw, ph);
     const draw = performance.now() - t0;
@@ -133,9 +150,10 @@ export function FrameGraph({ series, theme, onRender, label, empty, fmt, yFloor 
       host.dataset.prepMs = prepMs.toFixed(2);
       host.dataset.drawMs = draw.toFixed(2);
       host.dataset.frames = String(total);
+      host.dataset.marks = String(shown);
     }
     onRender?.(ms, total);
-  }, [series, cums, w, h, yMax, prepMs, theme, fmt, total, onRender]);
+  }, [series, cums, w, h, yMax, prepMs, theme, fmt, total, onRender, startMs, firstFrame, marks, focus]);
 
   const onMove = (e: React.PointerEvent) => {
     const r = canvas.current?.getBoundingClientRect();
@@ -150,9 +168,9 @@ export function FrameGraph({ series, theme, onRender, label, empty, fmt, yFloor 
       let lo = 0;
       let hi = c.length - 1;
       while (lo < hi) { const m = (lo + hi) >> 1; if (c[m] < tAt) lo = m + 1; else hi = m; }
-      return `${s.label ? `${s.label}: ` : ''}#${fmt(lo + 1)} · ${fmt(s.ft[lo], 2)} ms`;
+      return `${s.label ? `${s.label}: ` : ''}#${fmt(firstFrame + lo + 1)} · ${fmt(s.ft[lo], 2)} ms`;
     });
-    setHover({ x, text: `${fmt(tAt / 1000, 2)} s · ${parts.join(' · ')}` });
+    setHover({ x, text: `${fmt((startMs + tAt) / 1000, 2)} s · ${parts.join(' · ')}` });
   };
 
   return (
@@ -212,6 +230,26 @@ export function CurveGraph({ curves, theme, label, fmt }: { curves: { points: [n
     g.strokeRect(PAD.l + 0.5, PAD.t + 0.5, pw, ph);
   }, [curves, w, h, theme, fmt]);
   return <div className="of-graph" ref={wrap}><canvas ref={canvas} role="img" aria-label={label} style={{ width: w, height: h }} /></div>;
+}
+
+export function Trend({ runs, label, large }: { runs: { avg_fps: number; low1_fps: number }[]; label: string; large?: boolean }) {
+  const w = large ? 300 : 96;
+  const h = large ? 90 : 24;
+  const all = runs.flatMap((r) => [r.avg_fps, r.low1_fps]);
+  const lo = Math.min(...all);
+  const hi = Math.max(...all);
+  const x = (i: number) => (runs.length > 1 ? 4 + (i / (runs.length - 1)) * (w - 8) : w / 2);
+  const y = (v: number) => (hi > lo ? h - 4 - ((v - lo) / (hi - lo)) * (h - 8) : h / 2);
+  const line = (k: 'avg_fps' | 'low1_fps') => {
+    const last = runs.length - 1;
+    return (
+      <g className={`of-trend-${k}`}>
+        <polyline points={runs.map((r, i) => `${x(i).toFixed(1)},${y(r[k]).toFixed(1)}`).join(' ')} />
+        {runs.map((r, i) => ((large && runs.length <= 40) || i === last) && <circle key={i} cx={x(i)} cy={y(r[k])} r={2.5} />)}
+      </g>
+    );
+  };
+  return <svg className="of-trend" viewBox={`0 0 ${w} ${h}`} width={large ? '100%' : w} height={h} role="img" aria-label={label}>{line('low1_fps')}{line('avg_fps')}</svg>;
 }
 
 export function MiniGraph({ ft, color, width, height }: { ft: number[]; color: string; width: number; height: number }) {

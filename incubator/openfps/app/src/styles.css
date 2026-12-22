@@ -196,3 +196,22 @@ html.of-overlay-doc, html.of-overlay-doc body, html.of-overlay-doc #root { backg
   .of-cmp-graphs { grid-template-columns: minmax(0, 1fr); }
   .of-cmp-graphs .of-graph-pane + .of-graph-pane { border-left: 0; }
 }
+
+.of-link { all: unset; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.of-link:focus-visible { outline: 2px solid var(--ou-accent); outline-offset: 2px; border-radius: 2px; }
+.of-stutters { max-height: 220px; overflow: auto; border: 1px solid var(--ou-line); }
+.of-stutters tr, .of-games tbody tr { cursor: pointer; }
+.of-verdict { margin: 0 0 6px; }
+.of-trend { display: block; }
+.of-trend polyline { fill: none; stroke-width: 1.5; }
+.of-trend-avg_fps polyline { stroke: #2f6fdf; }
+.of-trend-avg_fps circle { fill: #2f6fdf; }
+.of-trend-low1_fps polyline { stroke: #d9771e; }
+.of-trend-low1_fps circle { fill: #d9771e; }
+.of-games td, .of-games th { white-space: nowrap; }
+.of-games td { font-variant-numeric: tabular-nums; }
+.of-games td:first-child { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+@container (max-width: 860px) { .of-games th:nth-child(6), .of-games td:nth-child(6) { display: none; } }
+.of-warnlist li.of-hint-note { color: var(--ou-text-2); }
+.of-legend .of-key-b { margin-left: 12px; }
+.of-legend { margin: 4px 0 0; color: var(--ou-text-2); font-size: var(--ou-fs-sm); }

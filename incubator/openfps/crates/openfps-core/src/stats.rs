@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 pub const STUTTER_FACTOR: f64 = 2.0;
+pub const STUTTER_MIN_EXTRA_MS: f64 = 8.0;
 pub const STUTTER_WINDOW: usize = 30;
 pub const STUTTER_MIN_HISTORY: usize = 5;
 
@@ -22,6 +23,17 @@ pub struct Stats {
     pub ft_stddev: f64,
     pub stutters: u64,
     pub stutter_ms: f64,
+    pub stutters_per_min: f64,
+    pub stutter_max_ms: f64,
+    pub stutter_share: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Stutter {
+    pub frame: u64,
+    pub t_ms: f64,
+    pub ms: f64,
+    pub median_ms: f64,
 }
 
 pub fn percentile(sorted: &[f64], p: f64) -> f64 {
@@ -33,7 +45,7 @@ pub fn percentile(sorted: &[f64], p: f64) -> f64 {
     sorted[rank.clamp(1, n) - 1]
 }
 
-fn median(v: &mut [f64]) -> f64 {
+pub(crate) fn median(v: &mut [f64]) -> f64 {
     v.sort_by(f64::total_cmp);
     let n = v.len();
     if n % 2 == 1 {
@@ -43,18 +55,38 @@ fn median(v: &mut [f64]) -> f64 {
     }
 }
 
+pub fn stutter_list(ft: &[f32]) -> Vec<Stutter> {
+    let mut out = Vec::new();
+    let mut win: Vec<f64> = Vec::with_capacity(STUTTER_WINDOW);
+    let mut t = 0.0f64;
+    for (i, &x) in ft.iter().enumerate() {
+        let x = x as f64;
+        if i >= STUTTER_MIN_HISTORY {
+            win.clear();
+            win.extend(
+                ft[i.saturating_sub(STUTTER_WINDOW)..i]
+                    .iter()
+                    .map(|&x| x as f64),
+            );
+            let m = median(&mut win);
+            if x > STUTTER_FACTOR * m && x - m >= STUTTER_MIN_EXTRA_MS {
+                out.push(Stutter {
+                    frame: i as u64 + 1,
+                    t_ms: t,
+                    ms: x,
+                    median_ms: m,
+                });
+            }
+        }
+        t += x;
+    }
+    out
+}
+
 pub fn stutter_flags(ft: &[f32]) -> Vec<bool> {
     let mut out = vec![false; ft.len()];
-    let mut win: Vec<f64> = Vec::with_capacity(STUTTER_WINDOW);
-    for i in STUTTER_MIN_HISTORY..ft.len() {
-        win.clear();
-        win.extend(
-            ft[i.saturating_sub(STUTTER_WINDOW)..i]
-                .iter()
-                .map(|&x| x as f64),
-        );
-        let m = median(&mut win);
-        out[i] = ft[i] as f64 > STUTTER_FACTOR * m;
+    for s in stutter_list(ft) {
+        out[s.frame as usize - 1] = true;
     }
     out
 }
@@ -69,13 +101,9 @@ pub fn compute(ft: &[f32]) -> Stats {
     sorted.sort_by(f64::total_cmp);
     let mean = sum / n as f64;
     let var = sorted.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / n as f64;
-    let flags = stutter_flags(ft);
-    let stutter_ms: f64 = ft
-        .iter()
-        .zip(&flags)
-        .filter(|(_, s)| **s)
-        .map(|(x, _)| *x as f64)
-        .sum();
+    let stutters = stutter_list(ft);
+    let stutter_ms: f64 = stutters.iter().map(|s| s.ms).sum();
+    let ratio = |x: f64| if sum > 0.0 { x / sum } else { 0.0 };
     let p99 = percentile(&sorted, 99.0);
     let p999 = percentile(&sorted, 99.9);
     Stats {
@@ -97,8 +125,11 @@ pub fn compute(ft: &[f32]) -> Stats {
         ft_p99: p99,
         ft_p999: p999,
         ft_stddev: var.sqrt(),
-        stutters: flags.iter().filter(|s| **s).count() as u64,
+        stutters: stutters.len() as u64,
         stutter_ms,
+        stutters_per_min: ratio(stutters.len() as f64 * 60_000.0),
+        stutter_max_ms: stutters.iter().map(|s| s.ms).fold(0.0, f64::max),
+        stutter_share: ratio(stutter_ms * 100.0),
     }
 }
 
@@ -174,7 +205,7 @@ pub struct Delta {
 }
 
 pub fn deltas(a: &Stats, b: &Stats) -> Vec<Delta> {
-    let rows: [(&str, f64, f64, i8); 10] = [
+    let rows: [(&str, f64, f64, i8); 13] = [
         ("avg_fps", a.avg_fps, b.avg_fps, 1),
         ("low1_fps", a.low1_fps, b.low1_fps, 1),
         ("low01_fps", a.low01_fps, b.low01_fps, 1),
@@ -184,6 +215,14 @@ pub fn deltas(a: &Stats, b: &Stats) -> Vec<Delta> {
         ("ft_max", a.ft_max, b.ft_max, -1),
         ("ft_stddev", a.ft_stddev, b.ft_stddev, -1),
         ("stutters", a.stutters as f64, b.stutters as f64, -1),
+        (
+            "stutters_per_min",
+            a.stutters_per_min,
+            b.stutters_per_min,
+            -1,
+        ),
+        ("stutter_max_ms", a.stutter_max_ms, b.stutter_max_ms, -1),
+        ("stutter_share", a.stutter_share, b.stutter_share, -1),
         ("frames", a.frames as f64, b.frames as f64, 0),
     ];
     rows.iter()

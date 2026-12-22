@@ -1,3 +1,4 @@
+use crate::analysis;
 use crate::capture::{self, Format};
 use crate::export::{self, Lang};
 use crate::live::Engine;
@@ -398,6 +399,7 @@ impl Host {
                 "sessions": self.with_store(|s| s.count())?,
                 "definitions": {
                     "stutter_factor": stats::STUTTER_FACTOR,
+                    "stutter_min_extra_ms": stats::STUTTER_MIN_EXTRA_MS,
                     "stutter_window": stats::STUTTER_WINDOW,
                     "stutter_min_history": stats::STUTTER_MIN_HISTORY,
                 },
@@ -457,12 +459,27 @@ impl Host {
                 self.with_store(|s| s.delete(id))?;
                 Ok(Value::Null)
             }
+            "games" => {
+                let (runs, names) = self.with_store(|s| Ok((s.runs()?, s.game_names()?)))?;
+                Ok(json!(analysis::games(&runs, &names)))
+            }
+            "rename_game" => {
+                let key: String = need(args, "key")?;
+                let name: String = need(args, "name")?;
+                self.with_store(|s| s.set_game_name(&key, &name))?;
+                Ok(Value::Null)
+            }
             "compare" => {
                 let a = self.session(need(args, "a")?)?;
                 let b = self.session(need(args, "b")?)?;
+                let runs = self.with_store(|s| s.runs())?;
                 Ok(json!({
                     "a": a.summary, "b": b.summary, "stats_a": a.stats, "stats_b": b.stats,
-                    "deltas": stats::deltas(&a.stats, &b.stats),
+                    "deltas": analysis::deltas(&a, &b),
+                    "stutters_unavailable": a.stutters_unavailable.clone().or(b.stutters_unavailable.clone()),
+                    "bottleneck_a": a.bottleneck, "bottleneck_b": b.bottleneck,
+                    "hints": analysis::hints(&analysis::run_of(&a), &analysis::run_of(&b)),
+                    "spread": analysis::pair_spread(a.summary.id, b.summary.id, &runs),
                     "curve_a": stats::percentile_curve(&a.frametimes), "curve_b": stats::percentile_curve(&b.frametimes),
                     "frametimes_a": a.frametimes, "frametimes_b": b.frametimes,
                     "telemetry_a": export::telemetry_summary(&a), "telemetry_b": export::telemetry_summary(&b),

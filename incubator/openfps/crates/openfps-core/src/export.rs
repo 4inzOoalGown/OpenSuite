@@ -1,8 +1,9 @@
-use crate::stats::{self, Stats};
+use crate::analysis::{self, Bottleneck};
+use crate::stats::{self, Stats, Stutter};
 use crate::store::Session;
 use crate::{iso, stamp, write_atomic, Error, Result};
 use serde::Serialize;
-use serde_json::json;
+use serde_json::{json, Value};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -219,6 +220,188 @@ fn tr(lang: Lang, key: &str) -> &'static str {
                 "Stutters"
             }
         }
+        "stutters_per_min" => {
+            if de {
+                "Ruckler pro Minute"
+            } else {
+                "Stutters per minute"
+            }
+        }
+        "stutter_max_ms" => {
+            if de {
+                "Längster Ruckler (ms)"
+            } else {
+                "Longest stutter (ms)"
+            }
+        }
+        "stutter_share" => {
+            if de {
+                "Zeitanteil der Ruckler (%)"
+            } else {
+                "Share of time in stutters (%)"
+            }
+        }
+        "stutter_none" => {
+            if de {
+                "keine"
+            } else {
+                "none"
+            }
+        }
+        "stutter_rows" => {
+            if de {
+                "MangoHud-Zeilen sind Stichproben, keine einzelnen Frames"
+            } else {
+                "MangoHud rows are samples, not single frames"
+            }
+        }
+        "stutter_list" => {
+            if de {
+                "Längste Ruckler"
+            } else {
+                "Longest stutters"
+            }
+        }
+        "stutter_cols" => {
+            if de {
+                "Zeit (s) | Frame | Dauer (ms) | Median davor (ms)"
+            } else {
+                "Time (s) | Frame | Frame time (ms) | Median before (ms)"
+            }
+        }
+        "brake" => {
+            if de {
+                "Was bremst?"
+            } else {
+                "What limits the frame rate?"
+            }
+        }
+        "brake_gpu" => {
+            if de {
+                "eher die Grafikkarte"
+            } else {
+                "mostly graphics card"
+            }
+        }
+        "brake_cpu" => {
+            if de {
+                "eher der Prozessor"
+            } else {
+                "mostly processor"
+            }
+        }
+        "brake_limit" => {
+            if de {
+                "wohl ein Frame-Limit oder V-Sync"
+            } else {
+                "probably limited by a frame limit or V-Sync"
+            }
+        }
+        "brake_unclear" => {
+            if de {
+                "unklar"
+            } else {
+                "unclear"
+            }
+        }
+        "brake_missing" => {
+            if de {
+                "GPU-Last oder CPU-Last pro Kern wurde nicht aufgezeichnet"
+            } else {
+                "GPU load or CPU load per core was not recorded"
+            }
+        }
+        "brake_few" => {
+            if de {
+                "zu wenige Messwerte"
+            } else {
+                "too few samples"
+            }
+        }
+        "brake_between" => {
+            if de {
+                "die Werte liegen dazwischen"
+            } else {
+                "the values are in between"
+            }
+        }
+        "brake_gpu_load" => {
+            if de {
+                "GPU-Last (Median)"
+            } else {
+                "GPU load (median)"
+            }
+        }
+        "brake_core" => {
+            if de {
+                "am stärksten belasteter Kern (Median)"
+            } else {
+                "busiest core (median)"
+            }
+        }
+        "brake_steady" => {
+            if de {
+                "Frames nahe am Median (±10 %)"
+            } else {
+                "frames near the median (±10 %)"
+            }
+        }
+        "def_brake" => {
+            if de {
+                "Was bremst (OpenFPS-Regel, nur ein Hinweis): GPU-Last ab 95 % = Grafikkarte; GPU unter 85 % und ein Kern ab 90 % = Prozessor; GPU unter 85 %, alle Kerne unter 80 % und mindestens 90 % der Frames innerhalb ±10 % des Medians = Frame-Limit oder V-Sync; sonst unklar."
+            } else {
+                "What limits (OpenFPS's own rule, only a hint): GPU load of 95 % or more = graphics card; GPU below 85 % and one core at 90 % or more = processor; GPU below 85 %, every core below 80 % and at least 90 % of the frames within ±10 % of the median = frame limit or V-Sync; otherwise unclear."
+            }
+        }
+        "comparable" => {
+            if de {
+                "Vergleichbarkeit"
+            } else {
+                "Comparability"
+            }
+        }
+        "hint_game" => {
+            if de {
+                "Die Läufe stammen von verschiedenen Anwendungen."
+            } else {
+                "The runs are from different applications."
+            }
+        }
+        "hint_source" => {
+            if de {
+                "Die Läufe haben verschiedene Quellen und wurden anders gemessen."
+            } else {
+                "The runs have different sources and were measured differently."
+            }
+        }
+        "hint_length" => {
+            if de {
+                "Ein Lauf ist mindestens doppelt so lang wie der andere."
+            } else {
+                "One run is at least twice as long as the other."
+            }
+        }
+        "hint_driver" => {
+            if de {
+                "Die Grafiktreiber sind verschieden."
+            } else {
+                "The graphics drivers differ."
+            }
+        }
+        "hint_hardware" => {
+            if de {
+                "Prozessor oder Grafikkarte ist verschieden."
+            } else {
+                "The processor or graphics card differs."
+            }
+        }
+        "hint_unknown" => {
+            if de {
+                "Auflösung und Grafikeinstellungen sind nicht aufgezeichnet; bitte selbst prüfen."
+            } else {
+                "Resolution and graphics settings are not recorded; please check them yourself."
+            }
+        }
         "dropped" => {
             if de {
                 "Nicht angezeigte Frames"
@@ -334,9 +517,9 @@ fn tr(lang: Lang, key: &str) -> &'static str {
         }
         "def_stutter" => {
             if de {
-                "Ruckler = Frame, dessen Frametime grösser ist als 2 × Median der bis zu 30 vorangehenden Frames (ab dem 6. Frame)."
+                "Ruckler = Frame, dessen Frametime grösser ist als 2 × Median der bis zu 30 vorangehenden Frames und mindestens 8 ms darüber liegt (ab dem 6. Frame; eigene Definition von OpenFPS)."
             } else {
-                "Stutter = a frame whose frame time exceeds 2 × the median of up to 30 preceding frames (from the 6th frame on)."
+                "Stutter = a frame whose frame time exceeds 2 × the median of up to 30 preceding frames and is at least 8 ms above it (from the 6th frame on; OpenFPS's own definition)."
             }
         }
         "warnings" => {
@@ -392,7 +575,7 @@ fn tr(lang: Lang, key: &str) -> &'static str {
     }
 }
 
-const STAT_ROWS: [&str; 13] = [
+const STAT_ROWS: [&str; 16] = [
     "avg_fps",
     "low1_fps",
     "low01_fps",
@@ -406,6 +589,9 @@ const STAT_ROWS: [&str; 13] = [
     "ft_max",
     "ft_stddev",
     "stutters",
+    "stutters_per_min",
+    "stutter_max_ms",
+    "stutter_share",
 ];
 
 fn stat(s: &Stats, k: &str) -> f64 {
@@ -423,9 +609,90 @@ fn stat(s: &Stats, k: &str) -> f64 {
         "ft_max" => s.ft_max,
         "ft_stddev" => s.ft_stddev,
         "stutters" => s.stutters as f64,
+        "stutters_per_min" => s.stutters_per_min,
+        "stutter_max_ms" => s.stutter_max_ms,
+        "stutter_share" => s.stutter_share,
         "frames" => s.frames as f64,
         _ => f64::NAN,
     }
+}
+
+fn known(s: &Session, k: &str) -> bool {
+    !k.starts_with("stutter")
+        || s.stutters_unavailable.is_none() && (k != "stutter_max_ms" || s.stats.stutters > 0)
+}
+
+fn stat_text(s: &Session, k: &str, lang: Lang) -> String {
+    if known(s, k) {
+        num(stat(&s.stats, k), digits(k), lang)
+    } else if s.stutters_unavailable.is_some() {
+        format!("{}: {}", tr(lang, "unavailable"), tr(lang, "stutter_rows"))
+    } else {
+        tr(lang, "stutter_none").into()
+    }
+}
+
+fn diff_text(list: &[&Session], k: &str, lang: Lang) -> String {
+    if !known(list[0], k) || !known(list[1], k) {
+        return "–".into();
+    }
+    let a = stat(&list[0].stats, k);
+    let b = stat(&list[1].stats, k);
+    let sign = if b >= a { "+" } else { "" };
+    let pct = if a != 0.0 {
+        format!(" ({sign}{} %)", num((b - a) / a * 100.0, 1, lang))
+    } else {
+        String::new()
+    };
+    format!("{sign}{}{pct}", num(b - a, digits(k), lang))
+}
+
+const REPORT_STUTTERS: usize = 20;
+
+fn longest_stutters(s: &Session) -> Vec<Stutter> {
+    let mut v = s.stutter_list.clone();
+    v.sort_by(|a, b| b.ms.total_cmp(&a.ms).then(a.frame.cmp(&b.frame)));
+    v.truncate(REPORT_STUTTERS);
+    v.sort_by_key(|x| x.frame);
+    v
+}
+
+fn stutter_cells(x: &Stutter, lang: Lang) -> [String; 4] {
+    [
+        num(x.t_ms / 1000.0, 2, lang),
+        num(x.frame as f64, 0, lang),
+        num(x.ms, 2, lang),
+        num(x.median_ms, 2, lang),
+    ]
+}
+
+fn brake_text(b: &Bottleneck, lang: Lang) -> String {
+    let mut parts = Vec::new();
+    for (k, v) in [
+        ("brake_gpu_load", b.gpu),
+        ("brake_core", b.core),
+        ("brake_steady", b.steady),
+    ] {
+        if let Some(v) = v {
+            parts.push(format!("{} {} %", tr(lang, k), num(v, 0, lang)));
+        }
+    }
+    let mut o = tr(lang, &format!("brake_{}", b.verdict)).to_string();
+    if b.verdict == "unclear" {
+        let _ = write!(o, " – {}", tr(lang, &format!("brake_{}", b.reason)));
+    }
+    if !parts.is_empty() {
+        let _ = write!(o, " ({})", parts.join(", "));
+    }
+    o
+}
+
+fn hint_texts(list: &[&Session], lang: Lang) -> Vec<&'static str> {
+    analysis::hints(&analysis::run_of(list[0]), &analysis::run_of(list[1]))
+        .iter()
+        .map(|h| tr(lang, &format!("hint_{h}")))
+        .chain([tr(lang, "hint_unknown")])
+        .collect()
 }
 
 fn digits(k: &str) -> usize {
@@ -527,6 +794,19 @@ pub fn telemetry_csv(s: &Session) -> String {
 }
 
 pub fn session_json(s: &Session) -> String {
+    let mut session = json!(s);
+    if s.stutters_unavailable.is_some() {
+        session["stutters"] = Value::Null;
+        for k in [
+            "stutters",
+            "stutter_ms",
+            "stutters_per_min",
+            "stutter_max_ms",
+            "stutter_share",
+        ] {
+            session["stats"][k] = Value::Null;
+        }
+    }
     serde_json::to_string_pretty(&json!({
         "format": "openfps-session",
         "version": 1,
@@ -535,9 +815,9 @@ pub fn session_json(s: &Session) -> String {
             "avg_fps": "frames * 1000 / sum(frametime_ms)",
             "low1_fps": "1000 / P99(frametime_ms), nearest rank",
             "low01_fps": "1000 / P99.9(frametime_ms), nearest rank",
-            "stutter": format!("frametime > {} * median of up to {} preceding frames, from frame {}", stats::STUTTER_FACTOR, stats::STUTTER_WINDOW, stats::STUTTER_MIN_HISTORY + 1),
+            "stutter": format!("frametime > {} * median of up to {} preceding frames and at least {} ms above it, from frame {} (own definition of OpenFPS)", stats::STUTTER_FACTOR, stats::STUTTER_WINDOW, stats::STUTTER_MIN_EXTRA_MS, stats::STUTTER_MIN_HISTORY + 1),
         },
-        "session": s,
+        "session": session,
         "telemetry_summary": telemetry_summary(s),
     }))
     .unwrap_or_default()
@@ -684,29 +964,39 @@ pub fn report_md(list: &[&Session], lang: Lang, now: i64) -> String {
     for k in STAT_ROWS {
         let _ = write!(o, "| {} |", tr(lang, k));
         for s in list {
-            let _ = write!(o, " {} |", num(stat(&s.stats, k), digits(k), lang));
+            let _ = write!(o, " {} |", stat_text(s, k, lang));
         }
         if compare {
-            let a = stat(&list[0].stats, k);
-            let b = stat(&list[1].stats, k);
-            let pct = if a != 0.0 {
-                format!(
-                    " ({}{} %)",
-                    if b >= a { "+" } else { "" },
-                    num((b - a) / a * 100.0, 1, lang)
-                )
-            } else {
-                String::new()
-            };
-            let _ = write!(
-                o,
-                " {}{}{} |",
-                if b >= a { "+" } else { "" },
-                num(b - a, digits(k), lang),
-                pct
-            );
+            let _ = write!(o, " {} |", diff_text(list, k, lang));
         }
         o.push('\n');
+    }
+    for s in list.iter().filter(|s| !s.stutter_list.is_empty()) {
+        let _ = writeln!(
+            o,
+            "\n## {}: {}\n\n| {} |\n|---|---|---|---|",
+            tr(lang, "stutter_list"),
+            md(&s.summary.name),
+            tr(lang, "stutter_cols")
+        );
+        for x in longest_stutters(s) {
+            let _ = writeln!(o, "| {} |", stutter_cells(&x, lang).join(" | "));
+        }
+    }
+    let _ = writeln!(o, "\n## {}\n", tr(lang, "brake"));
+    for s in list {
+        let _ = writeln!(
+            o,
+            "- {}: {}",
+            md(&s.summary.name),
+            brake_text(&s.bottleneck, lang)
+        );
+    }
+    if compare {
+        let _ = writeln!(o, "\n## {}\n", tr(lang, "comparable"));
+        for h in hint_texts(list, lang) {
+            let _ = writeln!(o, "- {h}");
+        }
     }
     let _ = writeln!(o, "\n## {}\n", tr(lang, "telemetry"));
     head(&mut o, tr(lang, "metric"));
@@ -758,7 +1048,7 @@ pub fn report_md(list: &[&Session], lang: Lang, now: i64) -> String {
         o.push('\n');
     }
     let _ = writeln!(o, "## {}\n", tr(lang, "definitions"));
-    for k in ["def_avg", "def_low", "def_stutter"] {
+    for k in ["def_avg", "def_low", "def_stutter", "def_brake"] {
         let _ = writeln!(o, "- {}", tr(lang, k));
     }
     o
@@ -808,6 +1098,17 @@ fn svg_frametimes(list: &[&Session]) -> String {
             );
         }
         let _ = write!(o, "<polygon points=\"{}\" fill=\"{}\" fill-opacity=\"0.55\" stroke=\"{}\" stroke-width=\"0.6\"/>", pts.trim(), COLORS[i % 2], COLORS[i % 2]);
+    }
+    if let [s] = list {
+        let total = s.stats.frames.max(1) as f64;
+        for x in longest_stutters(s) {
+            let at = (x.frame as f64 - 0.5) / total * w;
+            let _ = write!(
+                o,
+                "<path d=\"M{:.1} 0h8l-4 7z\" fill=\"#c62828\"/>",
+                at - 4.0
+            );
+        }
     }
     o.push_str("</svg>");
     o
@@ -904,37 +1205,53 @@ pub fn report_html(list: &[&Session], lang: Lang, now: i64) -> String {
     for k in STAT_ROWS {
         let _ = write!(o, "<tr><th>{}</th>", tr(lang, k));
         for s in list {
-            let _ = write!(
-                o,
-                "<td class=\"n\">{}</td>",
-                num(stat(&s.stats, k), digits(k), lang)
-            );
+            let _ = write!(o, "<td class=\"n\">{}</td>", stat_text(s, k, lang));
         }
         if compare {
-            let a = stat(&list[0].stats, k);
-            let b = stat(&list[1].stats, k);
-            let pct = if a != 0.0 {
-                format!(
-                    " ({}{} %)",
-                    if b >= a { "+" } else { "" },
-                    num((b - a) / a * 100.0, 1, lang)
-                )
-            } else {
-                String::new()
-            };
-            let _ = write!(
-                o,
-                "<td class=\"n\">{}{}{}</td>",
-                if b >= a { "+" } else { "" },
-                num(b - a, digits(k), lang),
-                pct
-            );
+            let _ = write!(o, "<td class=\"n\">{}</td>", diff_text(list, k, lang));
         }
         o.push_str("</tr>");
     }
     o.push_str("</table>");
     let _ = write!(o, "<h2>{}</h2>{}", tr(lang, "graph"), svg_frametimes(list));
     let _ = write!(o, "<h2>{}</h2>{}", tr(lang, "curve"), svg_curve(list));
+    for s in list.iter().filter(|s| !s.stutter_list.is_empty()) {
+        let _ = write!(
+            o,
+            "<h2>{}: {}</h2><table><tr>",
+            tr(lang, "stutter_list"),
+            esc(&s.summary.name)
+        );
+        for c in tr(lang, "stutter_cols").split(" | ") {
+            let _ = write!(o, "<th>{c}</th>");
+        }
+        o.push_str("</tr>");
+        for x in longest_stutters(s) {
+            o.push_str("<tr>");
+            for c in stutter_cells(&x, lang) {
+                let _ = write!(o, "<td class=\"n\">{c}</td>");
+            }
+            o.push_str("</tr>");
+        }
+        o.push_str("</table>");
+    }
+    let _ = write!(o, "<h2>{}</h2><ul>", tr(lang, "brake"));
+    for s in list {
+        let _ = write!(
+            o,
+            "<li>{}: {}</li>",
+            esc(&s.summary.name),
+            brake_text(&s.bottleneck, lang)
+        );
+    }
+    o.push_str("</ul>");
+    if compare {
+        let _ = write!(o, "<h2>{}</h2><ul>", tr(lang, "comparable"));
+        for h in hint_texts(list, lang) {
+            let _ = write!(o, "<li>{h}</li>");
+        }
+        o.push_str("</ul>");
+    }
     let _ = write!(o, "<h2>{}</h2>", tr(lang, "telemetry"));
     head(&mut o, tr(lang, "metric"));
     let tels: Vec<Vec<Agg>> = list.iter().map(|s| telemetry_summary(s)).collect();
@@ -985,7 +1302,7 @@ pub fn report_html(list: &[&Session], lang: Lang, now: i64) -> String {
         o.push_str("</ul>");
     }
     let _ = write!(o, "<h2>{}</h2><ul>", tr(lang, "definitions"));
-    for k in ["def_avg", "def_low", "def_stutter"] {
+    for k in ["def_avg", "def_low", "def_stutter", "def_brake"] {
         let _ = write!(o, "<li>{}</li>", tr(lang, k));
     }
     o.push_str("</ul></body></html>\n");

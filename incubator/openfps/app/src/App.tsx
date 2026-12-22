@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  api, isDesktop, parseError, type Comparison, type Info, type Live, type OverlayCfg, type OverlayState, type Session, type Settings, type SourceKind,
+  api, isDesktop, parseError, type Bottleneck, type Comparison, type Game, type Info, type Live, type OverlayCfg, type OverlayState, type Session, type Settings, type SourceKind, type Spreads,
   type Sources, type Summary,
 } from './api';
 import { ExportDialog, Field, ImportDialog, PathInput, RenameDialog, SettingsDialog, type Notify } from './dialogs';
-import { CurveGraph, FrameGraph, type Series } from './graph';
+import { CurveGraph, FrameGraph, Trend, type Series } from './graph';
 import { initialLang, translate, translateError, type Key, type Lang, type Tr } from './i18n';
 import {
-  filterSessions, fmtBytes, fmtClock, fmtCount, fmtDate, fmtDuration, fmtNumber, fmtOpt, isEditable, nextSort, sortSessions,
+  filterSessions, fmtBytes, fmtClock, fmtCount, fmtDate, fmtDuration, fmtNumber, fmtOpt, isEditable, longest, nextSort, sortSessions, windowAround,
   type Locale, type Sort, type SortKey, type View,
 } from './model';
 import { OverlayPanel, metricValue } from './overlay';
@@ -21,7 +21,10 @@ const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right', 'custom
 const COLORS = ['#2f6fdf', '#d9771e'];
 const STAT_FPS = ['avg_fps', 'low1_fps', 'low01_fps'] as const;
 const STAT_FT = ['ft_avg', 'ft_min', 'ft_p50', 'ft_p90', 'ft_p95', 'ft_p99', 'ft_p999', 'ft_max', 'ft_stddev'] as const;
-const VIEWS: View[] = ['monitor', 'history', 'compare', 'sources', 'overlay'];
+const VIEWS: View[] = ['monitor', 'history', 'compare', 'sources', 'overlay', 'games'];
+const STUTTER_DEF = { f: 2, w: 30, m: 8 };
+const STUTTER_ROWS = 200;
+const JUMP_MS = 1500;
 
 function applyTheme(theme: string) {
   if (theme === 'system') document.documentElement.removeAttribute('data-theme');
@@ -37,13 +40,14 @@ function Brand() {
   );
 }
 
-function Glyph({ name }: { name: 'record' | 'monitor' | 'history' | 'compare' | 'source' | 'layers' }) {
+function Glyph({ name }: { name: 'record' | 'monitor' | 'history' | 'compare' | 'source' | 'layers' | 'games' }) {
   const p = {
     record: <circle cx="8" cy="8" r="4.5" fill="currentColor" stroke="none" />,
     monitor: <path d="M1.5 11.5 5 7l3 3 3-5 3.5 4" />,
     history: <><circle cx="8" cy="8" r="6" /><path d="M8 4.5V8l2.5 1.5" /></>,
     compare: <><path d="M5 2.5v11M11 2.5v11" /><path d="M2.5 6 5 3.5 7.5 6M8.5 10l2.5 2.5 2.5-2.5" /></>,
     source: <><rect x="2" y="3" width="12" height="9" rx="1" /><path d="M5.5 14.5h5" /></>,
+    games: <><rect x="1.5" y="4.5" width="13" height="7.5" rx="3" /><path d="M5 6.8v3M3.5 8.3h3M10.5 8.3h2" /></>,
     layers: <><rect x="2" y="2" width="9" height="7" /><rect x="5" y="7" width="9" height="7" /></>,
   }[name];
   return <svg className="ou-icon" viewBox="0 0 16 16" aria-hidden="true">{p}</svg>;
@@ -84,6 +88,10 @@ export function App() {
   const [menu, setMenu] = useState<Menu>(null);
   const [dlg, setDlg] = useState<Dlg>(null);
   const [notes, setNotes] = useState('');
+  const [jump, setJump] = useState<number | null>(null);
+  const [games, setGames] = useState<Game[] | null>(null);
+  const [gameSel, setGameSel] = useState<string | null>(null);
+  const [gameName, setGameName] = useState('');
   const [sideW, sideHandle] = useSplitter(200, 160, 340, 'before', 'openfps.sideWidth');
   const [detW, detHandle] = useSplitter(Math.round(Math.min(440, Math.max(340, window.innerWidth * 0.26))), 280, 800, 'after', 'openfps.detailsWidth');
   const searchRef = useRef<HTMLInputElement>(null);
@@ -98,7 +106,7 @@ export function App() {
   const fail = useCallback((e: unknown) => toast('error', t('failed'), tErr(e)), [t, tErr, toast]);
 
   const loadSessions = useCallback(async () => {
-    try { setSessions(await api.sessions()); } catch (e) { fail(e); }
+    try { const [s, g] = await Promise.all([api.sessions(), api.games()]); setSessions(s); setGames(g); } catch (e) { fail(e); }
   }, [fail]);
   const loadSources = useCallback(async () => {
     try { setSources(await api.sources()); } catch (e) { fail(e); }
@@ -150,6 +158,7 @@ export function App() {
   }, [live?.last_saved?.id]);
 
   useEffect(() => {
+    setJump(null);
     if (sel == null) { setSession(null); return; }
     let stop = false;
     api.session(sel).then((s) => { if (!stop) { setSession(s); setNotes(s.notes); } }, (e) => { if (!stop) { setSession(null); fail(e); } });
@@ -259,7 +268,7 @@ export function App() {
       if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); setDlg({ k: 'import' }); return; }
       if (mod && e.key.toLowerCase() === 'e') { e.preventDefault(); if (view === 'compare' && cmp.a != null && cmp.b != null) setDlg({ k: 'export', ids: [cmp.a, cmp.b] }); else if (sel != null) setDlg({ k: 'export', ids: [sel] }); return; }
       if (mod && e.key.toLowerCase() === 'f') { e.preventDefault(); setView('history'); setTimeout(() => { searchRef.current?.focus(); searchRef.current?.select(); }); return; }
-      if (mod && /^[1-5]$/.test(e.key)) { e.preventDefault(); setView(VIEWS[Number(e.key) - 1]); return; }
+      if (mod && /^[1-6]$/.test(e.key)) { e.preventDefault(); setView(VIEWS[Number(e.key) - 1]); return; }
       if (isEditable(document.activeElement)) return;
       if (view === 'history' && selected) {
         if (e.key === 'F2') { e.preventDefault(); setDlg({ k: 'rename', s: selected }); return; }
@@ -296,7 +305,11 @@ export function App() {
   const tel = live?.telemetry;
 
   const liveSeries = useMemo<Series[]>(() => [{ ft: live?.recent ?? [], color: COLORS[0] }], [live?.recent]);
-  const sessionSeries = useMemo<Series[]>(() => (session ? [{ ft: session.frametimes, color: COLORS[0] }] : []), [session]);
+  const jumpWin = useMemo(() => (session && jump != null ? windowAround(session.frametimes, jump, JUMP_MS) : null), [session, jump]);
+  const sessionSeries = useMemo<Series[]>(() => (session ? [{ ft: jumpWin ? session.frametimes.slice(jumpWin.from, jumpWin.to) : session.frametimes, color: COLORS[0] }] : []), [session, jumpWin]);
+  const marks = useMemo(() => session?.stutter_list.map((x) => x.frame) ?? [], [session]);
+  const game = games?.find((g) => g.key === gameSel) ?? null;
+  useEffect(() => { setGameName(game?.name ?? ''); }, [game?.key, game?.name]);
   const cmpSeries = useMemo<Series[]>(() => (comparison ? [
     { ft: comparison.frametimes_a, color: COLORS[0], label: 'A' }, { ft: comparison.frametimes_b, color: COLORS[1], label: 'B' },
   ] : []), [comparison]);
@@ -434,7 +447,7 @@ export function App() {
             <td className="ou-num">{fmtOpt(s.avg_fps, locale, 1)}</td>
             <td className="ou-num">{fmtOpt(s.low1_fps, locale, 1)}</td>
             <td className="ou-num">{fmtOpt(s.low01_fps, locale, 1)}</td>
-            <td className="ou-num">{fmtCount(s.stutters, locale)}</td>
+            {s.source.startsWith('mangohud') ? <td className="ou-num of-muted" title={t('stutter.mangohud_rows')}>{t('na')}</td> : <td className="ou-num">{fmtCount(s.stutters, locale)}</td>}
           </tr>
         ))}
       </tbody>
@@ -464,9 +477,9 @@ export function App() {
           ) : sessionTable}
         </div>
         <div className="of-graph-pane">
-          <div className="of-subhead"><b>{session ? session.name : t('graphTitle')}</b>{session && render && <span className="of-muted" data-testid="render-info">{t('renderInfo', { n: fmtCount(render.n, locale), ms: fmtOpt(render.ms, locale, 1) })}</span>}</div>
+          <div className="of-subhead"><b>{session ? session.name : t('graphTitle')}</b>{jumpWin && session && <><span className="of-muted" data-testid="jump-info">{t('stutter.near', { t: fmtOpt((session.stutter_list.find((x) => x.frame === jump)?.t_ms ?? 0) / 1000, locale, 2) })}</span><button className="ou-btn of-small" onClick={() => setJump(null)}>{t('stutter.whole')}</button></>}{session && render && <span className="of-muted" data-testid="render-info">{t('renderInfo', { n: fmtCount(render.n, locale), ms: fmtOpt(render.ms, locale, 1) })}</span>}</div>
           <div className="of-graph-area">
-            <FrameGraph series={sessionSeries} theme={theme} label={t('graphTitle')} empty={selected ? '' : t('selectSession')} fmt={fmt} onRender={onRender} testid="session-graph" />
+            <FrameGraph series={sessionSeries} theme={theme} label={t('graphTitle')} empty={selected ? '' : t('selectSession')} fmt={fmt} onRender={onRender} testid="session-graph" marks={marks} focus={jump} startMs={jumpWin?.startMs ?? 0} firstFrame={jumpWin?.from ?? 0} />
           </div>
         </div>
       </div>
@@ -493,6 +506,62 @@ export function App() {
     });
   };
 
+  const brake = (b: Bottleneck) => (
+    <div data-testid="bottleneck">
+      <p className="of-verdict"><b>{t(`brake.${b.verdict}` as Key)}</b>{b.verdict === 'unclear' && <span className="of-muted"> {t(`brake.why.${b.reason}` as Key)}</span>}</p>
+      {b.gpu != null && b.core != null && (
+        <div className="ou-props">
+          <span className="ou-key">{t('brake.gpuLoad')}</span><span className="ou-val">{fmtOpt(b.gpu, locale, 0)} %</span>
+          <span className="ou-key">{t('brake.core')}</span><span className="ou-val">{fmtOpt(b.core, locale, 0)} %</span>
+          {b.steady != null && <><span className="ou-key">{t('brake.steady')}</span><span className="ou-val">{fmtOpt(b.steady, locale, 0)} %</span></>}
+          <span className="ou-key">{t('brake.samples')}</span><span className="ou-val">{fmtCount(b.samples, locale)}</span>
+        </div>
+      )}
+      {b.verdict !== 'unclear' && <p className="of-side-note">{t('brake.note')}</p>}
+    </div>
+  );
+
+  const stutterSection = (s: Session) => {
+    if (s.stutters_unavailable) return <p className="of-side-note" data-testid="stutters-na">{t(`stutter.${s.stutters_unavailable}` as Key)}</p>;
+    const list = longest(s.stutter_list, STUTTER_ROWS);
+    return (
+      <>
+        <table className="ou-table ou-dense of-stats"><tbody>
+          <tr data-stat="stutters"><td title={t('def.stutters', STUTTER_DEF)}>{t('stat.stutters')}<span className="of-def" aria-hidden="true">?</span></td><td className="ou-num">{fmtCount(s.stats.stutters, locale)}</td></tr>
+          {s.stats.stutters > 0 && <>
+            {statRow('stutters_per_min', s.stats.stutters_per_min, 1)}
+            <tr data-stat="stutter_max_ms"><td>{t('stat.stutter_max_ms')}</td><td className="ou-num">{fmtOpt(s.stats.stutter_max_ms, locale, 2)} ms</td></tr>
+            <tr data-stat="stutter_share"><td>{t('stat.stutter_share')}</td><td className="ou-num">{fmtOpt(s.stats.stutter_share, locale, 2)} %</td></tr>
+          </>}
+        </tbody></table>
+        {!list.length ? <p className="of-side-note">{t('stutter.none')}</p> : (
+          <div className="of-stutters" data-testid="stutters">
+            <table className="ou-table ou-dense">
+              <thead><tr><th className="ou-num">{t('stutter.at')}</th><th className="ou-num">{t('stutter.ms')}</th><th className="ou-num">{t('stutter.median')}</th></tr></thead>
+              <tbody>{list.map((x) => {
+                const at = fmtOpt(x.t_ms / 1000, locale, 2);
+                return (
+                  <tr key={x.frame} aria-selected={x.frame === jump} onClick={() => setJump(x.frame)}>
+                    <td className="ou-num"><button className="of-link" aria-label={t('stutter.show', { t: at })}>{at} s</button></td>
+                    <td className="ou-num">{fmtOpt(x.ms, locale, 2)} ms</td><td className="ou-num">{fmtOpt(x.median_ms, locale, 2)} ms</td>
+                  </tr>
+                );
+              })}</tbody>
+            </table>
+          </div>
+        )}
+        {list.length < s.stutter_list.length && <p className="of-side-note">{t('stutter.cut', { m: fmtCount(list.length, locale), n: fmtCount(s.stutter_list.length, locale) })}</p>}
+      </>
+    );
+  };
+
+  const hintList = (hints: string[]) => (
+    <ul className="of-warnlist" data-testid="hints">{hints.map((h) => <li key={h} className="of-warn">{t(`hint.${h}` as Key)}</li>)}<li className="of-hint-note">{t('hint.unknown')}</li></ul>
+  );
+  const spreadText = (s: Spreads) => (['avg_fps', 'low1_fps'] as const).map((k) => s[k].within != null && (
+    <p key={k} className="of-side-note" data-spread={k}>{t(s[k].within ? 'spread.within' : 'spread.outside', { k: t(`stat.${k}` as Key), d: fmtOpt(Math.abs(s[k].diff ?? 0), locale, 1), l: fmtOpt(s[k].limit, locale, 1) })}</p>
+  ));
+
   const sessionDetails = (s: Session) => (
     <div className="of-details-body" data-testid="session-details">
       <div className="of-dhead"><b title={s.name}>{s.name}</b>{badge(s)}</div>
@@ -515,8 +584,11 @@ export function App() {
       <h4>{t('framerate')}</h4>
       <table className="ou-table ou-dense of-stats"><tbody>
         {STAT_FPS.map((k) => statRow(k, s.stats[k], 1, t(`def.${k}` as Key)))}
-        <tr data-stat="stutters"><td title={t('def.stutters', { f: 2, w: 30 })}>{t('stat.stutters')}<span className="of-def" aria-hidden="true">?</span></td><td className="ou-num">{fmtCount(s.stats.stutters, locale)}</td></tr>
       </tbody></table>
+      <h4>{t('stat.stutters')}</h4>
+      {stutterSection(s)}
+      <h4>{t('brake.title')}</h4>
+      {brake(s.bottleneck)}
       <h4>{t('frametimes')}</h4>
       <table className="ou-table ou-dense of-stats"><tbody>{STAT_FT.map((k) => statRow(k, s.stats[k], 2))}</tbody></table>
       <h4>{t('telemetry')}</h4>
@@ -557,12 +629,12 @@ export function App() {
 
   const deltaRow = (k: string) => {
     const d = comparison?.deltas.find((x) => x.key === k);
-    if (!d) return null;
-    const digits = k.endsWith('fps') ? 1 : k === 'stutters' || k === 'frames' ? 0 : 2;
+    if (!d) return k === 'stutters' && comparison?.stutters_unavailable ? <tr key={k} data-delta={k}><td>{t('stat.stutters')}</td><td colSpan={3} className="of-muted of-why" title={t(`stutter.${comparison.stutters_unavailable}` as Key)}>{t(`stutter.${comparison.stutters_unavailable}` as Key)}</td></tr> : null;
+    const digits = k.endsWith('fps') || k === 'stutters_per_min' ? 1 : k === 'stutters' || k === 'frames' ? 0 : 2;
     const sign = d.diff > 0 ? '+' : '';
     return (
       <tr key={k} data-delta={k}>
-        <td>{t(`stat.${k}` as Key)}{k.startsWith('ft_') ? ' (ms)' : ''}</td>
+        <td>{t(`stat.${k}` as Key)}{k.startsWith('ft_') || k === 'stutter_max_ms' ? ' (ms)' : k === 'stutter_share' ? ' (%)' : ''}</td>
         <td className={`ou-num${d.better === 'a' ? ' of-better' : ''}`}>{fmtOpt(d.a, locale, digits)}</td>
         <td className={`ou-num${d.better === 'b' ? ' of-better' : ''}`}>{fmtOpt(d.b, locale, digits)}</td>
         <td className="ou-num">{sign}{fmtOpt(d.diff, locale, digits)}{d.pct != null && <span className="of-muted"> ({sign}{fmtOpt(d.pct, locale, 1)} %)</span>}</td>
@@ -582,7 +654,7 @@ export function App() {
         <div className="of-compare">
           <table className="ou-table ou-dense of-deltas" data-testid="deltas">
             <thead><tr><th>{t('col.metric')}</th><th className="ou-num"><span className="of-key of-key-a" />{t('runA')}</th><th className="ou-num"><span className="of-key of-key-b" />{t('runB')}</th><th className="ou-num">{t('col.diff')}</th></tr></thead>
-            <tbody>{['avg_fps', 'low1_fps', 'low01_fps', 'ft_avg', 'ft_p50', 'ft_p99', 'ft_max', 'ft_stddev', 'stutters', 'frames'].map(deltaRow)}</tbody>
+            <tbody>{['avg_fps', 'low1_fps', 'low01_fps', 'ft_avg', 'ft_p50', 'ft_p99', 'ft_max', 'ft_stddev', 'stutters', 'stutters_per_min', 'stutter_max_ms', 'stutter_share', 'frames'].map(deltaRow)}</tbody>
           </table>
           <div className="of-cmp-graphs">
             <div className="of-graph-pane"><div className="of-subhead"><b>{t('curveTitle')}</b></div><div className="of-graph-area"><CurveGraph curves={cmpCurves} theme={theme} label={t('curveTitle')} fmt={fmt} /></div></div>
@@ -600,6 +672,14 @@ export function App() {
         <p><span className="of-key of-key-b" /><b>{comparison.b.name}</b> · {srcLabel(comparison.b.source)} · {fmtDate(comparison.b.started_ms, locale)}</p>
       </div>
       <div className="of-actions"><button className="ou-btn" onClick={() => setDlg({ k: 'export', ids: [comparison.a.id, comparison.b.id] })}><Icon name="open" />{t('exportReport')}</button></div>
+      <h4>{t('hint.title')}</h4>
+      {hintList(comparison.hints)}
+      {comparison.spread && spreadText(comparison.spread)}
+      <h4>{t('brake.title')}</h4>
+      <div className="ou-props">
+        <span className="ou-key">A</span><span className="ou-val">{t(`brake.${comparison.bottleneck_a.verdict}` as Key)}</span>
+        <span className="ou-key">B</span><span className="ou-val">{t(`brake.${comparison.bottleneck_b.verdict}` as Key)}</span>
+      </div>
       <h4>{t('telemetry')}</h4>
       <table className="ou-table ou-dense of-stats">
         <thead><tr><th /><th className="ou-num">A</th><th className="ou-num">B</th></tr></thead>
@@ -609,7 +689,62 @@ export function App() {
           return <tr key={a.key}><td>{t(`tel.${a.key}` as Key)}</td>{cell(a)}{cell(b)}</tr>;
         })}</tbody>
       </table>
-      <p className="of-side-note">{t('def.low1_fps')}. {t('def.stutters', { f: 2, w: 30 })}.</p>
+      <p className="of-side-note">{t('def.low1_fps')}. {t('def.stutters', STUTTER_DEF)}.</p>
+    </div>
+  );
+
+  const gameLabel = (g: Game) => g.name || g.app || t('games.unknown');
+  const saveGameName = async () => {
+    if (!game || gameName.trim() === (game.name ?? '')) return;
+    try { await api.renameGame(game.key, gameName); await loadSessions(); toast('ok', t('saved')); } catch (e) { fail(e); }
+  };
+  const gamesMain = (
+    <>
+      <div className="of-head"><div className="of-head-text"><b>{t('view.games')}</b><span>{t('games.sub', { n: fmtCount(games?.length ?? 0, locale) })}</span></div></div>
+      <div className="ou-panel-body of-tablewrap">
+        {games && !games.length ? <div className="ou-empty"><Glyph name="games" /><b>{t('games.empty')}</b><span>{t('historyHint')}</span></div> : (
+          <table className="ou-table of-games" data-testid="games">
+            <thead><tr><th>{t('games.game')}</th><th className="ou-num">{t('games.runs')}</th><th className="ou-num">{t('games.avg')}</th><th className="ou-num">{t('games.low')}</th><th>{t('games.trend')}</th><th>{t('games.last')}</th></tr></thead>
+            <tbody>{(games ?? []).map((g) => (
+              <tr key={g.key} data-game={g.key} aria-selected={g.key === gameSel} onClick={() => setGameSel(g.key)}>
+                <td title={g.app}><button className="of-link">{gameLabel(g)}</button></td>
+                <td className="ou-num">{fmtCount(g.runs.length, locale)}</td>
+                <td className="ou-num">{fmtOpt(g.latest_avg, locale, 1)} / {fmtOpt(g.best_avg, locale, 1)}</td>
+                <td className="ou-num">{fmtOpt(g.latest_low1, locale, 1)} / {fmtOpt(g.best_low1, locale, 1)}</td>
+                <td><Trend runs={g.runs} label={t('games.trendLabel', { n: g.runs.length })} /></td>
+                <td>{fmtDate(g.runs[g.runs.length - 1].started_ms, locale)}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        )}
+      </div>
+    </>
+  );
+  const gameDetails = game && (
+    <div className="of-details-body" data-testid="game-details">
+      <div className="of-dhead"><b title={gameLabel(game)}>{gameLabel(game)}</b></div>
+      <Field label={t('games.display')}>
+        <input className="ou-input" aria-label={t('games.display')} maxLength={200} placeholder={game.app} value={gameName} onChange={(e) => setGameName(e.target.value)} onBlur={() => void saveGameName()} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+      </Field>
+      <div className="ou-props"><span className="ou-key">{t('games.process')}</span><span className="ou-val ou-mono of-break">{game.app || '–'}</span></div>
+      <h4>{t('games.trend')}</h4>
+      <Trend runs={game.runs} label={t('games.trendLabel', { n: game.runs.length })} large />
+      <p className="of-legend"><span className="of-key of-key-a" />{t('stat.avg_fps')} <span className="of-key of-key-b" />{t('stat.low1_fps')}</p>
+      <h4>{t('games.lastTwo')}</h4>
+      <div className="of-actions"><button className="ou-btn" disabled={game.runs.length < 2} onClick={() => { const [a, b] = game.runs.slice(-2); setCmp({ a: a.id, b: b.id }); setView('compare'); }}><Glyph name="compare" />{t('games.compareLast')}</button></div>
+      {game.runs.length < 2 ? <p className="of-side-note">{t('games.needTwo')}</p> : hintList(game.hints)}
+      {game.spread && spreadText(game.spread)}
+      <h4>{t('games.spread')}</h4>
+      {game.spread ? (
+        <div data-testid="spread"><p className="of-side-note">{t('games.spreadN', { n: game.spread.avg_fps.runs })}</p><table className="ou-table ou-dense of-stats">
+          <thead><tr><th /><th className="ou-num">{t('games.mean')}</th><th className="ou-num">± FPS</th><th className="ou-num">± %</th></tr></thead>
+          <tbody>{(['avg_fps', 'low1_fps'] as const).map((k) => { const x = game.spread![k]; return <tr key={k}><td>{t(`stat.${k}` as Key)}</td><td className="ou-num">{fmtOpt(x.mean, locale, 1)}</td><td className="ou-num">{fmtOpt(x.sd, locale, 1)}</td><td className="ou-num">{fmtOpt(x.cv, locale, 1)}</td></tr>; })}</tbody>
+        </table></div>
+      ) : <p className="of-side-note">{t('games.spreadNeed')}</p>}
+      <h4>{t('games.runs')}</h4>
+      <table className="ou-table ou-dense of-stats"><tbody>{[...game.runs].reverse().slice(0, STUTTER_ROWS).map((r) => (
+        <tr key={r.id} onClick={() => openSession(r.id)}><td title={`${r.name} · ${srcLabel(r.source)} · ${fmtDate(r.started_ms, locale)}`}><button className="of-link">{r.name}</button>{r.synthetic && <span className="ou-badge ou-warn of-inline">{t('synthetic')}</span>}{r.sampled && <span className="ou-badge of-inline">{t('sampled')}</span>}</td><td className="ou-num">{fmtOpt(r.avg_fps, locale, 1)}</td></tr>
+      ))}</tbody></table>
     </div>
   );
 
@@ -743,6 +878,7 @@ export function App() {
   if (view === 'monitor') { main = monitorMain; details = recordPanel; }
   if (view === 'history') { main = historyMain; details = session && session.id === sel ? sessionDetails(session) : <p className="of-side-note of-pad">{t('selectSession')}</p>; }
   if (view === 'compare') { main = compareMain; details = compareDetails || <p className="of-side-note of-pad">{t('compareEmpty')}</p>; }
+  if (view === 'games') { main = gamesMain; details = gameDetails || <p className="of-side-note of-pad">{t('games.select')}</p>; }
   if (view === 'sources') { main = sourcesMain; details = sourcesDetails; }
   if (view === 'overlay') { main = overlayMain; details = overlayDetails; }
 
@@ -784,6 +920,7 @@ export function App() {
               {navItem('monitor', <Glyph name="monitor" />, live?.fps != null ? fmtOpt(live.fps, locale, 0) : undefined)}
               <h4>{t('nav.results')}</h4>
               {navItem('history', <Glyph name="history" />, sessions ? fmtCount(sessions.length, locale) : undefined)}
+              {navItem('games', <Glyph name="games" />, games ? fmtCount(games.length, locale) : undefined)}
               {navItem('compare', <Glyph name="compare" />)}
               <h4>{t('nav.setup')}</h4>
               {navItem('sources', <Glyph name="source" />)}

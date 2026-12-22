@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Summary } from './api';
-import { decimate, filterSessions, fmtBytes, fmtClock, fmtDate, fmtDuration, fmtNumber, fmtOpt, isEditable, nextSort, niceMax, percentileOf, sortSessions } from './model';
+import { decimate, filterSessions, fmtBytes, fmtClock, fmtDate, fmtDuration, fmtNumber, fmtOpt, isEditable, longest, nextSort, niceMax, percentileOf, sortSessions, windowAround } from './model';
 
 const sum = (o: Partial<Summary>): Summary => ({
   id: 1, name: 'Run', app: 'game.exe', source: 'presentmon_csv', source_detail: '', started_ms: 0, duration_ms: 1000, frames: 60,
@@ -92,5 +92,20 @@ describe('history list', () => {
     expect(isEditable(null)).toBe(false);
     expect(isEditable({ tagName: 'INPUT' } as Element)).toBe(true);
     expect(isEditable({ tagName: 'DIV', isContentEditable: false } as unknown as Element)).toBe(false);
+  });
+
+  it('cuts a window around a frame and keeps the longest stutters in time order', () => {
+    const ft = Array.from({ length: 100 }, () => 10);
+    expect(windowAround(ft, 51, 100)).toEqual({ from: 40, to: 61, startMs: 400 });
+    expect(windowAround(ft, 1, 100)).toEqual({ from: 0, to: 11, startMs: 0 });
+    expect(windowAround(ft, 100, 100)).toEqual({ from: 89, to: 100, startMs: 890 });
+    const l = [{ frame: 1, ms: 30 }, { frame: 2, ms: 50 }, { frame: 3, ms: 40 }];
+    expect(longest(l, 2).map((x) => x.frame)).toEqual([2, 3]);
+    expect(longest(l, 5)).toBe(l);
+  });
+
+  it('sorts runs without a stutter count last', () => {
+    const l = [sum({ id: 1, stutters: 0 }), sum({ id: 2, stutters: 9, source: 'mangohud_csv' }), sum({ id: 3, stutters: 4 })];
+    expect(sortSessions(l, { key: 'stutters', dir: -1 }).map((s) => s.id)).toEqual([3, 1, 2]);
   });
 });

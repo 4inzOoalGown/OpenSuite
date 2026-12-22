@@ -1,5 +1,5 @@
 import { createServer } from 'vite';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -415,6 +415,114 @@ await check('keyboard: Ctrl+1…5 switch views, Ctrl+F focuses the search', asyn
   await page.locator('.ou-nav button[aria-current="page"]', { hasText: 'Overlay' }).waitFor();
   await page.keyboard.press('Control+f');
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Search');
+});
+
+const PM_HEAD = 'Application,ProcessID,SwapChainAddress,Runtime,SyncInterval,PresentFlags,AllowsTearing,PresentMode,Dropped,TimeInSeconds,msInPresentAPI,msBetweenPresents,msUntilRenderComplete,msUntilDisplayed,msBetweenDisplayChange';
+const call = async (cmd, args) => {
+  const r = await page.evaluate(([c, a]) => fetch('/__bridge/call', { method: 'POST', body: JSON.stringify({ cmd: c, args: a }) }).then((x) => x.json()), [cmd, args]);
+  assert(!r.err, r.err);
+  return r.ok;
+};
+const trendCsv = (i, ms, n) => {
+  let t = 0;
+  const lines = [PM_HEAD];
+  for (let i = 0; i < n; i++) {
+    const ft = i === 300 ? 60 : ms;
+    t += ft / 1000;
+    lines.push(`Trend.exe,9,0x1,DXGI,0,0,1,Hardware: Independent Flip,0,${t.toFixed(6)},0.1,${ft.toFixed(3)},1,2,${ft.toFixed(3)}`);
+  }
+  const p = join(files, `trend${i}.csv`);
+  writeFileSync(p, lines.join('\n') + '\n');
+  const at = Date.now() / 1000 - 3600 + i * 120;
+  utimesSync(p, at, at);
+  return p;
+};
+
+await check('lists stutters, jumps to one in the graph, and says why MangoHud has none', async () => {
+  await nav('Performance history').click();
+  await row('Big synthetic').click();
+  await page.locator('.of-dhead', { hasText: 'Big synthetic' }).waitFor();
+  const graph = page.locator('[data-testid="session-graph"]');
+  const s = cliStats(BIG);
+  await eventually(async () => (await graph.getAttribute('data-marks')) === String(s.stutters), async () => `marks ${await graph.getAttribute('data-marks')}`);
+  assert((await stat('stutters_per_min')) === fmt1(s.stutters_per_min), 'per minute');
+  assert((await stat('stutter_max_ms')).startsWith('48.00'), 'longest');
+  const items = page.locator('[data-testid="stutters"] tbody tr');
+  assert(await items.count() === s.stutters, 'list length');
+  await items.nth(2).locator('button').click();
+  await eventually(async () => Number(await graph.getAttribute('data-frames')) < 1000, async () => `frames ${await graph.getAttribute('data-frames')}`);
+  await page.locator('[data-testid="jump-info"]', { hasText: 'Around' }).waitFor();
+  await page.locator('button', { hasText: 'Whole run' }).click();
+  await eventually(async () => (await graph.getAttribute('data-frames')) === '100000', 'whole run');
+  await row('Synthetic Game').first().click();
+  await page.locator('[data-testid="stutters-na"]', { hasText: 'samples, not single frames' }).waitFor();
+  assert(await page.locator('tr[data-stat="stutters"]').count() === 0, 'count shown for MangoHud');
+});
+
+await check('shows the limit hint with its numbers, unclear without load data', async () => {
+  await row('PM 2.x run').click();
+  const hint = page.locator('[data-testid="bottleneck"]');
+  await hint.filter({ hasText: 'was not recorded' }).waitFor();
+  await page.route('**/__bridge/call', async (route) => {
+    if (route.request().postDataJSON().cmd !== 'session') return route.continue();
+    const r = await route.fetch();
+    const j = await r.json();
+    j.ok.bottleneck = { verdict: 'cpu', reason: 'cpu', samples: 42, gpu: 61, core: 97, steady: 35 };
+    return route.fulfill({ response: r, json: j });
+  });
+  await row('Hotkey run').click();
+  await hint.filter({ hasText: 'Mostly processor' }).waitFor();
+  const text = await hint.innerText();
+  assert(text.includes('61 %') && text.includes('97 %') && text.includes('Only a hint'), text);
+  await page.unroute('**/__bridge/call');
+});
+
+await check('groups runs by game, renames a game, judges the spread and compares the last two', async () => {
+  for (const [i, ms, n] of [[1, 10, 1000], [2, 10.4, 1000], [3, 10.2, 1000]]) await call('import', { path: trendCsv(i, ms, n), name: `Trend ${i}` });
+  await page.reload();
+  await nav('Games').waitFor();
+  await page.keyboard.press('Control+6');
+  const g = page.locator('[data-testid="games"] tr[data-game="trend.exe"]');
+  await g.click();
+  const d = page.locator('[data-testid="game-details"]');
+  await d.locator('[data-testid="spread"]', { hasText: '3 comparable runs' }).waitFor();
+  await d.locator('[data-spread="avg_fps"]', { hasText: 'within the usual spread' }).waitFor();
+  assert(await d.locator('[data-testid="hints"] .of-warn').count() === 0, 'no hints expected');
+  await d.locator('input[aria-label="Display name"]').fill('My trend game');
+  await d.locator('input[aria-label="Display name"]').press('Enter');
+  await g.locator('td', { hasText: 'My trend game' }).waitFor();
+  await call('import', { path: trendCsv(4, 10.2, 4000), name: 'Trend 4' });
+  await page.reload();
+  await nav('Games').click();
+  await g.locator('td', { hasText: 'My trend game' }).waitFor();
+  await g.click();
+  const latest = (await call('games', {})).find((x) => x.key === 'trend.exe').runs.slice(-2);
+  await d.locator('[data-testid="hints"] .of-warn', { hasText: 'twice as long' }).waitFor();
+  await d.locator('button', { hasText: 'Compare the last two' }).click();
+  await eventually(async () => (await page.locator('select[aria-label="Run A"]').inputValue()) === String(latest[0].id) && (await page.locator('select[aria-label="Run B"]').inputValue()) === String(latest[1].id), 'last two selected');
+  await page.locator('.of-details [data-testid="hints"]', { hasText: 'twice as long' }).waitFor();
+  await page.locator('[data-delta="stutters_per_min"]').waitFor();
+});
+
+await check('games and stutters in German with the dark theme', async () => {
+  await page.evaluate(() => { localStorage.setItem('openfps.theme', 'dark'); localStorage.setItem('openfps.lang', 'de'); });
+  await page.reload();
+  await nav('Spiele').click();
+  await page.locator('tr[data-game="trend.exe"]').click();
+  await page.locator('[data-testid="game-details"]', { hasText: 'Streuung über mehrere Läufe' }).waitFor();
+  const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert(over <= 0, `overflow ${over}px`);
+  await shot('openfps-games-de-dark-1280');
+  await nav('Leistungsverlauf').click();
+  await row('Timed synthetic').click();
+  await page.locator('[data-testid="bottleneck"]').waitFor();
+  await row('Trend 1').click();
+  await page.locator('[data-testid="stutters"] tbody button').first().click();
+  await page.locator('[data-testid="jump-info"]', { hasText: 'Um 3.00 s' }).waitFor();
+  await page.locator('.of-details-body h4', { hasText: 'Ruckler' }).evaluate((e) => e.scrollIntoView());
+  await shot('openfps-stutters-de-dark-1280');
+  await page.evaluate(() => localStorage.setItem('openfps.lang', 'en'));
+  await page.reload();
 });
 
 await check('dark theme screenshots at five sizes without horizontal overflow', async () => {

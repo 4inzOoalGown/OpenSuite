@@ -102,7 +102,7 @@ fn f(v: &Value, d: usize) -> String {
         .unwrap_or_else(|| "-".into())
 }
 
-fn print_stats(s: &Value) {
+fn print_stats(s: &Value, rows_only: bool) {
     println!("frames            {}", s["frames"]);
     println!(
         "duration          {} s",
@@ -127,10 +127,22 @@ fn print_stats(s: &Value) {
         f(&s["ft_p999"], 2),
         f(&s["ft_max"], 2)
     );
+    if rows_only {
+        println!("stutters          not available (MangoHud rows are samples, not single frames)");
+        return;
+    }
     println!(
-        "stutters          {}  (> 2 x median of previous 30 frames)",
+        "stutters          {}  (> 2 x median of previous 30 frames and at least 8 ms above it)",
         s["stutters"]
     );
+    if s["stutters"].as_u64().unwrap_or(0) > 0 {
+        println!(
+            "stutter details   {} per minute, longest {} ms, {} % of the time",
+            f(&s["stutters_per_min"], 1),
+            f(&s["stutter_max_ms"], 2),
+            f(&s["stutter_share"], 2)
+        );
+    }
 }
 
 fn serve(h: &Host) -> anyhow::Result<()> {
@@ -218,7 +230,7 @@ fn main() -> anyhow::Result<()> {
             if json {
                 println!("{}", serde_json::to_string_pretty(&stats)?);
             } else {
-                print_stats(&stats);
+                print_stats(&stats, p["format"] == "mangohud");
             }
         }
         Cmd::Import {
@@ -270,7 +282,7 @@ fn main() -> anyhow::Result<()> {
             if s["synthetic"] == true {
                 println!("synthetic test data, not a measurement");
             }
-            print_stats(&s["stats"]);
+            print_stats(&s["stats"], !s["stutters_unavailable"].is_null());
         }
         Cmd::Compare { a, b } => {
             let c = call(&h, "compare", json!({ "a": a, "b": b }))?;
@@ -350,7 +362,7 @@ fn main() -> anyhow::Result<()> {
                         Some(s) => {
                             println!("saved session {}: {} frames", s["id"], s["frames"]);
                             let full = call(&h, "session", json!({ "id": s["id"] }))?;
-                            print_stats(&full["stats"]);
+                            print_stats(&full["stats"], !full["stutters_unavailable"].is_null());
                         }
                         None => bail!("no frames were captured"),
                     }

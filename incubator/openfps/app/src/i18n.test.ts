@@ -24,13 +24,16 @@ describe('i18n', () => {
 
   it('every dynamic key family is complete', () => {
     const fam = (p: string, xs: string[]) => { for (const x of xs) expect(`${p}.${x}` in dicts.en, `${p}.${x}`).toBe(true); };
-    fam('view', ['monitor', 'history', 'compare', 'sources', 'overlay']);
+    fam('view', ['monitor', 'history', 'compare', 'sources', 'overlay', 'games']);
+    fam('brake', ['gpu', 'cpu', 'limit', 'unclear', 'why.missing', 'why.few', 'why.between']);
+    fam('hint', ['game', 'source', 'length', 'driver', 'hardware', 'unknown']);
+    fam('stutter', ['mangohud_rows']);
     fam('source', ['presentmon', 'mangohud', 'synthetic', 'presentmon_csv', 'mangohud_csv']);
     fam('status', ['idle', 'running', 'error', 'waiting', 'recording', 'saving']);
     fam('metric', ['fps', 'frametime', 'low1', 'cpu', 'gpu_util', 'vram', 'ram', 'cpu_temp', 'gpu_temp', 'graph']);
     fam('corner', ['top-left', 'top-right', 'bottom-left', 'bottom-right', 'custom']);
     fam('tel', ['cpu', 'gpu_util', 'ram', 'vram', 'cpu_temp', 'gpu_temp']);
-    fam('stat', ['avg_fps', 'low1_fps', 'low01_fps', 'ft_avg', 'ft_min', 'ft_p50', 'ft_p90', 'ft_p95', 'ft_p99', 'ft_p999', 'ft_max', 'ft_stddev', 'stutters', 'frames', 'dropped']);
+    fam('stat', ['avg_fps', 'low1_fps', 'low01_fps', 'ft_avg', 'ft_min', 'ft_p50', 'ft_p90', 'ft_p95', 'ft_p99', 'ft_p999', 'ft_max', 'ft_stddev', 'stutters', 'stutters_per_min', 'stutter_max_ms', 'stutter_share', 'frames', 'dropped']);
   });
 
   it('every error code, warning, reason and field of the core has a translation', () => {

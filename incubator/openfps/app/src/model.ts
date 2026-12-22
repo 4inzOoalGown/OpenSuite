@@ -1,7 +1,7 @@
 import type { Summary } from './api';
 
 export type Locale = 'en-GB' | 'de-CH';
-export type View = 'monitor' | 'history' | 'compare' | 'sources' | 'overlay';
+export type View = 'monitor' | 'history' | 'compare' | 'sources' | 'overlay' | 'games';
 export type SortKey = 'name' | 'app' | 'source' | 'started_ms' | 'duration_ms' | 'frames' | 'avg_fps' | 'low1_fps' | 'low01_fps' | 'stutters';
 export interface Sort { key: SortKey; dir: 1 | -1 }
 
@@ -100,8 +100,9 @@ export function filterSessions(list: Summary[], q: string, source: string): Summ
 export function sortSessions(list: Summary[], sort: Sort): Summary[] {
   const k = sort.key;
   return [...list].sort((a, b) => {
-    const x = a[k];
-    const y = b[k];
+    const val = (s: Summary) => (k === 'stutters' && s.source.startsWith('mangohud') ? -1 : s[k]);
+    const x = val(a);
+    const y = val(b);
     const c = typeof x === 'string' ? x.localeCompare(String(y), undefined, { sensitivity: 'base' }) : (x as number) - (y as number);
     return c * sort.dir || b.id - a.id;
   });
@@ -110,6 +111,22 @@ export function sortSessions(list: Summary[], sort: Sort): Summary[] {
 export function nextSort(s: Sort, k: SortKey): Sort {
   if (s.key !== k) return { key: k, dir: k === 'name' || k === 'app' || k === 'source' ? 1 : -1 };
   return { key: k, dir: s.dir === 1 ? -1 : 1 };
+}
+
+export function windowAround(ft: ArrayLike<number>, frame: number, halfMs: number): { from: number; to: number; startMs: number } {
+  const i = Math.max(0, Math.min(ft.length - 1, frame - 1));
+  let from = i;
+  let to = i + 1;
+  for (let ms = 0; from > 0 && ms < halfMs; from--) ms += ft[from - 1];
+  for (let ms = 0; to < ft.length && ms < halfMs; to++) ms += ft[to];
+  let startMs = 0;
+  for (let j = 0; j < from; j++) startMs += ft[j];
+  return { from, to, startMs };
+}
+
+export function longest<T extends { ms: number; frame: number }>(list: T[], max: number): T[] {
+  if (list.length <= max) return list;
+  return [...list].sort((a, b) => b.ms - a.ms || a.frame - b.frame).slice(0, max).sort((a, b) => a.frame - b.frame);
 }
 
 export function isEditable(el: Element | null): boolean {

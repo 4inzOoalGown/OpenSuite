@@ -1,8 +1,9 @@
+use crate::analysis::{self, Bottleneck, Run};
 use crate::capture::Capture;
-use crate::stats::{self, Stats};
+use crate::stats::{self, Stats, Stutter};
 use crate::telemetry::{Sample, SystemInfo};
 use crate::{now_ms, Error, Result};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -42,6 +43,9 @@ pub struct Session {
     pub warnings: Vec<String>,
     pub frametimes: Vec<f32>,
     pub samples: Vec<Sample>,
+    pub stutters_unavailable: Option<String>,
+    pub stutter_list: Vec<Stutter>,
+    pub bottleneck: Bottleneck,
 }
 
 pub struct Store {
@@ -79,8 +83,44 @@ CREATE TABLE IF NOT EXISTS session_data (
   frametimes BLOB NOT NULL,
   samples TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS games (key TEXT PRIMARY KEY, name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 ";
+
+const SCHEMA_VERSION: i64 = 1;
+
+fn migrate(conn: &mut Connection) -> Result<()> {
+    let version = |c: &Connection| c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0));
+    if version(conn)? >= SCHEMA_VERSION {
+        return Ok(());
+    }
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if version(&tx)? < SCHEMA_VERSION {
+        let ids: Vec<i64> = tx
+            .prepare("SELECT session_id FROM session_data")?
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        for id in ids {
+            let blob: Vec<u8> = tx.query_row(
+                "SELECT frametimes FROM session_data WHERE session_id = ?1",
+                [id],
+                |r| r.get(0),
+            )?;
+            let ft = decode_frames(&blob);
+            if ft.is_empty() {
+                continue;
+            }
+            let s = stats::compute(&ft);
+            tx.execute(
+                "UPDATE sessions SET stats = ?1, stutters = ?2 WHERE id = ?3",
+                params![json(&s), s.stutters as i64, id],
+            )?;
+        }
+        tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    }
+    tx.commit()?;
+    Ok(())
+}
 
 pub fn encode_frames(ft: &[f32]) -> Vec<u8> {
     ft.iter().flat_map(|x| x.to_le_bytes()).collect()
@@ -141,10 +181,11 @@ impl Store {
     fn open_unlocked(dir: &Path) -> Result<Store> {
         std::fs::create_dir_all(dir).map_err(|e| Error::io(dir, &e))?;
         let path = dir.join(DB_FILE);
-        let conn = Connection::open(&path)?;
+        let mut conn = Connection::open(&path)?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")?;
         conn.execute_batch(SCHEMA)?;
+        migrate(&mut conn)?;
         Ok(Store { conn, path })
     }
 
@@ -205,6 +246,54 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
+    pub fn runs(&self) -> Result<Vec<Run>> {
+        let mut st = self.conn.prepare(&format!(
+            "SELECT {SUMMARY_COLS}, system FROM sessions ORDER BY started_ms, id"
+        ))?;
+        let rows = st.query_map([], |r| {
+            Ok(Run {
+                summary: summary_row(r)?,
+                system: r
+                    .get::<_, Option<String>>(17)?
+                    .and_then(|s| serde_json::from_str(&s).ok()),
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    pub fn game_names(&self) -> Result<BTreeMap<String, String>> {
+        let mut st = self.conn.prepare("SELECT key, name FROM games")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn set_game_name(&self, key: &str, name: &str) -> Result<()> {
+        let name = name.trim();
+        if name.chars().count() > 200 {
+            return Err(Error::invalid(
+                "name",
+                "the name is longer than 200 characters",
+            ));
+        }
+        let known = self
+            .runs()?
+            .iter()
+            .any(|r| analysis::game_key(&r.summary.app) == key);
+        if !known {
+            return Err(Error::not_found("game", key));
+        }
+        if name.is_empty() {
+            self.conn
+                .execute("DELETE FROM games WHERE key = ?1", [key])?;
+        } else {
+            self.conn.execute(
+                "INSERT INTO games (key, name) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET name = excluded.name",
+                params![key, name],
+            )?;
+        }
+        Ok(())
+    }
+
     pub fn count(&self) -> Result<i64> {
         Ok(self
             .conn
@@ -236,14 +325,23 @@ impl Store {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         let frametimes = decode_frames(&blob);
+        let samples: Vec<Sample> = serde_json::from_str(&samples).unwrap_or_default();
+        let stutters_unavailable = analysis::stutters_unavailable(&row.0.source);
         Ok(Session {
+            stutter_list: if stutters_unavailable.is_none() {
+                stats::stutter_list(&frametimes)
+            } else {
+                Vec::new()
+            },
+            stutters_unavailable,
+            bottleneck: analysis::bottleneck(&row.0.source, &frametimes, &samples),
             summary: row.0,
             stats: serde_json::from_str(&row.1).unwrap_or_else(|_| stats::compute(&frametimes)),
             system: row.2.and_then(|s| serde_json::from_str(&s).ok()),
             unavailable: serde_json::from_str(&row.3).unwrap_or_default(),
             telemetry_source: row.4,
             warnings: serde_json::from_str(&row.5).unwrap_or_default(),
-            samples: serde_json::from_str(&samples).unwrap_or_default(),
+            samples,
             frametimes,
         })
     }

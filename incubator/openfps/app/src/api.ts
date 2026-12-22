@@ -4,8 +4,10 @@ export type Avail<T> = { state: 'available'; value: T } | { state: 'unavailable'
 export interface Stats {
   frames: number; duration_ms: number; avg_fps: number; low1_fps: number; low01_fps: number;
   ft_avg: number; ft_min: number; ft_max: number; ft_p50: number; ft_p90: number; ft_p95: number; ft_p99: number; ft_p999: number; ft_stddev: number;
-  stutters: number; stutter_ms: number;
+  stutters: number; stutter_ms: number; stutters_per_min: number; stutter_max_ms: number; stutter_share: number;
 }
+export interface Stutter { frame: number; t_ms: number; ms: number; median_ms: number }
+export interface Bottleneck { verdict: string; reason: string; samples: number; gpu: number | null; core: number | null; steady: number | null }
 
 export interface Sample {
   t_ms: number; cpu: number | null; cores?: number[]; ram_used: number | null; ram_total: number | null;
@@ -30,7 +32,7 @@ export interface Summary {
 
 export interface Session extends Summary {
   stats: Stats; system: SystemInfo | null; unavailable: Record<string, string>; telemetry_source: string; warnings: string[];
-  frametimes: number[]; samples: Sample[];
+  frametimes: number[]; samples: Sample[]; stutters_unavailable: string | null; stutter_list: Stutter[]; bottleneck: Bottleneck;
 }
 
 export interface Saved { id: number; name: string; frames: number; reason: string }
@@ -69,10 +71,17 @@ export type Preview =
 
 export interface Delta { key: string; a: number; b: number; diff: number; pct: number | null; better: 'a' | 'b' | null }
 export interface Agg { key: string; avg: number | null; max: number | null; reason: string | null }
+export interface Spread { runs: number; mean: number; sd: number; cv: number | null; diff: number | null; limit: number | null; within: boolean | null }
+export interface Spreads { avg_fps: Spread; low1_fps: Spread }
+export interface GameRun { id: number; name: string; source: string; started_ms: number; duration_ms: number; avg_fps: number; low1_fps: number; sampled: boolean; synthetic: boolean }
+export interface Game {
+  key: string; app: string; name: string | null; best_avg: number; latest_avg: number; best_low1: number; latest_low1: number;
+  runs: GameRun[]; hints: string[]; spread: Spreads | null;
+}
 export interface Comparison {
   a: Summary; b: Summary; stats_a: Stats; stats_b: Stats; deltas: Delta[];
   curve_a: [number, number][]; curve_b: [number, number][]; frametimes_a: number[]; frametimes_b: number[];
-  telemetry_a: Agg[]; telemetry_b: Agg[];
+  telemetry_a: Agg[]; telemetry_b: Agg[]; stutters_unavailable: string | null; bottleneck_a: Bottleneck; bottleneck_b: Bottleneck; hints: string[]; spread: Spreads | null;
 }
 
 export interface OverlayState {
@@ -144,6 +153,8 @@ export const api = {
   session: (id: number) => call<Session>('session', { id }),
   updateSession: (id: number, patch: { name?: string; notes?: string }) => call<Summary>('update_session', { id, ...patch }),
   deleteSession: (id: number) => call<null>('delete_session', { id }),
+  games: () => call<Game[]>('games'),
+  renameGame: (key: string, name: string) => call<null>('rename_game', { key, name }),
   compare: (a: number, b: number) => call<Comparison>('compare', { a, b }),
   importPreview: (path: string) => call<Preview>('import_preview', { path }),
   importFile: (path: string, process: string | null, name: string) => call<{ id: number; summary: Summary }>('import', { path, process, name }),
