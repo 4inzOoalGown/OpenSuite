@@ -66,6 +66,15 @@ pub struct Device {
     pub path: Option<String>,
     pub taint: Option<String>,
     pub flags: Vec<Flag>,
+    #[serde(skip)]
+    pub track: Track,
+}
+
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Track {
+    pub hw: Option<String>,
+    pub serial: Option<String>,
+    pub location: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
@@ -98,6 +107,12 @@ pub struct Inventory {
     pub errors: Vec<String>,
     pub devices: Vec<Device>,
     pub modules: Vec<Module>,
+}
+
+pub fn fnv(s: &str) -> u64 {
+    s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
 }
 
 pub fn unify_classes(devices: &mut [Device]) {

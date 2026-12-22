@@ -471,7 +471,8 @@
    "InfName": "oem61.inf",
    "Signer": null,
    "IsSigned": false,
-   "Manufacturer": "wch.cn"
+   "Manufacturer": "wch.cn",
+   "Location": "Port_#0003.Hub_#0001"
   },
   {
    "DeviceID": "PCI\\VEN_144D&DEV_A80A&SUBSYS_A801144D&REV_00\\4&5D6E7F80&0&00E8",
@@ -519,7 +520,8 @@
    "InfName": "oem25.inf",
    "Signer": "Microsoft Windows Hardware Compatibility Publisher",
    "IsSigned": true,
-   "Manufacturer": "Realtek"
+   "Manufacturer": "Realtek",
+   "Location": "Port_#0004.Hub_#0002"
   },
   {
    "DeviceID": "BTHENUM\\{0000110B-0000-1000-8000-00805F9B34FB}_VID&0001004C_PID&2014\\7&2C3D4E5F&0&A0B1C2D3E4F5_C00000000",
@@ -605,5 +607,111 @@
    "IsSigned": true,
    "Manufacturer": "Microsoft"
   }
- ]
+ ],
+ "computer": {
+  "system": [
+   {
+    "Manufacturer": "Example Computers Inc.",
+    "Model": "ExampleBook 15 7530",
+    "TotalPhysicalMemory": 16849174528
+   }
+  ],
+  "board": [
+   {
+    "Manufacturer": "Example Computers Inc.",
+    "Product": "0EX4MP",
+    "Version": "A00"
+   }
+  ],
+  "bios": [
+   {
+    "Manufacturer": "Example Computers Inc.",
+    "SMBIOSBIOSVersion": "1.21.0",
+    "ReleaseDate": "20230914000000.000000+000"
+   }
+  ],
+  "os": [
+   {
+    "Caption": "Microsoft Windows 11 Pro",
+    "Version": "10.0.22621",
+    "BuildNumber": "22621",
+    "OSArchitecture": "64-bit"
+   }
+  ],
+  "cpu": [
+   {
+    "Name": "Example Core i7 processor  ",
+    "NumberOfCores": 14,
+    "NumberOfLogicalProcessors": 20
+   }
+  ],
+  "memory": [
+   {
+    "Capacity": 8589934592,
+    "Speed": 4800,
+    "ConfiguredClockSpeed": 4400,
+    "DeviceLocator": "DIMM A",
+    "BankLabel": "BANK 0",
+    "SMBIOSMemoryType": 34
+   },
+   {
+    "Capacity": 8589934592,
+    "Speed": 4800,
+    "ConfiguredClockSpeed": null,
+    "DeviceLocator": "DIMM B",
+    "BankLabel": "",
+    "SMBIOSMemoryType": 34
+   }
+  ],
+  "video": [
+   {
+    "Name": "Example Iris Xe Graphics",
+    "DriverVersion": "31.0.101.4502",
+    "DriverDate": "20230608000000.000000-000"
+   },
+   {
+    "Name": "Example GeForce RTX Laptop GPU",
+    "DriverVersion": "31.0.15.3640",
+    "DriverDate": null
+   }
+  ],
+  "physical_disks": [
+   {
+    "FriendlyName": "EXAMPLE SSD 1TB",
+    "Size": 1024209543168,
+    "MediaType": 4,
+    "BusType": 17
+   },
+   {
+    "FriendlyName": "Example USB Stick",
+    "Size": 62058921984,
+    "MediaType": 0,
+    "BusType": 7
+   }
+  ],
+  "disks": [
+   {
+    "Model": "EXAMPLE SSD 1TB",
+    "Size": 1024203640320,
+    "InterfaceType": "SCSI"
+   }
+  ],
+  "network": [
+   {
+    "Name": "Example Wi-Fi 6E AX211 160MHz",
+    "Manufacturer": "Intel Corporation",
+    "PhysicalAdapter": true
+   },
+   {
+    "Name": "Example Realtek PCIe GbE Family Controller",
+    "Manufacturer": "Realtek",
+    "PhysicalAdapter": true
+   },
+   {
+    "Name": "WAN Miniport (IP)",
+    "Manufacturer": "Microsoft",
+    "PhysicalAdapter": false
+   }
+  ]
+ }
 }

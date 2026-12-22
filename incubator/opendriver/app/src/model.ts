@@ -1,4 +1,4 @@
-import type { Device, Flag, Format, Module, Status } from './api';
+import type { Change, Device, Field, Flag, Format, Module, SnapshotEntry, Status, What } from './api';
 import type { Lang } from './i18n';
 
 export type View = 'all' | 'problem' | 'unsigned' | 'no_driver' | 'not_present' | 'tainted' | 'modules';
@@ -92,6 +92,33 @@ export function joinPath(dir: string, name: string): string {
 
 export function exportName(secs: number, format: Format): string {
   return `opendriver-${stamp(secs)}.${format}`;
+}
+
+export const changesName = (secs: number): string => `opendriver-changes-${stamp(secs)}.csv`;
+
+export type Page = 'devices' | 'changes' | 'computer';
+export const PAGES: Page[] = ['changes', 'computer'];
+export const NOW = 'now';
+export const WHATS: What[] = ['added', 'removed', 'moved', 'driver', 'status', 'signature'];
+export const FIELDS: Field[] = ['location', 'status', 'problem_code', 'driver', 'provider', 'version', 'date', 'inf', 'signed', 'signer'];
+
+export const whatTone = (w: What): string =>
+  ({ added: 'ou-ok', removed: 'ou-error', moved: 'ou-info', driver: 'ou-info', status: 'ou-warn', signature: 'ou-warn' })[w];
+
+export function defaultSides(items: SnapshotEntry[]): [string, string] | null {
+  const ok = items.filter((s) => !s.unreadable);
+  return ok.length ? [(ok[1] ?? ok[0]).id, NOW] : null;
+}
+
+export function filterChanges(list: Change[], what: What | 'all', q: string): Change[] {
+  return list.filter((c) => (what === 'all' || c.what.includes(what)) &&
+    matches(q, c.name, c.class, c.id, c.previous_id, ...c.fields.flatMap((f) => [f.old, f.new])));
+}
+
+export function whatCounts(list: Change[]): Record<What, number> {
+  const n = {} as Record<What, number>;
+  for (const w of WHATS) n[w] = list.filter((c) => c.what.includes(w)).length;
+  return n;
 }
 
 export type SortDir = 'asc' | 'desc';

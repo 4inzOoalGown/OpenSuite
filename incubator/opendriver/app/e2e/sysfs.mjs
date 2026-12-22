@@ -1,4 +1,4 @@
-import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 const w = (p, s) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, s); };
@@ -40,7 +40,7 @@ export function syntheticSysfs(root) {
   dev('usb', '1-3:1.0', 'pci0000:00/0000:00:14.0/usb1/1-3/1-3:1.0', { bInterfaceClass: 'ff', modalias: 'usb:v1A86p7523d0264dcFFdsc00dp00icFFisc01ip02in00' }, 'ch341', 'ch341');
   dev('usb', '1-4', 'pci0000:00/0000:00:14.0/usb1/1-4', { idVendor: '046d', idProduct: 'c52b', bDeviceClass: '00', product: 'USB Receiver', manufacturer: 'Fixture Logi' }, 'usb', null);
   dev('usb', '1-4:1.0', 'pci0000:00/0000:00:14.0/usb1/1-4/1-4:1.0', { bInterfaceClass: '03', modalias: 'usb:v046DpC52Bd1211dc00dsc00dp00ic03isc01ip01in00' }, 'usbhid', 'usbhid');
-  dev('usb', '1-7', 'pci0000:00/0000:00:14.0/usb1/1-7', { idVendor: '0bda', idProduct: '5634', bDeviceClass: 'ef', product: 'Integrated Webcam', manufacturer: 'Fixture CNF' }, 'usb', null);
+  dev('usb', '1-7', 'pci0000:00/0000:00:14.0/usb1/1-7', { idVendor: '0bda', idProduct: '5634', bDeviceClass: 'ef', product: 'Integrated Webcam', manufacturer: 'Fixture CNF', serial: 'FX20260117A' }, 'usb', null);
   dev('usb', '1-7:1.0', 'pci0000:00/0000:00:14.0/usb1/1-7/1-7:1.0', { bInterfaceClass: '0e', modalias: 'usb:v0BDAp5634d0001dcEFdsc02dp01ic0Eisc01ip01in00' }, 'uvcvideo', 'uvcvideo');
   dev('acpi', 'PNP0C0A:00', 'LNXSYSTM:00/PNP0C0A:00', { path: '\\_SB_.BAT0', modalias: 'acpi:PNP0C0A:' }, null, null);
   dev('hid', '0003:046D:C52B.0001', 'pci0000:00/0000:00:14.0/usb1/1-4/1-4:1.0/0003:046D:C52B.0001', { uevent: 'DRIVER=hid-generic\nHID_NAME=Fixture Logi USB Receiver\nMODALIAS=hid:b0003g0001v0000046Dp0000C52B' }, 'hid-generic', null);
@@ -81,5 +81,38 @@ export function syntheticSysfs(root) {
     '\ta80a  NVMe SSD Controller PM9A1/PM9A3/980PRO',
     '',
   ].join('\n'));
-  return { sys, proc, ids };
+  const dmi = { sys_vendor: 'Example Computers Inc.', product_name: 'ExampleBook 14', board_vendor: 'Example Computers Inc.', board_name: 'EB14', bios_vendor: 'Example BIOS Ltd.', bios_version: '1.77', bios_date: '03/21/2024', product_serial: 'SECRET-SERIAL' };
+  for (const [k, v] of Object.entries(dmi)) w(join(sys, 'class/dmi/id', k), `${v}\n`);
+  w(join(sys, 'firmware/dmi/tables/DMI'), 'SECRET-DMI');
+  mkdirSync(join(sys, 'firmware/efi'), { recursive: true });
+  w(join(sys, 'block/nvme0n1/device/model'), 'Example NVMe SSD 512GB\n');
+  w(join(sys, 'block/nvme0n1/size'), '1000215216\n');
+  w(join(sys, 'block/nvme0n1/queue/rotational'), '0\n');
+  w(join(sys, 'class/net/wlx02005esecret/address'), 'SECRET-MAC\n');
+  mkdirSync(join(sys, 'class/net/wlx02005esecret/wireless'), { recursive: true });
+  symlinkSync(join(sys, 'devices/pci0000:00/0000:00:14.3'), join(sys, 'class/net/wlx02005esecret/device'));
+  w(join(root, 'etc/os-release'), 'PRETTY_NAME="Example Linux 24.04 LTS"\n');
+  w(join(root, 'etc/hostname'), 'SECRET-HOST\n');
+  w(join(root, 'proc/sys/kernel/osrelease'), '6.8.0-45-generic\n');
+  w(join(root, 'proc/sys/kernel/arch'), 'x86_64\n');
+  w(join(root, 'proc/meminfo'), 'MemTotal:       16303428 kB\n');
+  w(join(root, 'proc/cpuinfo'), [0, 1, 2, 3].map((i) => `processor\t: ${i}\nmodel name\t: Example Core CPU\nphysical id\t: 0\ncore id\t\t: ${i >> 1}\n`).join('\n'));
+  const unplug = (bus, name, real) => {
+    unlinkSync(join(sys, 'bus', bus, 'devices', name));
+    rmSync(join(sys, 'devices', real), { recursive: true, force: true });
+  };
+  const usb = 'pci0000:00/0000:00:14.0/usb1';
+  const change = () => {
+    w(join(sys, 'module', 'nvidia', 'version'), '560.35.03\n');
+    unlinkSync(join(sys, 'devices/pci0000:00/0000:00:14.3/driver'));
+    unplug('hid', '0003:046D:C52B.0001', `${usb}/1-4/1-4:1.0/0003:046D:C52B.0001`);
+    unplug('usb', '1-4:1.0', `${usb}/1-4/1-4:1.0`);
+    unplug('usb', '1-4', `${usb}/1-4`);
+    unplug('usb', '1-7:1.0', `${usb}/1-7/1-7:1.0`);
+    unplug('usb', '1-7', `${usb}/1-7`);
+    dev('usb', '1-9', `${usb}/1-9`, { idVendor: '0bda', idProduct: '5634', bDeviceClass: 'ef', product: 'Integrated Webcam', manufacturer: 'Fixture CNF', serial: 'FX20260117A' }, 'usb', null);
+    dev('usb', '1-9:1.0', `${usb}/1-9/1-9:1.0`, { bInterfaceClass: '0e', modalias: 'usb:v0BDAp5634d0001dcEFdsc02dp01ic0Eisc01ip01in00' }, 'uvcvideo', 'uvcvideo');
+    dev('usb', '1-2', `${usb}/1-2`, { idVendor: '0781', idProduct: '5581', bDeviceClass: '00', product: 'Example Stick', manufacturer: 'Fixture', serial: 'EX00112233' }, 'usb', null);
+  };
+  return { sys, proc, ids, change };
 }

@@ -1,5 +1,5 @@
 import { createServer } from 'vite';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,8 +19,9 @@ if (shots) mkdirSync(shots, { recursive: true });
 const dir = mkdtempSync(join(tmpdir(), 'opendriver-e2e-'));
 const data = join(dir, 'data');
 const linux = process.platform === 'linux';
+let tree;
 if (linux) {
-  const s = syntheticSysfs(join(dir, 'fixture'));
+  const s = tree = syntheticSysfs(join(dir, 'fixture'));
   process.env.OPENDRIVER_SYS_ROOT = s.sys;
   process.env.OPENDRIVER_PROC_MODULES = s.proc;
   process.env.OPENDRIVER_IDS_DIR = s.ids;
@@ -48,7 +49,7 @@ async function eventually(cond, msg, ms = 10000) {
 }
 
 const browser = await chromium.launch();
-const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-GB', timezoneId: 'Europe/Zurich' });
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-GB', timezoneId: 'Europe/Zurich', permissions: ['clipboard-read', 'clipboard-write'] });
 const page = await ctx.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
@@ -239,6 +240,180 @@ await check('German texts and de-CH formats', async () => {
   await menu('Ansicht', 'lang-en');
   await page.locator('.ou-menubar > button', { hasText: 'View' }).waitFor();
   await page.locator('.od-nav button[data-view="all"]').click();
+});
+
+const goPage = (id) => page.locator(`.od-nav button[data-page="${id}"]`).click();
+const changeRow = (text) => page.locator('.od-changetable tbody tr[data-id]', { hasText: text });
+const changeRows = (n) => count('.od-changetable tbody tr[data-id]', n);
+const stores = () => (existsSync(join(data, 'snapshots')) ? readdirSync(join(data, 'snapshots')) : []);
+const files = (prefix) => { const s = stores().find((x) => x.startsWith(prefix)); return s ? readdirSync(join(data, 'snapshots', s)) : []; };
+const noDifferences = () => page.locator('.od-changetable', { hasText: 'No differences.' }).waitFor();
+const saveSnapshot = async (n) => {
+  await page.locator('[data-act="save-snapshot"]').click();
+  await page.locator('[data-act="manage-snapshots"]:enabled', { hasText: `(${n})` }).waitFor();
+};
+
+await check('the example has its own snapshots, saved only by hand', async () => {
+  await goPage('changes');
+  await page.locator('[data-empty="snapshots"]').waitFor();
+  assert(files('example').length === 0, 'no automatic snapshot of the example');
+  assert(await page.locator('[data-act="export"]').isDisabled(), 'nothing to export');
+  await saveSnapshot(1);
+  await noDifferences();
+  assert(files('example').length === 1 && files('example')[0].endsWith('-manual.json'), files('example').join());
+  const p = join(data, 'snapshots', 'example', files('example')[0]);
+  const s = JSON.parse(readFileSync(p, 'utf8'));
+  const find = (n) => s.devices.find((d) => d.name === n);
+  find('Example Iris Xe Graphics').version = '30.0.100.1';
+  find('Example Iris Xe Graphics').date = '2022-01-31';
+  Object.assign(find('Example Realtek PCIe GbE Family Controller'), { status: 'ok', problem_code: undefined });
+  find('Example USB Gigabit Ethernet Adapter').location = 'Port_#0001.Hub_#0002';
+  Object.assign(find('Example USB-SERIAL CH340 (COM5)'), { signed: true, signer: 'Example Signer' });
+  s.devices = s.devices.filter((d) => d.name !== 'HID Keyboard Device');
+  s.devices.push({ id: 'USB\\VID_0001&PID_0002\\X1', name: 'Example Old Scanner', class: 'Image', version: '1.2', status: 'ok' });
+  writeFileSync(p, JSON.stringify(s));
+  await page.keyboard.press('F5');
+  await changeRows(6);
+  const badges = async (text) => (await changeRow(text).locator('[data-what]').evaluateAll((b) => b.map((x) => x.dataset.what))).join();
+  assert(await badges('Iris Xe') === 'driver' && await badges('Realtek PCIe') === 'status' && await badges('CH340') === 'signature', 'kinds');
+  assert(await badges('USB Gigabit') === 'moved' && await badges('Old Scanner') === 'removed' && await badges('Keyboard') === 'added', 'moved, removed, added');
+  const groups = await page.locator('.od-changetable .od-group').allInnerTexts();
+  assert(groups.map((g) => g.trim()).join('|') === 'Display|Image|Keyboard|Net|Ports', groups.join('|'));
+  await changeRow('Realtek PCIe').click();
+  await eventually(async () => { const i = await insp(); return i.includes('10: This device cannot start.') && i.includes('OK') && i.includes('Problem'); }, insp);
+  await page.locator('.od-whatfilter').selectOption('driver');
+  await changeRows(1);
+  await page.locator('.od-whatfilter').selectOption('all');
+  await page.locator('.od-search input').fill('port_#0004');
+  await changeRows(1);
+  await page.locator('.od-search input').fill('');
+  await changeRows(6);
+  await changeRow('Iris Xe').click();
+  await eventually(async () => (await insp()).includes('31/01/2022'), insp);
+  await noToasts();
+  if (shots) await page.screenshot({ path: join(shots, 'opendriver-browser-changes-light-1280.png') });
+});
+
+await check('the comparison is exported as CSV without overwriting', async () => {
+  await page.keyboard.press('Control+e');
+  const p = await page.locator('#exp-path').inputValue();
+  assert(p.startsWith(join(data, 'exports')) && /opendriver-changes-\d{8}-\d{6}\.csv$/.test(p), p);
+  assert(await page.locator('[data-dialog="export"] input[value="json"]').count() === 0, 'CSV only');
+  await page.locator('[data-dialog="export"] footer .ou-primary').click();
+  await page.locator('.od-export-path').waitFor();
+  const csv = readFileSync(p, 'utf8');
+  assert(csv.startsWith('\ufeffchange,class,device,field,before,after,id,previous_id,before_time,after_time\r\n'), csv.slice(0, 200));
+  assert(csv.includes('driver,Display,Example Iris Xe Graphics,version,30.0.100.1,31.0.101.4502,') && csv.includes('removed,Image,Example Old Scanner,version,1.2,,'), csv);
+  assert(csv.includes('moved,Net,Example USB Gigabit Ethernet Adapter,location,Port_#0001.Hub_#0002,Port_#0004.Hub_#0002,'), csv);
+  await page.locator('[data-dialog="export"] footer .ou-primary').click();
+  await menu('File', 'export-changes');
+  await page.locator('#exp-path').fill(p);
+  await page.locator('[data-dialog="export"] footer .ou-primary').click();
+  await page.locator('[data-dialog="export"] [role="alert"]', { hasText: 'file exists already' }).waitFor();
+  await page.keyboard.press('Escape');
+});
+
+if (linux) {
+  await check('Linux: automatic snapshot per start, moved, added, removed and changed devices', async () => {
+    assert(files('sysfs-').length === 1 && files('sysfs-')[0].endsWith('-auto.json'), `one automatic snapshot at the start: ${files('sysfs-')}`);
+    assert(!stores().includes('live'), 'fixture data is not stored as live');
+    assert(!readFileSync(join(data, 'snapshots', stores().find((x) => x.startsWith('sysfs-')), files('sysfs-')[0]), 'utf8').includes('FX20260117A'), 'serial number only as a hash');
+    await page.locator('.od-data select').selectOption('live');
+    await noDifferences();
+    await saveSnapshot(2);
+    tree.change();
+    await page.keyboard.press('F5');
+    await changeRow('GA107M').waitFor();
+    await changeRows(8);
+    const badges = async (text, i = 0) => (await changeRow(text).nth(i).locator('[data-what]').evaluateAll((b) => b.map((x) => x.dataset.what))).join();
+    assert(await badges('GA107M') === 'driver' && await badges('PCH CNVi WiFi') === 'status,driver' && await badges('Example Stick') === 'added', 'kinds');
+    assert(await badges('Integrated Webcam') === 'moved' && await badges('Integrated Webcam', 1) === 'moved' && await badges('USB Receiver') === 'removed', 'moved with serial number');
+    await page.locator('.od-changetable tr[data-id="changed:usb/1-9"]').click();
+    await eventually(async () => (await insp()).includes('Previous device ID') && (await insp()).includes('usb/1-7'), insp);
+    for (const want of [3, 3]) {
+      const p2 = await ctx.newPage();
+      p2.on('pageerror', (e) => errors.push(String(e)));
+      await p2.goto('http://localhost:5207/');
+      await p2.locator('.od-devtable tbody tr[data-id]').first().waitFor();
+      await p2.close();
+      assert(files('sysfs-').length === want, `${want} snapshots expected: ${files('sysfs-')}`);
+    }
+    await page.keyboard.press('F5');
+    await page.locator('[data-act="manage-snapshots"]:enabled', { hasText: '(3)' }).waitFor();
+  });
+
+  await check('damaged snapshots are listed as unreadable; discarding asks first', async () => {
+    const store = join(data, 'snapshots', stores().find((x) => x.startsWith('sysfs-')));
+    writeFileSync(join(store, '20200101-000000-auto.json'), '{"format":');
+    await page.keyboard.press('F5');
+    await page.locator('[data-act="manage-snapshots"]:enabled', { hasText: '(4)' }).click();
+    const bad = page.locator('tr[data-snapshot="20200101-000000-auto"]');
+    assert((await bad.innerText()).includes('unreadable') && (await bad.innerText()).includes('damaged'), await bad.innerText());
+    await bad.locator('[data-act="discard"]').click();
+    await page.locator('[data-dialog="snapshots"] [role="alert"]', { hasText: 'cannot be undone' }).waitFor();
+    await page.locator('[data-dialog="snapshots"] footer .ou-btn', { hasText: 'Cancel' }).click();
+    await bad.waitFor();
+    assert(existsSync(join(store, '20200101-000000-auto.json')), 'kept after cancel');
+    await bad.locator('[data-act="discard"]').click();
+    await page.locator('[data-act="discard-now"]').click();
+    await bad.waitFor({ state: 'detached' });
+    assert(!existsSync(join(store, '20200101-000000-auto.json')) && files('sysfs-').length === 3, 'only the chosen one is gone');
+    await page.locator('[data-dialog="snapshots"] footer .ou-primary').click();
+  });
+
+  await check('Linux: this computer from sysfs and procfs without identifying values', async () => {
+    await goPage('computer');
+    await page.locator('.od-computer [data-section="system"]', { hasText: 'ExampleBook 14' }).waitFor();
+    const text = await page.locator('.od-support').innerText();
+    for (const x of ['EB14', '21/03/2024', 'Example Linux 24.04 LTS', '6.8.0-45-generic', 'Example Core CPU · 2 cores · 4 threads', '15.5 GiB', 'only root can read this', 'nvidia 560.35.03', '512.1 GB · SSD (NVMe)', 'Wi-Fi']) assert(text.includes(x), `${x} missing: ${text}`);
+    assert(!/SECRET|wlx/i.test(await page.locator('.od-app').innerText()), 'identifying values shown');
+  });
+}
+
+await check('this computer: overview of the example is shown and copied as text', async () => {
+  await page.locator('.od-data select').selectOption('example');
+  await page.keyboard.press('Control+9');
+  await page.locator('.od-computer [data-section="system"]', { hasText: 'ExampleBook 15 7530' }).waitFor();
+  assert((await page.locator('[data-msg="left-out"]').innerText()).includes('serial numbers, asset tags, UUIDs, computer name, user name, MAC and IP addresses'), 'says what is left out');
+  assert((await page.locator('[data-section="memory"]').innerText()).includes('8 GiB · DDR5 · 4400 MT/s'), 'memory module');
+  await page.locator('[data-act="copy-computer"]').click();
+  await page.locator('.ou-toast', { hasText: 'Copied' }).waitFor();
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  for (const x of ['FIXTURE', 'Microsoft Windows 11 Pro', '10.0.22621', 'Driver 31.0.101.4502 · 08/06/2023', '1.02 TB · SSD (NVMe)', 'Example Wi-Fi 6E AX211', 'Not read for this overview']) assert(text.includes(x), `${x} missing: ${text}`);
+});
+
+await check('new pages in German and dark', async () => {
+  await menu('View', 'lang-de');
+  await menu('Ansicht', 'theme-dark');
+  await page.locator('.od-computer', { hasText: 'Hauptplatine' }).waitFor();
+  assert((await page.locator('[data-msg="left-out"]').innerText()).includes('Seriennummern, Inventarnummern'), 'German note');
+  await noToasts();
+  if (shots) await page.screenshot({ path: join(shots, 'opendriver-browser-computer-de-dark-1280.png') });
+  await goPage('changes');
+  await changeRows(6);
+  await changeRow('Realtek PCIe').click();
+  await eventually(async () => (await insp()).includes('10: Das Gerät kann nicht gestartet werden.') && (await insp()).includes('Vorher'), insp);
+  if (shots) await page.screenshot({ path: join(shots, 'opendriver-browser-changes-de-dark-1280.png') });
+  await page.locator('[data-act="manage-snapshots"]').click();
+  await page.locator('[data-dialog="snapshots"]', { hasText: 'von Hand' }).waitFor();
+  if (shots) await page.screenshot({ path: join(shots, 'opendriver-browser-snapshots-de-dark-1280.png') });
+  await page.keyboard.press('Escape');
+  for (const [w, h] of [[960, 560], [1920, 1080]]) {
+    await page.setViewportSize({ width: w, height: h });
+    for (const p of ['computer', 'changes']) {
+      await goPage(p);
+      const o = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth, document.documentElement.scrollHeight, window.innerHeight]);
+      assert(o[0] <= o[1] && o[2] <= o[3], `overflow at ${w}x${h} on ${p}: ${o}`);
+    }
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await menu('Ansicht', 'theme-light');
+  await menu('Ansicht', 'lang-en');
+  await page.locator('.ou-menubar > button', { hasText: 'View' }).waitFor();
+  const labels = await page.locator('button, [role="menuitem"], option').evaluateAll((b) => b.map((x) => x.textContent.trim()));
+  for (const l of labels) assert(!/\b(install|uninstall|update|upgrade|replace|download|rollback|roll back|disable|enable|scan for|fix|repair|delete|remove)\b/i.test(l), `control: ${l}`);
+  await page.locator('.od-nav button[data-view="all"]').click();
+  await count('.od-devtable tbody tr[data-id]', 25);
 });
 
 await check('no layout overflow and no console errors', async () => {

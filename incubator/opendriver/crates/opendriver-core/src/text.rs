@@ -1,3 +1,5 @@
+use crate::computer::Missing;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lang {
     En,
@@ -50,6 +52,65 @@ pub fn notice_other(l: Lang) -> String {
     l.pick(
         "Driver inventory is available on Windows and Linux only.",
         "Das Treiberinventar ist nur unter Windows und Linux verfügbar.",
+    )
+}
+
+pub fn snapshot_empty(l: Lang) -> String {
+    l.pick(
+        "No devices were read, so no snapshot was saved.",
+        "Es wurden keine Geräte gelesen, daher wurde kein Schnappschuss gespeichert.",
+    )
+}
+
+pub fn snapshot_full(l: Lang, limit: usize) -> String {
+    l.pick(
+        &format!("{limit} snapshots saved by hand exist already. Discard one of them first."),
+        &format!("Es gibt schon {limit} von Hand gespeicherte Schnappschüsse. Verwerfen Sie zuerst einen davon."),
+    )
+}
+
+pub fn snapshot_unreadable(l: Lang, id: &str, detail: &str) -> String {
+    l.pick(
+        &format!("Snapshot {id} cannot be read: {detail}"),
+        &format!("Schnappschuss {id} ist nicht lesbar: {detail}"),
+    )
+}
+
+pub fn snapshot_platforms(l: Lang) -> String {
+    l.pick(
+        "The two inventories come from different operating systems and cannot be compared.",
+        "Die zwei Inventare stammen von verschiedenen Betriebssystemen und können nicht verglichen werden.",
+    )
+}
+
+pub fn missing(l: Lang, m: Missing) -> String {
+    match m {
+        Missing::NotReported => l.pick(
+            "not available: not reported by the source",
+            "nicht verfügbar: von der Quelle nicht gemeldet",
+        ),
+        Missing::NeedsRoot => l.pick(
+            "not available: only root can read this",
+            "nicht verfügbar: nur root kann das lesen",
+        ),
+        Missing::Failed => l.pick(
+            "not available: reading failed",
+            "nicht verfügbar: Lesen fehlgeschlagen",
+        ),
+    }
+}
+
+pub fn left_out(l: Lang) -> String {
+    l.pick(
+        "Not read for this overview: serial numbers, asset tags, UUIDs, computer name, user name, MAC and IP addresses.",
+        "Für diese Übersicht nicht gelesen: Seriennummern, Inventarnummern, UUIDs, Computername, Benutzername, MAC- und IP-Adressen.",
+    )
+}
+
+pub fn computer_no_rows(l: Lang) -> String {
+    l.pick(
+        "This fixture file has no data for this page.",
+        "Diese Fixture-Datei enthält keine Daten für diese Seite.",
     )
 }
 

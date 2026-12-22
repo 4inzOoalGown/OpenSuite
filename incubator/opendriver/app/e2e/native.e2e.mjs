@@ -106,6 +106,22 @@ await check('a CSV export is written into the exports folder', async () => {
   assert(readdirSync(join(data, 'exports')).length === 1, 'one export');
 });
 
+await check('a snapshot is saved and compared, and this computer is shown', async () => {
+  await s.exec("document.querySelector('.od-nav button[data-page=\"changes\"]').click(); return null");
+  await waitFor("return !!document.querySelector('[data-empty=\"snapshots\"]')");
+  await s.exec("document.querySelector('[data-act=\"save-snapshot\"]').click(); return null");
+  await waitFor("return document.querySelector('.od-changetable')?.innerText.includes('No differences.')");
+  const stores = readdirSync(join(data, 'snapshots'));
+  assert(stores.includes('example') && stores.includes('live'), `example by hand, this computer automatically: ${stores}`);
+  assert(readdirSync(join(data, 'snapshots', 'live')).length === 1, 'one automatic snapshot of this computer');
+  await s.exec("document.querySelector('.od-nav button[data-page=\"computer\"]').click(); return null");
+  await waitFor("return document.querySelector('.od-support')?.innerText.includes('ExampleBook 15 7530')");
+  if (shots) await s.screenshot(join(shots, `opendriver-native-${platform}-computer.png`));
+  await s.exec("document.querySelector('.od-nav button[data-view=\"problem\"]').click(); return null");
+  await waitFor("return document.querySelectorAll('.od-devtable tbody tr[data-id]').length === 4");
+  await clickRow('Realtek PCIe GbE');
+});
+
 await check('German texts in the native window', async () => {
   await menu('View', 'lang-de');
   await waitFor("return document.querySelector('.ou-statusbar')?.innerText.includes('Plattform: Windows')");

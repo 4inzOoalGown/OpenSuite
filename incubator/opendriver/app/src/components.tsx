@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { sortBy, type SortDir } from './model';
 
 export interface MenuItem { label?: string; onClick?: () => void; disabled?: boolean; kbd?: string; checked?: boolean; sep?: boolean; id?: string }
@@ -69,11 +69,12 @@ export interface Col<T> { key: string; label: string; num?: boolean; width?: num
 
 export function DataTable<T extends { id: string }>(p: {
   cols: Col<T>[]; rows: T[]; sel: string | null; onSelect: (id: string) => void; onOpen?: (r: T) => void; onDelete?: (r: T) => void;
-  onContext?: (r: T, x: number, y: number) => void; label: string; empty: string; className?: string; rowClass?: (r: T) => string; initialSort?: [string, SortDir];
+  onContext?: (r: T, x: number, y: number) => void; label: string; empty: string; className?: string; rowClass?: (r: T) => string; initialSort?: [string, SortDir]; group?: (r: T) => string;
 }) {
   const [sort, setSort] = useState<[string, SortDir]>(p.initialSort ?? ['', 'asc']);
   const col = p.cols.find((c) => c.key === sort[0]);
-  const rows = col?.sort ? sortBy(p.rows, col.sort, sort[1]) : p.rows;
+  const sorted = col?.sort ? sortBy(p.rows, col.sort, sort[1]) : p.rows;
+  const rows = p.group ? sortBy(sorted, (r) => p.group!(r).toLowerCase(), 'asc') : sorted;
   const wrap = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (p.sel == null) return;
@@ -101,13 +102,14 @@ export function DataTable<T extends { id: string }>(p: {
             ))}</tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
-              <tr key={r.id} data-id={r.id} aria-selected={r.id === p.sel} className={p.rowClass?.(r)}
+            {rows.map((r, i) => (<Fragment key={r.id}>
+              {p.group && (i === 0 || p.group(r) !== p.group(rows[i - 1])) && <tr className="od-group" data-group={p.group(r)}><th colSpan={p.cols.length} scope="colgroup">{p.group(r)}</th></tr>}
+              <tr data-id={r.id} aria-selected={r.id === p.sel} className={p.rowClass?.(r)}
                 onClick={() => p.onSelect(r.id)} onDoubleClick={() => p.onOpen?.(r)}
                 onContextMenu={(e) => { if (!p.onContext) return; e.preventDefault(); p.onSelect(r.id); p.onContext(r, e.clientX, e.clientY); }}>
                 {p.cols.map((c) => <td key={c.key} className={c.num ? 'ou-num' : undefined} title={c.title?.(r)}>{c.render(r)}</td>)}
               </tr>
-            ))}
+            </Fragment>))}
           </tbody>
         </table>
       )}

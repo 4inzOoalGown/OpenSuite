@@ -52,7 +52,7 @@ fn flag(f: Flag) -> &'static str {
     }
 }
 
-fn status(s: Option<Status>) -> &'static str {
+pub(crate) fn status(s: Option<Status>) -> &'static str {
     match s {
         Some(Status::Ok) => "ok",
         Some(Status::Problem) => "problem",
@@ -132,16 +132,19 @@ pub fn csv(inv: &Inventory) -> String {
     out.push_str(&CSV_HEADER.join(","));
     out.push_str("\r\n");
     for d in &inv.devices {
-        out.push_str(
-            &row(d)
-                .iter()
-                .map(|c| csv_cell(c))
-                .collect::<Vec<_>>()
-                .join(","),
-        );
-        out.push_str("\r\n");
+        out.push_str(&csv_line(&row(d)));
     }
     out
+}
+
+pub(crate) fn csv_line(cells: &[String]) -> String {
+    let mut line = cells
+        .iter()
+        .map(|c| csv_cell(c))
+        .collect::<Vec<_>>()
+        .join(",");
+    line.push_str("\r\n");
+    line
 }
 
 pub fn render(inv: &Inventory, format: &str) -> Result<String, String> {
@@ -155,6 +158,11 @@ pub fn render(inv: &Inventory, format: &str) -> Result<String, String> {
 pub fn default_path(data: &Path, format: &str, at: i64) -> PathBuf {
     data.join("exports")
         .join(format!("opendriver-{}.{format}", stamp(at)))
+}
+
+pub fn changes_path(data: &Path, at: i64) -> PathBuf {
+    data.join("exports")
+        .join(format!("opendriver-changes-{}.csv", stamp(at)))
 }
 
 pub fn write_new(path: &Path, content: &str, overwrite: bool) -> Result<u64, String> {

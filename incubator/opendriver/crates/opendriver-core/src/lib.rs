@@ -1,17 +1,22 @@
+pub mod computer;
 pub mod export;
 pub mod linux;
 #[cfg(windows)]
 pub mod live;
 pub mod model;
 pub mod service;
+pub mod snapshot;
 pub mod text;
 pub mod windows;
 
 use model::{Inventory, Origin, Platform};
-use std::path::PathBuf;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 use text::Lang;
 
 pub const EXAMPLE_FIXTURE: &str = include_str!("../fixtures/windows-wmi-synthetic.json");
+
+const MAX_FIXTURE: u64 = 64 * 1024 * 1024;
 
 #[derive(Clone, Debug)]
 pub enum Mode {
@@ -76,7 +81,8 @@ pub fn from_linux(roots: &linux::Roots, lang: Lang, fixture: Option<String>) -> 
     };
     let src = format!("{} + {}", roots.sys.display(), roots.proc_modules.display());
     let mut inv = base(lang, origin, Some(Platform::Linux), &src);
-    let s = linux::scan(roots, lang);
+    let mut s = linux::scan(roots, lang);
+    linux::identify(roots, &mut s.devices);
     inv.devices = s.devices;
     inv.modules = s.modules;
     inv.errors = s.errors;
@@ -105,17 +111,24 @@ pub fn linux_roots_from_env(lang: Lang) -> (linux::Roots, Option<String>) {
     (r, fixture)
 }
 
+fn fixture_text(p: &Path) -> Result<String, String> {
+    let mut t = String::new();
+    std::fs::File::open(p)
+        .and_then(|f| f.take(MAX_FIXTURE + 1).read_to_string(&mut t))
+        .map_err(|e| format!("cannot read {}: {e}", p.display()))?;
+    if t.len() as u64 > MAX_FIXTURE {
+        return Err(format!("cannot read {}: file too large", p.display()));
+    }
+    Ok(t)
+}
+
 pub fn collect(mode: &Mode, lang: Lang) -> Result<Inventory, String> {
     match mode {
         Mode::Example => from_fixture(EXAMPLE_FIXTURE, lang).map(|mut inv| {
             inv.fixture = Some(text::example_label(lang));
             inv
         }),
-        Mode::Fixture(p) => {
-            let t = std::fs::read_to_string(p)
-                .map_err(|e| format!("cannot read {}: {e}", p.display()))?;
-            from_fixture(&t, lang)
-        }
+        Mode::Fixture(p) => from_fixture(&fixture_text(p)?, lang),
         Mode::Live => Ok(live(lang)),
     }
 }

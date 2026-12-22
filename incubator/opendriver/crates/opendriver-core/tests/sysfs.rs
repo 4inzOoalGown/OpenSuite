@@ -268,3 +268,27 @@ fn missing_proc_modules_is_reported_not_invented() {
     assert_eq!(inv.origin, opendriver_core::model::Origin::Fixture);
     assert!(inv.read_only.starts_with("Nur-Lese-Inventar"));
 }
+
+#[test]
+fn usb_serial_numbers_are_only_kept_as_a_hash() {
+    let (_t, r) = tree();
+    let port = r.sys.join("devices/pci0000:00/0000:00:14.0/usb1/1-3");
+    let track = |id: &str| {
+        let inv = opendriver_core::from_linux(&r, Lang::En, Some("fixture".into()));
+        let json = serde_json::to_string(&inv).unwrap();
+        assert!(!json.contains("AB12CD34"), "{json}");
+        inv.devices.into_iter().find(|d| d.id == id).unwrap().track
+    };
+    assert_eq!(track("usb/1-3").serial, None);
+    w(&port.join("serial"), "0000000000\n");
+    assert_eq!(track("usb/1-3").serial, None, "filler is no serial number");
+    w(&port.join("serial"), "AB12CD34\n");
+    let (d, i) = (track("usb/1-3"), track("usb/1-3:1.0"));
+    assert_eq!(d.hw.as_deref(), Some("usb 1a86:7523"));
+    assert_eq!(i.hw.as_deref(), Some("usb 1a86:7523 1.0"));
+    assert!(d.serial.is_some() && d.serial == i.serial);
+    assert_eq!(
+        track("pci/0000:00:02.0").hw.as_deref(),
+        Some("pci 8086:46a6")
+    );
+}

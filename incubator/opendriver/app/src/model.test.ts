@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { Device, Module } from './api';
-import { classCounts, exportName, filterDevices, filterModules, fmtDate, fmtDateTime, fmtInt, fmtKib, joinPath, matches, sortBy, statusTone, viewCounts } from './model';
+import type { Change, Device, Module, SnapshotEntry } from './api';
+import { changesName, classCounts, defaultSides, exportName, filterChanges, whatCounts, filterDevices, filterModules, fmtDate, fmtDateTime, fmtInt, fmtKib, joinPath, matches, sortBy, statusTone, viewCounts } from './model';
 
 beforeAll(() => { (globalThis as unknown as { process: { env: Record<string, string> } }).process.env.TZ = 'UTC'; });
 
@@ -74,5 +74,24 @@ describe('model (fixture data)', () => {
     expect(sortBy([{ v: 2 }, { v: null }, { v: 1 }], (r) => r.v, 'desc').map((r) => r.v)).toEqual([2, 1, null]);
     expect(statusTone('problem')).toBe('ou-error');
     expect(statusTone(null)).toBe('');
+  });
+
+  it('filters and counts changes and picks what to compare', () => {
+    const ch = (o: Partial<Change>): Change => ({ key: 'k', id: 'x', previous_id: null, name: 'X', class: null, what: ['added'], fields: [], ...o });
+    const list = [
+      ch({ name: 'GPU', class: 'Display', what: ['status', 'driver'], fields: [{ what: 'driver', field: 'version', old: '1.0', new: '2.0' }] }),
+      ch({ name: 'Webcam', id: 'usb/1-9', previous_id: 'usb/1-7', what: ['moved'] }),
+      ch({ name: 'Stick' }),
+    ];
+    expect(filterChanges(list, 'driver', '').map((c) => c.name)).toEqual(['GPU']);
+    expect(filterChanges(list, 'all', '1-7').map((c) => c.name)).toEqual(['Webcam']);
+    expect(filterChanges(list, 'all', 'display 2.0').map((c) => c.name)).toEqual(['GPU']);
+    expect(whatCounts(list)).toEqual({ added: 1, removed: 0, moved: 1, driver: 1, status: 1, signature: 0 });
+    const snap = (id: string, bad = false): SnapshotEntry => ({ id, kind: 'auto', created_at: 0, devices: bad ? null : 1, errors: 0, unreadable: bad ? { reason: 'damaged', detail: '' } : null });
+    expect(defaultSides([])).toBeNull();
+    expect(defaultSides([snap('a', true)])).toBeNull();
+    expect(defaultSides([snap('a', true), snap('b')])).toEqual(['b', 'now']);
+    expect(defaultSides([snap('c'), snap('a', true), snap('b')])).toEqual(['b', 'now']);
+    expect(changesName(1796026500)).toBe('opendriver-changes-20261130-081500.csv');
   });
 });

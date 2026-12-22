@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Icon, Toasts, useSplitter, type Toast } from '@openui/react';
-import { api, isDesktop, type Defaults, type Device, type Flag, type Format, type Inventory, type Module, type Source, type Status } from './api';
+import { api, isDesktop, type Defaults, type Device, type Flag, type Format, type Inventory, type Module, type Source, type Status, type What } from './api';
 import { DataTable, Menubar, MenuList, Modal, type Col, type Menu, type MenuItem } from './components';
 import { initialLang, translate, type Key, type Lang } from './i18n';
-import { STATUSES, VIEWS, classCounts, exportName, filterDevices, filterModules, flagTone, fmtDate, fmtDateTime, fmtInt, fmtKib, joinPath, statusTone, viewCounts, type View } from './model';
+import { PAGES, STATUSES, VIEWS, changesName, classCounts, exportName, filterDevices, filterModules, flagTone, fmtDate, fmtDateTime, fmtInt, fmtKib, joinPath, statusTone, viewCounts, type Page, type View } from './model';
+import { ChangeInspector, ChangesMain, ComputerMain, SnapshotsDialog, useChanges, useComputer, type Loaded } from './pages';
 
 type Tr = (k: Key, v?: Record<string, string | number>) => string;
 type Theme = 'system' | 'light' | 'dark';
 type ModRow = Module & { id: string };
 
 const VIEW_ICON: Record<View, string> = { all: 'apps', problem: 'alert', unsigned: 'shield', no_driver: 'x', not_present: 'stop', tainted: 'alert', modules: 'box' };
+
+const PAGE_ICON: Record<Page, string> = { devices: 'apps', changes: 'undo', computer: 'file' };
+const AUTO_KEY = 'opendriver.autoSnapshot';
 
 const errText = (e: unknown) => String((e as Error)?.message ?? e);
 
@@ -115,6 +119,11 @@ export function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [defaults, setDefaults] = useState<Defaults | null>(null);
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [page, setPage] = useState<Page>('devices');
+  const [what, setWhat] = useState<What | 'all'>('all');
+  const [changeSel, setChangeSel] = useState<string | null>(null);
+  const [manage, setManage] = useState(false);
   const [view, setView] = useState<View>('all');
   const [cls, setCls] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<Status | 'all'>('all');
@@ -123,7 +132,7 @@ export function App() {
   const [modSel, setModSel] = useState<string | null>(null);
   const [showErrors, setShowErrors] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const [exp, setExp] = useState<{ format: Format; path: string; overwrite: boolean; busy: boolean; done: { path: string; bytes: number } | null; err: string | null } | null>(null);
+  const [exp, setExp] = useState<{ what: 'inventory' | 'changes'; format: Format; path: string; overwrite: boolean; busy: boolean; done: { path: string; bytes: number } | null; err: string | null } | null>(null);
   const [about, setAbout] = useState(false);
   const [ctx, setCtx] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [sideW, sideHandle] = useSplitter(190, 150, 360, 'before', 'opendriver.sideWidth');
@@ -138,19 +147,28 @@ export function App() {
     setTimeout(() => setToasts((l) => l.filter((y) => y.id !== id)), x.kind === 'error' ? 9000 : 4000);
   }, []);
 
+  const loadSeq = useRef(0);
   const load = useCallback(async (s: Source, l: Lang, notify = false) => {
+    const n = ++loadSeq.current;
+    const auto = !s.example && !s.fixture && !sessionStorage.getItem(AUTO_KEY);
+    if (auto) sessionStorage.setItem(AUTO_KEY, '1');
     setLoading(true);
     try {
-      const r = await api.inventory(l, s);
+      const r = await api.inventory(l, s, auto);
+      if (r.auto_snapshot?.state === 'failed') toast({ kind: 'error', title: t('snapshotFailed'), text: r.auto_snapshot.error ?? '' });
+      if (n !== loadSeq.current) return;
       setInv(r);
       setError(null);
       setSel((cur) => (cur && r.devices.some((d) => d.id === cur) ? cur : r.devices[0]?.id ?? null));
       setModSel((cur) => (cur && r.modules.some((m) => m.name === cur) ? cur : r.modules[0]?.name ?? null));
       if (notify) toast({ kind: 'ok', title: t('refreshed') });
     } catch (e) {
-      setError(errText(e));
+      if (n === loadSeq.current) setError(errText(e));
     } finally {
-      setLoading(false);
+      if (n === loadSeq.current) {
+        setLoading(false);
+        setLoaded({ src: s, lang: l });
+      }
     }
   }, [t, toast]);
 
@@ -167,6 +185,11 @@ export function App() {
     return () => ro.disconnect();
   }, []);
 
+  const ch = useChanges(page === 'changes', loaded, t, toast);
+  const computer = useComputer(page === 'computer', loaded);
+  const change = ch.cmp?.changes.find((c) => c.key === changeSel) ?? null;
+  const canExportChanges = page === 'changes' && !!ch.sides && !ch.busy;
+
   const devices = inv?.devices ?? [];
   const modules = inv?.modules ?? [];
   const linux = inv?.platform === 'linux';
@@ -181,15 +204,22 @@ export function App() {
 
   const openExport = (format: Format) => {
     const dir = defaults?.exports ?? '';
-    setExp({ format, path: dir ? joinPath(dir, exportName(Math.floor(Date.now() / 1000), format)) : '', overwrite: false, busy: false, done: null, err: null });
+    setExp({ what: 'inventory', format, path: dir ? joinPath(dir, exportName(Math.floor(Date.now() / 1000), format)) : '', overwrite: false, busy: false, done: null, err: null });
   };
+  const openChangesExport = () => {
+    const dir = defaults?.exports ?? '';
+    setExp({ what: 'changes', format: 'csv', path: dir ? joinPath(dir, changesName(Math.floor(Date.now() / 1000))) : '', overwrite: false, busy: false, done: null, err: null });
+  };
+  const exportPage = () => { if (page !== 'changes') openExport('csv'); else if (canExportChanges) openChangesExport(); };
   const runExport = async () => {
     if (!exp) return;
     setExp({ ...exp, busy: true, err: null });
     try {
-      const r = await api.exportReport(lang, src, exp.format, exp.path.trim() || null, exp.overwrite);
+      const path = exp.path.trim() || null;
+      const r = exp.what === 'changes' && ch.sides ? await api.exportChanges(lang, src, ch.sides[0], ch.sides[1], path, exp.overwrite)
+        : await api.exportReport(lang, src, exp.format, path, exp.overwrite);
       setExp({ ...exp, busy: false, done: { path: r.path, bytes: r.bytes }, err: null });
-      toast({ kind: 'ok', title: t('exported'), text: r.path });
+      toast({ kind: 'ok', title: t(exp.what === 'changes' ? 'changesExported' : 'exported'), text: r.path });
     } catch (e) {
       setExp({ ...exp, busy: false, err: errText(e) });
     }
@@ -208,7 +238,13 @@ export function App() {
     } catch (e) { toast({ kind: 'error', title: t('failed'), text: errText(e) }); }
   };
   const copy = (text: string) => { void navigator.clipboard?.writeText(text).then(() => toast({ kind: 'info', title: t('copied') }), () => {}); };
-  const pickView = (v: View) => { setView(v); setCls(null); };
+  const copyComputer = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast({ kind: 'info', title: t('copied') });
+    } catch { toast({ kind: 'error', title: t('copyFailed') }); }
+  };
+  const pickView = (v: View) => { setPage('devices'); setView(v); setCls(null); };
   const gotoDevice = (id: string) => { setView('all'); setCls(null); setStatusFilter('all'); setQ(''); setSel(id); };
 
   useEffect(() => {
@@ -216,7 +252,8 @@ export function App() {
       if (document.querySelector('dialog[open]')) return;
       if (e.key === 'F5') { e.preventDefault(); void load(src, lang, true); }
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); searchRef.current?.focus(); }
-      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'e') { e.preventDefault(); openExport('csv'); }
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'e') { e.preventDefault(); exportPage(); }
+      else if ((e.ctrlKey || e.metaKey) && (e.key === '8' || e.key === '9')) { e.preventDefault(); setPage(PAGES[Number(e.key) - 8]); }
       else if ((e.ctrlKey || e.metaKey) && /^[1-9]$/.test(e.key)) { const v = navViews[Number(e.key) - 1]; if (v) { e.preventDefault(); pickView(v); } }
     };
     window.addEventListener('keydown', onKey);
@@ -230,13 +267,16 @@ export function App() {
       { sep: true },
       { id: 'export-csv', label: t('exportCsv'), kbd: 'Ctrl+E', onClick: () => openExport('csv') },
       { id: 'export-json', label: t('exportJson'), onClick: () => openExport('json') },
+      { id: 'export-changes', label: t('exportChangesCsv'), disabled: !canExportChanges, onClick: openChangesExport },
       { sep: true },
       { id: 'src-live', label: t('data.live'), checked: srcKey === 'live', onClick: () => setSrc({ example: false, fixture: null }) },
       { id: 'src-example', label: t('data.example'), checked: srcKey === 'example', onClick: () => setSrc({ example: true, fixture: null }) },
       { id: 'open-fixture', label: t('openFixture'), disabled: !isDesktop(), onClick: () => void openFixture() },
     ] },
     { label: t('menu.view'), items: [
-      ...navViews.map((v, i) => ({ id: `view-${v}`, label: t(`view.${v}` as Key), kbd: `Ctrl+${i + 1}`, checked: view === v, onClick: () => pickView(v) })),
+      ...navViews.map((v, i) => ({ id: `view-${v}`, label: t(`view.${v}` as Key), kbd: `Ctrl+${i + 1}`, checked: page === 'devices' && view === v, onClick: () => pickView(v) })),
+      { sep: true },
+      ...PAGES.map((x, i) => ({ id: `page-${x}`, label: t(`page.${x}` as Key), kbd: `Ctrl+${i + 8}`, checked: page === x, onClick: () => setPage(x) })),
       { sep: true },
       ...(['system', 'light', 'dark'] as Theme[]).map((x) => ({ id: `theme-${x}`, label: t(`theme.${x}` as Key), checked: theme === x, onClick: () => setTheme(x) })),
       { sep: true },
@@ -291,7 +331,7 @@ export function App() {
         <Brand />
         <span className="ou-sep" />
         <button className="ou-btn" data-act="refresh" onClick={() => void load(src, lang, true)} disabled={loading} title="F5"><Icon name="refresh" />{t('refresh')}</button>
-        <button className="ou-btn" data-act="export" onClick={() => openExport('csv')} disabled={!inv} title="Ctrl+E"><Icon name="download" />{t('export')}</button>
+        <button className="ou-btn" data-act="export" onClick={exportPage} disabled={page === 'changes' ? !canExportChanges : !inv} title="Ctrl+E"><Icon name="download" />{t('export')}</button>
         <span className="ou-sep" />
         <label className="od-data">
           <span>{t('data')}</span>
@@ -304,10 +344,10 @@ export function App() {
         <span className="ou-grow" />
         <label className="ou-search od-search">
           <Icon name="search" />
-          <input ref={searchRef} className="ou-input" type="search" aria-label={t('search')} placeholder={t('searchShort')} value={q} onChange={(e) => setQ(e.target.value)} />
+          <input ref={searchRef} className="ou-input" type="search" aria-label={t('search')} placeholder={t('searchShort')} value={q} disabled={page === 'computer'} onChange={(e) => setQ(e.target.value)} />
           <kbd>Ctrl+F</kbd>
         </label>
-        <select className="ou-select od-statusfilter" aria-label={t('filterStatus')} value={statusFilter} disabled={showModules} onChange={(e) => setStatusFilter(e.target.value as Status | 'all')}>
+        <select className="ou-select od-statusfilter" aria-label={t('filterStatus')} value={statusFilter} disabled={showModules || page !== 'devices'} onChange={(e) => setStatusFilter(e.target.value as Status | 'all')}>
           <option value="all">{t('allStatuses')}</option>
           {STATUSES.map((s) => <option key={s} value={s}>{t(`status.${s}` as Key)}</option>)}
         </select>
@@ -340,15 +380,21 @@ export function App() {
           <div className="ou-panel-body">
             <nav className="ou-nav od-nav" aria-label={t('views')}>
               {navViews.map((v, i) => (
-                <button key={v} data-view={v} aria-current={view === v && cls == null ? 'page' : undefined} onClick={() => pickView(v)} title={`${t(`view.${v}` as Key)} (Ctrl+${i + 1})`}
+                <button key={v} data-view={v} aria-current={page === 'devices' && view === v && cls == null ? 'page' : undefined} onClick={() => pickView(v)} title={`${t(`view.${v}` as Key)} (Ctrl+${i + 1})`}
                   disabled={v !== 'all' && !counts[v]}>
                   <Icon name={VIEW_ICON[v]} />
                   <span className="od-navlabel">{t(`view.${v}` as Key)}</span><span className={`ou-count ${(v === 'problem' || v === 'unsigned') && counts[v] ? 'od-count-warn' : ''}`}>{counts[v]}</span>
                 </button>
               ))}
+              <h4>{t('overview')}</h4>
+              {PAGES.map((x, i) => (
+                <button key={x} data-page={x} aria-current={page === x ? 'page' : undefined} onClick={() => setPage(x)} title={`${t(`page.${x}` as Key)} (Ctrl+${i + 8})`}>
+                  <Icon name={PAGE_ICON[x]} /><span className="od-navlabel">{t(`page.${x}` as Key)}</span>
+                </button>
+              ))}
               {classes.length > 0 && <h4>{t('classes')}</h4>}
               {classes.map(([c, n]) => (
-                <button key={c || '-'} data-class={c} title={c || t('noClass')} aria-current={cls === c && view === 'all' ? 'page' : undefined} onClick={() => { setView('all'); setCls(c); }}>
+                <button key={c || '-'} data-class={c} title={c || t('noClass')} aria-current={page === 'devices' && cls === c && view === 'all' ? 'page' : undefined} onClick={() => { setPage('devices'); setView('all'); setCls(c); }}>
                   <span className="od-navlabel">{c || t('noClass')}</span><span className="ou-count">{n}</span>
                 </button>
               ))}
@@ -357,7 +403,11 @@ export function App() {
         </aside>
         <div {...sideHandle} aria-label="Resize views" />
         <main className="ou-panel od-main" ref={mainRef}>
-          {!inv && loading ? <div className="ou-empty"><span className="ou-spinner" /><b>{t('loading')}</b></div> : showModules ? (
+          {page === 'changes' ? (
+            <ChangesMain ch={ch} q={q} what={what} setWhat={setWhat} sel={changeSel} onSelect={setChangeSel} onManage={() => setManage(true)} narrow={narrow} lang={lang} t={t} />
+          ) : page === 'computer' ? (
+            <ComputerMain data={computer.data} error={computer.error} onCopy={(x) => void copyComputer(x)} t={t} />
+          ) : !inv && loading ? <div className="ou-empty"><span className="ou-spinner" /><b>{t('loading')}</b></div> : showModules ? (
             <DataTable key="modules" label={t('modules')} cols={modCols} rows={shownMods} sel={modSel} onSelect={setModSel} onContext={modMenu}
               empty={modules.length ? t('noMatches') : t('noModules')} className="od-modtable" initialSort={['name', 'asc']} />
           ) : (
@@ -369,9 +419,11 @@ export function App() {
         </main>
         <div {...insHandle} aria-label="Resize details" />
         <aside className="ou-panel od-inspector" style={{ flex: `0 0 ${insW}px` }} aria-label={t('details')}>
-          <div className="ou-panel-head">{t('details')}</div>
+          <div className="ou-panel-head">{page === 'computer' ? t('supportText') : t('details')}</div>
           <div className="ou-panel-body">
-            {showModules ? (mod ? <ModuleInspector m={mod} devices={devices} lang={lang} t={t} onDevice={gotoDevice} /> : <p className="od-side-note">{t('selectRow')}</p>)
+            {page === 'changes' ? (change ? <ChangeInspector c={change} lang={lang} t={t} /> : <p className="od-side-note">{t('selectChange')}</p>)
+              : page === 'computer' ? <pre className="od-support ou-mono" tabIndex={0}>{computer.data?.text ?? ''}</pre>
+              : showModules ? (mod ? <ModuleInspector m={mod} devices={devices} lang={lang} t={t} onDevice={gotoDevice} /> : <p className="od-side-note">{t('selectRow')}</p>)
               : dev ? <DeviceInspector d={dev} lang={lang} linux={linux} t={t} /> : <p className="od-side-note">{t('selectRow')}</p>}
           </div>
         </aside>
@@ -388,14 +440,14 @@ export function App() {
       </footer>
       {ctx && <MenuList items={ctx.items} x={ctx.x} y={ctx.y} label={t('copyName')} onClose={() => setCtx(null)} />}
       {exp && (
-        <Modal id="export" title={t('exportTitle')} onClose={() => setExp(null)} className="od-export"
+        <Modal id="export" title={t(exp.what === 'changes' ? 'exportChanges' : 'exportTitle')} onClose={() => setExp(null)} className="od-export"
           footer={exp.done ? <button className="ou-btn ou-primary" autoFocus onClick={() => setExp(null)}>{t('close')}</button> : <>
             <button className="ou-btn" onClick={() => setExp(null)}>{t('cancel')}</button>
             <button className="ou-btn ou-primary" disabled={exp.busy || !exp.path.trim()} onClick={() => void runExport()}>{t('save')}</button>
           </>}>
           {exp.done ? (
             <div className="od-export-done">
-              <div className="ou-inline-msg ou-ok"><Icon name="check" /><span>{t('exported')} · {t('bytes', { n: fmtInt(exp.done.bytes, lang) })}</span></div>
+              <div className="ou-inline-msg ou-ok"><Icon name="check" /><span>{t(exp.what === 'changes' ? 'changesExported' : 'exported')} · {t('bytes', { n: fmtInt(exp.done.bytes, lang) })}</span></div>
               <span className="od-label">{t('exportedTo')}</span>
               <code className="ou-mono od-export-path">{exp.done.path}</code>
             </div>
@@ -404,7 +456,7 @@ export function App() {
               <div className="od-field">
                 <span className="od-label">{t('format')}</span>
                 <div className="od-radios" role="radiogroup" aria-label={t('format')}>
-                  {(['csv', 'json'] as const).map((f) => (
+                  {(exp.what === 'changes' ? ['csv'] as const : ['csv', 'json'] as const).map((f) => (
                     <label key={f} className="ou-check"><input type="radio" name="fmt" value={f} checked={exp.format === f}
                       onChange={() => setExp({ ...exp, format: f, path: exp.path.replace(/\.(json|csv)$/i, `.${f}`) })} />{f.toUpperCase()}</label>
                   ))}
@@ -417,12 +469,13 @@ export function App() {
                   <button className="ou-btn" disabled={!isDesktop()} title={isDesktop() ? '' : t('desktopOnly')} onClick={() => void browseExport()}>{t('browse')}</button>
                 </div>
               </div>
-              <p className="ou-hint">{t('exportHint')}</p>
+              <p className="ou-hint">{t(exp.what === 'changes' ? 'exportChangesHint' : 'exportHint')}</p>
               {exp.err && <div className="ou-inline-msg ou-error" role="alert"><Icon name="alert" /><span>{exp.err}</span></div>}
             </div>
           )}
         </Modal>
       )}
+      {manage && <SnapshotsDialog ch={ch} onClose={() => setManage(false)} lang={lang} t={t} />}
       {about && (
         <Modal id="about" title={t('about')} onClose={() => setAbout(false)} footer={<button className="ou-btn ou-primary" autoFocus onClick={() => setAbout(false)}>{t('close')}</button>}>
           <div className="od-about"><p>{t('aboutText', { v: defaults?.version ?? '' })}</p><p><b>{t('aboutNone')}</b></p></div>

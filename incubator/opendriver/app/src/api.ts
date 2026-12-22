@@ -16,9 +16,26 @@ export interface Module {
 export interface Inventory {
   app: string; version: string; lang: string; host_os: string; platform: Platform | null; origin: 'live' | 'fixture'; fixture: string | null;
   source: string; collected_at: number; read_only: string; notice: string | null; errors: string[]; devices: Device[]; modules: Module[];
+  auto_snapshot?: { state: 'saved' | 'unchanged' | 'incomplete' | 'full' | 'failed'; error: string | null };
 }
 export interface Defaults { data: string; exports: string; host_os: string; version: string }
 export interface ExportResult { path: string; bytes: number; format: string; devices: number }
+export type Unreadable = 'damaged' | 'newer' | 'too_large' | 'other_source' | 'io';
+export interface SnapshotEntry {
+  id: string; kind: 'auto' | 'manual'; created_at: number; devices: number | null; errors: number; unreadable: { reason: Unreadable; detail: string } | null;
+}
+export interface SnapshotList { folder: string; limit: number; items: SnapshotEntry[] }
+export type What = 'added' | 'removed' | 'moved' | 'driver' | 'status' | 'signature';
+export type Field = 'location' | 'status' | 'problem_code' | 'driver' | 'provider' | 'version' | 'date' | 'inf' | 'signed' | 'signer';
+export interface FieldChange { what: What; field: Field; old: string | null; new: string | null }
+export interface Change { key: string; id: string; previous_id: string | null; name: string; class: string | null; what: What[]; fields: FieldChange[] }
+export interface Side { id: string; at: number; devices: number; errors: string[] }
+export interface Comparison { from: Side; to: Side; changes: Change[] }
+export interface ComputerRow { label: string; value: string | null; missing: string | null }
+export interface Computer {
+  platform: Platform | null; origin: 'live' | 'fixture'; fixture: string | null; notice: string | null; errors: string[]; source: string;
+  collected_at: number; left_out: string; sections: { id: string; title: string; rows: ComputerRow[] }[]; text: string;
+}
 export type Source = { example: boolean; fixture: string | null };
 export type Format = 'csv' | 'json';
 
@@ -41,9 +58,16 @@ const driver = <T>(cmd: string, args: Record<string, unknown> = {}) =>
 
 export const api = {
   defaults: () => driver<Defaults>('defaults'),
-  inventory: (lang: string, src: Source) => driver<Inventory>('inventory', { lang, example: src.example, fixture: src.fixture }),
+  inventory: (lang: string, src: Source, auto = false) => driver<Inventory>('inventory', { lang, ...src, auto_snapshot: auto }),
   exportReport: (lang: string, src: Source, format: Format, path: string | null, overwrite: boolean) =>
     driver<ExportResult>('export', { lang, example: src.example, fixture: src.fixture, format, path, overwrite }),
+  exportChanges: (lang: string, src: Source, from: string, to: string, path: string | null, overwrite: boolean) =>
+    driver<ExportResult>('export', { lang, ...src, what: 'changes', format: 'csv', from, to, path, overwrite }),
+  computer: (lang: string, src: Source) => driver<Computer>('computer', { lang, ...src }),
+  snapshots: (src: Source) => driver<SnapshotList>('snapshots', { ...src }),
+  saveSnapshot: (lang: string, src: Source) => driver<SnapshotEntry>('snapshot_create', { lang, ...src }),
+  discardSnapshot: (src: Source, id: string) => driver<object>('snapshot_discard', { ...src, id, confirmed: true }),
+  compare: (lang: string, src: Source, from: string, to: string) => driver<Comparison>('compare', { lang, ...src, from, to }),
   pickSave: (name: string, ext: string) => invoke<string | null>('pick_save', { name, ext }),
   pickFixture: () => invoke<string | null>('pick_fixture', {}),
 };

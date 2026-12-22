@@ -77,3 +77,25 @@ body { background: var(--ou-bg); }
 .ou-statusbar > span { white-space: nowrap; flex: none; }
 .ou-statusbar > .od-sb-source { flex: 0 1 auto; max-width: none; }
 .ou-statusbar > .ou-grow { flex: 1 1 0; }
+
+.od-pagebar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 12px; border-bottom: 1px solid var(--ou-line); background: var(--ou-surface); }
+.od-pagebar > svg { flex: none; color: var(--ou-ok); }
+.od-pagebar .ou-btn { flex: none; }
+.od-pagebar .ou-select { width: auto; max-width: 240px; min-width: 0; }
+.od-side { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.od-side > span { color: var(--ou-text-2); font-size: var(--ou-fs-sm); }
+.od-leftout { flex: 1 1 260px; min-width: 0; color: var(--ou-text-2); font-size: var(--ou-fs-sm); line-height: 1.4; }
+.od-pagemsgs { display: grid; gap: 6px; padding: 6px 12px; }
+.od-pagemsgs:empty { display: none; }
+.od-emptytext { max-width: 440px; line-height: 1.5; }
+.od-badges { display: inline-flex; gap: 4px; }
+.od-table .od-group th { position: static; background: var(--ou-surface-2); color: var(--ou-text); font-weight: 600; text-align: left; }
+.od-diff th, .od-diff td { width: 33%; padding-left: 8px; padding-right: 8px; }
+.od-diff th:first-child { width: 34%; }
+.od-snapshots { width: min(680px, calc(100vw - 32px)); }
+.od-snaplist { max-height: min(50vh, 420px); overflow: auto; border: 1px solid var(--ou-line); }
+.od-snaplist td .ou-btn { height: 22px; }
+.od-computer { flex: 1 1 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 16px; align-content: start; padding: 12px; overflow: auto; }
+.od-computer section { display: grid; gap: 4px; align-content: start; min-width: 0; }
+.od-computer h4 { margin: 0; color: var(--ou-text-2); font-size: var(--ou-fs-sm); font-weight: 600; }
+.od-support { margin: 0; padding: 10px 12px; font-size: var(--ou-fs-xs); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }

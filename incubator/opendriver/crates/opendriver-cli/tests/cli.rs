@@ -169,3 +169,65 @@ fn exports_never_overwrite_without_consent() {
     let v = ipc(d.path(), "export", json!({ "format": "xml" }));
     assert_eq!(v["err"], "unknown export format: xml");
 }
+
+#[test]
+fn snapshots_and_overview_through_ipc() {
+    let d = tempfile::tempdir().unwrap();
+    let ex = |extra: Value| {
+        let mut v = json!({ "example": true, "lang": "en" });
+        v.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        v
+    };
+    let v = ipc(d.path(), "computer", ex(json!({})));
+    assert_eq!(v["ok"]["origin"], "fixture");
+    assert!(v["ok"]["text"].as_str().unwrap().contains("ExampleBook"));
+
+    let v = ipc(d.path(), "inventory", ex(json!({ "auto_snapshot": true })));
+    assert!(v["ok"]["auto_snapshot"].is_null(), "never for the example");
+    assert!(!d.path().join("snapshots").exists());
+    if cfg!(any(windows, target_os = "linux")) {
+        let v = ipc(d.path(), "inventory", json!({ "auto_snapshot": true }));
+        assert_eq!(v["ok"]["auto_snapshot"]["state"], "saved", "{v}");
+        let v = ipc(d.path(), "snapshots", json!({}));
+        assert_eq!(v["ok"]["items"][0]["kind"], "auto");
+    }
+
+    let v = ipc(d.path(), "snapshot_create", ex(json!({})));
+    let id = v["ok"]["id"].as_str().unwrap().to_string();
+    let v = ipc(d.path(), "snapshots", ex(json!({})));
+    assert_eq!(v["ok"]["items"].as_array().unwrap().len(), 1);
+    assert_eq!(v["ok"]["limit"], 50);
+    let sides = json!({ "from": id, "to": "now", "what": "changes", "format": "csv" });
+    let v = ipc(d.path(), "compare", ex(sides.clone()));
+    assert_eq!(v["ok"]["changes"], json!([]));
+    let v = ipc(d.path(), "export", ex(sides.clone()));
+    let p = v["ok"]["path"].as_str().unwrap().to_string();
+    assert!(p.contains("opendriver-changes-"), "{p}");
+    assert!(std::fs::read_to_string(&p)
+        .unwrap()
+        .starts_with("\u{feff}change,class,device"));
+    let mut again = sides.clone();
+    again["path"] = json!(p);
+    let v = ipc(d.path(), "export", ex(again));
+    assert!(v["err"]
+        .as_str()
+        .unwrap()
+        .starts_with("file exists already"));
+    let mut bad = sides;
+    bad["format"] = json!("json");
+    let v = ipc(d.path(), "export", ex(bad));
+    assert_eq!(v["err"], "unknown export format: json");
+
+    let v = ipc(d.path(), "snapshot_discard", ex(json!({ "id": id })));
+    assert_eq!(v["err"], "not confirmed");
+    let v = ipc(
+        d.path(),
+        "snapshot_discard",
+        ex(json!({ "id": id, "confirmed": true })),
+    );
+    assert!(v["err"].is_null(), "{v}");
+    let v = ipc(d.path(), "snapshots", ex(json!({})));
+    assert_eq!(v["ok"]["items"], json!([]));
+}

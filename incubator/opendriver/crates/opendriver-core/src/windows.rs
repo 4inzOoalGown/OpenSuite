@@ -33,6 +33,7 @@ pub struct SignedDriver {
     pub signer: Option<String>,
     pub is_signed: Option<bool>,
     pub manufacturer: Option<String>,
+    pub location: Option<String>,
 }
 
 #[derive(Deserialize, Serialize, Debug, Clone, Default)]
@@ -59,7 +60,7 @@ pub fn cim_date(s: &str) -> Option<String> {
     Some(format!("{y}-{m}-{day}"))
 }
 
-fn clean(s: &Option<String>) -> Option<String> {
+pub(crate) fn clean(s: &Option<String>) -> Option<String> {
     s.as_ref()
         .map(|x| x.trim().to_string())
         .filter(|x| !x.is_empty())
@@ -72,6 +73,7 @@ fn merge_driver(d: &mut Device, s: &SignedDriver) {
     d.inf = clean(&s.inf_name);
     d.signer = clean(&s.signer);
     d.signed = s.is_signed;
+    d.track.location = clean(&s.location);
     if d.class.is_none() {
         d.class = clean(&s.device_class);
     }

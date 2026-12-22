@@ -1,4 +1,4 @@
-use crate::model::{Device, Flag, Module, Status};
+use crate::model::{fnv, Device, Flag, Module, Status};
 use crate::text::{taint_meaning, Lang};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -403,6 +403,48 @@ pub fn scan(r: &Roots, lang: Lang) -> Scan {
         devices,
         modules,
         errors,
+    }
+}
+
+fn usb_serial(s: &str) -> Option<&str> {
+    let s = s.trim();
+    let first = s.chars().next()?;
+    let filler = s.chars().all(|c| c == first)
+        || "0123456789abcdef".contains(&s.to_lowercase())
+        || s == "1234567890";
+    (s.len() >= 4 && !filler).then_some(s)
+}
+
+pub fn identify(r: &Roots, devices: &mut [Device]) {
+    for d in devices {
+        let Some((bus, name)) = d.id.split_once('/') else {
+            continue;
+        };
+        let p = r.sys.join("bus").join(bus).join("devices").join(name);
+        let pair = |dir: &Path, a: &str, b: &str| {
+            Some((hex4(&read(&dir.join(a))?), hex4(&read(&dir.join(b))?)))
+        };
+        match bus {
+            "pci" => {
+                d.track.hw = pair(&p, "vendor", "device").map(|(v, x)| format!("pci {v}:{x}"));
+            }
+            "usb" => {
+                let (dir, part) = match name.split_once(':') {
+                    Some((_, i)) => (p.join(".."), format!(" {i}")),
+                    None => (p, String::new()),
+                };
+                let Some((v, x)) = pair(&dir, "idVendor", "idProduct") else {
+                    continue;
+                };
+                d.track.serial = read(&dir.join("serial"))
+                    .as_deref()
+                    .and_then(usb_serial)
+                    .map(|s| format!("{:016x}", fnv(&format!("{v}:{x}:{s}"))));
+                d.track.hw = Some(format!("usb {v}:{x}{part}"));
+            }
+            "scsi" => d.track.hw = Some(format!("scsi {}", d.name)),
+            _ => {}
+        }
     }
 }
 
