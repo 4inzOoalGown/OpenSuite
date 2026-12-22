@@ -1,7 +1,7 @@
 use crate::run::{self, Config, Profile, Progress};
 use crate::system::{self, TempSource};
 use crate::tests::TestId;
-use crate::{compare, export, history, storage};
+use crate::{compare, export, history, pending, storage, then_now};
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -61,7 +61,9 @@ pub fn defaults() -> Value {
                 "category": t.category(),
                 "unit": t.unit(),
                 "higher_is_better": t.higher_is_better(),
-                "multi": t.cpu().map(|c| c.1).unwrap_or(false),
+                "multi": t.threads(2) == 2,
+                "threads": (t.threads(1) != 1).then(|| t.threads(1)),
+                "in_quick": t.in_quick(),
             })
         })
         .collect();
@@ -107,7 +109,8 @@ pub fn run(
     tick: &mut dyn FnMut(&Progress),
 ) -> Result<Value> {
     let config: Config = need(args, "config")?;
-    let mut r = run::run(&config, &env.temp, cancel, tick)?;
+    pending::recover(&env.data);
+    let mut r = run::run_in(&config, &env.temp, cancel, tick, Some(&env.data))?;
     r.label = arg::<String>(args, "label")?
         .map(|l| l.trim().chars().take(120).collect::<String>())
         .filter(|l| !l.is_empty());
@@ -193,6 +196,12 @@ pub fn dispatch(
             let b = runs(data, args, "other")?;
             let (a, b): (Vec<_>, Vec<_>) = (a.iter().collect(), b.iter().collect());
             json!(compare::compare_sets(&a, &b))
+        }
+        "then_now" => json!(then_now::load(data, arg::<String>(args, "id")?.as_deref())?),
+        "set_reference" => {
+            let id: String = need(args, "id")?;
+            then_now::set_reference(data, &id, arg(args, "on")?.unwrap_or(true))?;
+            Value::Null
         }
         "export" => export(data, args)?,
         other => return Err(format!("unknown command {other}")),

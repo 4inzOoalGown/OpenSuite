@@ -25,7 +25,8 @@ fn run_history_show_compare_export() {
     let d = tempfile::tempdir().unwrap();
     let data = d.path().join("data");
     let list = ok(bin(&data).arg("tests").output().unwrap());
-    assert_eq!(list.lines().count(), 20);
+    assert_eq!(list.lines().count(), 25);
+    assert_eq!(list.matches("[not in quick]").count(), 5);
     assert!(list.contains("storage.rand_read") && list.contains("IOPS"));
 
     let out = ok(bin(&data)
@@ -47,7 +48,7 @@ fn run_history_show_compare_export() {
     assert!(
         text.contains("cpu.blake3.multi")
             && text.contains("Mkeys/s")
-            && text.contains("methodology 1.0"),
+            && text.contains("methodology 1.1"),
         "{text}"
     );
     assert!(text.contains("CPU temperature"));
@@ -137,6 +138,16 @@ fn storage_run_leaves_no_file_and_refuses_devices() {
     assert!(r["tests"][2]["latency"]["p99_us"].as_f64().unwrap() > 0.0);
     assert_eq!(std::fs::read_dir(&disk).unwrap().count(), 0);
 
+    let out = ok(bin(&data)
+        .args(["run", "--tests", "storage.rand_read_mt", "--folder"])
+        .arg(&disk)
+        .args(["--file-mib", "16", "--duration", "0.1", "--json"])
+        .output()
+        .unwrap());
+    let r: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(r["config"]["profile"], "custom");
+    assert_eq!(r["tests"][0]["threads"], 4);
+
     let e = bin(&data)
         .args(["run", "--tests", "storage"])
         .output()
@@ -213,4 +224,54 @@ fn ipc_cancel_through_stdin_deletes_the_test_file() {
     assert_eq!(v["ok"]["outcome"], "cancelled");
     assert_eq!(v["ok"]["tests"][1]["status"], "cancelled");
     assert_eq!(std::fs::read_dir(&disk).unwrap().count(), 0);
+}
+
+#[test]
+fn a_killed_run_is_cleaned_up_by_the_next_run() {
+    let d = tempfile::tempdir().unwrap();
+    let disk = d.path().join("disk");
+    let data = d.path().join("data");
+    std::fs::create_dir(&disk).unwrap();
+    std::fs::write(disk.join("openbench-notes.tmp"), b"mine").unwrap();
+    let cfg = serde_json::json!({ "config": {
+        "profile": "custom", "tests": ["storage.rand_write_mt"], "repetitions": 20, "warmup": false, "threads": 1,
+        "memory_mib": 16, "temp_limit_c": 90.0,
+        "storage": { "folder": disk, "file_mib": 16, "random_seconds": 30.0, "direct": true }
+    }});
+    let mut c = bin(&data)
+        .args(["ipc", "run", &cfg.to_string()])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let running = BufReader::new(c.stderr.take().unwrap())
+        .lines()
+        .map_while(|l| l.ok())
+        .any(|l| l.contains("\"phase\":\"measure\""));
+    assert!(running);
+    assert_eq!(std::fs::read_dir(&disk).unwrap().count(), 2);
+
+    let small = |data: &Path| {
+        ok(bin(data)
+            .args(["run", "--tests", "memory.read"])
+            .args(SMALL)
+            .output()
+            .unwrap())
+    };
+    small(&data);
+    assert_eq!(
+        std::fs::read_dir(&disk).unwrap().count(),
+        2,
+        "file of a run in progress"
+    );
+    c.kill().unwrap();
+    c.wait().unwrap();
+    assert_eq!(std::fs::read_dir(&disk).unwrap().count(), 2);
+    small(&data);
+    let left: Vec<_> = std::fs::read_dir(&disk)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(left, ["openbench-notes.tmp"]);
 }

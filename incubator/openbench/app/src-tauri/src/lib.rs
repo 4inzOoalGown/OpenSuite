@@ -112,6 +112,16 @@ fn compare(ctx: State<Ctx>, base: Value, other: Value) -> Result<Value, String> 
 }
 
 #[tauri::command]
+async fn then_now(ctx: State<'_, Ctx>, id: Option<String>) -> Result<Value, String> {
+    call(&ctx, "then_now", json!({ "id": id }))
+}
+
+#[tauri::command]
+fn set_reference(ctx: State<Ctx>, id: String, on: bool) -> Result<Value, String> {
+    call(&ctx, "set_reference", json!({ "id": id, "on": on }))
+}
+
+#[tauri::command]
 fn export(
     ctx: State<Ctx>,
     ids: Vec<String>,
@@ -167,6 +177,8 @@ pub fn with_commands<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         delete_run,
         set_label,
         compare,
+        then_now,
+        set_reference,
         export,
         pick_folder,
         pick_save

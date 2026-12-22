@@ -57,7 +57,7 @@ enum Cmd {
         /// Repetitions per test
         #[arg(long)]
         reps: Option<u32>,
-        /// Threads for the multi-core tests (0 = all logical threads)
+        /// Threads for the multi-core and *_mt memory tests (0 = all logical threads)
         #[arg(long)]
         threads: Option<usize>,
         /// Memory test buffer in MiB
@@ -291,9 +291,9 @@ fn print_run(r: &RunResult) {
     );
 }
 
-fn select(tests: &[String]) -> anyhow::Result<Vec<TestId>> {
+fn select(tests: &[String], profile: &[TestId]) -> anyhow::Result<Vec<TestId>> {
     if tests.is_empty() {
-        return Ok(TestId::ALL.to_vec());
+        return Ok(profile.to_vec());
     }
     let mut out = vec![];
     for t in tests {
@@ -304,7 +304,7 @@ fn select(tests: &[String]) -> anyhow::Result<Vec<TestId>> {
             _ => None,
         };
         match cat {
-            Some(c) => out.extend(TestId::ALL.iter().filter(|x| x.category() == c)),
+            Some(c) => out.extend(profile.iter().filter(|x| x.category() == c)),
             None => out.push(
                 TestId::parse(t)
                     .ok_or_else(|| anyhow!("unknown test {t} (see `openbench tests`)"))?,
@@ -421,7 +421,8 @@ fn main() -> anyhow::Result<()> {
             });
             for t in TestId::ALL {
                 let w = openbench_core::run::work_text(t, &c);
-                println!("{:<22} {:<8} {}", t.id(), t.unit(), w);
+                let note = if t.in_quick() { "" } else { " [not in quick]" };
+                println!("{:<22} {:<8} {}{note}", t.id(), t.unit(), w);
             }
         }
         Cmd::Run {
@@ -445,7 +446,7 @@ fn main() -> anyhow::Result<()> {
                 ProfileArg::Standard => Config::standard(),
             };
             let mut c = base.clone();
-            c.tests = select(&tests)?;
+            c.tests = select(&tests, &base.tests)?;
             if folder.is_none() {
                 if !tests.is_empty() && c.tests.iter().any(|t| t.category() == Category::Storage) {
                     bail!("storage tests need --folder");
@@ -484,6 +485,7 @@ fn main() -> anyhow::Result<()> {
                 || c.warmup != base.warmup
                 || c.temp_limit_c != base.temp_limit_c
                 || c.work_divisor != base.work_divisor
+                || c.tests.iter().any(|t| !base.tests.contains(t))
                 || file_mib.is_some()
                 || duration.is_some()
                 || no_direct;

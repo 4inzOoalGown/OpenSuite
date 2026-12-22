@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Defaults, Summary } from './api';
-import { ALL_TESTS, bucketPosition, DEFAULT_CUSTOM, effectiveConfig, filterRuns, fmtBytes, fmtCi, fmtDate, fmtDuration, fmtNum, fmtPct, niceMax, parts, percentile, rowMax, summarize, ticks } from './model';
+import { ALL_TESTS, bucketPosition, DEFAULT_CUSTOM, effectiveConfig, filterRuns, fmtBytes, fmtCi, fmtDate, fmtDuration, fmtNum, fmtPct, initialTests, isMt, niceMax, parts, percentile, rowMax, summarize, ticks, trendScale } from './model';
 
 describe('formatting', () => {
   it('formats numbers with locale grouping and adaptive digits', () => {
@@ -49,6 +49,14 @@ describe('statistics', () => {
     expect(ticks(100, 4)).toEqual([0, 25, 50, 75, 100]);
     expect(rowMax({ n: 1, mean: 9, min: 9, max: 9, median: 9, stdev: 0, cv_percent: 0 }, null)).toBe(10);
   });
+  it('scales trend charts around the values', () => {
+    const [lo, hi] = trendScale([{ min: 95, max: 100 }, { min: 98, max: 105 }]);
+    expect(lo).toBeLessThan(95);
+    expect(lo).toBeGreaterThan(80);
+    expect(hi).toBeGreaterThan(105);
+    expect(trendScale([{ min: 0, max: 0 }])[0]).toBe(0);
+    expect(trendScale([])).toEqual([0, 1]);
+  });
   it('places percentiles inside the log-scale histogram', () => {
     const h = [{ le_us: 50, count: 1 }, { le_us: 100, count: 5 }, { le_us: 200, count: 2 }, { le_us: -1, count: 0 }];
     expect(bucketPosition(h, 100)).toBe(2);
@@ -78,6 +86,18 @@ describe('configuration', () => {
     expect(c.repetitions).toBe(7);
     expect(c.temp_limit_c).toBe(80);
     expect(c.storage).toBeNull();
+  });
+  it('leaves the tests with several threads out of the quick profile', () => {
+    expect(effectiveConfig(defaults, 'quick', DEFAULT_CUSTOM, ALL_TESTS, '/data').tests).toHaveLength(20);
+    expect(effectiveConfig(defaults, 'standard', DEFAULT_CUSTOM, ALL_TESTS, '/data').tests).toHaveLength(25);
+    expect(effectiveConfig(defaults, 'custom', DEFAULT_CUSTOM, ['memory.read_mt'], '').tests).toEqual(['memory.read_mt']);
+  });
+  it('takes over a saved test selection', () => {
+    const old = ALL_TESTS.filter((x) => !isMt(x));
+    expect(initialTests(null, null)).toEqual(ALL_TESTS);
+    expect(initialTests(null, old)).toEqual(ALL_TESTS);
+    expect(initialTests(null, ['memory.read'])).toEqual(['memory.read']);
+    expect(initialTests(old, null)).toEqual(old);
   });
   it('splits test ids', () => {
     expect(parts('cpu.sha256.multi')).toEqual({ cat: 'cpu', kind: 'sha256', mode: 'multi' });

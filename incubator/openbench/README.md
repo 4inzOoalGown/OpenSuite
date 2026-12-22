@@ -2,7 +2,7 @@
 
 Repeatable CPU, memory and storage benchmarks with run-to-run statistics. Command line plus a desktop app (Tauri 2 + React). Incubating inside OpenSuite; not released.
 
-OpenBench measures this machine and reports what it measured, with the conditions. It has no ranking database, no reference scores and no "overall score". Each result stores the methodology version (`METHODOLOGY.md`, currently **1.0**), the app version and build type, CPU model, thread count, RAM, OS, kernel, storage target, I/O mode, temperature (or why it is unavailable), the full configuration and the duration of each test.
+OpenBench measures this machine and reports what it measured, with the conditions. It has no ranking database, no reference scores and no "overall score". Each result stores the methodology version (`METHODOLOGY.md`, currently **1.1**; 1.1 only adds tests, so results of 1.0 stay comparable), the app version and build type, CPU model, thread count, RAM, OS, kernel, storage target, I/O mode, temperature (or why it is unavailable), the full configuration and the duration of each test.
 
 ## Status
 
@@ -15,6 +15,8 @@ The full rules are in [`METHODOLOGY.md`](METHODOLOGY.md); `openbench tests` prin
 | Category | Tests | Unit |
 |---|---|---|
 | CPU, each single-core and multi-core (all logical threads by default) | integer (sort of 1 Mi pseudo-random 32-bit keys × 24), floating point (f64 matrix multiply 512 × 512 × 10), compression (DEFLATE level 6, `flate2` Rust backend, 8 MiB generated text × 2), decompression (inflate of that data × 12), SHA-256 (`sha2`, 32 MiB × 12), BLAKE3 (`blake3`, 32 MiB × 64) | Mkeys/s, GFLOP/s, MB/s |
+| Memory, several threads (`memory.read_mt`, `write_mt`, `copy_mt`; not in Quick) | sequential read, write, copy; the buffer is split between all threads, 16 GiB in total per repetition | MB/s |
+| Storage, 4 threads (`storage.rand_read_mt`, `rand_write_mt`; not in Quick) | random 4 KiB read and write with 4 threads, queue depth 1 each, on the same test file | IOPS, p50/p95/p99 latency, histogram |
 | Memory (one thread) | sequential read, write, copy over a buffer (Quick and Standard 256 MiB); random access latency by pointer chasing through a single-cycle random chain (Sattolo) with 64 B stride | MB/s, ns per load |
 | Storage (one thread, queue depth 1) | sequential write and read (1 MiB blocks), random 4 KiB read and write for a set time | MB/s, IOPS, p50/p95/p99 latency, histogram |
 
@@ -28,15 +30,25 @@ The full rules are in [`METHODOLOGY.md`](METHODOLOGY.md); `openbench tests` prin
   | Standard | 5 | 256 MiB | 1 GiB | 10 s |
   | Custom | 1 to 20 | 16 to 4096 MiB | 16 MiB to 32 GiB | 0.1 to 60 s |
 
-  Custom can also set threads, warm-up, temperature limit, direct I/O and the test selection. The fixed work of the CPU tests is the same in all profiles.
+  Quick runs the 20 tests of methodology 1.0. Standard also runs the 5 tests with several threads, after the others; in Custom they can be selected. Custom can also set threads, warm-up, temperature limit, direct I/O and the test selection. The fixed work of the CPU tests is the same in all profiles.
 - **Comparisons (rule 2).** A base set and a compared set of one or more runs each are compared test by test. Each side needs at least 3 samples, otherwise the verdict is "too few samples". With 3 or more runs per side the samples are the run means (spread *between* runs); otherwise they are the repetitions (spread *within* runs only, and the app and CLI say so). A difference is "better" or "worse" only if the 95 % confidence interval of Δ (Welch t interval of the difference of means, relative to the base mean) lies entirely beyond ±3 % **and** the interquartile ranges of the two sides do not overlap; otherwise it is "within noise". The app shows the rule, n, mean, median, IQR, Δ and the interval per test; the CLI prints the rule and the interval. Full rule in [`METHODOLOGY.md`](METHODOLOGY.md#comparisons-comparison-rule-2). Warnings appear when methodology, CPU, threads, build type, OS, work, memory size, I/O mode, storage settings or outcome differ between any of the runs.
+
+## Then and now
+
+Set a completed run as reference (history context menu, run conditions, results or the view "Then and now"). Every later comparable run then shows in one sentence whether this computer is as fast as before, slower or faster, overall and for processor, memory and storage. The sentences only count the verdicts of comparison rule 2; "as fast as before" is always said "within the spread", and too few samples are named as such. The view also shows a list of possible reasons to check and a trend chart per test (mean and min to max) over all comparable runs.
+
+- **Comparable:** same processor model, threads, platform, profile, build type, work, memory buffer and warm-up, and methodology 1.0 or 1.1; for storage also the same I/O mode, file size, duration and mount point. There is one reference per such group, stored in `references.json` in the data folder. A reference is not removed when the history drops its oldest runs.
+- **Possible reasons** come only from recorded facts: power source, power plan, processor load before the start, highest temperature, OpenBench version, operating system, kernel, memory size, free space and drive. Power source, power plan and load are recorded with new runs, without administrator rights; older runs show "not recorded".
+- **It does not** prove a cause, tell apart two computers with the same processor model and platform, or measure the spread between whole runs (it compares two single runs; use Compare with 3 or more runs per side for that). There is no CLI command for it.
+
+Rules and limits: [`METHODOLOGY.md`](METHODOLOGY.md#then-and-now).
 
 ## Storage safety
 
 - Only a temporary file `openbench-<pid>-<random>.tmp` in a folder you choose is created (`create_new`). The folder must exist and be a folder (so block and character devices are refused). Device and system paths (`/dev`, `/proc`, `/sys`, `\\.\…`, `\??\…`, `\\?\GLOBALROOT…`) are refused on the given path and again on the canonical path (links into `/dev`), with "… is a device or system path. OpenBench only writes a temporary test file into a normal folder and never opens raw devices."
 - Free space must be at least file size plus 64 MiB.
 - **Direct I/O** where possible: `O_DIRECT` on Linux, `FILE_FLAG_NO_BUFFERING` on Windows, `F_NOCACHE` on macOS, with 4096-byte aligned buffers, offsets and sizes. If the file system refuses, the run falls back to cached I/O and every storage result is labelled **"may include OS cache"** (UI, CLI, CSV, JSON). Every write repetition ends with `fsync` (`sync_all`), which is included in the measured time (for random writes in the IOPS figure, not in the per-operation latency).
-- The file is deleted after the storage tests, also on cancel, error or thermal stop (RAII guard; cancel and an injected I/O error are tested). Whether removal worked is stored in the result and shown; the tests check the folder is empty afterwards.
+- The file is deleted after the storage tests, also on cancel, error or thermal stop (RAII guard; cancel and an injected I/O error are tested). After a crash the next run deletes the leftover file: a note in the data folder (`pending/`) names exactly this file, and it is deleted only if name, folder and size fit and no running OpenBench holds the note (tested with a killed process). Whether removal worked is stored in the result and shown; the tests check the folder is empty afterwards.
 
 ## Thermal safeguard and bounded durations
 
@@ -44,7 +56,7 @@ The CPU temperature is read with `sysinfo` (the CPU package/Tctl/core sensor) at
 
 ## Desktop app
 
-Toolbar (profile, Start/Cancel, progress, JSON/CSV export, settings), left navigation (Benchmark, Results, History, Compare, System, Methodology; Alt+1…6), resizable inspector and chart panes, status bar with CPU, threads, RAM, temperature, methodology and version. Results: table, bar chart per category (bar = mean, whisker = min to max, dots = repetitions, each row on its own scale), inspector with repetitions, latency percentiles and distribution, and the full run conditions (label editable). History with search, context menu, delete with confirmation. German and English (de-CH formats `09.12.2026`, `1’234.50`; en-GB), light and dark theme. F5 starts, Esc cancels, Ctrl+E / Ctrl+Shift+E export JSON / CSV.
+Toolbar (profile, Start/Cancel, progress, JSON/CSV export, settings), left navigation (Benchmark, Results, History, Compare, Then and now, System, Methodology; Alt+1…6, Then and now Alt+7), resizable inspector and chart panes, status bar with CPU, threads, RAM, temperature, methodology and version. Results: table, bar chart per category (bar = mean, whisker = min to max, dots = repetitions, each row on its own scale), inspector with repetitions, latency percentiles and distribution, and the full run conditions (label editable). History with search, context menu, delete with confirmation. German and English (de-CH formats `09.12.2026`, `1’234.50`; en-GB), light and dark theme. F5 starts, Esc cancels, Ctrl+E / Ctrl+Shift+E export JSON / CSV.
 
 History is stored as one JSON file per run in the app data folder (`results/<id>.json`, at most 500 runs; `OPENBENCH_DATA` overrides the folder). Export: JSON (array of full results) and CSV (one row per test, 42 columns including conditions).
 
@@ -59,7 +71,7 @@ openbench run [--profile quick|standard] [--tests cpu,memory,storage | ids] [--r
 openbench history | show ID | compare BASE[,BASE…] OTHER[,OTHER…] | export --format csv|json --out FILE [IDS…] [--force] | delete ID
 ```
 
-Storage tests run only with `--folder`. Any option besides `--profile` makes the run "Custom".
+Storage tests run only with `--folder`. Any option besides `--profile`, or a test that is not in the profile, makes the run "Custom".
 
 ## Measured on this VM: Quick profile
 
@@ -157,14 +169,27 @@ All on the VM above, 2026-12-09, Node 22.23.5, Playwright 1.63.0, WebKitGTK thro
 | CLI smoke | `cargo run --locked -q -p openbench-cli -- --help` | exit 0 |
 | Release quick profile | see above | 3 runs completed |
 
+Re-run on 2026-12-22 after "Then and now" and the tests with several threads (Linux VM, debug builds, other builds running in parallel; tests use synthetic numbers and tiny runs, no speeds were measured):
+
+| Kind | Result |
+|---|---|
+| `cargo test --locked --workspace` | 61 passed: core unit 34 (new: shared memory buffer, leftover files, power files), core integration 13 and 5 (new: runs and an export written by the unchanged 1.0 build open, stay comparable and show "not recorded"; area sentences, reasons, references), CLI 5 (new: a killed run is cleaned up by the next run), Tauri commands on the mock runtime 4 |
+| `cargo clippy --locked --workspace --all-targets -- -D warnings`, `cargo fmt --all --check` | clean |
+| `cargo check --locked --target x86_64-pc-windows-gnu -p openbench-core -p openbench-cli --features blake3/pure` | passed (type check only) |
+| `npx tsc --noEmit`, `npx vitest run` | clean, 18 passed |
+| `node e2e/ui.e2e.mjs` | 23 passed, 0 failed, also with the fonts of the CI machines; "Then and now" in German fits at 960, 1280 and 1920 px |
+
 ## Not verified / limitations
+
+- **Power source and power plan** were tested with sample files (Linux) only; this VM has neither. The Windows calls are type-checked but have not run. macOS records neither.
+- **Tests with several threads** ran only with tiny work; no real measurements exist yet. On Windows each thread opens the test file itself (untested), because one shared handle would serialise the requests.
 
 - **Windows and macOS have not run.** `FILE_FLAG_NO_BUFFERING`, `F_NOCACHE`, Windows positioned I/O, sensor names and the Windows native e2e (written to pass there; CI runs it) are untested locally.
 - **Temperature**: no sensor on this VM, so real readings and the safeguard with a real sensor are not verified; the safeguard is tested with a simulated sensor (`--fake-temp` / `OPENBENCH_FAKE_TEMP_C`, hidden test hooks).
 - Direct I/O on file systems that refuse it (tmpfs, some network file systems) falls back to cached mode; this path is tested by forcing cached mode, not on such a file system.
 - Storage numbers on this VM go through the hypervisor; physical SSDs/HDDs, USB media and network drives were not measured.
-- The random storage tests use queue depth 1 and one thread; there is no queue-depth or multi-thread storage test.
-- Memory tests use one thread, so they do not show the full memory bandwidth of multi-channel systems.
+- The storage test with several threads uses 4 threads with queue depth 1 each; deeper queues are not tested.
+- The 1.0 memory tests use one thread and do not show the full bandwidth of multi-channel systems; the tests with several threads do more, but threads are not pinned.
 - The methodology text in the app is English in both languages.
 - Comparison rule 2 is verified with synthetic sample sets and synthetic runs only. Whether 3 runs per side are enough on a given machine depends on how much whole runs vary there; this has not been measured on physical hardware. A comparison of single runs still sees only the variation inside each run (the app and CLI show a note).
 - The 95 % interval treats the base mean as exact (no uncertainty in the denominator) and assumes roughly normal samples; with 3 samples per side the IQR is a coarse spread measure.
@@ -174,8 +199,8 @@ All on the VM above, 2026-12-09, Node 22.23.5, Playwright 1.63.0, WebKitGTK thro
 
 | Path | |
 |---|---|
-| `METHODOLOGY.md` | Methodology 1.0 (embedded in the binary and shown in the app) |
-| `crates/openbench-core` | `cpu`, `memory`, `storage` (direct I/O, temp file guard, device refusal), `system` (inventory, temperature), `stats`, `rng`, `run` (profiles, runner, progress, thermal stop), `history`, `compare`, `export`, `service` with `dispatch` |
+| `METHODOLOGY.md` | Methodology 1.1 (embedded in the binary and shown in the app) |
+| `crates/openbench-core` | `cpu`, `memory`, `storage` (direct I/O, temp file guard, device refusal), `system` (inventory, temperature), `stats`, `rng`, `run` (profiles, runner, progress, thermal stop), `facts` (power, load), `pending` (leftover test files), `history`, `compare`, `then_now`, `export`, `service` with `dispatch` |
 | `crates/openbench-cli` | `openbench` binary, hidden `ipc` command used by the browser test bridge |
 | `app/` | Tauri 2 + React 19 desktop app with OpenUI (`incubator/openui`) |
 
@@ -197,7 +222,7 @@ The browser test starts Vite on port 5201 with a dev-only bridge (`/__bridge/<cm
 
 ## Screenshots
 
-Browser screenshots (Chromium through the CLI bridge, debug build, small custom runs) in `docs/screenshots/`: `openbench-setup-light-1280.png`, `openbench-running-light-1280.png`, `openbench-results-light-1280.png`, `openbench-history-light-1280.png`, `openbench-compare-light-1280.png`, `openbench-system-light-1280.png` (English, light, 1280×720) and `openbench-dark-{1280,1920,2560,3440,3840}.png` (German, dark). Native app (WebKitGTK under Xvfb, 1280×800): `openbench-native-linux-webdriver.png`, `openbench-native-linux-xvfb.png`.
+Browser screenshots (Chromium through the CLI bridge, debug build, small custom runs) in `docs/screenshots/`: `openbench-setup-light-1280.png`, `openbench-running-light-1280.png`, `openbench-results-light-1280.png`, `openbench-history-light-1280.png`, `openbench-compare-light-1280.png`, `openbench-system-light-1280.png`, `openbench-then-now-light-1280.png` (English, light, 1280×720), `openbench-then-now-dark-1280.png` and `openbench-dark-{1280,1920,2560,3440,3840}.png` (German, dark). Native app (WebKitGTK under Xvfb, 1280×800): `openbench-native-linux-webdriver.png`, `openbench-native-linux-xvfb.png`.
 
 ## CI verification
 

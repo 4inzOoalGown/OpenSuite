@@ -50,6 +50,16 @@ pub enum TestId {
     RandRead,
     #[serde(rename = "storage.rand_write")]
     RandWrite,
+    #[serde(rename = "memory.read_mt")]
+    MemReadMt,
+    #[serde(rename = "memory.write_mt")]
+    MemWriteMt,
+    #[serde(rename = "memory.copy_mt")]
+    MemCopyMt,
+    #[serde(rename = "storage.rand_read_mt")]
+    RandReadMt,
+    #[serde(rename = "storage.rand_write_mt")]
+    RandWriteMt,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,7 +74,7 @@ pub enum CpuKind {
 }
 
 impl TestId {
-    pub const ALL: [TestId; 20] = [
+    pub const ALL: [TestId; 25] = [
         TestId::IntegerSingle,
         TestId::IntegerMulti,
         TestId::FloatSingle,
@@ -85,7 +95,30 @@ impl TestId {
         TestId::SeqRead,
         TestId::RandRead,
         TestId::RandWrite,
+        TestId::MemReadMt,
+        TestId::MemWriteMt,
+        TestId::MemCopyMt,
+        TestId::RandReadMt,
+        TestId::RandWriteMt,
     ];
+
+    pub fn in_quick(self) -> bool {
+        use TestId::*;
+        !matches!(
+            self,
+            MemReadMt | MemWriteMt | MemCopyMt | RandReadMt | RandWriteMt
+        )
+    }
+
+    pub fn threads(self, all: usize) -> usize {
+        use TestId::*;
+        match self {
+            MemReadMt | MemWriteMt | MemCopyMt => all,
+            RandReadMt | RandWriteMt => crate::storage::MT_THREADS,
+            _ if self.cpu().is_some_and(|c| c.1) => all,
+            _ => 1,
+        }
+    }
 
     pub fn id(self) -> String {
         serde_json::to_value(self)
@@ -101,8 +134,12 @@ impl TestId {
     pub fn category(self) -> Category {
         use TestId::*;
         match self {
-            MemRead | MemWrite | MemCopy | MemLatency => Category::Memory,
-            SeqWrite | SeqRead | RandRead | RandWrite => Category::Storage,
+            MemRead | MemWrite | MemCopy | MemLatency | MemReadMt | MemWriteMt | MemCopyMt => {
+                Category::Memory
+            }
+            SeqWrite | SeqRead | RandRead | RandWrite | RandReadMt | RandWriteMt => {
+                Category::Storage
+            }
             _ => Category::Cpu,
         }
     }
@@ -132,7 +169,7 @@ impl TestId {
             IntegerSingle | IntegerMulti => "Mkeys/s",
             FloatSingle | FloatMulti => "GFLOP/s",
             MemLatency => "ns",
-            RandRead | RandWrite => "IOPS",
+            RandRead | RandWrite | RandReadMt | RandWriteMt => "IOPS",
             _ => "MB/s",
         }
     }
@@ -158,7 +195,13 @@ mod t {
                 .iter()
                 .filter(|t| t.category() == Category::Storage)
                 .count(),
-            4
+            6
         );
+        assert_eq!(TestId::ALL.iter().filter(|t| t.in_quick()).count(), 20);
+        assert!(TestId::ALL[..20].iter().all(|t| t.in_quick()));
+        assert_eq!(TestId::MemReadMt.threads(8), 8);
+        assert_eq!(TestId::RandReadMt.threads(8), 4);
+        assert_eq!(TestId::MemRead.threads(8), 1);
+        assert_eq!(TestId::IntegerMulti.threads(8), 8);
     }
 }

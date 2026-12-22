@@ -1,3 +1,4 @@
+use crate::facts::{self, Facts};
 use crate::memory::{self, MemKind};
 use crate::stats::{self, Latency, Stats};
 use crate::storage::{self, IoInfo, Session, StorageConfig};
@@ -5,6 +6,7 @@ use crate::system::{self, Inventory, StorageInfo, TempSource};
 use crate::tests::{Category, TestId};
 use crate::{cpu, now_ms, Error, Stop};
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -41,7 +43,7 @@ impl Config {
     pub fn quick() -> Config {
         Config {
             profile: Profile::Quick,
-            tests: TestId::ALL.to_vec(),
+            tests: TestId::ALL.into_iter().filter(|t| t.in_quick()).collect(),
             repetitions: 3,
             warmup: true,
             threads: 0,
@@ -55,6 +57,7 @@ impl Config {
     pub fn standard() -> Config {
         Config {
             profile: Profile::Standard,
+            tests: TestId::ALL.to_vec(),
             repetitions: 5,
             ..Config::quick()
         }
@@ -209,6 +212,8 @@ pub struct RunResult {
     pub thermal: Thermal,
     pub storage: Option<StorageRun>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub facts: Option<Facts>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub history_error: Option<String>,
 }
 
@@ -359,6 +364,9 @@ pub fn work_text(id: TestId, c: &Config) -> String {
     if let Some(k) = mem_kind(id) {
         return memory::describe(k, &memory::plan(k, c.memory_mib, c.work_divisor));
     }
+    if let Some(k) = mem_mt_kind(id) {
+        return memory::describe_mt(k, &memory::plan_mt(k, c.memory_mib, c.work_divisor));
+    }
     let s = c.storage.as_ref();
     storage::describe(
         id,
@@ -376,6 +384,10 @@ pub fn work_spec(id: TestId, c: &Config) -> serde_json::Value {
         let p = memory::plan(k, c.memory_mib, c.work_divisor);
         return serde_json::json!({ "mib": p.bytes as u64 / memory::MIB, "passes": p.passes, "steps": p.steps, "lines": p.bytes / memory::LINE });
     }
+    if let Some(k) = mem_mt_kind(id) {
+        let p = memory::plan_mt(k, c.memory_mib, c.work_divisor);
+        return serde_json::json!({ "mib": p.bytes as u64 / memory::MIB, "passes": p.passes });
+    }
     let s = c.storage.as_ref();
     serde_json::json!({ "file_mib": s.map(|s| s.file_mib).unwrap_or(0), "seconds": s.map(|s| s.random_seconds).unwrap_or(0.0) })
 }
@@ -390,12 +402,22 @@ fn mem_kind(id: TestId) -> Option<MemKind> {
     })
 }
 
+fn mem_mt_kind(id: TestId) -> Option<MemKind> {
+    Some(match id {
+        TestId::MemReadMt => MemKind::Read,
+        TestId::MemWriteMt => MemKind::Write,
+        TestId::MemCopyMt => MemKind::Copy,
+        _ => return None,
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn run_test(
     id: TestId,
     index: usize,
     c: &Config,
     threads: usize,
+    data: Option<&Path>,
     session: &mut Option<std::result::Result<Session, String>>,
     store: &mut Option<StorageRun>,
     ctx: &mut Ctx,
@@ -453,6 +475,24 @@ fn run_test(
             });
             values.push(v);
         }
+    } else if let Some(k) = mem_mt_kind(id) {
+        ctx.emit(Some(id), index, 0, Phase::Prepare, 0.0, true);
+        let mut buf = memory::prepare_mt(k, c.memory_mib, c.work_divisor, threads);
+        if c.warmup {
+            ctx.emit(Some(id), index, 0, Phase::Warmup, 0.0, true);
+            buf.measure(ctx.stop)?;
+            r.warmup = true;
+        }
+        for rep in 0..reps {
+            ctx.emit(Some(id), index, rep, Phase::Measure, 0.0, true);
+            let s = buf.measure(ctx.stop)?;
+            let v = buf.work() / s / 1e6;
+            r.samples.push(Sample {
+                value: v,
+                seconds: s,
+                mb_s: None,
+            });
+        }
     } else {
         let sc = c
             .storage
@@ -460,7 +500,7 @@ fn run_test(
             .ok_or_else(|| Error::Failed("no storage folder".into()))?;
         if session.is_none() {
             ctx.emit(Some(id), index, 0, Phase::Prepare, 0.0, true);
-            let s = Session::open(sc, &sc.folder);
+            let s = Session::open_in(sc, &sc.folder, data);
             *store = Some(StorageRun {
                 folder: sc.folder.display().to_string(),
                 file: s
@@ -495,7 +535,7 @@ fn run_test(
             let stop = ctx.stop;
             let mut f = |x: f64| ctx.emit(Some(id), index, rep, Phase::Measure, x, false);
             let o = sess.measure(id, rep as u64, sc.random_seconds, stop, &mut f)?;
-            let random = matches!(id, TestId::RandRead | TestId::RandWrite);
+            let random = id.unit() == "IOPS";
             let mbs = o.bytes as f64 / o.seconds / 1e6;
             let v = if random {
                 o.ops as f64 / o.seconds
@@ -521,7 +561,18 @@ pub fn run(
     cancel: &AtomicBool,
     tick: &mut dyn FnMut(&Progress),
 ) -> std::result::Result<RunResult, String> {
+    run_in(config, temp, cancel, tick, None)
+}
+
+pub fn run_in(
+    config: &Config,
+    temp: &TempSource,
+    cancel: &AtomicBool,
+    tick: &mut dyn FnMut(&Progress),
+    data: Option<&Path>,
+) -> std::result::Result<RunResult, String> {
     let c = config.validate()?;
+    let facts = facts::record();
     let id = new_id();
     let started = now_ms();
     let clock = Instant::now();
@@ -549,17 +600,7 @@ pub fn run(
     let mut tests: Vec<TestResult> = c
         .tests
         .iter()
-        .map(|t| {
-            blank(
-                *t,
-                if t.cpu().map(|x| x.1).unwrap_or(false) {
-                    threads
-                } else {
-                    1
-                },
-                &c,
-            )
-        })
+        .map(|t| blank(*t, t.threads(threads), &c))
         .collect();
     let mut store: Option<StorageRun> = None;
     let mut error = None;
@@ -614,7 +655,17 @@ pub fn run(
             let t0 = Instant::now();
             let res = match stop.check() {
                 Err(e) => Err(e),
-                Ok(()) => run_test(tid, i, &c, r.threads, &mut session, &mut store, &mut ctx, r),
+                Ok(()) => run_test(
+                    tid,
+                    i,
+                    &c,
+                    r.threads,
+                    data,
+                    &mut session,
+                    &mut store,
+                    &mut ctx,
+                    r,
+                ),
             };
             r.duration_ms = t0.elapsed().as_millis() as u64;
             match res {
@@ -702,6 +753,7 @@ pub fn run(
         tests,
         thermal,
         storage: store,
+        facts: Some(facts),
         history_error: None,
     })
 }

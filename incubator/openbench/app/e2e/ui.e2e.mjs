@@ -60,14 +60,15 @@ const clearToasts = async () => { for (const b of await page.locator('.ou-toast 
 const shot = async (name) => { if (shots) { await clearToasts(); await page.screenshot({ path: join(shots, name) }); } };
 const RUN1 = ['cpu.integer.single', 'cpu.integer.multi', 'cpu.sha256.single', 'memory.read', 'memory.latency', 'storage.seq_write', 'storage.seq_read', 'storage.rand_read', 'storage.rand_write'];
 
-await check('start screen lists 20 tests, storage needs a folder, inventory in the status bar', async () => {
+await check('start screen lists 25 tests, 5 of them not in Quick, storage needs a folder, inventory in the status bar', async () => {
   await page.locator('.ob-tests').waitFor();
-  assert(await page.locator('.ob-tests tr[data-id]').count() === 20, 'rows');
+  assert(await page.locator('.ob-tests tr[data-id]').count() === 25, 'rows');
+  assert(await page.locator('.ob-tests .ob-notquick').count() === 5 && await tick('memory.read_mt').isDisabled(), 'not in Quick');
   assert(await tick('storage.seq_write').isDisabled(), 'storage disabled without folder');
   assert((await page.locator('.ob-tests').innerText()).includes('Choose a folder to enable the storage tests.'), 'hint');
   assert(!(await page.locator('button:has-text("Start")').isDisabled()), 'start enabled');
   const sb = await page.locator('.ou-statusbar').innerText();
-  assert(/threads/.test(sb) && sb.includes('Methodology 1.0') && sb.includes('CPU temp.:'), sb);
+  assert(/threads/.test(sb) && sb.includes('Methodology 1.1') && sb.includes('CPU temp.:'), sb);
   await row('cpu.float.multi').click();
   await eventually(async () => (await page.locator('.ob-note').innerText()).includes('f64 matrix multiply 512 × 512 (per thread)'), async () => await page.locator('.ob-note').innerText());
 });
@@ -104,7 +105,7 @@ await check('custom settings and test selection', async () => {
   await setNum('Repetitions', 2);
   await page.click('button:has-text("None")');
   for (const id of RUN1) await tick(id).check();
-  await eventually(async () => (await page.locator('.ob-head').innerText()).includes('9 of 20 selected'), 'count');
+  await eventually(async () => (await page.locator('.ob-head').innerText()).includes('9 of 25 selected'), 'count');
   await input('Label').fill('first run');
 });
 
@@ -154,7 +155,7 @@ await check('test inspector: repetitions, latency distribution and conditions', 
 await check('export JSON and CSV', async () => {
   const [dj] = await Promise.all([page.waitForEvent('download'), page.click('.ob-toolbar button:has-text("JSON")')]);
   const j = JSON.parse(readFileSync(await dj.path(), 'utf8'));
-  assert(j.id === first.id && j.label === 'baseline' && j.tests.length === 9 && j.methodology_version === '1.0', 'json');
+  assert(j.id === first.id && j.label === 'baseline' && j.tests.length === 9 && j.methodology_version === '1.1', 'json');
   assert(dj.suggestedFilename() === `openbench-${first.id}.json`, dj.suggestedFilename());
   const [dc] = await Promise.all([page.waitForEvent('download'), page.click('.ob-toolbar button:has-text("CSV")')]);
   const lines = readFileSync(await dc.path(), 'utf8').trim().split('\n');
@@ -288,6 +289,74 @@ await check('run sets: comparison on the spread between runs (synthetic results)
   assert(badge.w > 40 && badge.r <= badge.cr + 1, `assessment not fully visible: ${JSON.stringify(badge)}`);
 });
 
+await check('then and now: reference, sentence per area, reasons and trend (synthetic results)', async () => {
+  const src = JSON.parse(readFileSync(join(data, 'results', `${first.id}.json`), 'utf8'));
+  const make = (id, i, factor, change) => {
+    const r = { ...structuredClone(src), id, label: id, started: src.started + 86400000 * (i + 1), outcome: 'completed' };
+    r.tests = r.tests.map((t) => {
+      const v = [0.999, 1, 1.001].map((k) => 1000 * k * factor(t));
+      return { ...t, samples: v.map((value) => ({ value, seconds: 1 })), stats: { n: 3, mean: v[1], min: v[0], max: v[2], median: v[1], stdev: v[1] / 1000, cv_percent: 0.1 } };
+    });
+    change?.(r);
+    writeFileSync(join(data, 'results', `${id}.json`), JSON.stringify(r));
+  };
+  const gib = 2 ** 30;
+  const disk500 = (r, free) => { r.system.storage = { ...r.system.storage, total: 500 * gib, available: free * gib }; };
+  make('then', 0, () => 1, (r) => { r.facts = { power_source: 'mains', power_plan: 'balanced', cpu_load_percent: 2 }; disk500(r, 200); });
+  make('between', 1, () => 1.01, (r) => { r.facts = { power_source: 'mains', power_plan: 'balanced', cpu_load_percent: 3 }; disk500(r, 200); });
+  make('old-format', 2, () => 1, (r) => { delete r.facts; r.methodology_version = '1.0'; disk500(r, 200); });
+  make('now', 3, (t) => (t.category === 'cpu' ? 0.8 : 1), (r) => { r.facts = { power_source: 'battery', power_plan: 'balanced', cpu_load_percent: 45 }; disk500(r, 20); });
+  await page.reload();
+  await nav('History');
+  await page.locator('.ob-history tr[data-id="then"]').click({ button: 'right' });
+  await page.locator('.ob-ctx [role="menuitem"]', { hasText: 'Set as reference' }).click();
+  await page.locator('.ob-history tr[data-id="then"] .ou-badge', { hasText: 'Reference' }).waitFor();
+  await page.locator('.ob-history tr[data-id="now"]').dblclick();
+  await page.locator('.ob-nowline[data-change="partly_slower"]').waitFor();
+  assert((await page.locator('.ob-nowline').innerText()).includes('This computer is slower in 3 of 9 tests'), await page.locator('.ob-nowline').innerText());
+  await page.locator('.ob-nowline button').click();
+  await page.locator('.ob-now-main[data-status="compared"]').waitFor();
+  const change = (c) => page.locator(`.ob-now-areas [data-area="${c}"]`).getAttribute('data-change');
+  assert(await change('cpu') === 'slower' && await change('memory') === 'same' && await change('storage') === 'same', `${await change('cpu')} ${await change('memory')} ${await change('storage')}`);
+  assert((await page.locator('[data-area="memory"]').innerText()).includes('within the spread'), 'spread wording');
+  const facts = await page.locator('.ob-reasons tbody tr').evaluateAll((l) => l.map((e) => e.dataset.fact));
+  assert(facts.join() === 'power_source,cpu_load,free_disk', facts.join());
+  assert((await page.locator('.ob-reasons').innerText()).includes('Battery'), 'battery');
+  assert(await page.locator('.ob-trend-grid figure').count() === 9, 'one chart per test');
+  const pts = page.locator('.ob-trend-grid figure[data-id="memory.read"] .ob-tp');
+  await eventually(async () => await pts.count() === 5, async () => `points ${await pts.count()}`);
+  assert(await page.locator('.ob-trend-grid figure').first().locator('.ob-tp-ref').count() === 1, 'reference marked');
+  await shot('openbench-then-now-light-1280.png');
+  await page.selectOption('select[aria-label="Run to judge"]', 'old-format');
+  await eventually(async () => (await page.locator('.ob-unknown').count()) === 1 && (await page.locator('.ob-unknown').innerText()).includes('Power source'), 'old run says not recorded');
+  assert((await page.locator('.ob-now-sentence').innerText()).includes('as fast as before within the spread'), 'old run compared');
+  await page.selectOption('select[aria-label="Run to judge"]', 'synth-a-0');
+  await page.locator('.ob-now-main[data-status="older"]').waitFor();
+  assert(await page.locator('.ob-now-areas').count() === 0, 'no statement');
+  await page.selectOption('select[aria-label="Run to judge"]', 'now');
+  await page.locator('.ob-now-main[data-status="compared"]').waitFor();
+  await page.click('button:has-text("Open comparison")');
+  await page.locator('.ob-compare').waitFor();
+  await eventually(async () => await page.locator('select[aria-label="Base"]').inputValue() === 'then', 'base');
+});
+
+await check('tests with several threads run on their own and delete the file', async () => {
+  await nav('Benchmark');
+  await page.click('button:has-text("None")');
+  await setNum('Repetitions', 1);
+  await setNum('Random I/O duration', 0.1);
+  await setNum('Memory buffer', 16);
+  await setNum('Test file size', 16);
+  await setNum('Temperature limit', 90);
+  for (const id of ['memory.read_mt', 'storage.rand_read_mt', 'storage.rand_write_mt']) await tick(id).check();
+  await page.click('button:has-text("Start")');
+  await toast('Benchmark finished').waitFor({ timeout: 120000 });
+  await page.locator('.ob-results tr[data-id="storage.rand_write_mt"]').waitFor();
+  const r = await page.locator('.ob-results tr[data-id="storage.rand_read_mt"] td').nth(1).innerText();
+  assert(r === '4', `threads ${r}`);
+  assert(diskFiles().length === 0, `left: ${diskFiles()}`);
+});
+
 await check('system view and methodology', async () => {
   await page.keyboard.press('Alt+5');
   await page.locator('.ob-sys-grid').waitFor();
@@ -297,7 +366,7 @@ await check('system view and methodology', async () => {
   await shot('openbench-system-light-1280.png');
   await page.keyboard.press('Alt+6');
   await page.locator('.ob-md h2').waitFor();
-  assert((await page.locator('.ob-md h2').innerText()).includes('version 1.0'), 'version');
+  assert((await page.locator('.ob-md h2').innerText()).includes('version 1.1'), 'version');
   assert(await page.locator('.ob-md table').count() >= 3, 'tables');
 });
 
@@ -321,6 +390,42 @@ await check('German, dark theme and Swiss number format', async () => {
   await page.click('button[role="tab"]:has-text("Bedingungen")');
   assert(/\d\d\.\d\d\.\d{4} \d\d:\d\d:\d\d/.test(await page.locator('.ob-inspector').innerText()), 'de-CH date');
   await page.click('button[role="tab"]:has-text("Test")');
+  await page.click('.ob-results tr[data-id="storage.rand_read"]');
+});
+
+await check('then and now in German fits at 960, 1280 and 1920 pixels', async () => {
+  await page.locator('.ob-nav button', { hasText: 'Früher und heute' }).click();
+  await page.locator('.ob-now').waitFor();
+  await page.selectOption('select[aria-label="Beurteilter Durchlauf"]', 'now');
+  await page.locator('.ob-now-main[data-status="compared"]').waitFor();
+  assert((await page.locator('.ob-now-sentence').innerText()).includes('in 3 von 9 Tests langsamer'), await page.locator('.ob-now-sentence').innerText());
+  const fits = async (sels, w) => {
+    for (const sel of sels) {
+      const o = await page.locator(sel).first().evaluate((e) => ({ s: e.scrollWidth, c: e.clientWidth }));
+      assert(o.s <= o.c + 1, `${sel} overflows at ${w}: ${JSON.stringify(o)}`);
+    }
+  };
+  for (const w of [960, 1280, 1920]) {
+    await page.setViewportSize({ width: w, height: 720 });
+    await page.waitForTimeout(250);
+    await fits(['.ob-toolbar', '.ob-head', '.ob-now', '.ou-statusbar', '.ob-trend-grid', '.ob-now-areas'], w);
+    const head = await page.locator('.ob-head').evaluate((e) => [...e.children].every((c) => c.getBoundingClientRect().right <= e.getBoundingClientRect().right + 1));
+    assert(head, `head buttons cut at ${w}`);
+    await shot(`openbench-then-now-dark-${w}.png`);
+    const cut = await page.locator('.ob-trend-grid figcaption b').evaluateAll((l) => l.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
+    assert(!cut.length, `chart titles cut at ${w}: ${cut}`);
+    await page.locator('.ob-trends').evaluate((e) => e.scrollIntoView());
+    await shot(`openbench-trend-dark-${w}.png`);
+    await page.locator('.ob-now').evaluate((e) => { e.scrollTop = 0; });
+  }
+  await page.setViewportSize({ width: 960, height: 720 });
+  await page.locator('.ob-nav button', { hasText: 'Verlauf' }).click();
+  await page.locator('.ob-history tr[data-id="now"]').dblclick();
+  await page.locator('.ob-nowline').waitFor();
+  await fits(['.ob-nowline', '.ob-toolbar', '.ou-statusbar'], 960);
+  await shot('openbench-nowline-dark-960.png');
+  await page.locator('.ob-nav button', { hasText: 'Verlauf' }).click();
+  await page.locator('.ob-history tbody tr', { hasText: 'baseline' }).dblclick();
   await page.click('.ob-results tr[data-id="storage.rand_read"]');
 });
 

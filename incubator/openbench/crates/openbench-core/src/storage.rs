@@ -1,3 +1,4 @@
+use crate::pending::Marker;
 use crate::rng::Rng;
 use crate::tests::TestId;
 use crate::{Error, Result, Stop};
@@ -6,7 +7,9 @@ use std::alloc::{alloc_zeroed, dealloc, Layout};
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Barrier;
+use std::time::{Duration, Instant};
 
 pub const ALIGN: usize = 4096;
 pub const SEQ_BLOCK: usize = 1 << 20;
@@ -16,6 +19,7 @@ pub const MAX_REP_SECONDS: f64 = 300.0;
 pub const MAX_LATENCY_SAMPLES: usize = 4_000_000;
 pub const MIN_FILE_MIB: u64 = 16;
 pub const MAX_FILE_MIB: u64 = 32 * 1024;
+pub const MT_THREADS: usize = 4;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StorageConfig {
@@ -202,6 +206,11 @@ fn open(path: &Path, direct: bool, create: bool) -> io::Result<File> {
         use std::os::windows::fs::OpenOptionsExt;
         o.custom_flags(0x2000_0000);
     }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        o.share_mode(3);
+    }
     let f = o.open(path)?;
     #[cfg(target_os = "macos")]
     if direct {
@@ -226,6 +235,7 @@ pub struct TempFile {
     pub io: IoInfo,
     pub size: u64,
     removed: bool,
+    marker: Option<Marker>,
 }
 
 pub fn temp_name() -> String {
@@ -246,7 +256,37 @@ impl TempFile {
         size: u64,
         want_direct: bool,
     ) -> std::result::Result<TempFile, String> {
+        TempFile::create_in(dir, size, want_direct, None)
+    }
+
+    pub fn create_in(
+        dir: &Path,
+        size: u64,
+        want_direct: bool,
+        data: Option<&Path>,
+    ) -> std::result::Result<TempFile, String> {
         let path = dir.join(temp_name());
+        let marker = data.and_then(|d| Marker::create(d, &path, size));
+        match TempFile::open_new(dir, path, size, want_direct) {
+            Ok(mut t) => {
+                t.marker = marker;
+                Ok(t)
+            }
+            Err(e) => {
+                if let Some(m) = marker {
+                    m.clear();
+                }
+                Err(e)
+            }
+        }
+    }
+
+    fn open_new(
+        dir: &Path,
+        path: PathBuf,
+        size: u64,
+        want_direct: bool,
+    ) -> std::result::Result<TempFile, String> {
         let cached_note = |why: String| IoInfo {
             mode: IoMode::Cached,
             method: "buffered".into(),
@@ -313,7 +353,18 @@ impl TempFile {
             io,
             size,
             removed: false,
+            marker: None,
         })
+    }
+
+    #[cfg(not(windows))]
+    fn worker_handle(&self) -> io::Result<File> {
+        self.file().try_clone()
+    }
+
+    #[cfg(windows)]
+    fn worker_handle(&self) -> io::Result<File> {
+        open(&self.path, self.io.mode == IoMode::Direct, false)
     }
 
     pub fn path(&self) -> &Path {
@@ -329,17 +380,18 @@ impl TempFile {
             return Ok(());
         }
         self.file.take();
-        match fs::remove_file(&self.path) {
-            Ok(()) => {
-                self.removed = true;
-                Ok(())
+        let gone = match fs::remove_file(&self.path) {
+            Ok(()) => true,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => true,
+            Err(e) => {
+                return Err(format!("could not delete {}: {e}", self.path.display()));
             }
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                self.removed = true;
-                Ok(())
-            }
-            Err(e) => Err(format!("could not delete {}: {e}", self.path.display())),
+        };
+        self.removed = gone;
+        if let Some(m) = self.marker.take() {
+            m.clear();
         }
+        Ok(())
     }
 }
 
@@ -370,6 +422,14 @@ pub struct Session {
 
 impl Session {
     pub fn open(cfg: &StorageConfig, dir: &Path) -> std::result::Result<Session, String> {
+        Session::open_in(cfg, dir, None)
+    }
+
+    pub fn open_in(
+        cfg: &StorageConfig,
+        dir: &Path,
+        data: Option<&Path>,
+    ) -> std::result::Result<Session, String> {
         let size = cfg.file_mib.clamp(MIN_FILE_MIB, MAX_FILE_MIB) << 20;
         let free = free_space(dir)
             .map_err(|e| format!("cannot read the free space of {}: {e}", dir.display()))?;
@@ -382,7 +442,7 @@ impl Session {
                 free >> 20
             ));
         }
-        let tmp = TempFile::create(dir, size, cfg.direct)?;
+        let tmp = TempFile::create_in(dir, size, cfg.direct, data)?;
         let mut buf = AlignedBuf::new(SEQ_BLOCK);
         Rng::new(crate::cpu::SEED ^ 0x5354).fill(&mut buf);
         Ok(Session {
@@ -526,6 +586,93 @@ impl Session {
         })
     }
 
+    fn random_mt(
+        &mut self,
+        write: bool,
+        rep: u64,
+        seconds: f64,
+        stop: &Stop,
+        tick: &mut dyn FnMut(f64),
+    ) -> Result<RepOut> {
+        let blocks = self.tmp.size / RAND_BLOCK as u64;
+        let limit = seconds.clamp(0.05, 60.0);
+        let ops = AtomicU64::new(self.ops);
+        let abort = AtomicBool::new(false);
+        let barrier = Barrier::new(MT_THREADS + 1);
+        let workers = (0..MT_THREADS)
+            .map(|i| {
+                Ok(Worker {
+                    file: self
+                        .tmp
+                        .worker_handle()
+                        .map_err(|e| Error::Failed(format!("cannot reopen the test file: {e}")))?,
+                    index: i as u64,
+                    blocks,
+                    write,
+                    rep,
+                    limit,
+                    fail_after: self.fail_after,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let (t0, results) = std::thread::scope(|sc| {
+            let handles: Vec<_> = workers
+                .into_iter()
+                .map(|w| {
+                    let (b, o, a) = (&barrier, &ops, &abort);
+                    sc.spawn(move || {
+                        let mut buf = AlignedBuf::new(RAND_BLOCK);
+                        Rng::new(crate::cpu::SEED ^ 0x5354 ^ ((w.index + 1) << 32)).fill(&mut buf);
+                        b.wait();
+                        let r = w.run(&mut buf, o, a, stop);
+                        if r.is_err() {
+                            a.store(true, Ordering::Relaxed);
+                        }
+                        r
+                    })
+                })
+                .collect();
+            barrier.wait();
+            let t0 = Instant::now();
+            let mut last = t0;
+            while !handles.iter().all(|h| h.is_finished()) {
+                std::thread::sleep(Duration::from_millis(10));
+                if last.elapsed().as_millis() >= 100 {
+                    last = Instant::now();
+                    tick((t0.elapsed().as_secs_f64() / limit).min(1.0));
+                }
+            }
+            let r: Vec<Result<WorkerOut>> = handles
+                .into_iter()
+                .map(|h| {
+                    h.join()
+                        .unwrap_or_else(|_| Err(Error::Failed("worker thread panicked".into())))
+                })
+                .collect();
+            (t0, r)
+        });
+        self.ops = ops.into_inner();
+        stop.check()?;
+        let outs = results.into_iter().collect::<Result<Vec<_>>>()?;
+        let end = outs.iter().map(|o| o.end).max().unwrap_or(t0);
+        let mut total = end.saturating_duration_since(t0).as_secs_f64();
+        if write {
+            let s = Instant::now();
+            self.tmp
+                .file()
+                .sync_all()
+                .map_err(|e| Error::Failed(format!("fsync failed: {e}")))?;
+            total += s.elapsed().as_secs_f64();
+        }
+        let done: u64 = outs.iter().map(|o| o.ops).sum();
+        Ok(RepOut {
+            seconds: total,
+            ops: done,
+            bytes: done * RAND_BLOCK as u64,
+            latencies_ns: outs.into_iter().flat_map(|o| o.latencies_ns).collect(),
+        })
+    }
+
     pub fn measure(
         &mut self,
         test: TestId,
@@ -539,11 +686,88 @@ impl Session {
             TestId::SeqRead => self.sequential(false, rep, stop, tick),
             TestId::RandRead => self.random(false, rep, seconds, stop, tick),
             TestId::RandWrite => self.random(true, rep, seconds, stop, tick),
+            TestId::RandReadMt => self.random_mt(false, rep, seconds, stop, tick),
+            TestId::RandWriteMt => self.random_mt(true, rep, seconds, stop, tick),
             other => Err(Error::Failed(format!(
                 "{} is not a storage test",
                 other.id()
             ))),
         }
+    }
+}
+
+struct Worker {
+    file: File,
+    index: u64,
+    blocks: u64,
+    write: bool,
+    rep: u64,
+    limit: f64,
+    fail_after: Option<u64>,
+}
+
+struct WorkerOut {
+    ops: u64,
+    end: Instant,
+    latencies_ns: Vec<u64>,
+}
+
+impl Worker {
+    fn run(
+        &self,
+        buf: &mut AlignedBuf,
+        all_ops: &AtomicU64,
+        abort: &AtomicBool,
+        stop: &Stop,
+    ) -> Result<WorkerOut> {
+        let mut r = Rng::new(
+            crate::cpu::SEED
+                ^ (self.rep + 1).wrapping_mul(0x9e37)
+                ^ self.write as u64
+                ^ ((self.index + 1) << 40),
+        );
+        let mut lat = Vec::with_capacity(1 << 16);
+        let mut ops = 0u64;
+        let t0 = Instant::now();
+        while t0.elapsed().as_secs_f64() < self.limit {
+            if ops.is_multiple_of(64) {
+                stop.check()?;
+                if abort.load(Ordering::Relaxed) {
+                    break;
+                }
+            }
+            if let Some(n) = self.fail_after {
+                if all_ops.fetch_add(1, Ordering::Relaxed) >= n {
+                    return Err(Error::Failed("injected I/O error (test)".into()));
+                }
+            }
+            let off = r.below(self.blocks) * RAND_BLOCK as u64;
+            let s = Instant::now();
+            if self.write {
+                buf[..8].copy_from_slice(&off.to_le_bytes());
+                buf[8..16].copy_from_slice(&self.rep.to_le_bytes());
+                buf[16..24].copy_from_slice(&self.index.to_le_bytes());
+                write_at(&self.file, buf, off)
+            } else {
+                read_at(&self.file, buf, off)
+            }
+            .map_err(|e| {
+                Error::Failed(format!(
+                    "{} failed at offset {off}: {e}",
+                    if self.write { "write" } else { "read" }
+                ))
+            })?;
+            let ns = s.elapsed().as_nanos() as u64;
+            if lat.len() < MAX_LATENCY_SAMPLES / MT_THREADS {
+                lat.push(ns);
+            }
+            ops += 1;
+        }
+        Ok(WorkerOut {
+            ops,
+            end: Instant::now(),
+            latencies_ns: lat,
+        })
     }
 }
 
@@ -553,6 +777,8 @@ pub fn describe(test: TestId, file_mib: u64, seconds: f64) -> String {
         TestId::SeqRead => format!("read the {file_mib} MiB test file in 1 MiB blocks"),
         TestId::RandRead => format!("random 4 KiB reads, queue depth 1, {seconds} s over the {file_mib} MiB test file"),
         TestId::RandWrite => format!("random 4 KiB writes, queue depth 1, {seconds} s over the {file_mib} MiB test file, then fsync (included in the time, not in the per-operation latency)"),
+        TestId::RandReadMt => format!("random 4 KiB reads, {MT_THREADS} threads with queue depth 1 each, {seconds} s over the {file_mib} MiB test file"),
+        TestId::RandWriteMt => format!("random 4 KiB writes, {MT_THREADS} threads with queue depth 1 each, {seconds} s over the {file_mib} MiB test file, then fsync (included in the time, not in the per-operation latency)"),
         _ => String::new(),
     }
 }

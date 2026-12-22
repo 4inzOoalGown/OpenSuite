@@ -49,16 +49,16 @@ const tick = async (id) => (await s.find(`.ob-tests tr[data-id="${id}"] input[ty
 const nav = async (view) => (await s.find(`.ob-nav button[data-view="${view}"]`)).click();
 const results = () => (existsSync(join(data, 'results')) ? readdirSync(join(data, 'results')) : []);
 
-await check('native window starts with Tauri IPC, inventory and 20 tests', async () => {
+await check('native window starts with Tauri IPC, inventory and 25 tests', async () => {
   await s.find('.ob-tests', 20000);
   await s.exec("window.__reloading = 1; localStorage.clear(); localStorage.setItem('openbench.lang', 'en'); setTimeout(() => location.reload(), 0); return null");
   await waitForReload();
   await s.find('.ob-tests tr[data-id]', 20000);
   assert(await s.exec('return !!window.__TAURI_INTERNALS__'), 'Tauri IPC is present');
-  assert(await s.count('.ob-tests tr[data-id]') === 20, 'rows');
+  assert(await s.count('.ob-tests tr[data-id]') === 25, 'rows');
   await waitFor("return document.querySelector('.ou-statusbar').innerText.includes('threads')");
   const sb = await s.exec("return document.querySelector('.ou-statusbar').innerText");
-  assert(sb.includes('Methodology 1.0') && sb.includes('CPU temp.:'), sb);
+  assert(sb.includes('Methodology 1.1') && sb.includes('CPU temp.:'), sb);
   console.log(`     webview: ${await s.exec('return navigator.userAgent')}`);
   console.log(`     status: ${sb.replace(/\s+/g, ' ')}`);
 });
@@ -86,7 +86,7 @@ await check('a short run through Tauri IPC stores the result and deletes the tes
   const runs = results();
   assert(runs.length === 1, runs.join());
   const r = JSON.parse(readFileSync(join(data, 'results', runs[0]), 'utf8'));
-  assert(r.outcome === 'completed' && r.methodology_version === '1.0' && r.tests.every((t) => t.stats.n === 2), r.outcome);
+  assert(r.outcome === 'completed' && r.methodology_version === '1.1' && r.tests.every((t) => t.stats.n === 2), r.outcome);
   assert(r.storage.removed === true && readdirSync(disk).length === 0, `left: ${readdirSync(disk)}`);
   console.log(`     io: ${r.storage.io.mode} (${r.storage.io.method}), build ${r.build}, ${r.tests.length} tests in ${r.duration_ms} ms`);
   await (await s.find('.ob-results tr[data-id="storage.rand_read"] td')).click();

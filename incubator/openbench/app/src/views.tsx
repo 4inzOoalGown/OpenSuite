@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Category, Comparison, CompareRow, Defaults, FolderInfo, Inventory, Progress, ProfileName, RunResult, Summary, TestId, TestResult } from './api';
-import { BarChart, LatencyChart, type BarRow } from './charts';
+import type { Category, Comparison, CompareRow, Defaults, FolderInfo, Inventory, Progress, ProfileName, RunResult, Summary, TestId, TestResult, ThenNow } from './api';
+import { BarChart, LatencyChart, TrendChart, type BarRow } from './charts';
 import type { Key } from './i18n';
-import { fullName, modeName, testName, trError, unitLabel, workText, type Tr } from './labels';
-import { ALL_TESTS, CATEGORIES, categoryOf, type CustomSettings, fmtBytes, fmtDate, fmtCi, fmtDuration, fmtInt, fmtNum, fmtPct, fmtTemp, parts } from './model';
+import { areaText, blockedText, factValue, fullName, modeName, testName, trError, unitLabel, workText, type Tr } from './labels';
+import { ALL_TESTS, CATEGORIES, categoryOf, type CustomSettings, fmtBytes, fmtDate, fmtCi, fmtDuration, fmtInt, fmtNum, fmtPct, fmtTemp, inProfile, parts } from './model';
 import { Icon } from './ui';
 
 export interface L { t: Tr; locale: string }
@@ -47,8 +47,8 @@ function moveSel<T>(list: T[], cur: T | null, e: React.KeyboardEvent, set: (x: T
   if (list[n] != null) set(list[n]);
 }
 
-export function SetupView({ t, locale, defaults, selected, setSelected, progress, running, last, storageReady, threads, focus, setFocus }: L & {
-  defaults: Defaults; selected: TestId[]; setSelected: (f: (s: TestId[]) => TestId[]) => void; progress: Progress | null; running: boolean;
+export function SetupView({ t, locale, defaults, selected, setSelected, progress, running, last, storageReady, threads, focus, setFocus, profile }: L & {
+  defaults: Defaults; profile: ProfileName; selected: TestId[]; setSelected: (f: (s: TestId[]) => TestId[]) => void; progress: Progress | null; running: boolean;
   last: RunResult | null; storageReady: boolean; threads: number; focus: TestId | null; setFocus: (id: TestId) => void;
 }) {
   const info = (id: TestId) => defaults.tests.find((x) => x.id === id)!;
@@ -67,14 +67,16 @@ export function SetupView({ t, locale, defaults, selected, setSelected, progress
   };
   const toggle = (ids: TestId[], on: boolean) => setSelected((s) => (on ? ALL_TESTS.filter((x) => s.includes(x) || ids.includes(x)) : s.filter((x) => !ids.includes(x))));
   const visible = ALL_TESTS;
+  const offered = ALL_TESTS.filter((x) => inProfile(x, profile));
+  const threadsOf = (id: TestId) => info(id).threads ?? (info(id).multi ? threads : undefined);
   return (
     <>
       <div className="ob-head">
         <div className="ob-head-text">
           <b>{t('tests')}</b>
-          <span>{t('selectedCount', { n: selected.length, m: ALL_TESTS.length })}</span>
+          <span>{t('selectedCount', { n: selected.filter((x) => offered.includes(x)).length, m: offered.length })}</span>
         </div>
-        <button className="ou-btn" disabled={running} onClick={() => setSelected(() => ALL_TESTS.filter((x) => storageReady || categoryOf(x) !== 'storage'))}>{t('selectAll')}</button>
+        <button className="ou-btn" disabled={running} onClick={() => setSelected(() => offered.filter((x) => storageReady || categoryOf(x) !== 'storage'))}>{t('selectAll')}</button>
         <button className="ou-btn" disabled={running} onClick={() => setSelected(() => [])}>{t('selectNone')}</button>
       </div>
       <div className="ou-panel-body ob-tablewrap" tabIndex={0} aria-label={t('tests')} onKeyDown={(e) => moveSel(visible, focus, e, setFocus)}>
@@ -83,7 +85,8 @@ export function SetupView({ t, locale, defaults, selected, setSelected, progress
           <thead><tr><th /><th>{t('colTest')}</th><th>{t('colMode')}</th><th>{t('colWork')}</th><th>{t('colUnit')}</th><th>{t('colStatus')}</th><th className="ou-num">{t('colMean')}</th><th className="ou-num">{t('colCv')}</th></tr></thead>
           <tbody>
             {CATEGORIES.map((c) => {
-              const ids = ALL_TESTS.filter((x) => categoryOf(x) === c);
+              const all = ALL_TESTS.filter((x) => categoryOf(x) === c);
+              const ids = all.filter((x) => offered.includes(x));
               const on = ids.filter((x) => selected.includes(x)).length;
               const disabled = running || (c === 'storage' && !storageReady);
               return [
@@ -91,17 +94,18 @@ export function SetupView({ t, locale, defaults, selected, setSelected, progress
                   <td><input type="checkbox" aria-label={t(`cat.${c}` as Key)} disabled={disabled} checked={on === ids.length && !(c === 'storage' && !storageReady)} ref={(el) => { if (el) el.indeterminate = on > 0 && on < ids.length && !(c === 'storage' && !storageReady); }} onChange={(e) => toggle(ids, e.target.checked)} /></td>
                   <td colSpan={7}><b>{t(`cat.${c}` as Key)}</b> <span className="ob-muted">{on} / {ids.length}{c === 'storage' && !storageReady ? ` · ${t('storageNeedsFolder')}` : ''}</span></td>
                 </tr>,
-                ...ids.map((id) => {
+                ...all.map((id) => {
                   const s = state(id);
                   const i = info(id);
+                  const off = !offered.includes(id);
                   return (
-                    <tr key={id} data-id={id} aria-selected={focus === id} onClick={() => setFocus(id)} className={selected.includes(id) ? '' : 'ob-off'}>
-                      <td><input type="checkbox" aria-label={fullName(t, id)} disabled={running || (c === 'storage' && !storageReady)} checked={selected.includes(id) && (c !== 'storage' || storageReady)} onChange={(e) => toggle([id], e.target.checked)} onClick={(e) => e.stopPropagation()} /></td>
+                    <tr key={id} data-id={id} aria-selected={focus === id} onClick={() => setFocus(id)} className={selected.includes(id) && !off ? '' : 'ob-off'}>
+                      <td><input type="checkbox" aria-label={fullName(t, id)} disabled={running || off || (c === 'storage' && !storageReady)} checked={selected.includes(id) && !off && (c !== 'storage' || storageReady)} onChange={(e) => toggle([id], e.target.checked)} onClick={(e) => e.stopPropagation()} /></td>
                       <td>{testName(t, id)}</td>
-                      <td>{modeName(t, id, i.multi ? threads : undefined)}</td>
+                      <td>{modeName(t, id, threadsOf(id))}</td>
                       <td className="ob-work" title={workText(t, id, i.spec, locale)}>{workText(t, id, i.spec, locale)}</td>
                       <td>{unitLabel(t, i.unit)}</td>
-                      <td>{s.text && <span className={`ou-badge ${s.cls}`}>{s.text}</span>}</td>
+                      <td>{off ? <span className="ob-muted ob-notquick">{t('notInQuick')}</span> : s.text && <span className={`ou-badge ${s.cls}`}>{s.text}</span>}</td>
                       <td className="ou-num">{s.mean != null ? fmtNum(s.mean, locale) : ''}</td>
                       <td className="ou-num">{s.cv != null ? fmtPct(s.cv, locale) : ''}</td>
                     </tr>
@@ -112,7 +116,7 @@ export function SetupView({ t, locale, defaults, selected, setSelected, progress
           </tbody>
         </table>
       </div>
-      <p className="ob-note">{focus ? `${fullName(t, focus, info(focus).multi ? threads : undefined)}: ${workText(t, focus, info(focus).spec, locale)}${info(focus).multi ? ` (${t('perThread')})` : ''}` : t('focusHint')}</p>
+      <p className="ob-note">{focus ? `${fullName(t, focus, threadsOf(focus))}: ${workText(t, focus, info(focus).spec, locale)}${parts(focus).mode === 'multi' ? ` (${t('perThread')})` : ''}` : t('focusHint')}</p>
     </>
   );
 }
@@ -191,7 +195,24 @@ export function ConfigPanel({ t, locale, defaults, profile, setProfile, custom, 
   );
 }
 
-export function ResultsView({ t, locale, run, sel, setSel }: L & { run: RunResult | null; sel: TestId | null; setSel: (id: TestId) => void }) {
+export function NowLine({ t, now, open, setRef }: Pick<L, 't'> & { now: ThenNow; open: () => void; setRef: (id: string, on: boolean) => void }) {
+  if (now.run.outcome !== 'completed' || now.status === 'older') return null;
+  const o = now.overall;
+  const cls = !o ? '' : ['slower', 'partly_slower'].includes(o.change) ? 'ou-warn' : ['same', 'faster', 'partly_faster'].includes(o.change) ? 'ou-ok' : '';
+  return (
+    <div className={`ou-inline-msg ${cls} ob-msg ob-nowline`} data-change={o?.change ?? now.status}>
+      <Icon name="clock" />
+      <span>{o ? areaText(t, o) : t(`now.${now.status}` as Key)}</span>
+      {now.status === 'no_reference'
+        ? <button className="ou-btn" onClick={() => setRef(now.run.id, true)}>{t('setRef')}</button>
+        : <button className="ou-btn" onClick={open}>{t('details')}</button>}
+    </div>
+  );
+}
+
+export function ResultsView({ t, locale, run, sel, setSel, now, openNow, setRef }: L & {
+  run: RunResult | null; sel: TestId | null; setSel: (id: TestId) => void; now: ThenNow | null; openNow: () => void; setRef: (id: string, on: boolean) => void;
+}) {
   const [chartH, split] = useVSplit(260, 120, 'openbench.chartHeight');
   const [cat, setCat] = useState<Category | 'all'>('all');
   if (!run) return <div className="ou-empty ob-empty"><Icon name="clock" /><b>{t('noResult')}</b><span>{t('noResultHint')}</span></div>;
@@ -213,6 +234,7 @@ export function ResultsView({ t, locale, run, sel, setSel }: L & { run: RunResul
           {CATEGORIES.filter((c) => run.tests.some((x) => x.category === c)).map((c) => <option key={c} value={c}>{t(`cat.${c}` as Key)}</option>)}
         </select>
       </div>
+      {now && now.run.id === run.id && <NowLine t={t} now={now} open={openNow} setRef={setRef} />}
       {run.error && <div className={`ou-inline-msg ${run.outcome === 'cancelled' ? 'ou-warn' : 'ou-error'} ob-msg`}><Icon name="alert" /><span>{trError(t, run.error)}</span></div>}
       {cached && <div className="ou-inline-msg ou-warn ob-msg"><Icon name="alert" /><span>{t('cachedWarning')}</span></div>}
       {run.build === 'debug' && <div className="ou-inline-msg ou-info ob-msg"><Icon name="alert" /><span>{t('debugWarning')}</span></div>}
@@ -298,7 +320,7 @@ export function TestInspector({ t, locale, run, test }: L & { run: RunResult; te
   );
 }
 
-export function Conditions({ t, locale, run, onLabel }: L & { run: RunResult; onLabel?: (l: string) => void }) {
+export function Conditions({ t, locale, run, onLabel, isRef, setRef }: L & { run: RunResult; onLabel?: (l: string) => void; isRef?: boolean; setRef?: (id: string, on: boolean) => void }) {
   const s = run.system;
   const [label, setLabel] = useState(run.label ?? '');
   useEffect(() => setLabel(run.label ?? ''), [run.id, run.label]);
@@ -325,6 +347,9 @@ export function Conditions({ t, locale, run, onLabel }: L & { run: RunResult; on
         <span className="ou-key">{t('cpuTemp')}</span>
         <span className="ou-val" title={th.note ?? ''}>{th.available ? t('tempRange', { a: fmtTemp(th.start_c, locale), m: fmtTemp(th.max_c, locale), e: fmtTemp(th.end_c, locale) }) : t('tempUnavailable')}</span>
         <span className="ou-key">{t('tempLimit')}</span><span className="ou-val">{fmtTemp(th.limit_c, locale)}{th.available ? '' : ` (${t('inactive')})`}{th.tripped ? ` · ${t('tripped')}` : ''}</span>
+        <span className="ou-key">{t('fact.power_source')}</span><span className="ou-val">{run.facts?.power_source ? t(`power.${run.facts.power_source}` as Key) : t('notRecorded')}</span>
+        <span className="ou-key">{t('fact.power_plan')}</span><span className="ou-val">{run.facts?.power_plan ?? t('notRecorded')}</span>
+        <span className="ou-key">{t('fact.cpu_load')}</span><span className="ou-val">{run.facts?.cpu_load_percent != null ? fmtPct(run.facts.cpu_load_percent, locale) : t('notRecorded')}</span>
         {run.storage && <>
           <span className="ou-key">{t('folder')}</span><span className="ou-val ou-mono">{run.storage.folder}</span>
           <span className="ou-key">{t('drive')}</span><span className="ou-val">{[run.storage.target?.device, run.storage.target?.file_system, run.storage.target?.kind ? t(`kind.${run.storage.target.kind}` as Key) : null].filter(Boolean).join(' · ')}</span>
@@ -333,6 +358,9 @@ export function Conditions({ t, locale, run, onLabel }: L & { run: RunResult; on
           <span className="ou-key">{t('tempFile')}</span><span className={`ou-val${run.storage.removed ? '' : ' ob-bad'}`}>{run.storage.removed ? t('deleted') : t('notDeleted')}</span>
         </>}
       </div>
+      {setRef && run.outcome === 'completed' && (
+        <button className="ou-btn ob-customise" onClick={() => setRef(run.id, !isRef)}>{t(isRef ? 'clearRef' : 'setRef')}</button>
+      )}
       {onLabel && (
         <label className="ob-col ob-label"><span>{t('label')}</span>
           <span className="ob-inline">
@@ -369,7 +397,7 @@ export function HistoryView({ t, locale, runs, sel, setSel, open, menu, query, s
               {runs.map((r) => (
                 <tr key={r.id} data-id={r.id} aria-selected={sel === r.id} onClick={() => setSel(r.id)} onDoubleClick={() => open(r.id)} onContextMenu={(e) => { setSel(r.id); menu(e, r.id); }}>
                   <td className="ob-tnum">{fmtDate(r.started, locale)}</td>
-                  <td>{r.label ?? ''}</td>
+                  <td><div className="ob-namecell"><span>{r.label ?? ''}</span>{r.reference && <span className="ou-badge ou-info">{t('reference')}</span>}</div></td>
                   <td>{t(`profile.${r.profile}` as Key)}</td>
                   <td><OutcomeBadge t={t} o={r.outcome} /></td>
                   <td className="ou-num">{r.tests}</td>
@@ -487,6 +515,84 @@ export function CompareInspector({ t, locale, cmp, sel }: L & { cmp: Comparison 
         </>
       )}
     </div>
+  );
+}
+
+export function ThenNowView({ t, locale, runs, now, loading, choose, setRef, openCompare }: L & {
+  runs: Summary[]; now: ThenNow | null; loading: boolean; choose: (id: string) => void; setRef: (id: string, on: boolean) => void; openCompare: (base: string, other: string) => void;
+}) {
+  const done = runs.filter((r) => r.outcome === 'completed');
+  if (!now) return <div className="ou-empty ob-empty">{loading ? <span className="ou-spinner" /> : <><Icon name="clock" /><b>{t('noRuns')}</b><span>{t('now.empty')}</span></>}</div>;
+  const name = (r: Summary) => `${fmtDate(r.started, locale)}${r.label ? ` · ${r.label}` : ''}`;
+  const rows = now.comparison?.rows.filter((r) => r.verdict === 'better' || r.verdict === 'worse') ?? [];
+  const o = now.overall;
+  const reasons = now.facts.filter((f) => f.state === 'differs');
+  const unknown = now.facts.filter((f) => f.state === 'not_recorded');
+  const tone = (c: string) => (c === 'slower' || c === 'partly_slower' ? ' ob-slower' : c === 'faster' || c === 'partly_faster' ? ' ob-faster' : '');
+  return (
+    <>
+      <div className="ob-head">
+        <div className="ob-head-text"><b>{t('nav.now')}</b><span>{t('now.hint')}</span></div>
+        <select className="ou-select" aria-label={t('now.run')} title={t('now.run')} value={now.run.id} onChange={(e) => choose(e.target.value)}>
+          {!done.some((r) => r.id === now.run.id) && <option value={now.run.id}>{name(now.run)}</option>}
+          {done.map((r) => <option key={r.id} value={r.id}>{name(r)}</option>)}
+        </select>
+        {now.run.outcome === 'completed' && <button className="ou-btn" onClick={() => setRef(now.run.id, !now.run.reference)}>{t(now.run.reference ? 'clearRef' : 'setRef')}</button>}
+      </div>
+      <div className="ou-panel-body ob-now">
+        <section className="ob-now-main" data-status={now.status}>
+          <p className={`ob-now-sentence${o ? tone(o.change) : ''}`}>{o ? areaText(t, o) : t(`now.${now.status}` as Key)}</p>
+          {now.reference && now.status !== 'is_reference' && <p className="ob-hint">{t('now.versus', { r: name(now.reference), n: name(now.run) })}</p>}
+          {!o && now.blocked.map((w) => <p key={w.code} className="ob-hint">{blockedText(t, w)}</p>)}
+          {o && <p className="ob-hint">{t('now.basis')}</p>}
+        </section>
+        {o && (
+          <div className="ob-now-areas">
+            {now.areas.map((a) => (
+              <section key={a.category} data-area={a.category} data-change={a.change}>
+                <h4>{t(`cat.${a.category}` as Key)}</h4>
+                <p className={`ob-now-area${tone(a.change)}`}>{areaText(t, a)}</p>
+                {a.blocked.map((w) => <p key={w.code} className="ob-hint">{blockedText(t, w)}</p>)}
+                {a.change !== 'not_comparable' && rows.some((r) => categoryOf(r.id) === a.category) && (
+                  <ul>
+                    {rows.filter((r) => categoryOf(r.id) === a.category).map((r) => (
+                      <li key={r.id}><span>{fullName(t, r.id)}</span> <span className="ob-tnum">{t(r.verdict === 'better' ? 'now.better' : 'now.worse')}: {fmtPct(r.delta_percent, locale, true)} ({fmtCi(r.ci_percent, locale)})</span></li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            ))}
+          </div>
+        )}
+        {o && now.reference && <button className="ou-btn ob-customise" onClick={() => openCompare(now.reference!.id, now.run.id)}><Icon name="filter" />{t('now.openCompare')}</button>}
+        {o && (
+          <section className="ob-reasons">
+            <h4>{t('now.reasons')}</h4>
+            <p className="ob-hint">{t(reasons.length ? 'now.reasonsHint' : 'now.noReasons')}</p>
+            {reasons.length > 0 && (
+              <table className="ou-table">
+                <thead><tr><th>{t('now.fact')}</th><th>{t('reference')}</th><th>{t('now.thisRun')}</th></tr></thead>
+                <tbody>{reasons.map((f) => <tr key={f.code} data-fact={f.code}><td>{t(`fact.${f.code}` as Key)}</td><td>{factValue(t, f, f.reference, locale)}</td><td>{factValue(t, f, f.run, locale)}</td></tr>)}</tbody>
+              </table>
+            )}
+            {unknown.length > 0 && <p className="ob-hint ob-unknown">{t('now.notRecorded', { l: unknown.map((f) => t(`fact.${f.code}` as Key)).join(', ') })}</p>}
+          </section>
+        )}
+        <section className="ob-trends">
+          <h4>{t('now.trend')}</h4>
+          <p className="ob-hint">{t('now.trendHint')}{now.trend_skipped > 0 ? ` ${t('now.skipped', { n: now.trend_skipped })}` : ''}</p>
+          <div className="ob-trend-legend"><span><i className="ob-key-ref" />{t('reference')}</span><span><i className="ob-key-cur" />{t('now.thisRun')}</span></div>
+          <div className="ob-trend-grid">
+            {CATEGORIES.flatMap((c) => now.trend.filter((x) => categoryOf(x.id) === c)).map((x) => (
+              <figure key={x.id} data-id={x.id}>
+                <figcaption><b>{fullName(t, x.id)}</b><span>{unitLabel(t, x.unit)} · {t(x.higher_is_better ? 'now.higher' : 'now.lower')}</span></figcaption>
+                <TrendChart points={x.points} unit={unitLabel(t, x.unit)} locale={locale} reference={now.reference?.id ?? null} current={now.run.id} label={`${t('now.trend')}: ${fullName(t, x.id)}`} />
+              </figure>
+            ))}
+          </div>
+        </section>
+      </div>
+    </>
   );
 }
 

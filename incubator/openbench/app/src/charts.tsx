@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Bucket, Sample, Stats } from './api';
-import { bucketPosition, fmtInt, fmtNum, rowMax } from './model';
+import type { Bucket, Sample, Stats, TrendPoint } from './api';
+import { bucketPosition, fmtDate, fmtInt, fmtNum, rowMax, trendScale } from './model';
 
 export function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
   const ref = useRef<T>(null);
@@ -138,6 +138,49 @@ export function LatencyChart({ hist, p50, p95, p99, locale, label }: { hist: Buc
             );
           })}
           <text className="ob-axis-title" x={pad.l + pw / 2} y={H - 4} textAnchor="middle">µs</text>
+        </svg>
+      )}
+    </div>
+  );
+}
+
+export function TrendChart({ points, unit, locale, reference, current, label }: { points: TrendPoint[]; unit: string; locale: string; reference: string | null; current: string; label: string }) {
+  const [ref, width] = useWidth<HTMLDivElement>();
+  const H = 128;
+  const pad = { l: 56, r: 12, t: 8, b: 20 };
+  const [lo, hi] = trendScale(points);
+  const pw = Math.max(40, width - pad.l - pad.r);
+  const ph = H - pad.t - pad.b;
+  const n = points.length;
+  const x = (i: number) => pad.l + (n === 1 ? pw / 2 : 6 + (i * (pw - 12)) / (n - 1));
+  const y = (v: number) => pad.t + ph * (1 - (v - lo) / (hi - lo || 1));
+  const cap = Math.min(4, pw / n / 3);
+  const day = (ms: number) => fmtDate(ms, locale).slice(0, 10);
+  const base = points.find((p) => p.run === reference);
+  return (
+    <div className="ob-chart" ref={ref}>
+      {width > 0 && (
+        <svg className="ou-chart ob-trend" width={width} height={H} role="img" aria-label={label}>
+          <g className="ou-grid">{[0, 0.5, 1].map((f) => <line key={f} x1={pad.l} x2={pad.l + pw} y1={pad.t + ph * f} y2={pad.t + ph * f} />)}</g>
+          <g className="ou-axis">
+            {[0, 0.5, 1].map((f) => <text key={f} x={pad.l - 5} y={pad.t + ph * f + 3} textAnchor="end">{fmtNum(hi - (hi - lo) * f, locale)}</text>)}
+            <text x={n === 1 ? x(0) : pad.l} y={H - 5} textAnchor={n === 1 ? 'middle' : 'start'}>{day(points[0].started)}</text>
+            {n > 1 && <text x={pad.l + pw} y={H - 5} textAnchor="end">{day(points[n - 1].started)}</text>}
+          </g>
+          {base && <line className="ob-refline" x1={pad.l} x2={pad.l + pw} y1={y(base.mean)} y2={y(base.mean)} />}
+          {n > 1 && <polyline className="ob-trendline" points={points.map((p, i) => `${x(i)},${y(p.mean)}`).join(' ')} />}
+          {points.map((p, i) => (
+            <g key={p.run} data-run={p.run} className={`ob-tp${p.run === reference ? ' ob-tp-ref' : ''}${p.run === current ? ' ob-tp-cur' : ''}`}>
+              <title>{`${fmtDate(p.started, locale)}${p.label ? ` · ${p.label}` : ''}\n${fmtNum(p.mean, locale)} ${unit} (${fmtNum(p.min, locale)} – ${fmtNum(p.max, locale)}, n ${p.n})\nOpenBench ${p.app_version}`}</title>
+              <rect className="ob-hit" x={x(i) - Math.max(4, pw / n / 2)} y={pad.t} width={Math.max(8, pw / n)} height={ph} />
+              <line x1={x(i)} x2={x(i)} y1={y(p.min)} y2={y(p.max)} />
+              <line x1={x(i) - cap} x2={x(i) + cap} y1={y(p.min)} y2={y(p.min)} />
+              <line x1={x(i) - cap} x2={x(i) + cap} y1={y(p.max)} y2={y(p.max)} />
+              {p.run === reference
+                ? <rect className="ob-tdot" x={x(i) - 4} y={y(p.mean) - 4} width={8} height={8} transform={`rotate(45 ${x(i)} ${y(p.mean)})`} />
+                : <circle className="ob-tdot" cx={x(i)} cy={y(p.mean)} r={p.run === current ? 4 : 3} />}
+            </g>
+          ))}
         </svg>
       )}
     </div>

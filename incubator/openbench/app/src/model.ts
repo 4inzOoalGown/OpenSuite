@@ -6,7 +6,16 @@ export const ALL_TESTS: TestId[] = [
   'cpu.sha256.single', 'cpu.sha256.multi', 'cpu.blake3.single', 'cpu.blake3.multi',
   'memory.read', 'memory.write', 'memory.copy', 'memory.latency',
   'storage.seq_write', 'storage.seq_read', 'storage.rand_read', 'storage.rand_write',
+  'memory.read_mt', 'memory.write_mt', 'memory.copy_mt', 'storage.rand_read_mt', 'storage.rand_write_mt',
 ];
+export const isMt = (id: TestId) => id.endsWith('_mt');
+export const inProfile = (id: TestId, p: ProfileName) => p !== 'quick' || !isMt(id);
+
+export function initialTests(current: TestId[] | null, before: TestId[] | null): TestId[] {
+  if (current) return current;
+  if (!before || ALL_TESTS.filter((x) => !isMt(x)).every((x) => before.includes(x))) return ALL_TESTS;
+  return before;
+}
 export const CATEGORIES: Category[] = ['cpu', 'memory', 'storage'];
 
 export function parts(id: TestId): { cat: Category; kind: string; mode: 'single' | 'multi' | null } {
@@ -79,6 +88,14 @@ export function ticks(max: number, n = 4): number[] {
   return Array.from({ length: n + 1 }, (_, i) => (max * i) / n);
 }
 
+export function trendScale(points: { min: number; max: number }[]): [number, number] {
+  const lo = Math.min(...points.map((p) => p.min));
+  const hi = Math.max(...points.map((p) => p.max));
+  if (!Number.isFinite(lo) || !Number.isFinite(hi)) return [0, 1];
+  const pad = Math.max((hi - lo) * 0.1, Math.abs(hi) * 0.02, 1e-9);
+  return [Math.max(0, lo - pad), hi + pad];
+}
+
 export function rowMax(...stats: (Stats | null | undefined)[]): number {
   return niceMax(Math.max(0, ...stats.filter(Boolean).map((s) => s!.max)));
 }
@@ -121,7 +138,7 @@ export function effectiveConfig(d: Defaults, profile: ProfileName, custom: Custo
   const wantsStorage = tests.some((t) => categoryOf(t) === 'storage');
   const c: Config = {
     profile,
-    tests: ALL_TESTS.filter((t) => tests.includes(t)),
+    tests: ALL_TESTS.filter((t) => tests.includes(t) && inProfile(t, profile)),
     repetitions: base?.repetitions ?? custom.repetitions,
     warmup: base?.warmup ?? custom.warmup,
     threads: base?.threads ?? custom.threads,
@@ -166,8 +183,8 @@ export function estimateSeconds(c: Config, tests: TestInfo[]): number {
     const info = tests.find((x) => x.id === t);
     if (!info) continue;
     if (info.category === 'cpu') s += runs * 0.4;
-    else if (info.category === 'memory') s += runs * 0.6 + 0.5;
-    else if (t === 'storage.rand_read' || t === 'storage.rand_write') s += c.repetitions * (c.storage?.random_seconds ?? 0);
+    else if (info.category === 'memory') s += runs * (isMt(t) ? 1 : 0.6) + 0.5;
+    else if (t.startsWith('storage.rand_')) s += c.repetitions * (c.storage?.random_seconds ?? 0);
     else s += c.repetitions * ((c.storage?.file_mib ?? 0) / 500);
   }
   return s;

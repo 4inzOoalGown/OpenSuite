@@ -1,8 +1,10 @@
 pub mod compare;
 pub mod cpu;
 pub mod export;
+pub mod facts;
 pub mod history;
 pub mod memory;
+pub mod pending;
 pub mod rng;
 pub mod run;
 pub mod service;
@@ -10,6 +12,7 @@ pub mod stats;
 pub mod storage;
 pub mod system;
 pub mod tests;
+pub mod then_now;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -17,7 +20,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub use run::{Config, Outcome, Progress, RunResult, TestResult};
 pub use tests::{Category, TestId};
 
-pub const METHODOLOGY_VERSION: &str = "1.0";
+pub const METHODOLOGY_VERSION: &str = "1.1";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const METHODOLOGY: &str = include_str!("../../../METHODOLOGY.md");
 

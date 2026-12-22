@@ -82,7 +82,8 @@ fn short_run_of_every_test_through_the_service() {
     let r: RunResult = serde_json::from_value(v.clone()).unwrap();
     assert_eq!(r.outcome, Outcome::Completed, "{:?}", r.error);
     assert_eq!(r.label.as_deref(), Some("first"));
-    assert_eq!(r.tests.len(), 20);
+    assert_eq!(r.tests.len(), 25);
+    assert!(r.facts.is_some());
     assert_eq!(r.methodology_version, openbench_core::METHODOLOGY_VERSION);
     assert_eq!(r.app_version, env!("CARGO_PKG_VERSION"));
     assert!(!r.system.cpu_model.is_empty() && r.system.logical_threads >= 1);
@@ -99,10 +100,11 @@ fn short_run_of_every_test_through_the_service() {
         assert!(!t.work.is_empty());
         assert_eq!(
             t.threads,
-            if t.id.cpu().is_some_and(|c| c.1) {
-                2
-            } else {
-                1
+            match t.id {
+                TestId::RandReadMt | TestId::RandWriteMt => 4,
+                TestId::MemReadMt | TestId::MemWriteMt | TestId::MemCopyMt => 2,
+                _ if t.id.cpu().is_some_and(|c| c.1) => 2,
+                _ => 1,
             }
         );
         assert_eq!(t.warmup, t.category != Category::Storage);
@@ -110,7 +112,12 @@ fn short_run_of_every_test_through_the_service() {
             assert!(t.checksum.is_some());
         }
     }
-    for id in [TestId::RandRead, TestId::RandWrite] {
+    for id in [
+        TestId::RandRead,
+        TestId::RandWrite,
+        TestId::RandReadMt,
+        TestId::RandWriteMt,
+    ] {
         let t = r.tests.iter().find(|t| t.id == id).unwrap();
         let l = t.latency.as_ref().unwrap();
         assert!(
@@ -132,6 +139,7 @@ fn short_run_of_every_test_through_the_service() {
         "temp file left: {:?}",
         files_in(&disk)
     );
+    assert!(files_in(&env.data.join("pending")).is_empty());
     assert!(!r.thermal.available && r.thermal.note.is_some() && r.thermal.max_c.is_none());
 
     let h = service::dispatch(
@@ -185,6 +193,8 @@ fn cancel_during_a_storage_test_deletes_the_file() {
         (TestId::SeqWrite, Phase::Prepare),
         (TestId::SeqRead, Phase::Measure),
         (TestId::RandWrite, Phase::Measure),
+        (TestId::RandReadMt, Phase::Measure),
+        (TestId::RandWriteMt, Phase::Measure),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let mut c = tiny(
@@ -195,6 +205,8 @@ fn cancel_during_a_storage_test_deletes_the_file() {
                 TestId::SeqRead,
                 TestId::RandRead,
                 TestId::RandWrite,
+                TestId::RandReadMt,
+                TestId::RandWriteMt,
             ],
         );
         c.storage.as_mut().unwrap().file_mib = 64;
@@ -238,6 +250,21 @@ fn an_io_error_fails_the_test_and_deletes_the_file() {
     assert!(r.tests[1..].iter().all(|t| t.status == TestStatus::Failed));
     assert!(files_in(dir.path()).is_empty());
     assert!(r.storage.unwrap().removed);
+}
+
+#[test]
+fn an_io_error_in_one_thread_stops_all_and_deletes_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut c = tiny(Some(dir.path()), &[TestId::RandWriteMt]);
+    let s = c.storage.as_mut().unwrap();
+    s.fail_after_ops = Some(60);
+    s.random_seconds = 30.0;
+    let t0 = std::time::Instant::now();
+    let r = run_cfg(&c, no_sensor(), None);
+    assert!(t0.elapsed().as_secs() < 25);
+    assert_eq!(r.tests[0].status, TestStatus::Failed);
+    assert!(r.error.unwrap().contains("injected I/O error"));
+    assert!(files_in(dir.path()).is_empty());
 }
 
 #[test]
@@ -467,7 +494,15 @@ fn history_compare_and_export() {
         .contains("invalid run id"));
     assert!(call("nope", json!({})).is_err());
     let d = call("defaults", json!({})).unwrap();
-    assert_eq!(d["tests"].as_array().unwrap().len(), 20);
+    assert_eq!(d["tests"].as_array().unwrap().len(), 25);
+    assert_eq!(
+        d["profiles"]["quick"]["tests"].as_array().unwrap().len(),
+        20
+    );
+    assert_eq!(
+        d["profiles"]["standard"]["tests"].as_array().unwrap().len(),
+        25
+    );
     assert_eq!(d["profiles"]["quick"]["repetitions"], 3);
     assert!(call("methodology", json!({}))
         .unwrap()

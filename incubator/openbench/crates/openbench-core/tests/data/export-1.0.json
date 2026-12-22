@@ -1,0 +1,2150 @@
+[
+  {
+    "id": "20261222-140135-5482",
+    "label": "alt-1",
+    "started": 1797948095194,
+    "finished": 1797948096061,
+    "duration_ms": 867,
+    "outcome": "completed",
+    "error": null,
+    "methodology_version": "1.0",
+    "app_version": "0.1.0",
+    "build": "debug",
+    "target": "linux-x86_64",
+    "system": {
+      "cpu_model": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+      "cpu_vendor": "GenuineIntel",
+      "physical_cores": 4,
+      "logical_threads": 4,
+      "cpu_mhz": 2300,
+      "ram_total": 16868700160,
+      "ram_available": 15018348544,
+      "os_name": "Ubuntu",
+      "os_version": "24.04",
+      "kernel": "6.18.44-fc-v4990",
+      "arch": "x86_64",
+      "virtualized": true,
+      "cpu_temp_c": null,
+      "cpu_temp_sensor": null,
+      "cpu_temp_note": "no temperature sensors are exposed to this user",
+      "storage": {
+        "folder": "/tmp/openbench-fixture",
+        "mount_point": "/",
+        "device": "/dev/vda",
+        "file_system": "ext4",
+        "kind": "hdd",
+        "total": 270553174016,
+        "available": 26591297536,
+        "removable": false
+      }
+    },
+    "config": {
+      "profile": "custom",
+      "tests": [
+        "cpu.integer.single",
+        "cpu.integer.multi",
+        "cpu.float.single",
+        "cpu.float.multi",
+        "cpu.compress.single",
+        "cpu.compress.multi",
+        "cpu.decompress.single",
+        "cpu.decompress.multi",
+        "cpu.sha256.single",
+        "cpu.sha256.multi",
+        "cpu.blake3.single",
+        "cpu.blake3.multi",
+        "memory.read",
+        "memory.write",
+        "memory.copy",
+        "memory.latency",
+        "storage.seq_write",
+        "storage.seq_read",
+        "storage.rand_read",
+        "storage.rand_write"
+      ],
+      "repetitions": 3,
+      "warmup": true,
+      "threads": 2,
+      "memory_mib": 2,
+      "storage": {
+        "folder": "/tmp/openbench-fixture",
+        "file_mib": 16,
+        "random_seconds": 0.1,
+        "direct": true
+      },
+      "temp_limit_c": 90.0,
+      "work_divisor": 256
+    },
+    "threads": 2,
+    "tests": [
+      {
+        "id": "cpu.integer.single",
+        "category": "cpu",
+        "unit": "Mkeys/s",
+        "higher_is_better": true,
+        "threads": 1,
+        "work": "24 × sort_unstable of 4096 pseudo-random u32 keys",
+        "spec": {
+          "rounds": 24,
+          "size": 4096
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": true,
+        "samples": [
+          {
+            "value": 55.73778113690241,
+            "seconds": 0.001763687
+          },
+          {
+            "value": 22.444066206159658,
+            "seconds": 0.004379955
+          },
+          {
+            "value": 81.7443178369155,
+            "seconds": 0.001202579
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 53.30872172665918,
+          "min": 22.444066206159658,
+          "max": 81.7443178369155,
+          "median": 55.73778113690241,
+          "stdev": 29.724656567933778,
+          "cv_percent": 55.75946225150014
+        },
+        "io": null,
+        "latency": null,
+        "checksum": "09bc3c04f9c3f14a",
+        "duration_ms": 12
+      },
+      {
+        "id": "cpu.integer.multi",
+        "category": "cpu",
+        "unit": "Mkeys/s",
+        "higher_is_better": true,
+        "threads": 2,
+        "work": "24 × sort_unstable of 4096 pseudo-random u32 keys",
+        "spec": {
+          "rounds": 24,
+          "size": 4096
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": true,
+        "samples": [
+          {
+            "value": 155.82451671399596,
+            "seconds": 0.001261727
+          },
+          {
+            "value": 68.28383246343873,
+            "seconds": 0.002879276
+          },
+          {
+            "value": 85.18267387324936,
+            "seconds": 0.002308075
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 103.09700768356134,
+          "min": 68.28383246343873,
+          "max": 155.82451671399596,
+          "median": 85.18267387324936,
+          "stdev": 46.43851167581069,
+          "cv_percent": 45.04351068883179
+        },
+        "io": null,
+        "latency": null,
+        "checksum": "09bc3c04f9c3f14a",
+        "duration_ms": 17
+      },
+      {
+        "id": "cpu.float.single",
+        "category": "cpu",
+        "unit": "GFLOP/s",
+        "higher_is_better": true,
+        "threads": 1,
+        "work": "10 × dense f64 matrix multiply 32×32 (2·n³ FLOP each)",
+        "spec": {
+          "rounds": 10,
+          "size": 32
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": true,
+        "samples": [
+          {
+            "value": 8.892145289751834,
+            "seconds": 0.000073701
+          },
+          {
+            "value": 8.956064229586607,
+            "seconds": 0.000073175
+          },
+          {
+            "value": 7.277896233120114,
+            "seconds": 0.000090048
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 8.37536858415285,
+          "min": 7.277896233120114,
+          "max": 8.956064229586607,
+          "median": 8.892145289751834,
+          "stdev": 0.95097611887912,
+          "cv_percent": 11.354439023477427
+        },
+        "io": null,
+        "latency": null,
+        "checksum": "94de9bd61f469d3b",
+        "duration_ms": 0
+      },
+      {
+        "id": "cpu.float.multi",
+        "category": "cpu",
+        "unit": "GFLOP/s",
+        "higher_is_better": true,
+        "threads": 2,
+        "work": "10 × dense f64 matrix multiply 32×32 (2·n³ FLOP each)",
+        "spec": {
+          "rounds": 10,
+          "size": 32
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": true,
+        "samples": [
+          {
+            "value": 7.6190476190476195,
+            "seconds": 0.000172032
+          },
+          {
+            "value": 9.635521576122914,
+            "seconds": 0.00013603
+          },
+          {
+            "value": 11.026499537309666,
+            "seconds": 0.00011887
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 9.427022910826734,
+          "min": 7.6190476190476195,
+          "max": 11.026499537309666,
+          "median": 9.635521576122914,
+          "stdev": 1.7132676130393762,
+          "cv_percent": 18.174004977453965
+        },
+        "io": null,
+        "latency": null,
+        "checksum": "94de9bd61f469d3b",
+        "duration_ms": 17
+      },
+      {
+        "id": "cpu.compress.single",
+        "category": "cpu",
+        "unit": "MB/s",
+        "higher_is_better": true,
+        "threads": 1,
+        "work": "2 × DEFLATE level 6 (miniz_oxide) of 32768 bytes generated text",
+        "spec": {
+          "rounds": 2,
+          "size": 32768
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": true,
+        "samples": [
+          {
+            "value": 48.216491576313466,
+            "seconds": 0.001359203
+          },
+          {
+            "value": 48.68850973160994,
+            "seconds": 0.001346026
+          },
+          {
+            "value": 48.2869394792296,
+            "seconds": 0.00135722
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 48.39731359571767,
+          "min": 48.216491576313466,
+          "max": 48.68850973160994,
+          "median": 48.2869394792296,
+          "stdev": 0.25463133924413706,
+          "cv_percent": 0.5261270106253739
+        },
+        "io": null,
+        "latency": null,
+        "checksum": "57389420a97577ac",
+        "duration_ms": 17
+      },
+      {
+        "id": "cpu.compress.multi",
+        "category": "cpu",
+        "unit": "MB/s",
+        "higher_is_better": true,
+        "threads": 2,
+        "work": "2 × DEFLATE level 6 (miniz_oxide) of 32768 bytes generated text",
+        "spec": {
+          "rounds": 2,
+          "size": 32768
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": true,
+        "samples": [
+          {
+            "value": 72.2073051280893,
+            "seconds": 0.001815218
+          },
+          {
+            "value": 83.62399570753293,
+            "seconds": 0.001567397
+          },
+          {
+            "value": 72.45634139478678,
+            "seconds": 0.001808979
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 76.09588074346966,
+          "min": 72.2073051280893,
+          "max": 83.62399570753293,
+          "median": 72.45634139478678,
+          "stdev": 6.520727792942098,
+          "cv_percent": 8.569094317896687
+        },
+        "io": null,
+        "latency": null,
+        "checksum": "57389420a97577ac",
+        "duration_ms": 16
+      },
+      {
+        "id": "cpu.decompress.single",
+        "category": "cpu",
+        "unit": "MB/s",
+        "higher_is_better": true,
+        "threads": 1,
+        "work": "12 × inflate to 32768 bytes generated text",
+        "spec": {
+          "rounds": 12,
+          "size": 32768
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": true,
+        "samples": [
+          {
+            "value": 307.86142102172636,
+            "seconds": 0.00127725
+          },
+          {
+            "value": 257.23728454310185,
+            "seconds": 0.001528612
+          },
+          {
+            "value": 315.9830957529647,
+            "seconds": 0.001244421
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 293.69393377259763,
+          "min": 257.23728454310185,
+          "max": 315.9830957529647,
+          "median": 307.86142102172636,
+          "stdev": 31.83246542277051,
+          "cv_percent": 10.838652679635482
+        },
+        "io": null,
+        "latency": null,
+        "checksum": "a548216024c5b6ea",
+        "duration_ms": 13
+      },
+      {
+        "id": "cpu.decompress.multi",
+        "category": "cpu",
+        "unit": "MB/s",
+        "higher_is_better": true,
+        "threads": 2,
+        "work": "12 × inflate to 32768 bytes generated text",
+        "spec": {
+          "rounds": 12,
+          "size": 32768
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": true,
+        "samples": [
+          {
+            "value": 483.4440668630527,
+            "seconds": 0.001626728
+          },
+          {
+            "value": 368870.54409005627,
+            "seconds": 2.132e-6
+          },
+          {
+            "value": 142.62267789659697,
+            "seconds": 0.005514074
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 123165.53694493863,
+          "min": 142.62267789659697,
+          "max": 368870.54409005627,
+          "median": 483.4440668630527,
+          "stdev": 212786.84626156176,
+          "cv_percent": 172.76492397113367
+        },
+        "io": null,
+        "latency": null,
+        "checksum": "a548216024c5b6ea",
+        "duration_ms": 19
+      },
+      {
+        "id": "cpu.sha256.single",
+        "category": "cpu",
+        "unit": "MB/s",
+        "higher_is_better": true,
+        "threads": 1,
+        "work": "12 × SHA-256 (sha2) of 131072 pseudo-random bytes",
+        "spec": {
+          "rounds": 12,
+          "size": 131072
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": true,
+        "samples": [
+          {
+            "value": 1701.495346716414,
+            "seconds": 0.000924401
+          },
+          {
+            "value": 1774.3063193553735,
+            "seconds": 0.000886467
+          },
+          {
+            "value": 1797.9246063770686,
+            "seconds": 0.000874822
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 1757.908757482952,
+          "min": 1701.495346716414,
+          "max": 1797.9246063770686,
+          "median": 1774.3063193553735,
+          "stdev": 50.26241693547373,
+          "cv_percent": 2.8592164821706434
+        },
+        "io": null,
+        "latency": null,
+        "checksum": "f18b1bd938376a55",
+        "duration_ms": 10
+      },
+      {
+        "id": "cpu.sha256.multi",
+        "category": "cpu",
+        "unit": "MB/s",
+        "higher_is_better": true,
+        "threads": 2,
+        "work": "12 × SHA-256 (sha2) of 131072 pseudo-random bytes",
+        "spec": {
+          "rounds": 12,
+          "size": 131072
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": true,
+        "samples": [
+          {
+            "value": 3453.299580430635,
+            "seconds": 0.000910934
+          },
+          {
+            "value": 3486.714756307886,
+            "seconds": 0.000902204
+          },
+          {
+            "value": 1084733.7931034483,
+            "seconds": 2.9e-6
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 363891.26914672897,
+          "min": 3453.299580430635,
+          "max": 1084733.7931034483,
+          "median": 3486.714756307886,
+          "stdev": 624267.9380981885,
+          "cv_percent": 171.55342571477578
+        },
+        "io": null,
+        "latency": null,
+        "checksum": "f18b1bd938376a55",
+        "duration_ms": 15
+      },
+      {
+        "id": "cpu.blake3.single",
+        "category": "cpu",
+        "unit": "MB/s",
+        "higher_is_better": true,
+        "threads": 1,
+        "work": "64 × BLAKE3 (blake3, one thread per hash) of 131072 pseudo-random bytes",
+        "spec": {
+          "rounds": 64,
+          "size": 131072
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": true,
+        "samples": [
+          {
+            "value": 7762.572086377802,
+            "seconds": 0.001080648
+          },
+          {
+            "value": 8097.362080682029,
+            "seconds": 0.001035968
+          },
+          {
+            "value": 7976.274490227679,
+            "seconds": 0.001051695
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 7945.402885762504,
+          "min": 7762.572086377802,
+          "max": 8097.362080682029,
+          "median": 7976.274490227679,
+          "stdev": 169.51659813495172,
+          "cv_percent": 2.1335179672098343
+        },
+        "io": null,
+        "latency": null,
+        "checksum": "ffffffffffffffe4",
+        "duration_ms": 19
+      },
+      {
+        "id": "cpu.blake3.multi",
+        "category": "cpu",
+        "unit": "MB/s",
+        "higher_is_better": true,
+        "threads": 2,
+        "work": "64 × BLAKE3 (blake3, one thread per hash) of 131072 pseudo-random bytes",
+        "spec": {
+          "rounds": 64,
+          "size": 131072
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": true,
+        "samples": [
+          {
+            "value": 14170.08956171853,
+            "seconds": 0.001183988
+          },
+          {
+            "value": 15135.252948616398,
+            "seconds": 0.001108486
+          },
+          {
+            "value": 11780.768320624891,
+            "seconds": 0.001424119
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 13695.370276986609,
+          "min": 11780.768320624891,
+          "max": 15135.252948616398,
+          "median": 14170.08956171853,
+          "stdev": 1726.8933317753365,
+          "cv_percent": 12.609321959532336
+        },
+        "io": null,
+        "latency": null,
+        "checksum": "ffffffffffffffe4",
+        "duration_ms": 12
+      },
+      {
+        "id": "memory.read",
+        "category": "memory",
+        "unit": "MB/s",
+        "higher_is_better": true,
+        "threads": 1,
+        "work": "8 × sequential read of a 2 MiB buffer (u64 sum, one thread)",
+        "spec": {
+          "lines": 32768,
+          "mib": 2,
+          "passes": 8,
+          "steps": 15625
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": true,
+        "samples": [
+          {
+            "value": 41910.97810175216,
+            "seconds": 0.000400306
+          },
+          {
+            "value": 34907.80770471167,
+            "seconds": 0.000480615
+          },
+          {
+            "value": 21820.41600932269,
+            "seconds": 0.000768877
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 32879.733938595506,
+          "min": 21820.41600932269,
+          "max": 41910.97810175216,
+          "median": 34907.80770471167,
+          "stdev": 10197.670503504583,
+          "cv_percent": 31.015063937406634
+        },
+        "io": null,
+        "latency": null,
+        "checksum": null,
+        "duration_ms": 3
+      },
+      {
+        "id": "memory.write",
+        "category": "memory",
+        "unit": "MB/s",
+        "higher_is_better": true,
+        "threads": 1,
+        "work": "8 × sequential write of a 2 MiB buffer (fill, one thread)",
+        "spec": {
+          "lines": 32768,
+          "mib": 2,
+          "passes": 8,
+          "steps": 15625
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": true,
+        "samples": [
+          {
+            "value": 37256.291651029605,
+            "seconds": 0.000450319
+          },
+          {
+            "value": 33744.209433856005,
+            "seconds": 0.000497188
+          },
+          {
+            "value": 37422.829929848434,
+            "seconds": 0.000448315
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 36141.11033824468,
+          "min": 33744.209433856005,
+          "max": 37422.829929848434,
+          "median": 37256.291651029605,
+          "stdev": 2077.446559763313,
+          "cv_percent": 5.748153668552208
+        },
+        "io": null,
+        "latency": null,
+        "checksum": null,
+        "duration_ms": 2
+      },
+      {
+        "id": "memory.copy",
+        "category": "memory",
+        "unit": "MB/s",
+        "higher_is_better": true,
+        "threads": 1,
+        "work": "16 × copy of 1 MiB between the halves of a 2 MiB buffer (bytes copied counted once, one thread)",
+        "spec": {
+          "lines": 32768,
+          "mib": 2,
+          "passes": 16,
+          "steps": 15625
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": true,
+        "samples": [
+          {
+            "value": 26684.84548692019,
+            "seconds": 0.000628717
+          },
+          {
+            "value": 29053.92145827092,
+            "seconds": 0.000577451
+          },
+          {
+            "value": 27042.97128746226,
+            "seconds": 0.000620391
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 27593.91274421779,
+          "min": 26684.84548692019,
+          "max": 29053.92145827092,
+          "median": 27042.97128746226,
+          "stdev": 1277.0209888982963,
+          "cv_percent": 4.627908338826982
+        },
+        "io": null,
+        "latency": null,
+        "checksum": null,
+        "duration_ms": 2
+      },
+      {
+        "id": "memory.latency",
+        "category": "memory",
+        "unit": "ns",
+        "higher_is_better": false,
+        "threads": 1,
+        "work": "15625 dependent loads, random single-cycle pointer chain over 32768 cache lines (2 MiB, 64 B stride)",
+        "spec": {
+          "lines": 32768,
+          "mib": 2,
+          "passes": 8,
+          "steps": 15625
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": true,
+        "samples": [
+          {
+            "value": 17.37888,
+            "seconds": 0.000271545
+          },
+          {
+            "value": 7.102912,
+            "seconds": 0.000110983
+          },
+          {
+            "value": 5.853056,
+            "seconds": 0.000091454
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 10.111616,
+          "min": 5.853056,
+          "max": 17.37888,
+          "median": 7.102912,
+          "stdev": 6.324585325494154,
+          "cv_percent": 62.54772061650833
+        },
+        "io": null,
+        "latency": null,
+        "checksum": null,
+        "duration_ms": 1
+      },
+      {
+        "id": "storage.seq_write",
+        "category": "storage",
+        "unit": "MB/s",
+        "higher_is_better": true,
+        "threads": 1,
+        "work": "write the 16 MiB test file in 1 MiB blocks, then fsync (included in the time)",
+        "spec": {
+          "file_mib": 16,
+          "seconds": 0.1
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": false,
+        "samples": [
+          {
+            "value": 1979.1368139598776,
+            "seconds": 0.008477037
+          },
+          {
+            "value": 1068.18350974338,
+            "seconds": 0.015706305
+          },
+          {
+            "value": 1833.876555473915,
+            "seconds": 0.009148498
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 1627.0656263923909,
+          "min": 1068.18350974338,
+          "max": 1979.1368139598776,
+          "median": 1833.876555473915,
+          "stdev": 489.4252250409773,
+          "cv_percent": 30.080238750182108
+        },
+        "io": {
+          "mode": "direct",
+          "method": "O_DIRECT",
+          "note": null
+        },
+        "latency": null,
+        "checksum": null,
+        "duration_ms": 47
+      },
+      {
+        "id": "storage.seq_read",
+        "category": "storage",
+        "unit": "MB/s",
+        "higher_is_better": true,
+        "threads": 1,
+        "work": "read the 16 MiB test file in 1 MiB blocks",
+        "spec": {
+          "file_mib": 16,
+          "seconds": 0.1
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": false,
+        "samples": [
+          {
+            "value": 1302.801207845873,
+            "seconds": 0.012877802
+          },
+          {
+            "value": 2344.7303154618835,
+            "seconds": 0.007155286
+          },
+          {
+            "value": 2527.7973521222934,
+            "seconds": 0.006637089
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 2058.4429584766835,
+          "min": 1302.801207845873,
+          "max": 2527.7973521222934,
+          "median": 2344.7303154618835,
+          "stdev": 660.7754735537653,
+          "cv_percent": 32.10074249726896
+        },
+        "io": {
+          "mode": "direct",
+          "method": "O_DIRECT",
+          "note": null
+        },
+        "latency": null,
+        "checksum": null,
+        "duration_ms": 26
+      },
+      {
+        "id": "storage.rand_read",
+        "category": "storage",
+        "unit": "IOPS",
+        "higher_is_better": true,
+        "threads": 1,
+        "work": "random 4 KiB reads, queue depth 1, 0.1 s over the 16 MiB test file",
+        "spec": {
+          "file_mib": 16,
+          "seconds": 0.1
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": false,
+        "samples": [
+          {
+            "value": 20849.55340256612,
+            "seconds": 0.100002142,
+            "mb_s": 85.39977073691082
+          },
+          {
+            "value": 24617.11503653992,
+            "seconds": 0.102449048,
+            "mb_s": 100.83170318966752
+          },
+          {
+            "value": 20608.516392904872,
+            "seconds": 0.100007199,
+            "mb_s": 84.41248314533836
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 22025.061610670306,
+          "min": 20608.516392904872,
+          "max": 24617.11503653992,
+          "median": 20849.55340256612,
+          "stdev": 2248.0169999198,
+          "cv_percent": 10.206632061499985
+        },
+        "io": {
+          "mode": "direct",
+          "method": "O_DIRECT",
+          "note": null
+        },
+        "latency": {
+          "count": 6668,
+          "mean_us": 45.24914217156575,
+          "min_us": 22.749,
+          "max_us": 4374.007,
+          "p50_us": 35.176500000000004,
+          "p95_us": 60.42294999999997,
+          "p99_us": 93.52999,
+          "histogram": [
+            {
+              "le_us": 20.0,
+              "count": 0
+            },
+            {
+              "le_us": 50.0,
+              "count": 5527
+            },
+            {
+              "le_us": 100.0,
+              "count": 1085
+            },
+            {
+              "le_us": 200.0,
+              "count": 30
+            },
+            {
+              "le_us": 500.0,
+              "count": 10
+            },
+            {
+              "le_us": 1000.0,
+              "count": 1
+            },
+            {
+              "le_us": 2000.0,
+              "count": 6
+            },
+            {
+              "le_us": 5000.0,
+              "count": 9
+            }
+          ]
+        },
+        "checksum": null,
+        "duration_ms": 302
+      },
+      {
+        "id": "storage.rand_write",
+        "category": "storage",
+        "unit": "IOPS",
+        "higher_is_better": true,
+        "threads": 1,
+        "work": "random 4 KiB writes, queue depth 1, 0.1 s over the 16 MiB test file, then fsync (included in the time, not in the per-operation latency)",
+        "spec": {
+          "file_mib": 16,
+          "seconds": 0.1
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": false,
+        "samples": [
+          {
+            "value": 16696.13803139943,
+            "seconds": 0.100083025,
+            "mb_s": 68.38738137661207
+          },
+          {
+            "value": 23679.79687090568,
+            "seconds": 0.100085318,
+            "mb_s": 96.99244798322968
+          },
+          {
+            "value": 22268.946270127835,
+            "seconds": 0.100094543,
+            "mb_s": 91.2136039224436
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 20881.627057477646,
+          "min": 16696.13803139943,
+          "max": 23679.79687090568,
+          "median": 22268.946270127835,
+          "stdev": 3692.744730548633,
+          "cv_percent": 17.684181028538543
+        },
+        "io": {
+          "mode": "direct",
+          "method": "O_DIRECT",
+          "note": null
+        },
+        "latency": {
+          "count": 6270,
+          "mean_us": 47.762261244019136,
+          "min_us": 24.013,
+          "max_us": 5407.48,
+          "p50_us": 37.2535,
+          "p95_us": 61.88829999999998,
+          "p99_us": 99.76443999999984,
+          "histogram": [
+            {
+              "le_us": 20.0,
+              "count": 0
+            },
+            {
+              "le_us": 50.0,
+              "count": 5304
+            },
+            {
+              "le_us": 100.0,
+              "count": 904
+            },
+            {
+              "le_us": 200.0,
+              "count": 33
+            },
+            {
+              "le_us": 500.0,
+              "count": 10
+            },
+            {
+              "le_us": 1000.0,
+              "count": 9
+            },
+            {
+              "le_us": 2000.0,
+              "count": 4
+            },
+            {
+              "le_us": 5000.0,
+              "count": 4
+            },
+            {
+              "le_us": 10000.0,
+              "count": 2
+            }
+          ]
+        },
+        "checksum": null,
+        "duration_ms": 300
+      }
+    ],
+    "thermal": {
+      "available": false,
+      "note": "no temperature sensors are exposed to this user",
+      "sensor": null,
+      "limit_c": 90.0,
+      "start_c": null,
+      "max_c": null,
+      "end_c": null,
+      "tripped": false,
+      "samples": []
+    },
+    "storage": {
+      "folder": "/tmp/openbench-fixture",
+      "file": "/tmp/openbench-fixture/openbench-30681-98444d8ba2e1.tmp",
+      "file_mib": 16,
+      "random_seconds": 0.1,
+      "io": {
+        "mode": "direct",
+        "method": "O_DIRECT",
+        "note": null
+      },
+      "removed": true,
+      "remove_error": null,
+      "target": {
+        "folder": "/tmp/openbench-fixture",
+        "mount_point": "/",
+        "device": "/dev/vda",
+        "file_system": "ext4",
+        "kind": "hdd",
+        "total": 270553174016,
+        "available": 26588233728,
+        "removable": false
+      }
+    }
+  },
+  {
+    "id": "20261222-140136-25c8",
+    "label": "alt-2",
+    "started": 1797948096068,
+    "finished": 1797948096937,
+    "duration_ms": 869,
+    "outcome": "completed",
+    "error": null,
+    "methodology_version": "1.0",
+    "app_version": "0.1.0",
+    "build": "debug",
+    "target": "linux-x86_64",
+    "system": {
+      "cpu_model": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+      "cpu_vendor": "GenuineIntel",
+      "physical_cores": 4,
+      "logical_threads": 4,
+      "cpu_mhz": 2300,
+      "ram_total": 16868700160,
+      "ram_available": 15100674048,
+      "os_name": "Ubuntu",
+      "os_version": "24.04",
+      "kernel": "6.18.44-fc-v4990",
+      "arch": "x86_64",
+      "virtualized": true,
+      "cpu_temp_c": null,
+      "cpu_temp_sensor": null,
+      "cpu_temp_note": "no temperature sensors are exposed to this user",
+      "storage": {
+        "folder": "/tmp/openbench-fixture",
+        "mount_point": "/",
+        "device": "/dev/vda",
+        "file_system": "ext4",
+        "kind": "hdd",
+        "total": 270553174016,
+        "available": 26586144768,
+        "removable": false
+      }
+    },
+    "config": {
+      "profile": "custom",
+      "tests": [
+        "cpu.integer.single",
+        "cpu.integer.multi",
+        "cpu.float.single",
+        "cpu.float.multi",
+        "cpu.compress.single",
+        "cpu.compress.multi",
+        "cpu.decompress.single",
+        "cpu.decompress.multi",
+        "cpu.sha256.single",
+        "cpu.sha256.multi",
+        "cpu.blake3.single",
+        "cpu.blake3.multi",
+        "memory.read",
+        "memory.write",
+        "memory.copy",
+        "memory.latency",
+        "storage.seq_write",
+        "storage.seq_read",
+        "storage.rand_read",
+        "storage.rand_write"
+      ],
+      "repetitions": 3,
+      "warmup": true,
+      "threads": 2,
+      "memory_mib": 2,
+      "storage": {
+        "folder": "/tmp/openbench-fixture",
+        "file_mib": 16,
+        "random_seconds": 0.1,
+        "direct": true
+      },
+      "temp_limit_c": 90.0,
+      "work_divisor": 256
+    },
+    "threads": 2,
+    "tests": [
+      {
+        "id": "cpu.integer.single",
+        "category": "cpu",
+        "unit": "Mkeys/s",
+        "higher_is_better": true,
+        "threads": 1,
+        "work": "24 × sort_unstable of 4096 pseudo-random u32 keys",
+        "spec": {
+          "rounds": 24,
+          "size": 4096
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": true,
+        "samples": [
+          {
+            "value": 79.43500816135236,
+            "seconds": 0.00123754
+          },
+          {
+            "value": 83.07972370988693,
+            "seconds": 0.001183249
+          },
+          {
+            "value": 82.24142691017393,
+            "seconds": 0.00119531
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 81.58538626047107,
+          "min": 79.43500816135236,
+          "max": 83.07972370988693,
+          "median": 82.24142691017393,
+          "stdev": 1.9088687377552531,
+          "cv_percent": 2.3397189438571298
+        },
+        "io": null,
+        "latency": null,
+        "checksum": "09bc3c04f9c3f14a",
+        "duration_ms": 14
+      },
+      {
+        "id": "cpu.integer.multi",
+        "category": "cpu",
+        "unit": "Mkeys/s",
+        "higher_is_better": true,
+        "threads": 2,
+        "work": "24 × sort_unstable of 4096 pseudo-random u32 keys",
+        "spec": {
+          "rounds": 24,
+          "size": 4096
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": true,
+        "samples": [
+          {
+            "value": 164.43566820808377,
+            "seconds": 0.001195653
+          },
+          {
+            "value": 166.86441756842774,
+            "seconds": 0.00117825
+          },
+          {
+            "value": 159.24279326088595,
+            "seconds": 0.001234643
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 163.51429301246583,
+          "min": 159.24279326088595,
+          "max": 166.86441756842774,
+          "median": 164.43566820808377,
+          "stdev": 3.8934545662756865,
+          "cv_percent": 2.3811096232296105
+        },
+        "io": null,
+        "latency": null,
+        "checksum": "09bc3c04f9c3f14a",
+        "duration_ms": 16
+      },
+      {
+        "id": "cpu.float.single",
+        "category": "cpu",
+        "unit": "GFLOP/s",
+        "higher_is_better": true,
+        "threads": 1,
+        "work": "10 × dense f64 matrix multiply 32×32 (2·n³ FLOP each)",
+        "spec": {
+          "rounds": 10,
+          "size": 32
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": true,
+        "samples": [
+          {
+            "value": 7.536771893508137,
+            "seconds": 0.000086955
+          },
+          {
+            "value": 7.855490428758076,
+            "seconds": 0.000083427
+          },
+          {
+            "value": 7.576591366274365,
+            "seconds": 0.000086498
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 7.656284562846859,
+          "min": 7.536771893508137,
+          "max": 7.855490428758076,
+          "median": 7.576591366274365,
+          "stdev": 0.1736624034237788,
+          "cv_percent": 2.2682333969990975
+        },
+        "io": null,
+        "latency": null,
+        "checksum": "94de9bd61f469d3b",
+        "duration_ms": 14
+      },
+      {
+        "id": "cpu.float.multi",
+        "category": "cpu",
+        "unit": "GFLOP/s",
+        "higher_is_better": true,
+        "threads": 2,
+        "work": "10 × dense f64 matrix multiply 32×32 (2·n³ FLOP each)",
+        "spec": {
+          "rounds": 10,
+          "size": 32
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": true,
+        "samples": [
+          {
+            "value": 11.49018610889518,
+            "seconds": 0.000114073
+          },
+          {
+            "value": 2.325889252663987,
+            "seconds": 0.000563535
+          },
+          {
+            "value": 10.001449795121058,
+            "seconds": 0.000131053
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 7.939175052226742,
+          "min": 2.325889252663987,
+          "max": 11.49018610889518,
+          "median": 10.001449795121058,
+          "stdev": 4.917907792310374,
+          "cv_percent": 61.9448212183081
+        },
+        "io": null,
+        "latency": null,
+        "checksum": "94de9bd61f469d3b",
+        "duration_ms": 24
+      },
+      {
+        "id": "cpu.compress.single",
+        "category": "cpu",
+        "unit": "MB/s",
+        "higher_is_better": true,
+        "threads": 1,
+        "work": "2 × DEFLATE level 6 (miniz_oxide) of 32768 bytes generated text",
+        "spec": {
+          "rounds": 2,
+          "size": 32768
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": true,
+        "samples": [
+          {
+            "value": 48.366015966039875,
+            "seconds": 0.001355001
+          },
+          {
+            "value": 52.31680019414437,
+            "seconds": 0.001252676
+          },
+          {
+            "value": 52.4433163099546,
+            "seconds": 0.001249654
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 51.04204415671294,
+          "min": 48.366015966039875,
+          "max": 52.4433163099546,
+          "median": 52.31680019414437,
+          "stdev": 2.3183715707038153,
+          "cv_percent": 4.542082138375542
+        },
+        "io": null,
+        "latency": null,
+        "checksum": "57389420a97577ac",
+        "duration_ms": 11
+      },
+      {
+        "id": "cpu.compress.multi",
+        "category": "cpu",
+        "unit": "MB/s",
+        "higher_is_better": true,
+        "threads": 2,
+        "work": "2 × DEFLATE level 6 (miniz_oxide) of 32768 bytes generated text",
+        "spec": {
+          "rounds": 2,
+          "size": 32768
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": true,
+        "samples": [
+          {
+            "value": 9503.480278422274,
+            "seconds": 0.000013792
+          },
+          {
+            "value": 107.17208842155182,
+            "seconds": 0.001223005
+          },
+          {
+            "value": 107.29482337185638,
+            "seconds": 0.001221606
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 3239.315730071894,
+          "min": 107.17208842155182,
+          "max": 9503.480278422274,
+          "median": 107.29482337185638,
+          "stdev": 5424.925632704402,
+          "cv_percent": 167.47134533205875
+        },
+        "io": null,
+        "latency": null,
+        "checksum": "57389420a97577ac",
+        "duration_ms": 10
+      },
+      {
+        "id": "cpu.decompress.single",
+        "category": "cpu",
+        "unit": "MB/s",
+        "higher_is_better": true,
+        "threads": 1,
+        "work": "12 × inflate to 32768 bytes generated text",
+        "spec": {
+          "rounds": 12,
+          "size": 32768
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": true,
+        "samples": [
+          {
+            "value": 215.4641276688081,
+            "seconds": 0.001824972
+          },
+          {
+            "value": 310.26605888976303,
+            "seconds": 0.001267351
+          },
+          {
+            "value": 317.07796962239263,
+            "seconds": 0.001240124
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 280.93605206032123,
+          "min": 215.4641276688081,
+          "max": 317.07796962239263,
+          "median": 310.26605888976303,
+          "stdev": 56.80255447251771,
+          "cv_percent": 20.219033497459893
+        },
+        "io": null,
+        "latency": null,
+        "checksum": "a548216024c5b6ea",
+        "duration_ms": 14
+      },
+      {
+        "id": "cpu.decompress.multi",
+        "category": "cpu",
+        "unit": "MB/s",
+        "higher_is_better": true,
+        "threads": 2,
+        "work": "12 × inflate to 32768 bytes generated text",
+        "spec": {
+          "rounds": 12,
+          "size": 32768
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": true,
+        "samples": [
+          {
+            "value": 508.53231286138663,
+            "seconds": 0.001546474
+          },
+          {
+            "value": 426.17949208451495,
+            "seconds": 0.001845307
+          },
+          {
+            "value": 588.510591487448,
+            "seconds": 0.001336309
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 507.7407988111165,
+          "min": 426.17949208451495,
+          "max": 588.510591487448,
+          "median": 508.53231286138663,
+          "stdev": 81.16844417142701,
+          "cv_percent": 15.98619696535797
+        },
+        "io": null,
+        "latency": null,
+        "checksum": "a548216024c5b6ea",
+        "duration_ms": 12
+      },
+      {
+        "id": "cpu.sha256.single",
+        "category": "cpu",
+        "unit": "MB/s",
+        "higher_is_better": true,
+        "threads": 1,
+        "work": "12 × SHA-256 (sha2) of 131072 pseudo-random bytes",
+        "spec": {
+          "rounds": 12,
+          "size": 131072
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": true,
+        "samples": [
+          {
+            "value": 1770.5573516565655,
+            "seconds": 0.000888344
+          },
+          {
+            "value": 1122672.3768736618,
+            "seconds": 1.401e-6
+          },
+          {
+            "value": 1719.2588949008034,
+            "seconds": 0.00091485
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 375387.39770673966,
+          "min": 1719.2588949008034,
+          "max": 1122672.3768736618,
+          "median": 1770.5573516565655,
+          "stdev": 647167.776333358,
+          "cv_percent": 172.39997407663077
+        },
+        "io": null,
+        "latency": null,
+        "checksum": "f18b1bd938376a55",
+        "duration_ms": 11
+      },
+      {
+        "id": "cpu.sha256.multi",
+        "category": "cpu",
+        "unit": "MB/s",
+        "higher_is_better": true,
+        "threads": 2,
+        "work": "12 × SHA-256 (sha2) of 131072 pseudo-random bytes",
+        "spec": {
+          "rounds": 12,
+          "size": 131072
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": true,
+        "samples": [
+          {
+            "value": 1140169.626676332,
+            "seconds": 2.759e-6
+          },
+          {
+            "value": 3453.364027677604,
+            "seconds": 0.000910917
+          },
+          {
+            "value": 3749.118654491109,
+            "seconds": 0.000839058
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 382457.3697861669,
+          "min": 3453.364027677604,
+          "max": 1140169.626676332,
+          "median": 3749.118654491109,
+          "stdev": 656198.0798881466,
+          "cv_percent": 171.5741757715452
+        },
+        "io": null,
+        "latency": null,
+        "checksum": "f18b1bd938376a55",
+        "duration_ms": 15
+      },
+      {
+        "id": "cpu.blake3.single",
+        "category": "cpu",
+        "unit": "MB/s",
+        "higher_is_better": true,
+        "threads": 1,
+        "work": "64 × BLAKE3 (blake3, one thread per hash) of 131072 pseudo-random bytes",
+        "spec": {
+          "rounds": 64,
+          "size": 131072
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": true,
+        "samples": [
+          {
+            "value": 7407.008952577563,
+            "seconds": 0.001132523
+          },
+          {
+            "value": 5702.272926567144,
+            "seconds": 0.001471099
+          },
+          {
+            "value": 11349.929440162146,
+            "seconds": 0.000739089
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 8153.070439768951,
+          "min": 5702.272926567144,
+          "max": 11349.929440162146,
+          "median": 7407.008952577563,
+          "stdev": 2896.8020006363367,
+          "cv_percent": 35.53019714519269
+        },
+        "io": null,
+        "latency": null,
+        "checksum": "ffffffffffffffe4",
+        "duration_ms": 13
+      },
+      {
+        "id": "cpu.blake3.multi",
+        "category": "cpu",
+        "unit": "MB/s",
+        "higher_is_better": true,
+        "threads": 2,
+        "work": "64 × BLAKE3 (blake3, one thread per hash) of 131072 pseudo-random bytes",
+        "spec": {
+          "rounds": 64,
+          "size": 131072
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": true,
+        "samples": [
+          {
+            "value": 6849.46477125197,
+            "seconds": 0.00244942
+          },
+          {
+            "value": 6501.667927429656,
+            "seconds": 0.002580448
+          },
+          {
+            "value": 7307.012978415473,
+            "seconds": 0.002296043
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 6886.048559032366,
+          "min": 6501.667927429656,
+          "max": 7307.012978415473,
+          "median": 6849.46477125197,
+          "stdev": 403.9170000546004,
+          "cv_percent": 5.8657297663808405
+        },
+        "io": null,
+        "latency": null,
+        "checksum": "ffffffffffffffe4",
+        "duration_ms": 11
+      },
+      {
+        "id": "memory.read",
+        "category": "memory",
+        "unit": "MB/s",
+        "higher_is_better": true,
+        "threads": 1,
+        "work": "8 × sequential read of a 2 MiB buffer (u64 sum, one thread)",
+        "spec": {
+          "lines": 32768,
+          "mib": 2,
+          "passes": 8,
+          "steps": 15625
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": true,
+        "samples": [
+          {
+            "value": 39647.54619422014,
+            "seconds": 0.000423159
+          },
+          {
+            "value": 39536.54909779025,
+            "seconds": 0.000424347
+          },
+          {
+            "value": 4913.683188226759,
+            "seconds": 0.003414387
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 28032.592826745717,
+          "min": 4913.683188226759,
+          "max": 39647.54619422014,
+          "median": 39536.54909779025,
+          "stdev": 20021.63997389718,
+          "cv_percent": 71.4227188959655
+        },
+        "io": null,
+        "latency": null,
+        "checksum": null,
+        "duration_ms": 6
+      },
+      {
+        "id": "memory.write",
+        "category": "memory",
+        "unit": "MB/s",
+        "higher_is_better": true,
+        "threads": 1,
+        "work": "8 × sequential write of a 2 MiB buffer (fill, one thread)",
+        "spec": {
+          "lines": 32768,
+          "mib": 2,
+          "passes": 8,
+          "steps": 15625
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": true,
+        "samples": [
+          {
+            "value": 33182.587919771046,
+            "seconds": 0.000505603
+          },
+          {
+            "value": 33285.287167959876,
+            "seconds": 0.000504043
+          },
+          {
+            "value": 33294.0062828555,
+            "seconds": 0.000503911
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 33253.96045686214,
+          "min": 33182.587919771046,
+          "max": 33294.0062828555,
+          "median": 33285.287167959876,
+          "stdev": 61.96398170918032,
+          "cv_percent": 0.18633564501155145
+        },
+        "io": null,
+        "latency": null,
+        "checksum": null,
+        "duration_ms": 2
+      },
+      {
+        "id": "memory.copy",
+        "category": "memory",
+        "unit": "MB/s",
+        "higher_is_better": true,
+        "threads": 1,
+        "work": "16 × copy of 1 MiB between the halves of a 2 MiB buffer (bytes copied counted once, one thread)",
+        "spec": {
+          "lines": 32768,
+          "mib": 2,
+          "passes": 16,
+          "steps": 15625
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": true,
+        "samples": [
+          {
+            "value": 14207.70917294532,
+            "seconds": 0.001180853
+          },
+          {
+            "value": 26241.297329763005,
+            "seconds": 0.000639344
+          },
+          {
+            "value": 25561.035957456206,
+            "seconds": 0.000656359
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 22003.34748672151,
+          "min": 14207.70917294532,
+          "max": 26241.297329763005,
+          "median": 25561.035957456206,
+          "stdev": 6759.7833858101285,
+          "cv_percent": 30.72161356307032
+        },
+        "io": null,
+        "latency": null,
+        "checksum": null,
+        "duration_ms": 3
+      },
+      {
+        "id": "memory.latency",
+        "category": "memory",
+        "unit": "ns",
+        "higher_is_better": false,
+        "threads": 1,
+        "work": "15625 dependent loads, random single-cycle pointer chain over 32768 cache lines (2 MiB, 64 B stride)",
+        "spec": {
+          "lines": 32768,
+          "mib": 2,
+          "passes": 8,
+          "steps": 15625
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": true,
+        "samples": [
+          {
+            "value": 7.658944,
+            "seconds": 0.000119671
+          },
+          {
+            "value": 7.175424,
+            "seconds": 0.000112116
+          },
+          {
+            "value": 6.773504,
+            "seconds": 0.000105836
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 7.202624,
+          "min": 6.773504,
+          "max": 7.658944,
+          "median": 7.175424,
+          "stdev": 0.44334622858438755,
+          "cv_percent": 6.155343227473592
+        },
+        "io": null,
+        "latency": null,
+        "checksum": null,
+        "duration_ms": 0
+      },
+      {
+        "id": "storage.seq_write",
+        "category": "storage",
+        "unit": "MB/s",
+        "higher_is_better": true,
+        "threads": 1,
+        "work": "write the 16 MiB test file in 1 MiB blocks, then fsync (included in the time)",
+        "spec": {
+          "file_mib": 16,
+          "seconds": 0.1
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": false,
+        "samples": [
+          {
+            "value": 1870.5050120125748,
+            "seconds": 0.008969351
+          },
+          {
+            "value": 1791.749238220017,
+            "seconds": 0.009363596
+          },
+          {
+            "value": 1724.045318471063,
+            "seconds": 0.009731308
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 1795.433189567885,
+          "min": 1724.045318471063,
+          "max": 1870.5050120125748,
+          "median": 1791.749238220017,
+          "stdev": 73.29931160125913,
+          "cv_percent": 4.082541863832896
+        },
+        "io": {
+          "mode": "direct",
+          "method": "O_DIRECT",
+          "note": null
+        },
+        "latency": null,
+        "checksum": null,
+        "duration_ms": 41
+      },
+      {
+        "id": "storage.seq_read",
+        "category": "storage",
+        "unit": "MB/s",
+        "higher_is_better": true,
+        "threads": 1,
+        "work": "read the 16 MiB test file in 1 MiB blocks",
+        "spec": {
+          "file_mib": 16,
+          "seconds": 0.1
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": false,
+        "samples": [
+          {
+            "value": 1955.889586050864,
+            "seconds": 0.008577793
+          },
+          {
+            "value": 2482.5263586540755,
+            "seconds": 0.006758122
+          },
+          {
+            "value": 2556.1456556138955,
+            "seconds": 0.006563482
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 2331.520533439612,
+          "min": 1955.889586050864,
+          "max": 2556.1456556138955,
+          "median": 2482.5263586540755,
+          "stdev": 327.38189732839635,
+          "cv_percent": 14.041561831987003
+        },
+        "io": {
+          "mode": "direct",
+          "method": "O_DIRECT",
+          "note": null
+        },
+        "latency": null,
+        "checksum": null,
+        "duration_ms": 21
+      },
+      {
+        "id": "storage.rand_read",
+        "category": "storage",
+        "unit": "IOPS",
+        "higher_is_better": true,
+        "threads": 1,
+        "work": "random 4 KiB reads, queue depth 1, 0.1 s over the 16 MiB test file",
+        "spec": {
+          "file_mib": 16,
+          "seconds": 0.1
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": false,
+        "samples": [
+          {
+            "value": 15765.424243267636,
+            "seconds": 0.100029024,
+            "mb_s": 64.57517770042423
+          },
+          {
+            "value": 25320.8394267122,
+            "seconds": 0.100036178,
+            "mb_s": 103.71415829181318
+          },
+          {
+            "value": 26312.40992223383,
+            "seconds": 0.100028846,
+            "mb_s": 107.77563104146977
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 22466.22453073789,
+          "min": 15765.424243267636,
+          "max": 26312.40992223383,
+          "median": 25320.8394267122,
+          "stdev": 5824.203497588175,
+          "cv_percent": 25.924264620517807
+        },
+        "io": {
+          "mode": "direct",
+          "method": "O_DIRECT",
+          "note": null
+        },
+        "latency": {
+          "count": 6742,
+          "mean_us": 44.412301245921,
+          "min_us": 25.292,
+          "max_us": 5086.325,
+          "p50_us": 35.941,
+          "p95_us": 60.24865,
+          "p99_us": 84.72885000000011,
+          "histogram": [
+            {
+              "le_us": 20.0,
+              "count": 0
+            },
+            {
+              "le_us": 50.0,
+              "count": 5598
+            },
+            {
+              "le_us": 100.0,
+              "count": 1106
+            },
+            {
+              "le_us": 200.0,
+              "count": 23
+            },
+            {
+              "le_us": 500.0,
+              "count": 5
+            },
+            {
+              "le_us": 1000.0,
+              "count": 2
+            },
+            {
+              "le_us": 2000.0,
+              "count": 2
+            },
+            {
+              "le_us": 5000.0,
+              "count": 5
+            },
+            {
+              "le_us": 10000.0,
+              "count": 1
+            }
+          ]
+        },
+        "checksum": null,
+        "duration_ms": 300
+      },
+      {
+        "id": "storage.rand_write",
+        "category": "storage",
+        "unit": "IOPS",
+        "higher_is_better": true,
+        "threads": 1,
+        "work": "random 4 KiB writes, queue depth 1, 0.1 s over the 16 MiB test file, then fsync (included in the time, not in the per-operation latency)",
+        "spec": {
+          "file_mib": 16,
+          "seconds": 0.1
+        },
+        "status": "completed",
+        "error": null,
+        "warmup": false,
+        "samples": [
+          {
+            "value": 24179.275459418222,
+            "seconds": 0.100085712,
+            "mb_s": 99.03831228177704
+          },
+          {
+            "value": 24583.725389858973,
+            "seconds": 0.101123811,
+            "mb_s": 100.69493919686236
+          },
+          {
+            "value": 25460.19731313182,
+            "seconds": 0.100077779,
+            "mb_s": 104.28496819458792
+          }
+        ],
+        "stats": {
+          "n": 3,
+          "mean": 24741.066054136343,
+          "min": 24179.275459418222,
+          "max": 25460.19731313182,
+          "median": 24583.725389858973,
+          "stdev": 654.7955881851212,
+          "cv_percent": 2.6465940746140526
+        },
+        "io": {
+          "mode": "direct",
+          "method": "O_DIRECT",
+          "note": null
+        },
+        "latency": {
+          "count": 7454,
+          "mean_us": 40.29958237188082,
+          "min_us": 26.456,
+          "max_us": 5124.115,
+          "p50_us": 36.967,
+          "p95_us": 45.61084999999999,
+          "p99_us": 61.86161000000004,
+          "histogram": [
+            {
+              "le_us": 20.0,
+              "count": 0
+            },
+            {
+              "le_us": 50.0,
+              "count": 7276
+            },
+            {
+              "le_us": 100.0,
+              "count": 163
+            },
+            {
+              "le_us": 200.0,
+              "count": 5
+            },
+            {
+              "le_us": 500.0,
+              "count": 4
+            },
+            {
+              "le_us": 1000.0,
+              "count": 1
+            },
+            {
+              "le_us": 2000.0,
+              "count": 0
+            },
+            {
+              "le_us": 5000.0,
+              "count": 4
+            },
+            {
+              "le_us": 10000.0,
+              "count": 1
+            }
+          ]
+        },
+        "checksum": null,
+        "duration_ms": 301
+      }
+    ],
+    "thermal": {
+      "available": false,
+      "note": "no temperature sensors are exposed to this user",
+      "sensor": null,
+      "limit_c": 90.0,
+      "start_c": null,
+      "max_c": null,
+      "end_c": null,
+      "tripped": false,
+      "samples": []
+    },
+    "storage": {
+      "folder": "/tmp/openbench-fixture",
+      "file": "/tmp/openbench-fixture/openbench-30852-984481c4d9ea.tmp",
+      "file_mib": 16,
+      "random_seconds": 0.1,
+      "io": {
+        "mode": "direct",
+        "method": "O_DIRECT",
+        "note": null
+      },
+      "removed": true,
+      "remove_error": null,
+      "target": {
+        "folder": "/tmp/openbench-fixture",
+        "mount_point": "/",
+        "device": "/dev/vda",
+        "file_system": "ext4",
+        "kind": "hdd",
+        "total": 270553174016,
+        "available": 26585255936,
+        "removable": false
+      }
+    }
+  }
+]

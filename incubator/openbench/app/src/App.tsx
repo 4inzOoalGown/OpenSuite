@@ -1,19 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, isDesktop, watchProgress, type Comparison, type Defaults, type FolderInfo, type Inventory, type Progress, type ProfileName, type RunResult, type Summary, type TestId } from './api';
+import { api, isDesktop, watchProgress, type Comparison, type Defaults, type FolderInfo, type Inventory, type Progress, type ProfileName, type RunResult, type Summary, type TestId, type ThenNow } from './api';
 import { initialLang, translate, type Key, type Lang } from './i18n';
 import { fullName, trError, type Tr } from './labels';
-import { ALL_TESTS, categoryOf, clampNum, csvDownload, DEFAULT_CUSTOM, effectiveConfig, estimateSeconds, filterRuns, fmtBytes, fmtPct, fmtTemp, type CustomSettings } from './model';
+import { categoryOf, clampNum, csvDownload, DEFAULT_CUSTOM, effectiveConfig, estimateSeconds, filterRuns, fmtBytes, fmtPct, fmtTemp, initialTests, type CustomSettings } from './model';
 import { Confirm, Icon, Toasts, useSplitter, type ConfirmSpec, type Toast } from './ui';
-import { CompareInspector, CompareView, Conditions, ConfigPanel, HistoryView, MethodologyView, ResultsView, SetupView, SystemView, TestInspector } from './views';
+import { CompareInspector, CompareView, Conditions, ConfigPanel, HistoryView, MethodologyView, ResultsView, SetupView, SystemView, TestInspector, ThenNowView } from './views';
 
-type View = 'setup' | 'results' | 'history' | 'compare' | 'system' | 'method';
-const VIEWS: { id: View; icon: string; key: Key }[] = [
-  { id: 'setup', icon: 'play', key: 'nav.setup' },
-  { id: 'results', icon: 'check', key: 'nav.results' },
-  { id: 'history', icon: 'clock', key: 'nav.history' },
-  { id: 'compare', icon: 'filter', key: 'nav.compare' },
-  { id: 'system', icon: 'box', key: 'nav.system' },
-  { id: 'method', icon: 'file', key: 'nav.method' },
+type View = 'setup' | 'results' | 'history' | 'compare' | 'now' | 'system' | 'method';
+const VIEWS: { id: View; icon: string; key: Key; hot: number }[] = [
+  { id: 'setup', icon: 'play', key: 'nav.setup', hot: 1 },
+  { id: 'results', icon: 'check', key: 'nav.results', hot: 2 },
+  { id: 'history', icon: 'clock', key: 'nav.history', hot: 3 },
+  { id: 'compare', icon: 'filter', key: 'nav.compare', hot: 4 },
+  { id: 'now', icon: 'star', key: 'nav.now', hot: 7 },
+  { id: 'system', icon: 'box', key: 'nav.system', hot: 5 },
+  { id: 'method', icon: 'file', key: 'nav.method', hot: 6 },
 ];
 
 const errText = (e: unknown) => String((e as Error)?.message ?? e);
@@ -47,7 +48,7 @@ export function App() {
   const [defaults, setDefaults] = useState<Defaults | null>(null);
   const [profile, setProfile] = useState<ProfileName>(() => load('openbench.profile', 'quick'));
   const [custom, setCustom] = useState<CustomSettings>(() => ({ ...DEFAULT_CUSTOM, ...load('openbench.custom', {}) }));
-  const [selected, setSelected] = useState<TestId[]>(() => load('openbench.tests', ALL_TESTS));
+  const [selected, setSelected] = useState<TestId[]>(() => initialTests(load('openbench.tests2', null), load('openbench.tests', null)));
   const [folder, setFolder] = useState(() => localStorage.getItem('openbench.folder') ?? '');
   const [folderInfo, setFolderInfo] = useState<FolderInfo | null>(null);
   const [folderErr, setFolderErr] = useState<string | null>(null);
@@ -66,6 +67,9 @@ export function App() {
   const [other, setOther] = useState<string[]>([]);
   const [cmp, setCmp] = useState<Comparison | null>(null);
   const [cmpSel, setCmpSel] = useState<TestId | null>(null);
+  const [now, setNow] = useState<ThenNow | null>(null);
+  const [nowId, setNowId] = useState<string | null>(null);
+  const [nowLoading, setNowLoading] = useState(false);
   const [sys, setSys] = useState<Inventory | null>(null);
   const [sysLoading, setSysLoading] = useState(false);
   const [method, setMethod] = useState('');
@@ -108,7 +112,7 @@ export function App() {
   useEffect(() => { document.documentElement.lang = lang; localStorage.setItem('openbench.lang', lang); }, [lang]);
   useEffect(() => { localStorage.setItem('openbench.profile', JSON.stringify(profile)); }, [profile]);
   useEffect(() => { localStorage.setItem('openbench.custom', JSON.stringify(custom)); }, [custom]);
-  useEffect(() => { localStorage.setItem('openbench.tests', JSON.stringify(selected)); }, [selected]);
+  useEffect(() => { localStorage.setItem('openbench.tests2', JSON.stringify(selected)); }, [selected]);
   useEffect(() => { localStorage.setItem('openbench.folder', folder); }, [folder]);
   useEffect(() => { if (view === 'method' && !method) api.methodology().then(setMethod).catch(fail); }, [view, method, fail]);
   useEffect(() => { if (folderInfo) void checkFolder(folder, custom.direct); }, [custom.direct]);
@@ -126,6 +130,26 @@ export function App() {
     api.compare(base, other).then((c) => { if (live) { setCmp(c); setCmpSel((s) => s ?? c.rows[0]?.id ?? null); } }, (e) => { if (live) { setCmp(null); fail(e); } });
     return () => { live = false; };
   }, [base.join(','), other.join(','), fail]);
+
+  const wantedNow = view === 'now' ? nowId : view === 'results' ? run?.id ?? null : null;
+  useEffect(() => {
+    if (view !== 'now' && !(view === 'results' && wantedNow)) return;
+    let live = true;
+    setNowLoading(true);
+    api.thenNow(wantedNow ?? undefined)
+      .then((r) => { if (live) setNow(r); }, (e) => { if (live) { setNow(null); if (view === 'now') fail(e); } })
+      .finally(() => { if (live) setNowLoading(false); });
+    return () => { live = false; };
+  }, [view, wantedNow, history, fail]);
+
+  const setRef = async (id: string, on: boolean) => {
+    try {
+      await api.setReference(id, on);
+      toast({ kind: 'ok', title: t(on ? 'refSet' : 'refCleared') });
+      await refreshHistory();
+    } catch (e) { fail(e); }
+  };
+  const isRef = (id: string) => history.some((h) => h.id === id && h.reference);
 
   const storageReady = !!folder.trim() && !folderErr;
   const effSelected = useMemo(() => selected.filter((x) => storageReady || categoryOf(x) !== 'storage'), [selected, storageReady]);
@@ -200,7 +224,7 @@ export function App() {
   };
 
   const remove = (id: string) => setConfirm({
-    title: t('deleteTitle'), body: t('deleteBody'), action: t('delete'), danger: true,
+    title: t('deleteTitle'), body: isRef(id) ? `${t('deleteBody')} ${t('deleteRef')}` : t('deleteBody'), action: t('delete'), danger: true,
     run: async () => {
       try {
         await api.deleteRun(id);
@@ -208,6 +232,7 @@ export function App() {
         setBase((l) => l.filter((x) => x !== id));
         setOther((l) => l.filter((x) => x !== id));
         setHistSel(null);
+        setNowId((x) => (x === id ? null : x));
         await refreshHistory();
       } catch (e) { fail(e); }
     },
@@ -235,14 +260,14 @@ export function App() {
     try { const p = await api.pickFolder(); if (p) { setFolder(p); void checkFolder(p); void refreshSys(p); } } catch (e) { fail(e); }
   };
 
-  const exportIds = view === 'history' ? (histSel ? [histSel] : []) : view === 'compare' ? [...new Set([...base, ...other])] : run ? [run.id] : [];
+  const exportIds = view === 'history' ? (histSel ? [histSel] : []) : view === 'compare' ? [...new Set([...base, ...other])] : view === 'now' ? (now ? [now.run.id] : []) : run ? [run.id] : [];
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'F5') { e.preventDefault(); void start(); return; }
       if (e.key === 'Escape' && running) { void api.cancel(); return; }
       if (e.key === 'Escape' && menu) { setMenu(null); return; }
-      if (e.altKey && /^[1-6]$/.test(e.key)) { e.preventDefault(); setView(VIEWS[Number(e.key) - 1].id); }
+      if (e.altKey && /^[1-7]$/.test(e.key)) { e.preventDefault(); setView(VIEWS.find((v) => v.hot === Number(e.key))!.id); }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'e' && exportIds.length) { e.preventDefault(); void doExport(exportIds, e.shiftKey ? 'csv' : 'json'); }
     };
     window.addEventListener('keydown', onKey);
@@ -263,7 +288,7 @@ export function App() {
     ? (p.test ? t('progress', { i: Math.min(p.index + 1, p.count), n: p.count, name: fullName(t, p.test), pct: Math.round(p.fraction * 100) }) : t('finishing'))
     : '';
   const shownTest = run?.tests.find((x) => x.id === selTest) ?? null;
-  const showInspector = view !== 'system' && view !== 'method';
+  const showInspector = view !== 'system' && view !== 'method' && view !== 'now';
   const temp = running && p?.temp_c != null ? p.temp_c : sys?.cpu_temp_c;
 
   return (
@@ -296,8 +321,8 @@ export function App() {
         <aside className="ou-panel ou-side" style={{ flex: `0 0 ${navW}px` }}>
           <div className="ou-panel-body">
             <nav className="ou-nav ob-nav" aria-label={t('navigation')}>
-              {VIEWS.map((v, i) => (
-                <button key={v.id} data-view={v.id} aria-current={view === v.id ? 'page' : undefined} onClick={() => setView(v.id)} title={`Alt+${i + 1}`}>
+              {VIEWS.map((v) => (
+                <button key={v.id} data-view={v.id} aria-current={view === v.id ? 'page' : undefined} onClick={() => setView(v.id)} title={`Alt+${v.hot}`}>
                   <Icon name={v.icon} /><span className="ob-navtext">{t(v.key)}</span>
                   {v.id === 'history' && history.length > 0 && <span className="ou-count">{history.length}</span>}
                 </button>
@@ -309,12 +334,15 @@ export function App() {
         <main className="ou-panel ob-main" aria-label={t(VIEWS.find((v) => v.id === view)!.key)}>
           {!defaults ? <div className="ou-empty"><span className="ou-spinner" /></div> : (
             <>
-              {view === 'setup' && <SetupView t={t} locale={locale} defaults={defaults} selected={selected} setSelected={(f) => setSelected(f)} progress={progress} running={running}
+              {view === 'setup' && <SetupView t={t} locale={locale} defaults={defaults} profile={profile} selected={selected} setSelected={(f) => setSelected(f)} progress={progress} running={running}
                 last={run} storageReady={storageReady} threads={config?.threads || defaults.logical_threads} focus={focus} setFocus={setFocus} />}
-              {view === 'results' && <ResultsView t={t} locale={locale} run={run} sel={selTest} setSel={(id) => { setSelTest(id); setInspTab('test'); }} />}
+              {view === 'results' && <ResultsView t={t} locale={locale} run={run} sel={selTest} setSel={(id) => { setSelTest(id); setInspTab('test'); }}
+                now={now} openNow={() => { setNowId(run?.id ?? null); setView('now'); }} setRef={(id, on) => void setRef(id, on)} />}
               {view === 'history' && <HistoryView t={t} locale={locale} runs={runs} sel={histSel} setSel={setHistSel} open={(id) => void openRun(id)} query={query} setQuery={setQuery}
                 menu={(e, id) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, id }); }} remove={remove} setBase={pickBase} setOther={pickOther} />}
               {view === 'compare' && <CompareView t={t} locale={locale} runs={history} base={base} other={other} setBase={setBase} setOther={setOther} addTo={addTo} cmp={cmp} sel={cmpSel} setSel={setCmpSel} />}
+              {view === 'now' && <ThenNowView t={t} locale={locale} runs={history} now={now} loading={nowLoading} choose={setNowId} setRef={(id, on) => void setRef(id, on)}
+                openCompare={(b, o) => { setBase([b]); setOther([o]); setView('compare'); }} />}
               {view === 'system' && <SystemView t={t} locale={locale} sys={sys} refresh={() => void refreshSys(folder || undefined)} loading={sysLoading} />}
               {view === 'method' && <MethodologyView t={t} text={method} />}
             </>
@@ -343,7 +371,7 @@ export function App() {
                 </div>
                 <div className="ou-panel-body">
                   {!run ? <p className="ob-side-note">{t('noResult')}</p>
-                    : inspTab === 'conditions' ? <Conditions t={t} locale={locale} run={run} onLabel={(l) => void setLabelOf(run.id, l)} />
+                    : inspTab === 'conditions' ? <Conditions t={t} locale={locale} run={run} onLabel={(l) => void setLabelOf(run.id, l)} isRef={isRef(run.id)} setRef={(id, on) => void setRef(id, on)} />
                     : shownTest ? <TestInspector t={t} locale={locale} run={run} test={shownTest} /> : <p className="ob-side-note">{t('selectTest')}</p>}
                 </div>
               </>
@@ -351,7 +379,7 @@ export function App() {
             {view === 'history' && (
               <>
                 <div className="ou-panel-head">{t('runDetails')}</div>
-                <div className="ou-panel-body">{histRun ? <Conditions t={t} locale={locale} run={histRun} onLabel={(l) => void setLabelOf(histRun.id, l)} /> : <p className="ob-side-note">{t('selectRun')}</p>}</div>
+                <div className="ou-panel-body">{histRun ? <Conditions t={t} locale={locale} run={histRun} onLabel={(l) => void setLabelOf(histRun.id, l)} isRef={isRef(histRun.id)} setRef={(id, on) => void setRef(id, on)} /> : <p className="ob-side-note">{t('selectRun')}</p>}</div>
               </>
             )}
             {view === 'compare' && (
@@ -373,8 +401,8 @@ export function App() {
         <span className={`ob-sb-item ob-state${running ? ' ob-busy' : ''}`}>{running ? t('state.running') : t('state.ready')}</span>
       </footer>
       {menu && (
-        <div className="ou-menu ob-ctx" role="menu" style={{ left: Math.min(menu.x, window.innerWidth - 220), top: Math.min(menu.y, window.innerHeight - 280) }} onClick={(e) => e.stopPropagation()}>
-          {([['open', () => void openRun(menu.id)], ['useAsBase', () => pickBase(menu.id)], ['compareWith', () => pickOther(menu.id)], ['addToBase', () => addTo('base', menu.id)], ['addToOther', () => addTo('other', menu.id)], ['exportJson', () => void doExport([menu.id], 'json')], ['exportCsv', () => void doExport([menu.id], 'csv')], ['delete', () => remove(menu.id)]] as [Key, () => void][]).map(([k, f]) => (
+        <div className="ou-menu ob-ctx" role="menu" style={{ left: Math.min(menu.x, window.innerWidth - 220), top: Math.min(menu.y, window.innerHeight - 310) }} onClick={(e) => e.stopPropagation()}>
+          {([['open', () => void openRun(menu.id)], ['useAsBase', () => pickBase(menu.id)], ['compareWith', () => pickOther(menu.id)], ['addToBase', () => addTo('base', menu.id)], ['addToOther', () => addTo('other', menu.id)], [isRef(menu.id) ? 'clearRef' : 'setRef', () => void setRef(menu.id, !isRef(menu.id))], ['exportJson', () => void doExport([menu.id], 'json')], ['exportCsv', () => void doExport([menu.id], 'csv')], ['delete', () => remove(menu.id)]] as [Key, () => void][]).map(([k, f]) => (
             <button key={k} role="menuitem" onClick={() => { setMenu(null); f(); }}>{t(k)}</button>
           ))}
         </div>

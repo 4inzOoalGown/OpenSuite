@@ -236,6 +236,13 @@ fn distinct(runs: &[&RunResult], f: &dyn Fn(&RunResult) -> String) -> Vec<String
     v
 }
 
+pub fn methodology_family(version: &str) -> &str {
+    match version {
+        "1.0" | "1.1" => "1",
+        other => other,
+    }
+}
+
 pub fn compare(a: &RunResult, b: &RunResult) -> Comparison {
     compare_sets(&[a], &[b])
 }
@@ -250,6 +257,20 @@ pub fn compare_sets(base: &[&RunResult], other: &[&RunResult]) -> Comparison {
     ids.dedup();
     let rows = ids.into_iter().map(|id| row(base, other, id)).collect();
     let mut warnings = vec![];
+    let versions = |x: &[&RunResult]| distinct(x, &|r| r.methodology_version.clone());
+    let every = [base, other].concat();
+    if distinct(&every, &|r| {
+        methodology_family(&r.methodology_version).into()
+    })
+    .len()
+        > 1
+    {
+        warnings.push(Warning {
+            code: "methodology".into(),
+            base: versions(base).join(", "),
+            other: versions(other).join(", "),
+        });
+    }
     let mut w = |code: &str, f: &dyn Fn(&RunResult) -> String| {
         let (x, y) = (distinct(base, f), distinct(other, f));
         let mut all = [x.clone(), y.clone()].concat();
@@ -263,7 +284,6 @@ pub fn compare_sets(base: &[&RunResult], other: &[&RunResult]) -> Comparison {
             })
         }
     };
-    w("methodology", &|r| r.methodology_version.clone());
     w("cpu", &|r| r.system.cpu_model.clone());
     w("threads", &|r| r.threads.to_string());
     w("build", &|r| r.build.clone());

@@ -63,7 +63,7 @@ fn run_history_compare_export_and_delete() {
     let a = app(None);
     let w = &a.win;
     let d = call(w, "defaults", json!({})).unwrap();
-    assert_eq!(d["tests"].as_array().unwrap().len(), 20);
+    assert_eq!(d["tests"].as_array().unwrap().len(), 25);
     assert_eq!(
         d["methodology_version"],
         openbench_core::METHODOLOGY_VERSION
@@ -145,6 +145,15 @@ fn run_history_compare_export_and_delete() {
         .unwrap()
         .iter()
         .any(|r| r["basis"] == "repetitions"));
+    assert_eq!(
+        call(w, "then_now", json!({})).unwrap()["status"],
+        "no_reference"
+    );
+    call(w, "set_reference", json!({ "id": ia, "on": true })).unwrap();
+    let t = call(w, "then_now", json!({ "id": ib })).unwrap();
+    assert_eq!(t["status"], "compared", "{}", t["blocked"]);
+    assert_eq!(t["reference"]["id"], ia);
+    assert_eq!(t["overall"]["change"], "insufficient");
     let e = call(w, "export", json!({ "ids": [ia], "format": "csv" })).unwrap();
     assert_eq!(e["content"].as_str().unwrap().lines().count(), 5);
     let out = a.dir.path().join("out.json");
