@@ -2,7 +2,7 @@ import { mkdtempSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync }
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { makeRoot, STEAM } from './fixture.mjs';
+import { makeRoot, SHORTCUTS, STEAM } from './fixture.mjs';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const { startDriver, openSession, screenGrab, harness } = await import(new URL(existsSync(join(here, '../../vendor/openui')) ? '../../vendor/openui/tools/webdriver.mjs' : '../../../openui/tools/webdriver.mjs', import.meta.url));
 const appBin = process.env.NATIVE_APP ?? resolve(here, '../../target/debug/openlauncher-app' + (process.platform === 'win32' ? '.exe' : ''));
@@ -20,7 +20,8 @@ makeRoot(root);
 const data = process.env.OPENLAUNCHER_DATA ?? join(dir, 'data');
 const marker = join(dir, 'started.json');
 const script = join(here, 'fake-game.mjs');
-const expected = STEAM.length + (os === 'linux' ? 4 : os === 'windows' ? 2 : 0);
+const steamGames = STEAM.length + SHORTCUTS.length;
+const expected = steamGames + (os === 'linux' ? 4 : os === 'windows' ? 2 : 0);
 
 const driver = await startDriver({ port: 4516, env: { OPENLAUNCHER_DATA: data, OPENLAUNCHER_SCAN_ROOT: root } });
 const s = await openSession(driver, appBin);
@@ -65,7 +66,7 @@ await check('store detection through the native command', async () => {
   await clickText('.ou-nav button', 'Store detection');
   await waitFor("return document.querySelectorAll('.ol-stores tbody tr').length === 5");
   const steam = await text('.ol-stores tr[data-store="steam"]');
-  assert(steam.includes('Found') && steam.includes(String(STEAM.length)), steam);
+  assert(steam.includes('Found') && steam.includes(String(steamGames)), steam);
   await s.exec("document.querySelector('.ol-stores tr[data-store=\"steam\"]').click(); return null");
   await waitFor("return document.querySelector('.ol-searched')?.innerText.includes('libraryfolders.vdf')");
   await clickText('.ou-nav button', 'All games');

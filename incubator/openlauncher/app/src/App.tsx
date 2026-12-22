@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, parseError, STORES, type Game, type GameDetail, type Info, type Library, type Plan, type StoreId, type StoreReport } from './api';
+import { api, parseError, STORES, type Game, type GameDetail, type Info, type Library, type Period, type Plan, type StoreId, type StoreReport } from './api';
 import { EntryDialog, ExportDialog, ImportDialog, LaunchDialog, SettingsDialog, type Notify } from './dialogs';
 import { initialLang, translate, translateError, type Key, type Lang, type Tr } from './i18n';
 import {
   filterGames, fmtBytes, fmtCount, fmtDate, fmtDay, fmtDuration, fmtTime, isEditable, nextSort, shownSize, sortGames,
   type Locale, type Sort, type SortKey, type View,
 } from './model';
+import { ChartIcon, initialPeriod, PeriodButtons, StatsView } from './stats';
 import { Confirm, Icon, Toasts, useSplitter, type ConfirmSpec, type Toast } from './ui';
 
 type Menu = { x: number; y: number; g: Game } | null;
@@ -50,6 +51,7 @@ export function App() {
   const [info, setInfo] = useState<Info | null>(null);
   const [scanning, setScanning] = useState(false);
   const [view, setView] = useState<View>('all');
+  const [period, setPeriod] = useState<Period>(initialPeriod);
   const [q, setQ] = useState('');
   const [storeFilter, setStoreFilter] = useState<StoreId | ''>('');
   const [tagFilter, setTagFilter] = useState('');
@@ -67,6 +69,7 @@ export function App() {
   const [detW, detHandle] = useSplitter(Math.round(Math.min(520, Math.max(380, window.innerWidth * 0.28))), 300, 900, 'after', 'openlauncher.detailsWidth');
   const searchRef = useRef<HTMLInputElement>(null);
   const tableRef = useRef<HTMLDivElement>(null);
+  const reveal = useRef<string | null>(null);
 
   const toast = useCallback<Notify>((kind, title, text) => {
     const id = Date.now() + Math.random();
@@ -90,6 +93,8 @@ export function App() {
   useEffect(() => { applyTheme(theme); localStorage.setItem('openlauncher.theme', theme); }, [theme]);
   useEffect(() => { document.documentElement.lang = lang; localStorage.setItem('openlauncher.lang', lang); }, [lang]);
 
+  useEffect(() => { localStorage.setItem('openlauncher.statsPeriod', period); }, [period]);
+
   const runningKeys = useMemo(() => (lib?.running ?? []).map((r) => r.session).join(','), [lib?.running]);
   useEffect(() => {
     if (!runningKeys) return;
@@ -102,6 +107,7 @@ export function App() {
     return () => clearInterval(h);
   }, [runningKeys, load, loadDetail, sel]);
 
+  const inList = view !== 'stores' && view !== 'stats';
   const games = lib?.games ?? [];
   const shown = useMemo(() => {
     const f = filterGames(games, { q, view, store: storeFilter, tag: tagFilter });
@@ -172,7 +178,7 @@ export function App() {
       if (mod && e.key.toLowerCase() === 'n') { e.preventDefault(); setDlg({ k: 'entry', g: null }); return; }
       if (e.key === 'F5' || (mod && e.key.toLowerCase() === 'r')) { e.preventDefault(); void reloadAll(); return; }
       if (isEditable(document.activeElement)) return;
-      if (view === 'stores' || !selected) return;
+      if (!inList || !selected) return;
       if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); void toggleFav(selected); return; }
       if (e.key === 'F2' && selected.store === 'manual') { e.preventDefault(); setDlg({ k: 'entry', g: selected }); return; }
       if (e.key === 'Delete' && selected.store === 'manual') { e.preventDefault(); remove(selected); }
@@ -201,12 +207,23 @@ export function App() {
     }
   };
 
+  const openGame = (key: string) => {
+    setQ(''); setStoreFilter(''); setTagFilter(''); setView('all'); setSel(key);
+    reveal.current = key;
+  };
+  useEffect(() => {
+    if (!inList || !reveal.current) return;
+    tableRef.current?.querySelector(`tr[data-key="${CSS.escape(reveal.current)}"]`)?.scrollIntoView({ block: 'nearest' });
+    tableRef.current?.focus();
+    reveal.current = null;
+  }, [inList, sel]);
+
   const go = (v: View) => { setView(v); setMenu(null); if (v === 'stores' && !selStore) setSelStore('steam'); };
   const count = (v: View) => filterGames(games, { q: '', view: v, store: '', tag: '' }).length;
   const found = lib?.stores.filter((s) => s.found).length ?? 0;
 
   const viewTitle = view === 'all' ? t('view.all') : view === 'favourites' ? t('view.favourites') : view === 'recent' ? t('view.recent') : view === 'manual' ? t('view.manual')
-    : view === 'stores' ? t('view.stores') : view.startsWith('store:') ? t(`store.${view.slice(6)}` as Key) : t('tagView', { t: view.slice(4) });
+    : view === 'stores' ? t('view.stores') : view === 'stats' ? t('view.stats') : view.startsWith('store:') ? t(`store.${view.slice(6)}` as Key) : t('tagView', { t: view.slice(4) });
 
   const emptyText = () => {
     if (q || storeFilter || tagFilter) return t('noMatch');
@@ -245,7 +262,7 @@ export function App() {
                 {g.issues.includes('not_fully_installed') && <span className="ou-badge ou-warn ol-inline-badge">{t('issue.not_fully_installed')}</span>}
                 {g.launch.kind === 'none' && <span className="ou-badge ol-inline-badge" title={t(`reason.${g.launch.reason}` as Key)}>{t('noLaunch')}</span>}
               </td>
-              <td><StoreBadge s={g.store} t={t} /></td>
+              <td><StoreBadge s={g.store} t={t} />{g.added_by_user && <span className="ou-badge ol-own" title={t('steamAddedHint')}>{t('steamOwn')}</span>}</td>
               <td className="ou-num" title={sz ? t(sz.source === 'computed' ? 'sizeComputedHint' : 'sizeReportedHint') : t('sizeUnknown')}>{sz ? <>{fmtBytes(sz.bytes, locale)}{sz.source === 'reported' && <span className="ol-mark">*</span>}</> : '–'}</td>
               <td title={g.last_played ? fmtDate(g.last_played, locale) : undefined}>{g.last_played ? <><span className="ol-time-full">{fmtDate(g.last_played, locale)}</span><span className="ol-time-short">{fmtDay(g.last_played, locale)}</span></> : <span className="ol-muted">{t('never')}</span>}</td>
               <td className="ou-num">{g.tracked_sessions ? fmtDuration(g.play_ms) : '–'}</td>
@@ -279,9 +296,9 @@ export function App() {
     <div className="ol-head">
       <div className="ol-head-text">
         <b>{viewTitle}</b>
-        <span>{view === 'stores' ? t('storesSub', { f: found, n: lib?.stores.length ?? 5 }) : t('countOf', { n: fmtCount(shown.length, locale) })}</span>
+        <span>{view === 'stores' ? t('storesSub', { f: found, n: lib?.stores.length ?? 5 }) : view === 'stats' ? t('statsScope') : t('countOf', { n: fmtCount(shown.length, locale) })}</span>
       </div>
-      {view !== 'stores' && (
+      {inList && (
         <>
           <select className="ou-select" aria-label={t('filterStore')} value={storeFilter} onChange={(e) => setStoreFilter(e.target.value as StoreId | '')}>
             <option value="">{t('allStores')}</option>
@@ -293,6 +310,7 @@ export function App() {
           </select>
         </>
       )}
+      {view === 'stats' && <PeriodButtons t={t} period={period} setPeriod={setPeriod} />}
       {view === 'stores' && <button className="ou-btn" onClick={() => setDlg({ k: 'settings', store: selStore ?? undefined })}><Icon name="folder" />{t('storeFolders')}</button>}
     </div>
   );
@@ -300,6 +318,8 @@ export function App() {
   let main: React.ReactNode;
   if (view === 'stores') {
     main = <div className="ou-panel-body ol-tablewrap" tabIndex={0} aria-label={t('view.stores')}>{storesTable}</div>;
+  } else if (view === 'stats') {
+    main = <div className="ou-panel-body ol-tablewrap"><StatsView t={t} locale={locale} period={period} lib={lib} onError={fail} openGame={openGame} /></div>;
   } else {
     main = (
       <div className="ou-panel-body ol-tablewrap" ref={tableRef} tabIndex={0} onKeyDown={onTableKey} aria-label={viewTitle}>
@@ -343,6 +363,12 @@ export function App() {
           <ul className="ol-problems">{r.problems.map((p, i) => <li key={i}><span className="ou-mono">{p.path}</span><span>{p.message}</span></li>)}</ul>
         </>
       )}
+      {r.skipped.length > 0 && (
+        <>
+          <h4>{t('skipped')}</h4>
+          <ul className="ol-problems ol-skipped">{r.skipped.map((s, i) => <li key={i}><span className="ou-mono">{s.path}</span><span>{t(`skipped.${s.reason}` as Key, { n: s.count })}</span></li>)}</ul>
+        </>
+      )}
       <div className="ol-actions"><button className="ou-btn" onClick={() => setDlg({ k: 'settings', store: r.store })}><Icon name="folder" />{t('addFolder')}</button></div>
     </div>
   );
@@ -351,6 +377,13 @@ export function App() {
   if (view === 'stores') {
     const r = selStore ? report(selStore) : undefined;
     details = r ? storeDetails(r) : <p className="ol-side-note ol-pad">{t('selectStore')}</p>;
+  } else if (view === 'stats') {
+    details = (
+      <div className="ol-details-body">
+        <div className="ol-dhead"><b>{t('statsHelpTitle')}</b></div>
+        {(['statsHelp1', 'statsHelp2', 'statsHelp3', 'statsHelp4'] as const).map((k) => <p key={k} className="ol-side-note">{t(k)}</p>)}
+      </div>
+    );
   } else if (game && detail && game.key === sel) {
     const plan = detail.plan;
     const sz = game.size;
@@ -359,6 +392,7 @@ export function App() {
         <div className="ol-dhead">
           <b title={game.name}>{game.name}</b>
           <StoreBadge s={game.store} t={t} />
+          {game.added_by_user && <span className="ou-badge" title={t('steamAddedHint')}>{t('steamAdded')}</span>}
           {game.running && <span className="ou-badge ou-ok">{t('running')}</span>}
         </div>
         <div className="ol-actions" role="toolbar" aria-label={t('actions')}>
@@ -374,6 +408,7 @@ export function App() {
             <code className="ou-mono" data-testid="command">{plan.display}</code>
             {plan.cwd && <span>{t('inFolder', { p: plan.cwd })}</span>}
             <span className="ol-muted">{plan.kind === 'url' ? t('viaStore') : plan.tracked ? t('trackedNote') : t('untrackedShortcut')}</span>
+            {game.added_by_user && <span className="ol-muted">{t('steamAddedNote')}</span>}
             {plan.kind === 'exec' && <span className={detail.confirmed ? 'ol-muted' : 'ol-warn'}>{detail.confirmed ? t('confirmedNote') : t('confirmNote')}</span>}
             {plan.warnings.map((w) => <span key={w} className="ol-warn">{t(`warn.${w}` as Key)}</span>)}
           </div>
@@ -440,11 +475,11 @@ export function App() {
         <div className="ou-search ol-search">
           <Icon name="search" />
           <input ref={searchRef} className="ou-input" type="search" aria-label={t('search')} placeholder={t('searchPlaceholder')} value={q} spellCheck={false}
-            onChange={(e) => { setQ(e.target.value); if (view === 'stores') setView('all'); }} onKeyDown={(e) => { if (e.key === 'Escape') setQ(''); if (e.key === 'Enter' && shown[0]) { setSel(shown[0].key); tableRef.current?.focus(); } }} />
+            onChange={(e) => { setQ(e.target.value); if (!inList) setView('all'); }} onKeyDown={(e) => { if (e.key === 'Escape') setQ(''); if (e.key === 'Enter' && shown[0]) { setSel(shown[0].key); tableRef.current?.focus(); } }} />
           <kbd>Ctrl F</kbd>
         </div>
         <span className="ou-sep" />
-        <button className="ou-btn ou-primary" disabled={!game || detail?.plan.kind === 'none' || view === 'stores'} title={`${t('launch')} (Enter)`} onClick={() => game && void startLaunch(game)}><Icon name="play" /><span>{t('launch')}</span></button>
+        <button className="ou-btn ou-primary" disabled={!game || detail?.plan.kind === 'none' || !inList} title={`${t('launch')} (Enter)`} onClick={() => game && void startLaunch(game)}><Icon name="play" /><span>{t('launch')}</span></button>
         <button className="ou-btn" title={`${t('addGame')} (Ctrl+N)`} aria-label={t('addGame')} onClick={() => setDlg({ k: 'entry', g: null })}><Icon name="plus" /><span>{t('addGame')}</span></button>
         <button className="ou-btn" title={`${t('rescan')} (F5)`} aria-label={t('rescan')} disabled={scanning} onClick={() => void reloadAll()}><Icon name="refresh" /><span>{t('rescan')}</span></button>
         <span className="ou-grow" />
@@ -463,6 +498,7 @@ export function App() {
                   {lib && <span className="ou-count">{fmtCount(count(n.v), locale)}</span>}
                 </button>
               ))}
+              <button aria-current={view === 'stats' ? 'page' : undefined} onClick={() => go('stats')}><ChartIcon /><span className="ou-trunc">{t('view.stats')}</span></button>
               <h4>{t('nav.stores')}</h4>
               {STORES.map((s) => {
                 const r = report(s);
@@ -490,7 +526,7 @@ export function App() {
         <main className="ou-panel ol-main">
           {head}
           {main}
-          {view !== 'stores' && shown.some((g) => !g.size && g.reported_size != null) && <p className="ol-note">{t('reportedNote')}</p>}
+          {inList && shown.some((g) => !g.size && g.reported_size != null) && <p className="ol-note">{t('reportedNote')}</p>}
           <Toasts items={toasts} dismiss={(id) => setToasts((l) => l.filter((x) => x.id !== id))} closeLabel={t('close')} />
         </main>
         <div {...detHandle} aria-label={t('resizeDetails')} />

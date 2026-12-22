@@ -1,7 +1,7 @@
-import type { Game, StoreId } from './api';
+import type { Game, Offset, StoreId, Unit } from './api';
 
 export type Locale = 'de-CH' | 'en-GB';
-export type View = 'all' | 'favourites' | 'recent' | 'manual' | `store:${StoreId}` | `tag:${string}` | 'stores';
+export type View = 'all' | 'favourites' | 'recent' | 'manual' | `store:${StoreId}` | `tag:${string}` | 'stores' | 'stats';
 
 const nf = new Map<string, Intl.NumberFormat>();
 function numberFormat(min: number, max: number) {
@@ -37,6 +37,11 @@ export function fmtDuration(ms: number) {
   return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
 }
 
+export function fmtTick(ms: number) {
+  if (ms === 0) return '0';
+  return ms % 3_600_000 === 0 ? `${ms / 3_600_000} h` : fmtDuration(ms);
+}
+
 export function fmtDate(ms: number, locale: Locale) {
   return new Intl.DateTimeFormat(locale, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(ms));
 }
@@ -47,6 +52,46 @@ export function fmtDay(ms: number, locale: Locale) {
 
 export function fmtTime(ms: number, locale: Locale) {
   return new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(new Date(ms));
+}
+
+export function fmtBucket(date: string, unit: Unit, locale: Locale, long: boolean) {
+  const [y, m, d] = date.split('-').map(Number);
+  if (unit === 'year') return String(y);
+  const f: Intl.DateTimeFormatOptions = unit === 'month' ? (long ? { month: 'long', year: 'numeric' } : { month: 'short', year: '2-digit' })
+    : long ? { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' } : { day: '2-digit', month: '2-digit' };
+  return new Intl.DateTimeFormat(locale, f).format(new Date(y, m - 1, d, 12));
+}
+
+const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 180, 240, 360, 720];
+export function barTicks(maxMs: number): { max: number; ticks: number[] } {
+  const min = maxMs / 60000;
+  let step = STEPS.find((x) => min / x <= 4);
+  if (!step) { step = 1440; while (min / step > 4) step *= 2; }
+  const n = Math.max(1, Math.ceil(min / step));
+  return { max: n * step * 60000, ticks: Array.from({ length: n + 1 }, (_, i) => i * step * 60000) };
+}
+
+const DAY = 86_400_000;
+const systemOffset = (ms: number) => -new Date(ms).getTimezoneOffset();
+export function localOffsets(now: number, offset = systemOffset): Offset[] {
+  let at = Date.UTC(2000, 0, 1);
+  let minutes = Math.round(offset(at));
+  const out: Offset[] = [{ from: at, minutes }];
+  while (at < now + 2 * DAY) {
+    const next = at + 7 * DAY;
+    const m = Math.round(offset(next));
+    if (m !== minutes) {
+      let [lo, hi] = [at, next];
+      while (hi - lo > 60000) {
+        const mid = lo + Math.floor((hi - lo) / 120000) * 60000;
+        if (Math.round(offset(mid)) === minutes) lo = mid; else hi = mid;
+      }
+      out.push({ from: hi, minutes: m });
+      minutes = m;
+    }
+    at = next;
+  }
+  return out;
 }
 
 export function shownSize(g: Pick<Game, 'size' | 'reported_size'>): { bytes: number; source: 'computed' | 'reported' } | null {
@@ -67,7 +112,7 @@ export function matches(g: Game, q: string) {
 }
 
 export function inView(g: Game, view: View) {
-  if (view === 'all' || view === 'stores') return true;
+  if (view === 'all' || view === 'stores' || view === 'stats') return true;
   if (view === 'favourites') return g.favourite;
   if (view === 'recent') return g.last_played != null;
   if (view === 'manual') return g.store === 'manual';

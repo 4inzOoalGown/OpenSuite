@@ -207,6 +207,14 @@ fn main() -> anyhow::Result<()> {
                             p["message"].as_str().unwrap_or("")
                         );
                     }
+                    for k in r["skipped"].as_array().into_iter().flatten() {
+                        println!(
+                            "  skipped {}: {} ({})",
+                            k["path"].as_str().unwrap_or(""),
+                            k["count"],
+                            k["reason"].as_str().unwrap_or("")
+                        );
+                    }
                 }
             }
         }

@@ -22,6 +22,7 @@ export interface Game {
   platform: string | null;
   version: string | null;
   issues: string[];
+  added_by_user: boolean;
   favourite: boolean;
   tags: string[];
   size: SizeInfo | null;
@@ -35,7 +36,7 @@ export interface Game {
 }
 
 export interface Searched { path: string; found: boolean; extra: boolean }
-export interface StoreReport { store: StoreId; found: boolean; searched: Searched[]; games: number; problems: { path: string; message: string }[]; note: string | null }
+export interface StoreReport { store: StoreId; found: boolean; searched: Searched[]; games: number; problems: { path: string; message: string }[]; skipped: { path: string; reason: string; count: number }[]; note: string | null }
 export interface Running { session: string; key: string; name: string; started: number; pid: number; tracked: boolean }
 export interface Library { games: Game[]; stores: StoreReport[]; tags: { name: string; count: number }[]; running: Running[]; scanned_at: number; bad_log_lines: number }
 
@@ -55,6 +56,16 @@ export interface Plan {
 
 export type EndReason = 'launcher_closed' | 'estimated';
 export interface Session { session: string; key: string; start: number; end: number | null; duration_ms: number | null; tracked: boolean; exit: number | null; end_reason: EndReason | null; command: string }
+export type Period = '7d' | '30d' | '12m' | 'all';
+export const PERIODS: Period[] = ['7d', '30d', '12m', 'all'];
+export type Unit = 'day' | 'month' | 'year';
+export interface Offset { from: number; minutes: number }
+export interface PlaySum { play_ms: number; sessions: number; tracked_sessions: number; partial_sessions: number }
+export interface PlayStats extends PlaySum {
+  period: Period; unit: Unit; from: number; to: number;
+  buckets: { date: string; start: number; end: number; play_ms: number }[];
+  games: ({ key: string } & PlaySum)[]; games_total: number;
+}
 export interface GameDetail { game: Game; plan: Plan; confirmed: boolean; sessions: Session[] }
 export interface Info { version: string; data: string; library_file: string; plays_file: string; os: 'linux' | 'windows' | 'macos'; scan_root: string | null }
 export interface Launched { session: string; tracked: boolean; command: string; finished: boolean; exit?: number | null; duration_ms?: number | null }
@@ -126,6 +137,7 @@ export const api = {
   plan: (key: string) => call<{ plan: Plan; confirmed: boolean; name: string }>('launch_plan', { key }),
   launch: (key: string, fingerprint: string, confirm: boolean) => call<Launched>('launch', { key, fingerprint, confirm }),
   running: () => call<Running[]>('running'),
+  playStats: (period: Period, offsets: Offset[]) => call<PlayStats>('play_stats', { period, offsets }),
   settings: () => call<Settings>('settings'),
   saveSettings: (extra_dirs: Partial<Record<StoreId, string[]>>) => call<Settings>('save_settings', { extra_dirs }),
   exportTo: (dir: string) => call<Exported>('export', { dir }),

@@ -143,3 +143,36 @@ pub fn windows_home(root: &Path) {
         &fixture("gog/goggame-1207658924.info"),
     );
 }
+
+pub fn vdf_str(key: &str, v: &str) -> Vec<u8> {
+    [&[1], key.as_bytes(), &[0], v.as_bytes(), &[0]].concat()
+}
+
+pub fn vdf_int(key: &str, v: u32) -> Vec<u8> {
+    [&[2], key.as_bytes(), &[0], &v.to_le_bytes()[..]].concat()
+}
+
+pub fn shortcuts_vdf(entries: &[Vec<u8>]) -> Vec<u8> {
+    let mut out = b"\0shortcuts\0".to_vec();
+    for (i, e) in entries.iter().enumerate() {
+        out.extend(
+            [
+                &[0],
+                i.to_string().as_bytes(),
+                &[0],
+                e,
+                b"\0tags\0",
+                &[8, 8],
+            ]
+            .concat(),
+        );
+    }
+    out.extend([8, 8]);
+    out
+}
+
+pub fn put_bytes(p: &Path, bytes: &[u8]) -> PathBuf {
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(p, bytes).unwrap();
+    p.to_path_buf()
+}

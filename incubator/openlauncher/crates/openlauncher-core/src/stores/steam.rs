@@ -1,10 +1,12 @@
-use super::{list_files, read_text, Game, Launch, StoreId, StoreReport};
+use super::{list_dirs, list_files, read_bytes, read_text, Game, Launch, StoreId, StoreReport};
 use crate::env::{join, Env, Os};
-use crate::vdf;
+use crate::{binvdf, vdf};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 pub const REDIST_APPID: &str = "228980";
+pub const SHORTCUT_PREFIX: &str = "steam:shortcut:";
+const MAX_NAME: usize = 200;
 
 pub fn roots(env: &Env) -> Vec<PathBuf> {
     let mut out = Vec::new();
@@ -106,6 +108,156 @@ pub fn url(appid: &str) -> String {
     format!("steam://rungameid/{appid}")
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shortcut {
+    pub appid: Option<u32>,
+    pub name: Option<String>,
+    pub exe: String,
+    pub start_dir: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Shortcuts {
+    pub list: Vec<Shortcut>,
+    pub hidden: usize,
+    pub damaged: usize,
+}
+
+fn clean_name(s: &str) -> Option<String> {
+    let t: String = s
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(MAX_NAME)
+        .collect();
+    Some(t.trim().to_string()).filter(|x| !x.is_empty())
+}
+
+pub fn parse_shortcuts(bytes: &[u8]) -> Result<Shortcuts, String> {
+    let root = binvdf::parse(bytes).map_err(|e| e.to_string())?;
+    let top = match root.get("shortcuts") {
+        Some(t @ binvdf::Value::Obj(_)) => t,
+        _ => return Err("no shortcuts section".into()),
+    };
+    let mut out = Shortcuts::default();
+    for (_, e) in top.entries() {
+        let appid = e.int("appid").map(|x| x as u32).filter(|x| *x != 0);
+        let name = e.str("AppName").and_then(clean_name);
+        if appid.is_none() && name.is_none() {
+            out.damaged += 1;
+            continue;
+        }
+        if e.int("IsHidden").is_some_and(|x| x != 0) || e.str("IsHidden") == Some("1") {
+            out.hidden += 1;
+            continue;
+        }
+        out.list.push(Shortcut {
+            appid,
+            name,
+            exe: e.str("Exe").unwrap_or_default().to_string(),
+            start_dir: e
+                .str("StartDir")
+                .map(|d| d.trim().trim_matches('"').to_string())
+                .filter(|d| Path::new(d).is_absolute()),
+        });
+    }
+    Ok(out)
+}
+
+pub fn shortcut_game_id(appid: u32) -> u64 {
+    (u64::from(appid) << 32) | 0x0200_0000
+}
+
+fn fnv(parts: &[&str]) -> u64 {
+    parts
+        .iter()
+        .flat_map(|p| p.bytes().chain([0]))
+        .fold(0xcbf2_9ce4_8422_2325, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        })
+}
+
+fn shortcut_game(s: &Shortcut, source: &Path) -> Game {
+    let (id, launch) = match s.appid {
+        Some(a) => (
+            a.to_string(),
+            Launch::Url {
+                url: url(&shortcut_game_id(a).to_string()),
+            },
+        ),
+        None => (
+            format!(
+                "x{:016x}",
+                fnv(&[s.name.as_deref().unwrap_or_default(), &s.exe])
+            ),
+            Launch::None {
+                reason: "steam_shortcut_no_id".into(),
+            },
+        ),
+    };
+    let mut g = Game::new(
+        StoreId::Steam,
+        format!("{SHORTCUT_PREFIX}{id}"),
+        id.clone(),
+        s.name.clone().unwrap_or(id),
+        launch,
+    );
+    if s.name.is_none() {
+        g.issues.push("name_missing".into());
+    }
+    g.added_by_user = true;
+    g.install_dir = s.start_dir.clone();
+    g.source = Some(source.display().to_string());
+    g
+}
+
+fn scan_shortcuts(candidates: &[(PathBuf, bool)], r: &mut StoreReport, games: &mut Vec<Game>) {
+    let mut seen = HashSet::new();
+    for (root, extra) in candidates {
+        let dir = root.join("userdata");
+        if !r.search(&dir, *extra) || !seen.insert(canonical(&dir)) {
+            continue;
+        }
+        let users = match list_dirs(&dir) {
+            Ok(u) => u,
+            Err(e) => {
+                r.problem(&dir, format!("user folder not readable: {e}"));
+                continue;
+            }
+        };
+        for u in users {
+            if !u
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+            {
+                continue;
+            }
+            let f = join(&u, &["config", "shortcuts.vdf"]);
+            if !r.search(&f, *extra) {
+                continue;
+            }
+            match read_bytes(&f)
+                .map_err(|e| e.to_string())
+                .and_then(|b| parse_shortcuts(&b))
+            {
+                Err(e) => r.problem(&f, e),
+                Ok(s) => {
+                    if s.damaged > 0 {
+                        r.problem(
+                            &f,
+                            format!("entries without name and appid skipped: {}", s.damaged),
+                        );
+                    }
+                    if s.hidden > 0 {
+                        r.skip(&f, "hidden_in_steam", s.hidden);
+                    }
+                    games.extend(s.list.iter().map(|x| shortcut_game(x, &f)));
+                }
+            }
+        }
+    }
+}
+
 fn canonical(p: &Path) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
 }
@@ -119,11 +271,12 @@ fn add_lib(libs: &mut Vec<PathBuf>, p: PathBuf) {
 pub fn scan(env: &Env, extra: &[PathBuf]) -> (Vec<Game>, StoreReport) {
     let mut r = StoreReport::new(StoreId::Steam);
     let mut libraries: Vec<PathBuf> = Vec::new();
-    let candidates = roots(env)
+    let candidates: Vec<(PathBuf, bool)> = roots(env)
         .into_iter()
         .map(|p| (p, false))
-        .chain(extra.iter().map(|p| (p.clone(), true)));
-    for (root, is_extra) in candidates {
+        .chain(extra.iter().map(|p| (p.clone(), true)))
+        .collect();
+    for (root, is_extra) in candidates.iter().cloned() {
         let lf = join(&root, &["steamapps", "libraryfolders.vdf"]);
         let found = r.search(&lf, is_extra);
         if !found {
@@ -206,5 +359,6 @@ pub fn scan(env: &Env, extra: &[PathBuf]) -> (Vec<Game>, StoreReport) {
             games.push(g);
         }
     }
+    scan_shortcuts(&candidates, &mut r, &mut games);
     (games, r)
 }

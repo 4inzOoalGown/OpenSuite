@@ -2,6 +2,7 @@ use crate::env::Env;
 use crate::launch::{self, Plan, Spawner, SystemSpawner};
 use crate::library::{self, Entry, Library, Meta, SizeInfo};
 use crate::playlog::{self, EndReason, Record, Session, Stats};
+use crate::playstats::{self, Period, Zone};
 use crate::stores::{self, Extra, Game, StoreId};
 use crate::{now_ms, size, transfer, Error, Result};
 use serde::de::DeserializeOwned;
@@ -545,6 +546,23 @@ impl Host {
                     .take(limit)
                     .collect();
                 json!(list)
+            }
+            "play_stats" => {
+                let period: String = need(args, "period")?;
+                let period = Period::parse(&period)
+                    .ok_or_else(|| Error::invalid("period", format!("unknown period {period}")))?;
+                let zone = Zone::new(need(args, "offsets")?)?;
+                let now: i64 = arg(args, "now")?.unwrap_or_else(now_ms);
+                if !(0..=playstats::MAX_TIME).contains(&now) {
+                    return Err(Error::invalid("now", "now is out of range"));
+                }
+                let log = playlog::read(&self.data)?;
+                json!(playstats::compute(
+                    &playlog::sessions(&log),
+                    period,
+                    &zone,
+                    now
+                ))
             }
             "settings" => json!(library::load(&self.data)?.settings),
             "save_settings" => self.save_settings(args)?,

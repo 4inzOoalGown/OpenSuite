@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { dicts, translate, translateError, type Key } from './i18n';
-import { parseError } from './api';
+import { parseError, PERIODS } from './api';
 
 const raw = (m: Record<string, unknown>) => Object.values(m as Record<string, string>).join('\n');
 const src = raw(import.meta.glob(['./*.tsx', '!./*.test.*'], { query: '?raw', import: 'default', eager: true }));
@@ -28,7 +28,7 @@ describe('i18n', () => {
     for (const k of used) expect(k in dicts.en, k).toBe(true);
     for (const s of ['steam', 'epic', 'gog', 'heroic', 'lutris', 'manual']) expect(`store.${s}` in dicts.en, s).toBe(true);
     for (const s of ['steam', 'epic', 'gog', 'heroic', 'lutris']) expect(`storeHelp.${s}` in dicts.en && `folderHint.${s}` in dicts.en, s).toBe(true);
-    for (const v of ['all', 'favourites', 'recent', 'manual', 'stores']) expect(`view.${v}` in dicts.en, v).toBe(true);
+    for (const v of ['all', 'favourites', 'recent', 'manual', 'stores', 'stats']) expect(`view.${v}` in dicts.en, v).toBe(true);
   });
 
   it('every error code, reason, issue, warning and note of the core has a translation', () => {
@@ -47,6 +47,11 @@ describe('i18n', () => {
     for (const w of warns) expect(`warn.${w}` in dicts.en, w).toBe(true);
     const notes = [...core.matchAll(/note = Some\("([a-z_]+)"\)/g)].map((m) => m[1]);
     expect(notes.length).toBe(2);
+    const skipped = [...core.matchAll(/\.skip\(&\w+, "([a-z_]+)"/g)].map((m) => m[1]);
+    expect(skipped.length).toBe(1);
+    for (const s of skipped) expect(`skipped.${s}` in dicts.en, s).toBe(true);
+    for (const u of ['day', 'month', 'year']) expect(`statsPer.${u}` in dicts.en && `statsUnit.${u}` in dicts.en, u).toBe(true);
+    for (const p of PERIODS) expect(`period.${p}` in dicts.en, p).toBe(true);
     for (const n of notes) expect(`note.${n}` in dicts.en, n).toBe(true);
   });
 

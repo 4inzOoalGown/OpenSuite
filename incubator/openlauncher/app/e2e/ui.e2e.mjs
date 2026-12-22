@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { makeRoot, historyExport, STEAM, fileBytes } from './fixture.mjs';
+import { makeRoot, historyExport, HIDDEN_SHORTCUT, SHORTCUTS, STEAM, fileBytes, shortcutUrl } from './fixture.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -61,13 +61,14 @@ const nav = (label) => page.locator('.ou-nav button', { hasText: label }).first(
 const details = () => page.locator('.ol-details-body');
 const toastHas = (s) => page.waitForFunction((x) => [...document.querySelectorAll('.ou-toast')].some((t) => t.innerText.includes(x)), s);
 const linux = process.platform === 'linux';
-const expected = STEAM.length + (linux ? 4 : process.platform === 'win32' ? 2 : 0);
+const steamGames = STEAM.length + SHORTCUTS.length;
+const expected = steamGames + (linux ? 4 : process.platform === 'win32' ? 2 : 0);
 
 await check('library lists the synthetic store games and the status bar counts them', async () => {
   await page.waitForFunction((n) => document.querySelectorAll('.ol-games tbody tr').length === n, expected);
   let sb;
   await eventually(async () => { sb = await page.locator('.ou-statusbar').innerText(); return sb.includes(`${expected} games`) && sb.includes('Test folder instead of this computer'); }, async () => sb);
-  assert((await nav('Steam').innerText()).includes(String(STEAM.length)), await nav('Steam').innerText());
+  assert((await nav('Steam').innerText()).includes(String(steamGames)), await nav('Steam').innerText());
   await eventually(async () => await row('Northwind Rally').locator('.ou-badge', { hasText: 'Not fully installed' }).count() === 1, 'not fully installed badge');
   assert((await row('Hollow Keep').innerText()).includes('20.0 GiB'), await row('Hollow Keep').innerText());
 });
@@ -77,7 +78,7 @@ await check('store detection lists searched paths, problems and stores not found
   await page.locator('.ol-stores tbody tr').first().waitFor();
   assert(await page.locator('.ol-stores tbody tr').count() === 5, 'five stores');
   const steamRow = await page.locator('.ol-stores tr[data-store="steam"]').innerText();
-  assert(steamRow.includes('Found') && steamRow.includes(String(STEAM.length)), steamRow);
+  assert(steamRow.includes('Found') && steamRow.includes(String(steamGames)), steamRow);
   await page.locator('.ol-stores tr[data-store="steam"]').click();
   let d;
   await eventually(async () => { d = await details().innerText(); return d.includes('libraryfolders.vdf') && d.includes('appmanifest_99.acf') && d.includes('unterminated'); }, async () => d);
@@ -96,7 +97,7 @@ await check('search, store filter and sorting', async () => {
   await page.waitForFunction(() => document.querySelectorAll('.ol-games tbody tr').length === 1);
   await page.fill('input[aria-label="Search"]', '');
   await page.selectOption('select[aria-label="Filter by store"]', 'steam');
-  await page.waitForFunction((n) => document.querySelectorAll('.ol-games tbody tr').length === n, STEAM.length);
+  await page.waitForFunction((n) => document.querySelectorAll('.ol-games tbody tr').length === n, steamGames);
   await page.locator('.ol-games th', { hasText: 'Size' }).click();
   let first;
   await eventually(async () => { first = await rows().first().innerText(); return first.includes('Northwind Rally'); }, async () => first);
@@ -114,6 +115,25 @@ await check('details show install folder, store size, launch URL; size is comput
   const want = `${fileBytes(g).toLocaleString('en-US')} B`;
   await page.waitForFunction((w) => document.querySelector('.ol-size')?.innerText.includes(w), want);
   assert((await row('Pixel Harbor').locator('td').nth(3).innerText()).trim() === want, 'computed size replaces the reported one');
+});
+
+await check('games added to Steam by the user: marked, launch URL, hidden and broken entries are reported', async () => {
+  const [comet, gearbox] = SHORTCUTS;
+  await eventually(async () => await row(comet.name).locator('.ou-badge[title="You added this game to Steam yourself"]').isVisible(), 'badge');
+  assert((await row(comet.name).innerText()).includes('Steam'), await row(comet.name).innerText());
+  await row(comet.name).click();
+  let d;
+  await eventually(async () => { d = await details().innerText(); return d.includes(shortcutUrl(comet.appid)) && d.includes('Added by you') && d.includes('Added to Steam by you') && d.includes('shortcuts.vdf'); }, async () => d);
+  if (shots) await page.screenshot({ path: join(shots, 'openlauncher-steam-own-light-1280.png') });
+  await row(gearbox.name).click();
+  await eventually(async () => { d = await details().innerText(); return d.includes(gearbox.name) && d.includes('has no ID for this entry'); }, async () => d);
+  assert(await details().locator('button.ol-launch').isDisabled(), 'launch disabled');
+  assert(await row(HIDDEN_SHORTCUT).count() === 0, 'hidden entry listed');
+  await nav('Store detection').click();
+  await page.locator('.ol-stores tr[data-store="steam"]').click();
+  await eventually(async () => { d = await details().innerText(); return d.includes('1 entry is hidden in Steam') && /10002\S+shortcuts\.vdf\s+byte \d+: /.test(d); }, async () => d);
+  assert(!d.includes(HIDDEN_SHORTCUT), 'hidden name shown');
+  await nav('All games').click();
 });
 
 await check('favourites and tags', async () => {
@@ -244,6 +264,62 @@ await check('import checks the file first and merges favourites, tags and play h
   await toastHas('Import finished');
   await page.waitForFunction(() => [...document.querySelectorAll('.ol-games tbody tr')].some((r) => r.innerText.includes('Synthetic Test Game') && r.innerText.includes('5 h')));
   assert((await nav('Favourites').innerText()).includes('3'), await nav('Favourites').innerText());
+});
+
+await check('play time: periods, split at local midnight, table, most played, back to the library', async () => {
+  const c2 = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'de-CH', timezoneId: 'Europe/Zurich' });
+  await c2.addInitScript(() => localStorage.setItem('openlauncher.theme', 'dark'));
+  const p = await c2.newPage();
+  p.on('pageerror', (e) => errors.push(String(e)));
+  p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await p.goto('http://localhost:5208/');
+  const days = await p.evaluate(() => [-5, -4, -3, -2, -1].map((n) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + n); return { ms: d.getTime(), date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }; }));
+  const min = 60_000;
+  const add = (id, key, start, end, tracked = true) => appendFileSync(join(data, 'plays.jsonl'), [{ t: 'start', session: id, key, at: start, tracked, command: 'synthetic' }, ...(end ? [{ t: 'end', session: id, at: end, exit: 0 }] : [])].map((x) => `${JSON.stringify(x)}\n`).join(''));
+  add('s-e2e-midnight', manualKey, days[2].ms - 30 * min, days[2].ms + 45 * min);
+  add('s-e2e-evening', manualKey, days[0].ms + 19 * 60 * min, days[0].ms + 21 * 60 * min + 10 * min);
+  add('s-e2e-gone', 'manual:gone', days[4].ms + 10 * 60 * min, days[4].ms + 11 * 60 * min);
+  add('s-e2e-store', 'steam:1047120', days[3].ms + 60 * min, null, false);
+  await p.locator('.ou-nav button', { hasText: 'Spielzeit' }).click();
+  const ready = (period) => p.locator(`.ol-stats[data-period="${period}"]`).waitFor();
+  const bar = (date) => p.locator(`.ol-bar[data-date="${date}"]`).getAttribute('data-ms');
+  await ready('7d');
+  assert(await p.locator('.ol-bar').count() === 7, 'seven days');
+  assert(await bar(days[1].date) === String(30 * min) && await bar(days[2].date) === String(45 * min), `${await bar(days[1].date)} ${await bar(days[2].date)}`);
+  assert((await p.locator('.ol-head').innerText()).includes('Nur aus OpenLauncher gestartete Spiele'), 'scope note');
+  const tile = async (id) => (await p.locator(`[data-testid="stats-${id}"]`).innerText()).replace(/\s+/g, ' ');
+  assert((await tile('time')).includes('4 h 2'), await tile('time'));
+  assert((await tile('sessions')).includes('1 ohne gemessene Zeit'), await tile('sessions'));
+  const first = p.locator('.ol-stats-games tbody tr').first();
+  assert((await first.innerText()).includes('Synthetic Test Game'), await first.innerText());
+  assert((await p.locator('.ol-stats-games tr[data-key="manual:gone"]').innerText()).includes('Nicht mehr in der Bibliothek'), 'gone');
+  assert(await p.locator('.ol-stats-games tr[data-key="manual:gone"] button').count() === 0, 'gone is not a link');
+  await p.locator(`.ol-bar[data-date="${days[2].date}"]`).hover();
+  await eventually(async () => (await p.locator('.ol-tip').innerText()).includes('45 min'), 'tooltip');
+  if (shots) await p.screenshot({ path: join(shots, 'openlauncher-playtime-de-dark-1280.png') });
+  await p.locator('.ol-stats button', { hasText: 'Tabelle' }).click();
+  await eventually(async () => (await p.locator(`.ol-stats-time tr[data-date="${days[2].date}"]`).innerText()).includes('45 min'), 'table');
+  await p.locator('.ol-stats button', { hasText: 'Tabelle' }).click();
+  await p.locator('.ol-seg button', { hasText: '30 Tage' }).click();
+  await ready('30d');
+  assert(await p.locator('.ol-bar').count() === 30, '30 days');
+  await p.locator('.ol-seg button', { hasText: '12 Monate' }).click();
+  await ready('12m');
+  assert(await p.locator('.ol-bar').count() === 12, '12 months');
+  await p.locator('.ol-seg button', { hasText: 'Gesamt' }).click();
+  await ready('all');
+  if (shots) {
+    await p.locator('.ol-seg button', { hasText: '30 Tage' }).click();
+    await ready('30d');
+    await p.evaluate(() => { document.documentElement.setAttribute('data-theme', 'light'); });
+    await p.screenshot({ path: join(shots, 'openlauncher-playtime-30d-light-1280.png') });
+  }
+  await p.fill('.ol-search input', 'zzz');
+  await p.locator('.ou-nav button', { hasText: 'Spielzeit' }).click();
+  await p.locator('.ol-stats-games button', { hasText: 'Hollow Keep' }).click();
+  await eventually(async () => await p.locator('.ol-games tr[aria-selected="true"]').getAttribute('data-key').catch(() => '') === 'steam:1047120', 'selected in the library');
+  assert(await p.locator('.ol-games tbody tr').count() === expected + 1, 'filters are cleared');
+  await c2.close();
 });
 
 await check('export writes a new JSON file without confirmations', async () => {

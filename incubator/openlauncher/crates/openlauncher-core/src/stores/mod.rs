@@ -76,6 +76,7 @@ pub struct Game {
     pub platform: Option<String>,
     pub version: Option<String>,
     pub issues: Vec<String>,
+    pub added_by_user: bool,
 }
 
 impl Game {
@@ -93,6 +94,7 @@ impl Game {
             platform: None,
             version: None,
             issues: Vec::new(),
+            added_by_user: false,
         }
     }
 }
@@ -111,12 +113,20 @@ pub struct Problem {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct Skipped {
+    pub path: String,
+    pub reason: &'static str,
+    pub count: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct StoreReport {
     pub store: StoreId,
     pub found: bool,
     pub searched: Vec<Searched>,
     pub games: usize,
     pub problems: Vec<Problem>,
+    pub skipped: Vec<Skipped>,
     pub note: Option<&'static str>,
 }
 
@@ -128,6 +138,7 @@ impl StoreReport {
             searched: Vec::new(),
             games: 0,
             problems: Vec::new(),
+            skipped: Vec::new(),
             note: None,
         }
     }
@@ -146,6 +157,13 @@ impl StoreReport {
             message: message.into(),
         });
     }
+    pub fn skip(&mut self, p: &Path, reason: &'static str, count: usize) {
+        self.skipped.push(Skipped {
+            path: p.display().to_string(),
+            reason,
+            count,
+        });
+    }
 }
 
 pub type Extra = BTreeMap<StoreId, Vec<PathBuf>>;
@@ -158,8 +176,11 @@ pub struct Scan {
 
 pub const MAX_FILE: u64 = 4 << 20;
 
-pub fn read_text(p: &Path) -> std::io::Result<String> {
+pub fn read_bytes(p: &Path) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
+    if !std::fs::metadata(p)?.is_file() {
+        return Err(std::io::Error::other("not a file"));
+    }
     let f = std::fs::File::open(p)?;
     let mut s = Vec::new();
     f.take(MAX_FILE + 1).read_to_end(&mut s)?;
@@ -169,7 +190,11 @@ pub fn read_text(p: &Path) -> std::io::Result<String> {
             MAX_FILE >> 20
         )));
     }
-    Ok(String::from_utf8_lossy(&s).into_owned())
+    Ok(s)
+}
+
+pub fn read_text(p: &Path) -> std::io::Result<String> {
+    Ok(String::from_utf8_lossy(&read_bytes(p)?).into_owned())
 }
 
 pub fn list_files(dir: &Path, pred: impl Fn(&str) -> bool) -> std::io::Result<Vec<PathBuf>> {
