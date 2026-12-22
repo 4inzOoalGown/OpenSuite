@@ -74,7 +74,7 @@ await check('add library folder and wait until indexing is finished in the statu
   await typeInto('[data-testid="folder-path"]', lib);
   await (await s.find('dialog[open] button[type="submit"]')).click();
   await waitFor("return document.querySelector('[data-testid=\"sb-scan\"]')?.textContent.startsWith('Indexing finished')", 60000);
-  const sb = await text('[data-testid="sb-scan"]');
+  const sb = (await text('[data-testid="sb-scan"]')).trim();
   console.log(`     status: ${sb}`);
   assert(sb === `Indexing finished: ${SUPPORTED} new, 0 changed, 0 missing, 3 problems`, sb);
   await countIs(SUPPORTED);
