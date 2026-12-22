@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blankAnswer, convertAnswer, fmtClock, fmtDate, fmtGrade, fmtNum, fmtPct, formatOf, formulaText, isAnswered, parseLocalNumber, responseText, sortBy, translateCore, answerText } from './model';
+import { blankAnswer, convertAnswer, expectedText, fmtClock, fmtDate, fmtGrade, fmtNum, fmtPct, formatOf, formulaText, isAnswered, parseLocalNumber, responseText, shownOrder, sortBy, translateCore, answerText } from './model';
 
 const ap = (s: string) => s.replace(/’/g, "'");
 
@@ -63,6 +63,17 @@ describe('answers', () => {
     expect(responseText({ type: 'multiple', choices: ['a', 'b', 'c'] }, [2, 0], 'yes', 'no')).toBe('A: a; C: c');
     expect(responseText({ type: 'true_false' }, false, 'yes', 'no')).toBe('no');
     expect(responseText({ type: 'numeric', unit: 'V' }, '', 'yes', 'no')).toBe('');
+  });
+
+  it('lists choices and the solution in the shown order', () => {
+    expect(shownOrder(3)).toEqual([0, 1, 2]);
+    expect(shownOrder(3, null)).toEqual([0, 1, 2]);
+    expect(shownOrder(3, [2, 0, 1])).toEqual([2, 0, 1]);
+    expect(shownOrder(4, [2, 0, 1])).toEqual([0, 1, 2, 3]);
+    const multiple = { answer: { type: 'multiple' as const, choices: ['a', 'b', 'c'], correct: [0, 2] }, expected: 'a; c' };
+    expect(expectedText(multiple)).toBe('a; c');
+    expect(expectedText(multiple, [2, 1, 0])).toBe('c; a');
+    expect(expectedText({ answer: { type: 'single', choices: ['a', 'b'], correct: 1 }, expected: 'b' }, [1, 0])).toBe('b');
   });
 
   it('keeps choices when switching between choice types', () => {

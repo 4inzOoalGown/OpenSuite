@@ -71,6 +71,15 @@ pub fn queue(c: &Connection, a: &QueueArgs, today: i64) -> Result<Value, String>
     )?;
     let limit = a.limit.clamp(1, 500);
     let target = srs::repeat_target(c)?;
+    let shuffle = srs::shuffle_choices(c)?;
+    let mut rng = rand::rng();
+    let mut shown = |q: &Question| {
+        let mut p = q.public();
+        p["order"] = json!(shuffle
+            .then(|| crate::draw::choice_order(q, &mut rng))
+            .flatten());
+        p
+    };
     let open_mistakes = mistake_map(c)?;
     let mistakes_total = qs
         .iter()
@@ -90,7 +99,7 @@ pub fn queue(c: &Connection, a: &QueueArgs, today: i64) -> Result<Value, String>
         let mut out = vec![];
         for (q, m) in list.into_iter().take(limit) {
             let k = store::card(c, q.id)?;
-            let mut p = q.public();
+            let mut p = shown(q);
             p["card"] = card_json(c, sched, q, &k, today)?;
             p["mistake"] = json!({ "wrong": m.0, "streak": m.1, "target": target });
             out.push(p);
@@ -135,7 +144,7 @@ pub fn queue(c: &Connection, a: &QueueArgs, today: i64) -> Result<Value, String>
     let (due_total, new_total) = (due.len(), fresh.len());
     let mut list: Vec<Value> = vec![];
     for (q, k, _) in due.iter().take(limit) {
-        let mut p = q.public();
+        let mut p = shown(q);
         p["card"] = card_json(c, sched, q, k, today)?;
         list.push(p);
     }
@@ -143,7 +152,7 @@ pub fn queue(c: &Connection, a: &QueueArgs, today: i64) -> Result<Value, String>
         .iter()
         .take(a.new_limit.min(limit.saturating_sub(list.len())))
     {
-        let mut p = q.public();
+        let mut p = shown(q);
         p["card"] = json!({ "box": 0, "due": null, "new": true });
         list.push(p);
     }

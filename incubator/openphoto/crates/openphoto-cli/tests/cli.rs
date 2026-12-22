@@ -42,6 +42,21 @@ fn ipc_import_list_export_and_errors() {
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     let e: serde_json::Value = serde_json::from_str(v["err"].as_str().unwrap()).unwrap();
     assert_eq!(e["code"], "not_found");
+    let side = photos.join("gradient.xmp");
+    let run = |args: &[&str]| {
+        let o = bin().arg("--data").arg(&data).args(args).output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8_lossy(&o.stdout).to_string()
+    };
+    let key = id.to_string();
+    run(&["xmp", &key]);
+    assert!(run(&["read-xmp", &key]).contains("changes 0, unchanged 1"));
+    let x = std::fs::read_to_string(&side).unwrap();
+    std::fs::write(&side, x.replace("xmp:Rating=\"0\"", "xmp:Rating=\"3\"")).unwrap();
+    assert!(run(&["read-xmp", &key]).contains("would change"));
+    assert!(!run(&["list", "--rating", "3"]).contains("gradient.jpg"));
+    run(&["read-xmp", &key, "--apply"]);
+    assert!(run(&["list", "--rating", "3"]).contains("gradient.jpg"));
     let target = dir.path().join("out");
     let out = bin()
         .arg("--data")

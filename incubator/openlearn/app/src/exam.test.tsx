@@ -21,7 +21,7 @@ const { ExamView } = await import('./exam');
 
 const question = (pos: number): PublicQuestion => ({ id: pos + 1, topic_id: 1, subject: 'S', topic: 'T', prompt: `Question ${pos + 1}`, answer: { type: 'text' }, points: 1, origin: { kind: 'user' }, pos, factor: 1 });
 const exam = (): OpenExam => ({
-  id: 7, status: 'open', state: 'in_progress', started: 0, abandoned: null, time_limit_s: null, step: 0.5, requested: 3, count: 3, active_ms: 0, remaining_ms: null,
+  id: 7, status: 'open', state: 'in_progress', started: 0, abandoned: null, time_limit_s: null, step: 0.5, partial: false, requested: 3, count: 3, active_ms: 0, remaining_ms: null,
   current_pos: 0, revision: 0, answered: 0, responses: {}, saved_at: {}, server_now: 0, questions: [0, 1, 2].map(question),
 });
 const reply = (c: Call): SavedAnswer => ({ id: c.id, pos: c.pos, saved: true, saved_at: Date.now(), response: c.response, revision: 1, answered: 1, active_ms: 0, remaining_ms: null });

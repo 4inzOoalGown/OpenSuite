@@ -3,9 +3,10 @@ use crate::color::icc_profile;
 use crate::decode;
 use crate::edit::{Edit, OutSpace};
 use crate::img::Img;
+use crate::import::Failed;
 use crate::meta::{build_exif, ExifOut};
 use crate::pipeline::{fit, output_dims, render, sharpen, to_rgb16, to_rgb8};
-use crate::{Error, Result};
+use crate::{xmp, Error, Result};
 use image::{ExtendedColorType, ImageEncoder};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -360,6 +361,20 @@ pub fn exif_for(p: &Photo, s: &Settings) -> Option<Vec<u8>> {
     })
 }
 
+fn with_xmp(bytes: Vec<u8>, p: &Photo, s: &Settings) -> (Vec<u8>, Option<Error>) {
+    if s.metadata != "all" {
+        return (bytes, None);
+    }
+    match s.format {
+        Format::Jpeg => match xmp::embed_jpeg(&bytes, &xmp::packet(p)) {
+            Ok(b) => (b, None),
+            Err(e) => (bytes, Some(e)),
+        },
+        Format::Png => (xmp::embed_png(&bytes, &xmp::packet(p)), None),
+        Format::Tiff => (bytes, None),
+    }
+}
+
 pub fn render_full(p: &Photo, e: &Edit, s: &Settings) -> Result<Img> {
     let d = decode::decode(Path::new(&p.path))?;
     let full = (d.img.w, d.img.h);
@@ -389,7 +404,8 @@ pub struct Written {
 pub struct Report {
     pub written: Vec<Written>,
     pub skipped: Vec<Target>,
-    pub failed: Vec<crate::import::Failed>,
+    pub failed: Vec<Failed>,
+    pub warnings: Vec<Failed>,
     pub cancelled: bool,
 }
 
@@ -468,11 +484,13 @@ pub fn run(
         }
         let r = render_full(p, e, s).and_then(|img| {
             let bytes = encode(&img, s.format, s.bits, s.space, s.quality, exif_for(p, s))?;
+            let (bytes, warning) = with_xmp(bytes, p, s);
             if overwrite {
                 crate::write_atomic(&path, &bytes)?;
             } else {
                 crate::write_new(&path, &bytes)?;
             }
+            rep.warnings.extend(warning.map(|e| Failed::new(&path, e)));
             Ok((img.w, img.h, bytes.len()))
         });
         match r {
@@ -483,11 +501,7 @@ pub fn run(
                 height: h,
                 bytes: n,
             }),
-            Err(e) => rep.failed.push(crate::import::Failed {
-                path: path.display().to_string(),
-                code: e.code.to_string(),
-                message: e.message,
-            }),
+            Err(e) => rep.failed.push(Failed::new(&path, e)),
         }
         taken.insert(path.clone());
         progress(i + 1, total, &path.display().to_string());

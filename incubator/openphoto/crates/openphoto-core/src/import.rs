@@ -4,6 +4,7 @@ use crate::edit::{Edit, OutSpace};
 use crate::export::jpeg_bytes;
 use crate::meta;
 use crate::pipeline::render_fit;
+use crate::xmp::{self, Sidecar};
 use crate::{Error, Result};
 use rayon::prelude::*;
 use rusqlite::Connection;
@@ -18,6 +19,18 @@ pub struct Failed {
     pub path: String,
     pub code: String,
     pub message: String,
+    pub params: serde_json::Map<String, serde_json::Value>,
+}
+
+impl Failed {
+    pub fn new(path: &Path, e: Error) -> Failed {
+        Failed {
+            path: path.display().to_string(),
+            code: e.code.to_string(),
+            message: e.message,
+            params: e.params,
+        }
+    }
 }
 
 #[derive(Serialize, Clone, Debug, Default)]
@@ -28,6 +41,8 @@ pub struct Report {
     pub known: usize,
     pub unsupported: usize,
     pub failed: Vec<Failed>,
+    pub sidecars: usize,
+    pub sidecar_issues: Vec<Failed>,
     pub cancelled: bool,
 }
 
@@ -83,9 +98,10 @@ struct Prepared {
     bits: u8,
     exif: Option<meta::Exif>,
     thumb: Vec<u8>,
+    sidecar: Option<(PathBuf, Result<Sidecar>)>,
 }
 
-fn prepare(path: &Path) -> Result<Prepared> {
+fn prepare(path: &Path, read_xmp: bool) -> Result<Prepared> {
     let md = std::fs::metadata(path).map_err(|e| Error::io(path, &e))?;
     let mtime = md
         .modified()
@@ -107,6 +123,10 @@ fn prepare(path: &Path) -> Result<Prepared> {
         bits: d.bits,
         exif: meta::read(path),
         thumb: jpeg_bytes(&t, OutSpace::Srgb, 82),
+        sidecar: read_xmp
+            .then(|| xmp::find(path))
+            .flatten()
+            .map(|s| (s.clone(), xmp::read(&s))),
     })
 }
 
@@ -115,6 +135,7 @@ pub fn import_folder(
     data: &Path,
     dir: &Path,
     recursive: bool,
+    read_xmp: bool,
     progress: &dyn Fn(usize, usize, &str),
     cancel: &AtomicBool,
 ) -> Result<Report> {
@@ -153,8 +174,10 @@ pub fn import_folder(
             rep.cancelled = true;
             break;
         }
-        let prepared: Vec<(PathBuf, Result<Prepared>)> =
-            chunk.par_iter().map(|p| (p.clone(), prepare(p))).collect();
+        let prepared: Vec<(PathBuf, Result<Prepared>)> = chunk
+            .par_iter()
+            .map(|p| (p.clone(), prepare(p, read_xmp)))
+            .collect();
         for (p, r) in prepared {
             done += 1;
             match r {
@@ -166,8 +189,9 @@ pub fn import_folder(
                         .map(|n| n.to_string_lossy().to_string())
                         .unwrap_or_default();
                     let ext = decode::ext(&pr.path);
+                    let tx = c.transaction()?;
                     let id = catalog::insert_file(
-                        c,
+                        &tx,
                         &NewFile {
                             folder_id,
                             path: &path,
@@ -182,14 +206,20 @@ pub fn import_folder(
                             exif: pr.exif.as_ref(),
                         },
                     )?;
+                    match pr.sidecar {
+                        Some((_, Ok(s))) => {
+                            catalog::apply_sidecar(&tx, id, &s)?;
+                            rep.sidecars += 1;
+                            rep.sidecar_issues.extend(s.issues());
+                        }
+                        Some((s, Err(e))) => rep.sidecar_issues.push(Failed::new(&s, e)),
+                        None => {}
+                    }
+                    tx.commit()?;
                     crate::write_atomic(&thumb_path(data, id), &pr.thumb)?;
                     rep.added.push(id);
                 }
-                Err(e) => rep.failed.push(Failed {
-                    path: p.display().to_string(),
-                    code: e.code.to_string(),
-                    message: e.message,
-                }),
+                Err(e) => rep.failed.push(Failed::new(&p, e)),
             }
             progress(done, total, &p.display().to_string());
         }

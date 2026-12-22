@@ -449,6 +449,181 @@ await check('the Leitner scheduler can be chosen and FSRS restored', async () =>
   await page.keyboard.press('Escape');
 });
 
+const shuffled = {
+  'Which of these are even?': { all: ['two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'], right: ['two', 'four', 'six', 'eight'] },
+  'Which one is a colour?': { all: ['table', 'chair', 'blue', 'spoon', 'window', 'lamp', 'river', 'cloud'], right: ['blue'] },
+  'Which statements hold?': { all: ['2 > 1', '3 > 2', 'all of the above'], right: ['2 > 1', '3 > 2', 'all of the above'], fixed: true },
+};
+const cardPrompt = () => page.locator(`${V} .ol-card .ol-prompt`).innerText();
+const cardChoices = () => page.locator(`${V} .ol-card .ol-choice-text`).allInnerTexts();
+const cardTicks = () => page.locator(`${V} .ol-card .ol-choice.ol-checked .ol-choice-text`).allInnerTexts();
+const tick = (text) => page.locator(`${V} .ol-card .ol-choice`).filter({ has: page.getByText(text, { exact: true }) }).click();
+const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const sorted = (a) => [...a].sort();
+const setShuffle = async (on) => {
+  await page.click('button[aria-label="Settings"]');
+  const box = page.locator(`${dlg} input[aria-label="Shuffle choices"]`);
+  await eventually(() => box.isEnabled(), 'settings loaded');
+  await eventually(async () => await box.isChecked() === !on, `shuffling is ${on ? 'off' : 'on'} before the change`);
+  await box.click();
+  await eventually(async () => await box.isChecked() === on, 'setting changed');
+  await page.keyboard.press('Escape');
+};
+const startShuffleExam = async (partial) => {
+  await nav('exam');
+  if (await page.locator(`${V} button:has-text("New exam")`).count()) await page.click(`${V} button:has-text("New exam")`);
+  await page.fill(`${V} #ex-count`, '3');
+  await page.setChecked(`${V} #ex-partial`, partial);
+  await eventually(async () => await page.locator(`${V} [data-k="drawn"]`).innerText() === '3', 'three questions drawn');
+  await page.click(`${V} button:has-text("Start exam")`);
+  await page.locator(`${V} .ol-qnav button`).nth(2).waitFor();
+};
+const openQuestion = async (i) => {
+  await page.locator(`${V} .ol-qnav button`).nth(i).click();
+  await eventually(async () => await page.locator(`${V} .ol-qnav button[aria-current="step"]`).innerText() === String(i + 1), `question ${i + 1}`);
+};
+
+await check('a question can keep the order of its choices', async () => {
+  await closeToasts();
+  await nav('library');
+  await page.click('.ol-toolbar button:has-text("Import")');
+  const rows = ['subject,topic,type,prompt,choices,correct,points', ...Object.entries(shuffled).filter(([, q]) => !q.fixed).map(([p, q]) => `Shuffle subject,Shuffle topic,${q.right.length > 1 ? 'multiple' : 'single'},${p},${q.all.join('|')},${q.right.map((r) => q.all.indexOf(r) + 1).join('|')},${q.right.length > 1 ? 2 : 1}`)];
+  await page.setInputFiles(`${dlg} input[type="file"]`, { name: 'shuffle.csv', mimeType: 'text/csv', buffer: Buffer.from(rows.join('\n')) });
+  await page.click(`${dlg} button.ou-primary:has-text("Import 2 questions")`);
+  await waitStatus('41 questions');
+  await page.click('[data-topic="Shuffle topic"]');
+  await page.click('.ol-toolbar button:has-text("New question")');
+  await page.selectOption(`${dlg} #ed-type`, 'multiple');
+  const [prompt, q] = Object.entries(shuffled).find(([, x]) => x.fixed);
+  await page.fill(`${dlg} #ed-prompt`, prompt);
+  await page.click(`${dlg} button:has-text("Add choice")`);
+  for (const [i, c] of q.all.entries()) {
+    await page.fill(`${dlg} input[aria-label="Choice ${'ABC'[i]}"]`, c);
+    await page.check(`${dlg} input[aria-label="Choice ${'ABC'[i]} is correct"]`);
+  }
+  assert(!(await page.isChecked(`${dlg} #ed-keep-order`)), 'off by default');
+  await page.check(`${dlg} #ed-keep-order`);
+  if (shots) await page.screenshot({ path: join(shots, 'openlearn-editor-keep-order.png') });
+  await page.click(`${dlg} button.ou-primary:has-text("Save")`);
+  await waitStatus('42 questions');
+  await page.click(`.ol-qtable tbody tr:has-text("${prompt}")`);
+  await eventually(async () => (await page.locator(`${V} .ol-inspector`).innerText()).includes('Not shuffled'), 'flag shown');
+  await page.click(`${V} .ol-inspector button[aria-label="Edit question"]`);
+  await eventually(() => page.isChecked(`${dlg} #ed-keep-order`), 'flag kept');
+  await page.click(`${dlg} button:has-text("Cancel")`);
+});
+
+await check('an exam shuffles the choices once and keeps that order after a reload, in the result and in the history', async () => {
+  await closeToasts();
+  await startShuffleExam(true);
+  const ticks = { 'Which of these are even?': ['two', 'eight'], 'Which one is a colour?': ['blue'], 'Which statements hold?': ['3 > 2'] };
+  const seen = {};
+  for (let i = 0; i < 3; i++) {
+    await openQuestion(i);
+    const p = await cardPrompt();
+    const q = shuffled[p];
+    seen[p] = await cardChoices();
+    assert(eq(sorted(seen[p]), sorted(q.all)), `all choices of ${p}: ${seen[p]}`);
+    assert(eq(seen[p], q.all) === !!q.fixed, `${p}: ${seen[p]}`);
+    assert(eq(await page.locator(`${V} .ol-card .ol-letter`).allInnerTexts(), [...'ABCDEFGH'].slice(0, q.all.length)), 'letters by position');
+    for (const x of ticks[p]) await tick(x);
+    await eventually(async () => eq(sorted(await cardTicks()), sorted(ticks[p])), async () => `ticks: ${await cardTicks()}`);
+    if (ticks[p].length > 1 || q.fixed) assert((await page.locator(`${V} .ol-card-meta`).innerText()).includes('Partial points'), 'partial points announced');
+  }
+  assert(Object.keys(seen).length === 3, 'three questions');
+  await waitSaved();
+  await page.reload();
+  await page.click(`${dlg}.ol-resume [data-act="resume"]`);
+  await page.locator(`${V} .ol-qnav button`).nth(2).waitFor();
+  for (let i = 0; i < 3; i++) {
+    await openQuestion(i);
+    const p = await cardPrompt();
+    assert(eq(await cardChoices(), seen[p]), `same order after the reload: ${await cardChoices()} / ${seen[p]}`);
+    assert(eq(sorted(await cardTicks()), sorted(ticks[p])), `same ticks after the reload: ${await cardTicks()}`);
+  }
+  await page.click(`${V} button:has-text("Submit")`);
+  await page.locator(`${V} .ol-result-head`).waitFor();
+  const checkResult = async (where) => {
+    const head = await page.locator(`${V} .ol-result-head`).innerText();
+    assert(head.includes('2.33 of 4 points') && head.includes('1 of 3 correct') && head.includes('Partial points'), `${where}: ${head}`);
+    assert(head.includes('Grade = 1 + 5 × 2.33 / 4 = 3.91 → 4.0'), `${where}: ${head}`);
+    const want = { 'Which of these are even?': ['1 / 2', 'Partly'], 'Which one is a colour?': ['1 / 1', 'Correct'], 'Which statements hold?': ['0.33 / 1', 'Partly'] };
+    for (const [p, order] of Object.entries(seen)) {
+      const row = page.locator(`${V} .ol-result-table tbody tr:has-text("${p}")`);
+      const text = await row.innerText();
+      assert(want[p].every((x) => text.includes(x)), `${where}: ${text}`);
+      await row.click();
+      const list = page.locator(`${V} .ol-inspector .ol-choices-view li`);
+      await eventually(async () => eq(await list.locator('> span:nth-child(2)').allInnerTexts(), order), async () => `${where}: ${await list.allInnerTexts()} / ${order}`);
+      assert(eq(await list.filter({ has: page.locator('[data-k="ticked"]') }).locator('> span:nth-child(2)').allInnerTexts(), order.filter((x) => ticks[p].includes(x))), `${where}: ticks`);
+      assert(eq(await page.locator(`${V} .ol-inspector .ol-choices-view li.ol-correct > span:nth-child(2)`).allInnerTexts(), order.filter((x) => shuffled[p].right.includes(x))), `${where}: solution`);
+      assert((await page.locator(`${V} .ol-inspector .ol-props`).innerText()).includes(order.filter((x) => shuffled[p].right.includes(x)).join('; ')), `${where}: solution text in the shown order`);
+    }
+  };
+  await checkResult('result');
+  if (shots) await page.screenshot({ path: join(shots, 'openlearn-partial-points.png') });
+  await nav('history');
+  await page.locator(`${V} .ol-history-table tbody tr:has-text("Shuffle subject")`).click();
+  await eventually(async () => (await page.locator(`${V} .ol-history-detail`).innerText()).includes('2.33 of 4 points'), 'exam in the history');
+  await checkResult('history');
+});
+
+await check('practice shuffles between showings but not while a card is open, and partly correct answers are mistakes', async () => {
+  await page.click('[data-topic="Shuffle topic"]');
+  await nav('practice');
+  await page.click(`${V} [data-mode="mistakes"]`);
+  await eventually(async () => await page.locator(`${V} [data-k="mistakes"]`).innerText() === '2', 'two mistakes from the exam');
+  const orders = new Set();
+  const startCard = async () => {
+    await page.click(`${V} button.ou-primary:has-text("Start")`);
+    await page.locator(`${V} .ol-card`).waitFor();
+    if (await cardPrompt() !== 'Which of these are even?') { await page.click(`${V} button:has-text("Check")`); await page.click(`${V} .ol-actions button:has-text("Next")`); }
+    await eventually(async () => await cardPrompt() === 'Which of these are even?', 'shuffled question');
+  };
+  await eventually(async () => {
+    await startCard();
+    orders.add((await cardChoices()).join());
+    if (orders.size > 1) return true;
+    await page.click(`${V} .ol-viewhead button:has-text("End session")`);
+    return false;
+  }, 'the order changes between showings', 30000);
+  const before = await cardChoices();
+  await tick('two');
+  await tick('nine');
+  await eventually(async () => (await cardTicks()).length === 2, 'two ticks');
+  assert(eq(await cardChoices(), before), 'same order while answering');
+  await page.click(`${V} button:has-text("Check")`);
+  await page.locator(`${V} .ol-feedback`).waitFor();
+  assert(eq(await cardChoices(), before), 'same order in the feedback');
+  assert(eq(sorted(await page.locator(`${V} .ol-choice-right .ol-choice-text`).allInnerTexts()), ['eight', 'four', 'six', 'two']), 'right choices marked');
+  assert(eq(await page.locator(`${V} .ol-choice-wrong .ol-choice-text`).allInnerTexts(), ['nine']), 'wrong choice marked');
+  assert((await page.locator(`${V} .ol-feedback`).innerText()).includes(`Correct answer: ${before.filter((x) => ['two', 'four', 'six', 'eight'].includes(x)).join('; ')}`), await page.locator(`${V} .ol-feedback`).innerText());
+  await page.click(`${V} .ol-viewhead button:has-text("End session")`);
+  await page.click(`${V} [data-mode="due"]`);
+});
+
+await check('without shuffling and partial points an exam works as before', async () => {
+  await setShuffle(false);
+  await startShuffleExam(false);
+  for (let i = 0; i < 3; i++) {
+    await openQuestion(i);
+    const p = await cardPrompt();
+    assert(eq(await cardChoices(), shuffled[p].all), `stored order: ${await cardChoices()}`);
+    await tick(shuffled[p].right[0]);
+    await eventually(async () => (await cardTicks()).length === 1, 'one tick');
+  }
+  await page.click(`${V} button:has-text("Submit")`);
+  await page.locator(`${V} .ol-result-head`).waitFor();
+  const head = await page.locator(`${V} .ol-result-head`).innerText();
+  assert(head.includes('1 of 4 points') && head.includes('1 of 3 correct') && !head.includes('Partial points'), head);
+  await setShuffle(true);
+  await page.click('[data-subject="Shuffle subject"]', { button: 'right' });
+  await page.click('[role="menu"] [role="menuitem"]:has-text("Delete subject")');
+  await page.click(`${dlg} button:has-text("Delete")`);
+  await waitStatus('39 questions');
+  await page.click('.ol-tree .ol-row:has-text("All subjects")');
+});
+
 await check('settings: German and dark theme', async () => {
   await nav('library');
   await page.click('button[aria-label="Settings"]');

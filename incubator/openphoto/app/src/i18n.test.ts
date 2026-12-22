@@ -43,6 +43,8 @@ describe('i18n', () => {
     for (const k of ['all', 'copyright', 'none']) expect(has(`meta.${k}`), k).toBe(true);
     for (const k of ['exists', 'duplicate', 'original']) expect(has(`conflict.${k}`), k).toBe(true);
     for (const k of ['captured', 'captured_desc', 'name', 'rating_desc', 'imported_desc', 'edited_desc']) expect(has(`sort.${k}`), k).toBe(true);
+    for (const k of ['play', 'pause']) expect(has(`show.${k}`), k).toBe(true);
+    for (const k of ['rating', 'label', 'title', 'caption', 'keywords']) expect(has(`field.${k}`), k).toBe(true);
     const labels = [...src.matchAll(/commit\([^)]*?'([a-z_]+)'\)/g)].map((m) => m[1]);
     expect(labels.length).toBeGreaterThan(5);
     for (const l of [...labels, 'paste', 'virtual_copy']) expect(has(`hist.${l}`), l).toBe(true);

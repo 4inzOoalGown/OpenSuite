@@ -194,6 +194,7 @@ pub fn dispatch(data: &Path, cmd: &str, args: &Value) -> Result<Value, String> {
             let points: f64 = opt(q, "points")?.unwrap_or(1.0);
             let images: Vec<String> = opt(q, "images")?.unwrap_or_default();
             let reference: Option<crate::question::SourceRef> = opt(q, "reference")?;
+            let keep_order: bool = opt(q, "keep_order")?.unwrap_or(false);
             if let Some(r) = &reference {
                 if r.title.trim().is_empty() || !crate::media::valid_hash(&r.sha256) || r.page < 1 {
                     return Err("the source reference needs a document title, its SHA-256 and a page number".into());
@@ -223,6 +224,7 @@ pub fn dispatch(data: &Path, cmd: &str, args: &Value) -> Result<Value, String> {
                 origin: Origin::User,
                 images,
                 reference,
+                keep_order,
             };
             let tx = c.transaction().map_err(err)?;
             let id = match id {

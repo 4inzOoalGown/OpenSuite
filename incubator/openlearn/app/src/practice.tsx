@@ -5,7 +5,7 @@ import { AiNotice, OriginBadge } from './components';
 import type { ViewProps } from './library';
 import { Rich } from './math';
 import { QImages, RefLine } from './media';
-import { fmtDate, fmtNum, fmtPct, isAnswered } from './model';
+import { expectedText, fmtDate, fmtNum, fmtPct, isAnswered } from './model';
 import { Icon } from './ui';
 
 interface Session { items: PublicQuestion[]; idx: number; results: Checked[]; mode: PracticeMode }
@@ -187,7 +187,7 @@ export function PracticeView(p: ViewProps & { pick: { subject_id: number; topic_
           {checked && (
             <div className={`ol-feedback ${checked.correct ? 'ol-good' : 'ol-bad'}`} role="status">
               <b>{checked.correct ? t('right') : t('wrong')}</b>
-              {!checked.correct && <span>{t('expected', { a: checked.expected })}</span>}
+              {!checked.correct && <span>{t('expected', { a: expectedText(checked, cur.order) })}</span>}
               {checked.mode === 'mistakes' && checked.mistake && (
                 <span className="ol-muted" data-k="streak">{checked.mistake.cleared ? t('mistakeCleared', { n: checked.mistake.target }) : t('mistakeProgress', { s: checked.mistake.streak, n: checked.mistake.target })}</span>
               )}

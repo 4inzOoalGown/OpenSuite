@@ -15,6 +15,7 @@ serde_json.workspace = true
 rusqlite.workspace = true
 image.workspace = true
 kamadak-exif.workspace = true
+quick-xml.workspace = true
 rayon.workspace = true
 moxcms.workspace = true
 base64.workspace = true

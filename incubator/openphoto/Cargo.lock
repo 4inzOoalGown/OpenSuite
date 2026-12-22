@@ -2875,6 +2875,7 @@ dependencies = [
  "image",
  "kamadak-exif",
  "moxcms",
+ "quick-xml",
  "rawler",
  "rayon",
  "rusqlite",

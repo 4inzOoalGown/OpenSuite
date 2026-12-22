@@ -73,6 +73,12 @@ fn answers_survive_a_killed_backend_and_the_resumed_exam_scores_correctly() {
         .map(|q| q["id"].clone())
         .collect();
     assert_eq!(again, order, "the drawn questions and their order are kept");
+    assert_eq!(r["questions"], e["questions"], "the choice order is kept");
+    assert!(e["questions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|q| q["order"].is_array()));
     for (pos, v) in &sent {
         assert_eq!(
             &r["responses"][pos.to_string()],

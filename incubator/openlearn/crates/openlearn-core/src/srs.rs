@@ -71,11 +71,16 @@ pub fn repeat_target(c: &Connection) -> Result<i64, String> {
         .unwrap_or(DEFAULT_REPEAT_TARGET))
 }
 
+pub fn shuffle_choices(c: &Connection) -> Result<bool, String> {
+    Ok(setting(c, "shuffle_choices")?.as_deref() != Some("false"))
+}
+
 pub fn settings(c: &Connection) -> Result<Value, String> {
     Ok(json!({
         "scheduler": scheduler(c)?,
         "retention": retention(c)?,
         "repeat_target": repeat_target(c)?,
+        "shuffle_choices": shuffle_choices(c)?,
         "fsrs": FSRS_NAME,
         "migrated_from": setting(c, "migrated_from")?.and_then(|v| v.parse::<i64>().ok()),
     }))
@@ -101,6 +106,10 @@ pub fn set_settings(c: &Connection, args: &Value) -> Result<Value, String> {
             .filter(|n| (1..=10).contains(n))
             .ok_or("the number of correct repetitions must be between 1 and 10")?;
         put_setting(c, "repeat_target", &n.to_string())?;
+    }
+    if let Some(b) = args.get("shuffle_choices").filter(|v| !v.is_null()) {
+        let b = b.as_bool().ok_or("shuffle_choices must be true or false")?;
+        put_setting(c, "shuffle_choices", &b.to_string())?;
     }
     settings(c)
 }

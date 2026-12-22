@@ -1,5 +1,5 @@
-use crate::draw::{draw, Pool};
-use crate::grade::{formula, swiss, valid_step};
+use crate::draw::{choice_order, choice_rng, draw, valid_order, Pool};
+use crate::grade::{award, formula, swiss, valid_step};
 use crate::question::{Answer, Question};
 use crate::store::{self, Filter};
 use crate::{err, now};
@@ -39,6 +39,10 @@ pub struct ExamConfig {
     pub topic_ids: Option<Vec<i64>>,
     #[serde(default)]
     pub factors: BTreeMap<String, f64>,
+    #[serde(default)]
+    pub shuffle: Option<bool>,
+    #[serde(default)]
+    pub partial: bool,
 }
 
 pub const HEARTBEAT_GAP_MS: i64 = 20_000;
@@ -148,32 +152,45 @@ pub fn start(c: &mut Connection, cfg: &ExamConfig) -> Result<Value, String> {
     let started = now();
     let mut stored = cfg.clone();
     stored.seed = Some(seed);
+    let shuffle = match cfg.shuffle {
+        Some(s) => s,
+        None => crate::srs::shuffle_choices(c)?,
+    };
+    stored.shuffle = Some(shuffle);
+    let mut rng = choice_rng(seed);
     let tx = c.transaction().map_err(err)?;
     tx.execute(
-        "INSERT INTO exams(started, config, time_limit, step, requested, count, state, active_ms, last_seen, current_pos)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'in_progress', 0, ?1, 0)",
+        "INSERT INTO exams(started, config, time_limit, step, requested, count, state, active_ms, last_seen, current_pos, partial)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'in_progress', 0, ?1, 0, ?7)",
         params![
             started,
             serde_json::to_string(&stored).map_err(err)?,
             cfg.time_limit_min.map(|m| m as i64 * 60),
             cfg.step,
             cfg.count as i64,
-            ids.len() as i64
+            ids.len() as i64,
+            cfg.partial
         ],
     )
     .map_err(err)?;
     let exam = tx.last_insert_rowid();
     for (pos, id) in ids.iter().enumerate() {
         let q = by_id[id];
+        let order = if shuffle {
+            choice_order(q, &mut rng)
+        } else {
+            None
+        };
         tx.execute(
-            "INSERT INTO exam_items(exam_id, pos, question_id, topic_id, snapshot, factor) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO exam_items(exam_id, pos, question_id, topic_id, snapshot, factor, choice_order) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 exam,
                 pos as i64,
                 q.id,
                 q.topic_id,
                 serde_json::to_string(q).map_err(err)?,
-                factors.get(&q.topic_id).copied().unwrap_or(1.0)
+                factors.get(&q.topic_id).copied().unwrap_or(1.0),
+                order.map(|o| serde_json::to_string(&o)).transpose().map_err(err)?
             ],
         )
         .map_err(err)?;
@@ -191,11 +208,12 @@ struct Head {
     active_ms: i64,
     last_seen: Option<i64>,
     current_pos: i64,
+    partial: bool,
 }
 
 fn head(c: &Connection, exam: i64) -> Result<Head, String> {
     c.query_row(
-        "SELECT time_limit, step, state, active_ms, last_seen, current_pos FROM exams WHERE id = ?1",
+        "SELECT time_limit, step, state, active_ms, last_seen, current_pos, partial FROM exams WHERE id = ?1",
         [exam],
         |r| {
             Ok(Head {
@@ -205,6 +223,7 @@ fn head(c: &Connection, exam: i64) -> Result<Head, String> {
                 active_ms: r.get(3)?,
                 last_seen: r.get(4)?,
                 current_pos: r.get(5)?,
+                partial: r.get(6)?,
             })
         },
     )
@@ -413,11 +432,12 @@ struct Item {
     factor: f64,
     ms: Option<i64>,
     saved_at: Option<i64>,
+    order: Option<Vec<usize>>,
 }
 
 fn items(c: &Connection, exam: i64) -> Result<Vec<Item>, String> {
     let mut st = c
-        .prepare("SELECT pos, snapshot, response, correct, awarded, factor, ms, saved_at FROM exam_items WHERE exam_id = ?1 ORDER BY pos")
+        .prepare("SELECT pos, snapshot, response, correct, awarded, factor, ms, saved_at, choice_order FROM exam_items WHERE exam_id = ?1 ORDER BY pos")
         .map_err(err)?;
     let rows = st
         .query_map([exam], |r| {
@@ -430,15 +450,21 @@ fn items(c: &Connection, exam: i64) -> Result<Vec<Item>, String> {
                 r.get::<_, f64>(5)?,
                 r.get::<_, Option<i64>>(6)?,
                 r.get::<_, Option<i64>>(7)?,
+                r.get::<_, Option<String>>(8)?,
             ))
         })
         .map_err(err)?;
     let mut out = vec![];
     for r in rows {
-        let (pos, snap, resp, correct, awarded, factor, ms, saved_at) = r.map_err(err)?;
+        let (pos, snap, resp, correct, awarded, factor, ms, saved_at, order) = r.map_err(err)?;
+        let q: Question = serde_json::from_str(&snap).map_err(err)?;
+        let n = q.answer.choices().map_or(0, |c| c.len());
         out.push(Item {
             pos,
-            q: serde_json::from_str(&snap).map_err(err)?,
+            q,
+            order: order
+                .and_then(|s| serde_json::from_str::<Vec<usize>>(&s).ok())
+                .filter(|o| valid_order(o, n)),
             response: resp.and_then(|s| serde_json::from_str(&s).ok()),
             correct,
             awarded,
@@ -448,6 +474,36 @@ fn items(c: &Connection, exam: i64) -> Result<Vec<Item>, String> {
         });
     }
     Ok(out)
+}
+
+fn in_order(order: &Option<Vec<usize>>, list: &[usize]) -> Vec<usize> {
+    match order {
+        Some(o) => o.iter().copied().filter(|i| list.contains(i)).collect(),
+        None => list.to_vec(),
+    }
+}
+
+fn shown_answer(it: &Item) -> Answer {
+    match &it.q.answer {
+        Answer::Multiple { choices, correct } => Answer::Multiple {
+            choices: choices.clone(),
+            correct: in_order(&it.order, correct),
+        },
+        a => a.clone(),
+    }
+}
+
+fn shown_response(it: &Item, r: &Value) -> Value {
+    match (&it.q.answer, r) {
+        (Answer::Multiple { .. }, Value::Array(a)) => {
+            let ticks: Vec<usize> = a
+                .iter()
+                .filter_map(|v| v.as_u64().map(|n| n as usize))
+                .collect();
+            json!(in_order(&it.order, &ticks))
+        }
+        _ => r.clone(),
+    }
 }
 
 pub fn response_display(a: &Answer, r: &Value) -> String {
@@ -511,9 +567,16 @@ pub fn submit(
             Some(v) if !timed_out => v.clone(),
             _ => it.response.clone().unwrap_or(Value::Null),
         };
-        let ok = answered(&Some(r.clone())) && it.q.answer.check(&r).unwrap_or(false);
+        let given = answered(&Some(r.clone()));
+        let ok = given && it.q.answer.check(&r).unwrap_or(false);
         let weight = it.q.points * it.factor;
-        let awarded = if ok { weight } else { 0.0 };
+        let awarded = if ok {
+            weight
+        } else if given && h.partial {
+            award(weight, it.q.answer.share(&r).unwrap_or(0.0))
+        } else {
+            0.0
+        };
         points += awarded;
         max += weight;
         tx.execute(
@@ -560,6 +623,7 @@ fn item_public(it: &Item) -> Value {
     let mut p = it.q.public();
     p["pos"] = json!(it.pos);
     p["factor"] = json!(it.factor);
+    p["order"] = json!(it.order);
     p
 }
 
@@ -578,18 +642,18 @@ pub fn get(c: &Connection, exam: i64) -> Result<Value, String> {
         Option<f64>,
         Option<bool>,
         bool,
-        (String, i64, i64, i64, Option<i64>),
+        (String, i64, i64, i64, Option<i64>, bool),
     );
     let row: Option<Row> = c
         .query_row(
             "SELECT started, finished, config, time_limit, step, requested, count, points, max_points, raw, grade, passed, timed_out,
-               state, active_ms, current_pos, revision, abandoned FROM exams WHERE id = ?1",
+               state, active_ms, current_pos, revision, abandoned, partial FROM exams WHERE id = ?1",
             [exam],
             |r| {
                 Ok((
                     r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?,
                     r.get(10)?, r.get(11)?, r.get(12)?,
-                    (r.get(13)?, r.get(14)?, r.get(15)?, r.get(16)?, r.get(17)?),
+                    (r.get(13)?, r.get(14)?, r.get(15)?, r.get(16)?, r.get(17)?, r.get(18)?),
                 ))
             },
         )
@@ -609,7 +673,7 @@ pub fn get(c: &Connection, exam: i64) -> Result<Value, String> {
         grade,
         passed,
         timed_out,
-        (state, active_ms, current_pos, revision, abandoned),
+        (state, active_ms, current_pos, revision, abandoned, partial),
     ) = row.ok_or_else(|| format!("exam {exam} does not exist"))?;
     let list = items(c, exam)?;
     let config: Value = serde_json::from_str(&config).unwrap_or(Value::Null);
@@ -630,6 +694,7 @@ pub fn get(c: &Connection, exam: i64) -> Result<Value, String> {
             "abandoned": abandoned,
             "time_limit_s": limit,
             "step": step,
+            "partial": partial,
             "requested": requested,
             "count": count,
             "config": config,
@@ -665,8 +730,10 @@ pub fn get(c: &Connection, exam: i64) -> Result<Value, String> {
                 "answer": it.q.answer.public(),
                 "response": r,
                 "answered": answered(&it.response),
-                "response_display": response_display(&it.q.answer, &r),
-                "correct_display": it.q.answer.display(),
+                "order": it.order,
+                "correct_choices": it.q.answer.correct_choices(),
+                "response_display": response_display(&it.q.answer, &shown_response(it, &r)),
+                "correct_display": shown_answer(it).display(),
                 "correct": it.correct == Some(true),
                 "awarded": it.awarded.unwrap_or(0.0),
                 "points": it.q.points * it.factor,
@@ -700,6 +767,7 @@ pub fn get(c: &Connection, exam: i64) -> Result<Value, String> {
         "time_limit_s": limit,
         "timed_out": timed_out,
         "step": step,
+        "partial": partial,
         "requested": requested,
         "count": count,
         "config": config,
@@ -723,7 +791,7 @@ pub fn list(c: &Connection) -> Result<Value, String> {
                (SELECT COUNT(*) FROM exam_items i WHERE i.exam_id = e.id AND json_extract(i.snapshot, '$.origin.kind') = 'ai'),
                (SELECT group_concat(DISTINCT json_extract(i.snapshot, '$.subject')) FROM exam_items i WHERE i.exam_id = e.id),
                e.state, e.active_ms,
-               (SELECT COUNT(*) FROM exam_items i WHERE i.exam_id = e.id AND i.response IS NOT NULL)
+               (SELECT COUNT(*) FROM exam_items i WHERE i.exam_id = e.id AND i.response IS NOT NULL), e.partial
              FROM exams e ORDER BY e.started DESC, e.id DESC",
         )
         .map_err(err)?;
@@ -749,6 +817,7 @@ pub fn list(c: &Connection) -> Result<Value, String> {
                 "subjects": r.get::<_, Option<String>>(13)?.unwrap_or_default(),
                 "active_ms": r.get::<_, i64>(15)?,
                 "answered": r.get::<_, i64>(16)?,
+                "partial": r.get::<_, bool>(17)?,
             }))
         })
         .map_err(err)?

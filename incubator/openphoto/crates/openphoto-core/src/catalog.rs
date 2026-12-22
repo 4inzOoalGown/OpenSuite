@@ -1,11 +1,13 @@
 use crate::edit::Edit;
 use crate::meta::Exif;
+use crate::xmp::Sidecar;
 use crate::{now_ms, Error, Result};
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 pub const SCHEMA: i64 = 1;
+pub const MAX_TEXT: usize = 2000;
 pub const LABELS: [&str; 6] = ["", "red", "yellow", "green", "blue", "purple"];
 
 const DDL: &str = "
@@ -519,10 +521,10 @@ pub fn set_fields(c: &mut Connection, ids: &[i64], v: &serde_json::Value) -> Res
                 let t = t
                     .as_str()
                     .ok_or_else(|| Error::invalid(k, format!("{k} must be text")))?;
-                if t.chars().count() > 2000 {
+                if t.chars().count() > MAX_TEXT {
                     return Err(Error::new("too_long", format!("{k} is too long"))
                         .with("field", k)
-                        .with("max", 2000));
+                        .with("max", MAX_TEXT));
                 }
                 tx.execute(
                     &format!("UPDATE photos SET {k} = ?2 WHERE id = ?1"),
@@ -534,6 +536,28 @@ pub fn set_fields(c: &mut Connection, ids: &[i64], v: &serde_json::Value) -> Res
     }
     tx.commit()?;
     Ok(n)
+}
+
+pub fn apply_sidecar(c: &Connection, id: i64, s: &Sidecar) -> Result<()> {
+    let flag: i64 = c
+        .query_row("SELECT flag FROM photos WHERE id = ?1", [id], |r| r.get(0))
+        .optional()?
+        .ok_or_else(|| Error::not_found("photo", id))?;
+    c.execute(
+        "UPDATE photos SET rating = IFNULL(?2, rating), flag = ?3, label = IFNULL(?4, label), title = IFNULL(?5, title),
+           caption = IFNULL(?6, caption) WHERE id = ?1",
+        params![id, s.rating, s.flag(flag), s.label, s.title, s.caption],
+    )?;
+    if let Some(words) = &s.keywords {
+        c.execute("DELETE FROM keywords WHERE photo_id = ?1", [id])?;
+        for k in words {
+            c.execute(
+                "INSERT INTO keywords(photo_id, keyword) VALUES (?1, ?2)",
+                params![id, k],
+            )?;
+        }
+    }
+    Ok(())
 }
 
 pub fn clean_keyword(k: &str) -> Result<String> {

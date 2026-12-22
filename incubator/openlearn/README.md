@@ -13,7 +13,8 @@ Incubating inside OpenSuite; not released. Command line plus a desktop app (Taur
 - **Question bank** in SQLite (`openlearn.sqlite` in the app data folder), organised as subjects → topics → questions. Subjects and topics can be created, renamed and deleted from the tree (context menu). Each topic has an exam weight (0 to 100) and a score factor (0.1 to 10, default 1).
 - **Images and formulas in questions:** up to 4 images per question (PNG, JPEG, GIF or WebP, at most 5 MB each) and KaTeX formulas, `$…$` inline and `$$…$$` as a block, in question text, choices and explanations. Both are shown in the question bank, in practice and in exams and results (see below).
 - **PDF material:** a PDF is imported page by page as text. A question created from a selected passage keeps a source reference (document title, SHA-256 of the file, page, the passage), which is shown with the question everywhere.
-- **Question types:** single choice, multiple choice (all-or-nothing), true/false, numeric (value, tolerance, unit) and short text (exact match or normalised match). Every question has an explanation, a source and points (more than 0, at most 1000).
+- **Question types:** single choice, multiple choice (all-or-nothing, or partial points as an exam option), true/false, numeric (value, tolerance, unit) and short text (exact match or normalised match). Every question has an explanation, a source and points (more than 0, at most 1000).
+- **Shuffled choices:** single and multiple choice show their choices in a random order in practice and in exams (setting "Shuffle choices", on by default). A question whose choices refer to their position ("all of the above", "A and B") can be set to "Keep the order of the choices" in the editor. True/false is never shuffled.
 - **Origin of every question:**
   - *Authored by user*: created in the app.
   - *Imported (label)*: from a file; the label defaults to the file name.
@@ -31,6 +32,7 @@ Incubating inside OpenSuite; not released. Command line plus a desktop app (Taur
 - **Exam mode:**
   - 25 questions by default (1–200), drawn at random with per-topic weights. Weight 0 leaves a topic out. Topics can be included or excluded one by one.
   - Per-topic score factors: points and maximum points of the questions of a topic are multiplied by its factor before the grade is computed. The result says "Weighted" when a factor other than 1 was used.
+  - Optional partial points for multiple choice, chosen at the start (off by default, see "Grading").
   - Optional time limit (1–600 minutes). No feedback until the exam is submitted.
   - A snapshot of every question is stored with the exam, so later edits do not change past results.
   - **Every answer is saved in SQLite when it changes**, together with the question order and the time used. After a crash or when the app is closed, the exam can be resumed or abandoned (see "Exam sessions" below). Submitting is explicit and idempotent.
@@ -49,8 +51,8 @@ Incubating inside OpenSuite; not released. Command line plus a desktop app (Taur
 ## What it does not do
 
 - No AI generation and no network access of any kind. AI-generated content only enters through import with the origin `ai`.
-- No partial credit: a question gives its points only if it is fully correct (all correct choices and no wrong one for multiple choice).
-- Choices are shown in the stored order; they are not shuffled.
+- Partial points exist only for multiple choice in exams. Every other question type, and practice, is right or wrong.
+- No detection of choices that refer to their position. The flag "Keep the order of the choices" must be set by hand or in the import file; questions from before the upgrade do not have it.
 - No accounts, no sync, no multi-user use.
 - No text recognition (OCR): scanned PDF pages have no text. The PDF file itself is not stored, only its text and hash.
 - Images are not part of the JSON/CSV import and export; exported questions lose their images (their hashes are not exported either).
@@ -61,8 +63,9 @@ Incubating inside OpenSuite; not released. Command line plus a desktop app (Taur
 
 - **State machine:** `in_progress → submitted` or `in_progress → abandoned`. Nothing leaves `submitted` or `abandoned`.
 - **Autosave:** each change of an answer is sent to the core at once (`exam_answer`) and written in its own `BEGIN IMMEDIATE` transaction (WAL, `synchronous=FULL`) before the UI marks it as saved. Changes typed quickly are coalesced, and saving is serialised per exam; the navigation marks unsaved questions with a dashed border, and the toolbar shows "Saving…", "All answers saved (time)" or "Saving failed" with a retry button. Before submit and before abandon, pending saves are flushed. The answer field of an exam re-renders only when its question or its own value changes, and answer and navigation handlers act on the question that is on screen, so a reply for an earlier answer, the timer or a fast "Next" cannot overwrite a value just typed or clear the saved mark of an answer (`app/src/exam.test.tsx`).
-- **Stored with the exam:** the seed and configuration, the drawn questions as snapshots in their order (`exam_items.pos`), every response with the time it was saved, the current question, a revision counter, the wall-clock start and end, and the active time.
+- **Stored with the exam:** the seed and configuration (including whether partial points are on), the drawn questions as snapshots in their order (`exam_items.pos`), the shown order of the choices per question (`exam_items.choice_order`, empty = stored order), every response with the time it was saved, the current question, a revision counter, the wall-clock start and end, and the active time.
 - **Timer rule:** the time of an exam runs **only while the exam is open in OpenLearn**. The UI sends a heartbeat every 5 seconds and on every answer and navigation; the core adds the time since the previous heartbeat to the active time (and to the time of the current question) only if that gap is at most 20 seconds. When the app is closed or crashes, the clock therefore stops at the last heartbeat; resuming starts a new heartbeat chain. A gap of more than 20 seconds (sleep mode, a throttled background window) is not counted. The time limit is checked against the active time; answers are refused 30 seconds after the limit, an exam submitted later is graded only with the answers saved before that point (answers sent along with such a late submission are ignored), and it is marked "Submitted after the time limit". Wall-clock start and end are still stored and shown in the history.
+- **Choice order:** it is drawn once when the exam starts, from its own random stream derived from the seed, so the questions drawn for a seed are the same as before. Resuming, the result and the history show this order. Answers are stored as the position of the choice in the question, not as the position on the screen, so correctness and statistics do not depend on the order. In practice a new order is drawn each time a session is started; it stays the same while a card is open, including the feedback.
 - **Resume:** on start the app lists every exam in progress (answered count, time used, time left) and offers *Resume* or *Abandon*; abandoning asks for confirmation. The history offers the same for a selected exam. A resumed exam opens at the question that was current, with every saved answer.
 - **Submit:** grades the stored answers (answers sent with the submit call override them), stores the result and switches the state in one transaction. A second submit returns the stored result with `already_submitted: true` instead of grading again; submitting an abandoned exam is an error.
 - **Crash tests:** `crates/openlearn-cli/tests/resume.rs` starts the real CLI as a JSON-lines backend (`openlearn serve`, hidden), answers, kills the process with SIGKILL (`Child::kill`), starts it again and checks order, answers and score. `crates/openlearn-cli/tests/crash.rs` (feature `fault-injection`) stops the backend at four points (before and after the answer commit, before and after the submit commit) and kills it there; after the restart the answer is either the old or the new one, and the exam is either still in progress with its answers or submitted exactly once. The fault points are compiled only with the feature (`OPENLEARN_FAULT=<point>`).
@@ -90,12 +93,14 @@ The **Leitner system** stays available (Settings → Scheduling). Both states ar
 
 ## Database upgrades
 
-The schema version is kept in `PRAGMA user_version` (1 = first release, 3 = current). Before an upgrade the database is copied with `VACUUM INTO` to `openlearn.sqlite.v<old>.bak` next to it; the upgrade runs in one transaction. A database with a newer version than the program is refused.
+The schema version is kept in `PRAGMA user_version` (1 = first release, 4 = current). Before an upgrade the database is copied with `VACUUM INTO` to `openlearn.sqlite.v<old>.bak` next to it; the upgrade runs in one transaction. A database with a newer version than the program is refused.
 
 - **v2:** exam state, active time, last heartbeat, current question, revision and day; save time and time per question for exam items. Submitted exams become `submitted` with active time = finish − start; open exams become `in_progress`.
 - **v3:** settings table; FSRS columns on the cards; time, mode and scheduler on review logs; mistake set; score factors; attachments; PDF documents and pages; source references on questions.
+- **v4:** "keep order" flag on questions, partial points on exams, shown choice order on exam items. Existing questions get the flag off. Existing exams, also open ones, keep the stored order and all-or-nothing points; nothing is graded again.
 - **FSRS migration:** for every card with a Leitner box, the FSRS state is computed from its review history with `memory_state` (the review days and correct/wrong ratings replayed); a card without usable history gets `memory_state_from_sm2` from its box interval, and keeps its Leitner due date. The mistake set is seeded from the review log and the submitted exams. A migrated database uses FSRS; Settings shows that it was upgraded.
 - Test: `crates/openlearn-core/tests/upgrade.rs` opens `tests/fixtures/schema-v1.sqlite`, a database written by the CLI built from the code before this change (example set, 48 practice answers, a submitted exam, an exam left open, an own subject), and checks that subjects, questions, cards, review log, exam results and the open exam are kept, that the backup exists, and that the migrated open exam can be answered, resumed and submitted. `tests/fixtures/make-schema-v1.mjs` is the script that created it.
+- A second test opens `tests/fixtures/schema-v3.sqlite`, written by the CLI built from the code before schema 4 (a submitted, an abandoned and an open exam, 30 practice answers), and compares every field of the exams, history, statistics, questions and mistake set with what that CLI returned (`schema-v3-expected.json`), and the grading columns with the backup. `make-schema-v3.mjs` created both files.
 
 ## Images, formulas and PDF material
 
@@ -108,6 +113,19 @@ The schema version is kept in `PRAGMA user_version` (1 = first release, 3 = curr
 ```
 grade = 1 + 5 × points / max points
 ```
+
+Partial points (exam option, off by default) apply to multiple choice only:
+
+```
+points of the question × max(0, (correct ticks − wrong ticks) / number of correct choices)
+```
+
+- "Points of the question" already includes the topic's score factor. The partial points of each question are rounded to 0.01 (halves up) and are never more than the points of the question. Full points are not rounded, and the sum is not rounded again before the grade formula.
+- Nothing ticked gives 0. Example: 3 correct choices, 2 correct ticks and 1 wrong tick on a 2-point question give 2 × 1/3 = 0.67 points.
+- Only a fully correct answer counts as correct. A partly correct answer goes into the mistake set and counts as wrong in the accuracy.
+- The result says "Partial points", marks such answers as "Partly" and lists the points per question. The CLI `exams` list adds "partial points".
+
+Rounding of the grade:
 
 - The result is rounded to the nearest step: 0.5 by default, or 0.25 or 0.1 (setting, also per exam). Halves round up, so 4.25 becomes 4.5 with step 0.5.
 - The grade is clamped to 1–6. 4.0 or higher is a pass.
@@ -144,6 +162,7 @@ A plain list of questions is accepted too. Fields per type:
 
 - `single`: `choices` (2–10), `correct` (1-based number).
 - `multiple`: `choices`, `correct` (list of 1-based numbers).
+- `single` and `multiple`: `keep_order` (`true` or `false`, optional, default `false`): the choices are not shuffled.
 - `true_false`: `correct` (`true` or `false`).
 - `numeric`: `value`, `tolerance` (0 or more), `unit`.
 - `text`: `accepted` (list), `match` (`exact` or `normalised`).
@@ -152,11 +171,12 @@ A plain list of questions is accepted too. Fields per type:
 
 ### CSV
 
-Columns: `subject, topic, type, prompt, choices, correct, value, tolerance, unit, accepted, match, explanation, source, points, origin, origin_source, ai_model, ai_date`. Only `subject, topic, type, prompt` are always needed.
+Columns: `subject, topic, type, prompt, choices, correct, value, tolerance, unit, accepted, match, explanation, source, points, origin, origin_source, ai_model, ai_date, keep_order`. Only `subject, topic, type, prompt` are always needed.
 
 - The delimiter is `,`, or `;` when the header contains `;` and no `,`.
 - Lists (`choices`, `accepted`, `correct` for multiple choice) are separated by `|`; a literal `|` is written `\|` and a backslash `\\`.
 - `correct` is 1-based.
+- `keep_order` is `true` or `false`; an empty cell or a missing column means `false`, so older files still import.
 - Numbers may use `'`, `’` or spaces as thousands separators. A comma is read as the decimal point if the number has no `.`, so `1,5` is 1.5 and `1,234` is 1.234.
 - A UTF-8 BOM is ignored. At most 20 000 rows per file.
 - On export, cells that start with `=`, `+`, `-` or `@` are prefixed with `'` so that spreadsheets do not run them as formulas; the import removes that prefix again.
@@ -210,21 +230,22 @@ NATIVE_APP=<target>/debug/openlearn-app SHOTS=../docs/screenshots xvfb-run -a -s
 - `e2e/native.e2e.mjs` starts the built app through `tauri-driver` (port 4510; on Windows msedgedriver) and drives the real window through Tauri IPC. It answers three exam questions (two right, one wrong, looked up through IPC), kills the app process (Linux: SIGKILL to the process whose executable is the app and whose `OPENLEARN_DATA` is the test folder; Windows: `taskkill /F /T /IM openlearn-app.exe`), starts a new session, resumes the exam from the start dialog, checks the three answers and that the score equals the points of the two right answers. Before the kill it checks that every answer shows in the window, that the navigation marks all three as saved, and that `exam_get` returns them from the database. A separate check answers four questions six times in a row and clicks "Next" 0–30 ms after each answer, then compares the navigation marks with the database. On a failed check the test prints the exam state (count, drawn, saved marks, save status, dialogs, toasts, stored answers); the kill check always closes its WebDriver session, and the driver is stopped when the test process exits. The Windows branch has not been run.
 - Run the native test after `npx tauri build --debug --no-bundle`. `cargo test --workspace` rebuilds `target/debug/openlearn-app` without the bundled front end (it then loads the Vite dev URL and the window stays empty).
 
-### Results (measured 2026-12-10, Linux x86_64, 4 vCPU Intel Xeon 2.1 GHz (shared with other jobs), 15 GiB RAM, ext4, rustc 1.97.0, Node 22.23.5, debug builds)
+### Results (suites run on 2026-12-22 after the shuffle and partial points change; timings and environment from 2026-12-10, Linux x86_64, 4 vCPU Intel Xeon 2.1 GHz (shared with other jobs), 15 GiB RAM, ext4, rustc 1.97.0, Node 22.23.5, debug builds)
 
 | Suite | Kind | Result |
 |---|---|---|
-| `openlearn-core` unit tests | Rust unit | 10 passed |
+| `openlearn-core` unit tests | Rust unit | 13 passed |
+| `openlearn-core` `tests/choices.rs` | Rust integration (shuffled choices, keep order, partial points, import/export) | 5 passed |
 | `openlearn-core` `tests/core.rs` | Rust integration | 11 passed |
 | `openlearn-core` `tests/features.rs` | Rust integration (timer, answer checks, FSRS/Leitner, mistakes, topics and factors) | 5 passed |
-| `openlearn-core` `tests/upgrade.rs` | Rust integration (v1 database upgrade, newer schema refused, images, PDF) | 4 passed |
+| `openlearn-core` `tests/upgrade.rs` | Rust integration (v1 and v3 database upgrade, newer schema refused, images, PDF) | 5 passed |
 | `openlearn-cli` `tests/cli.rs` | CLI integration | 2 passed |
 | `openlearn-cli` `tests/resume.rs` | backend process killed and restarted | 3 passed |
 | `openlearn-cli` `tests/crash.rs` (`--features fault-injection`) | backend killed at fault points | 4 passed |
 | `app/src-tauri/tests/commands.rs` | Tauri **mock runtime** (not a GUI test) | 2 passed |
-| `npm test` | vitest (jsdom for `src/exam.test.tsx`) | 24 passed (4 files) |
-| `e2e/ui.e2e.mjs` | browser e2e (Chromium, dev bridge; resume after a page reload) | 24 passed |
-| `e2e/native.e2e.mjs` | native GUI (tauri-driver + WebKitWebDriver, Xvfb; app killed and restarted) | 7 passed, 8 runs in a row (load average 3–3.7) |
+| `npm test` | vitest (jsdom for `src/exam.test.tsx` and `src/answer.test.tsx`) | 29 passed (5 files) |
+| `e2e/ui.e2e.mjs` | browser e2e (Chromium, dev bridge; resume after a page reload) | 28 passed |
+| `e2e/native.e2e.mjs` | native GUI (tauri-driver + WebKitWebDriver, Xvfb; app killed and restarted) | 7 passed, 3 runs in a row |
 | clippy `-D warnings` (also with `fault-injection`), `cargo fmt --check`, `tsc --noEmit` | lint | clean |
 
 Timings, debug CLI, wall clock including process start-up unless noted:
@@ -249,6 +270,7 @@ The synthetic data (10 000 single-choice questions in 20 topics, 3 000 practice 
 `docs/screenshots/` (browser screenshots taken by `e2e/ui.e2e.mjs` through the dev bridge, except the two native ones):
 
 - `openlearn-light-1280.png`: browser, light, 1280×720, exam result.
+- `openlearn-partial-points.png`: browser, exam result with partial points and the choices in the order seen.
 - `openlearn-resume-dialog.png`: browser, the start dialog with an unfinished exam after a reload.
 - `openlearn-formula-image.png`: browser, question with KaTeX formulas, HTML shown as text, and an attached image.
 - `openlearn-material.png`: browser, Material view with a PDF page and a selected passage.

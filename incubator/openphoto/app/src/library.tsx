@@ -120,10 +120,10 @@ export function Filmstrip({ t, photos, thumbs, loadThumb, sel, active, onPick, o
   );
 }
 
-export function Inspector({ ui, detail, selCount, lib, onMeta, onKeywords, onCollection, onXmp }: {
+export function Inspector({ ui, detail, selCount, lib, onMeta, onKeywords, onCollection, onXmp, onReadXmp }: {
   ui: UI; detail: Detail | null; selCount: number; lib: Library | null;
   onMeta: (v: Partial<Pick<Photo, 'rating' | 'label' | 'flag' | 'title' | 'caption'>>) => void;
-  onKeywords: (add: string[], remove: string[]) => void; onCollection: (id: number, add: boolean) => void; onXmp: () => void;
+  onKeywords: (add: string[], remove: string[]) => void; onCollection: (id: number, add: boolean) => void; onXmp: () => void; onReadXmp: () => void;
 }) {
   const { t, locale } = ui;
   const [kw, setKw] = useState('');
@@ -192,6 +192,7 @@ export function Inspector({ ui, detail, selCount, lib, onMeta, onKeywords, onCol
       </div>
       <div className="op-insp-actions">
         <button type="button" className="ou-btn" onClick={onXmp} disabled={!detail.exists}>{t('writeXmp')}</button>
+        <button type="button" className="ou-btn" onClick={onReadXmp} disabled={selCount < 2 && !detail.sidecar}>{t('readXmp')}</button>
         <button type="button" className="ou-btn" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>{t('allExif', { n: detail.exif.length })}</button>
       </div>
       <p className="op-hint op-pad-x">{t('xmpNote')}</p>

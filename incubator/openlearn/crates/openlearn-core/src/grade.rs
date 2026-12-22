@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 pub const STEPS: [f64; 3] = [0.1, 0.25, 0.5];
 pub const PASS: f64 = 4.0;
+pub const POINT_STEP: f64 = 0.01;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Grade {
@@ -23,6 +24,14 @@ pub fn round_to(value: f64, step: f64) -> f64 {
     let n = if units - n >= 0.5 - 1e-9 { n + 1.0 } else { n };
     let r = n * step;
     (r * 1000.0).round() / 1000.0
+}
+
+pub fn award(points: f64, share: f64) -> f64 {
+    if share >= 1.0 {
+        points
+    } else {
+        round_to(points * share.max(0.0), POINT_STEP).min(points)
+    }
 }
 
 pub fn swiss(points: f64, max: f64, step: f64) -> Result<Grade, String> {
@@ -83,6 +92,17 @@ mod tests {
         assert_eq!(g(15.0, 25.0, 0.5), 4.0);
         assert!(swiss(15.0, 25.0, 0.5).unwrap().passed);
         assert!(!swiss(12.0, 25.0, 0.5).unwrap().passed);
+    }
+
+    #[test]
+    fn partial_points_are_rounded_to_hundredths() {
+        assert_eq!(award(1.0, 1.0 / 3.0), 0.33);
+        assert_eq!(award(1.0, 2.0 / 3.0), 0.67);
+        assert_eq!(award(0.25, 0.5), 0.13);
+        assert_eq!(award(2.0, 0.5), 1.0);
+        assert_eq!(award(3.0, 0.0), 0.0);
+        assert_eq!(award(1.2345, 1.0), 1.2345);
+        assert_eq!(award(0.008, 0.9), 0.008);
     }
 
     #[test]

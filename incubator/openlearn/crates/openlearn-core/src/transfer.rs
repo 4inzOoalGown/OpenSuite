@@ -8,7 +8,7 @@ use std::collections::{BTreeSet, HashSet};
 
 pub const FORMAT: &str = "openlearn-questions";
 pub const MAX_ROWS: usize = 20_000;
-pub const CSV_COLUMNS: [&str; 18] = [
+pub const CSV_COLUMNS: [&str; 19] = [
     "subject",
     "topic",
     "type",
@@ -27,8 +27,9 @@ pub const CSV_COLUMNS: [&str; 18] = [
     "origin_source",
     "ai_model",
     "ai_date",
+    "keep_order",
 ];
-const KNOWN: [&str; 19] = [
+const KNOWN: [&str; 20] = [
     "subject",
     "topic",
     "type",
@@ -47,6 +48,7 @@ const KNOWN: [&str; 19] = [
     "origin_source",
     "ai_model",
     "ai_date",
+    "keep_order",
     "id",
 ];
 
@@ -60,6 +62,7 @@ pub struct Item {
     pub source: String,
     pub points: f64,
     pub origin: Origin,
+    pub keep_order: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -366,6 +369,21 @@ pub fn parse_item(v: &Value, label: &str, warnings: &mut Vec<String>) -> Result<
             }
         },
     };
+    let keep_order = match o.get("keep_order") {
+        None | Some(Value::Null) => false,
+        Some(v) => match text(o, "keep_order").to_lowercase().as_str() {
+            "true" | "wahr" | "1" => true,
+            "false" | "falsch" | "0" => false,
+            "" if v.is_string() => false,
+            _ => {
+                e.push(format!(
+                    "keep_order must be true or false, got {}",
+                    short(v)
+                ));
+                false
+            }
+        },
+    };
     let origin_obj = o.get("origin").and_then(|v| v.as_object());
     let get = |k: &str, flat: &str| -> String {
         origin_obj
@@ -442,6 +460,7 @@ pub fn parse_item(v: &Value, label: &str, warnings: &mut Vec<String>) -> Result<
         source: text(o, "source"),
         points,
         origin,
+        keep_order,
     })
 }
 
@@ -739,6 +758,7 @@ pub fn commit(
                     origin: it.origin.clone(),
                     images: vec![],
                     reference: None,
+                    keep_order: it.keep_order,
                 },
             )?);
         }
@@ -777,6 +797,7 @@ pub fn to_json_item(q: &Question) -> Value {
         Answer::Single { choices, .. } | Answer::Multiple { choices, .. } => {
             o.insert("choices".into(), json!(choices));
             o.insert("correct".into(), correct_1(&q.answer));
+            o.insert("keep_order".into(), json!(q.keep_order));
         }
         Answer::TrueFalse { .. } => {
             o.insert("correct".into(), correct_1(&q.answer));
@@ -862,6 +883,9 @@ pub fn export(questions: &[Question], format: &str, today: i64) -> Result<String
                             .into(),
                         );
                     }
+                }
+                if q.answer.choices().is_some() {
+                    set("keep_order", q.keep_order.to_string());
                 }
                 set("explanation", escape_cell(&q.explanation));
                 set("source", escape_cell(&q.source));

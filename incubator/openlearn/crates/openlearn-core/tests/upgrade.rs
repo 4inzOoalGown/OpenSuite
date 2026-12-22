@@ -298,7 +298,7 @@ fn a_database_from_version_0_1_0_is_upgraded_without_losing_anything() {
     assert_eq!(
         c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        3
+        openlearn_core::store::SCHEMA_VERSION
     );
     let after_cards: Vec<CardRow> = c
         .prepare("SELECT question_id, box, due, reps, lapses, last FROM cards ORDER BY question_id")
@@ -418,6 +418,134 @@ fn a_database_from_version_0_1_0_is_upgraded_without_losing_anything() {
         v2.as_array().unwrap().len(),
         3,
         "opening again changes nothing"
+    );
+}
+
+fn kept(before: &Value, after: &Value, at: &str) {
+    match before {
+        Value::Object(o) => {
+            for (k, v) in o {
+                let new = after.get(k).unwrap_or_else(|| panic!("{at}.{k} is gone"));
+                kept(v, new, &format!("{at}.{k}"));
+            }
+        }
+        Value::Array(a) => {
+            assert_eq!(a.len(), after.as_array().unwrap().len(), "{at}");
+            for (i, v) in a.iter().enumerate() {
+                kept(v, &after[i], &format!("{at}[{i}]"));
+            }
+        }
+        Value::Number(n) => {
+            let (a, b) = (n.as_f64().unwrap(), after.as_f64().unwrap());
+            assert!((a - b).abs() <= 1e-12 * a.abs().max(1.0), "{at}: {a} {b}");
+        }
+        v => assert_eq!(v, after, "{at}"),
+    }
+}
+
+#[test]
+fn a_schema_3_database_keeps_its_exams_and_its_choice_order() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    std::fs::copy(dir.join("schema-v3.sqlite"), d.join("openlearn.sqlite")).unwrap();
+    let want: Value = serde_json::from_str(
+        &std::fs::read_to_string(dir.join("schema-v3-expected.json")).unwrap(),
+    )
+    .unwrap();
+    let today = json!("2026-12-15");
+
+    let list = call(d, "exams", json!({}));
+    assert!(d.join("openlearn.sqlite.v3.bak").exists());
+    kept(&want["list"], &list, "list");
+    kept(
+        &want["stats"],
+        &call(d, "stats", json!({ "today": today })),
+        "stats",
+    );
+    let qs = call(d, "questions", json!({ "today": today }));
+    kept(&want["questions"], &qs, "questions");
+    assert!(qs
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|q| q["keep_order"] == false));
+    let mistakes = call(
+        d,
+        "practice_queue",
+        json!({ "mode": "mistakes", "today": today }),
+    );
+    kept(&want["mistakes"], &mistakes, "mistakes");
+    let s = call(d, "settings_get", json!({}));
+    assert_eq!(
+        (s["shuffle_choices"].clone(), s["migrated_from"].clone()),
+        (json!(true), json!(3))
+    );
+
+    let grades = |file: &str| {
+        type Exam = (i64, Option<f64>, Option<f64>, Option<f64>, Option<f64>);
+        type Item = (i64, i64, String, Option<String>, Option<bool>, Option<f64>);
+        let c = Connection::open(d.join(file)).unwrap();
+        let exams: Vec<Exam> = c
+            .prepare("SELECT id, points, max_points, raw, grade FROM exams ORDER BY id")
+            .unwrap()
+            .query_map([], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let items: Vec<Item> = c
+            .prepare("SELECT exam_id, pos, snapshot, response, correct, awarded FROM exam_items ORDER BY exam_id, pos")
+            .unwrap()
+            .query_map([], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))
+            })
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        (exams, items)
+    };
+    let old = grades("openlearn.sqlite.v3.bak");
+    assert_eq!((old.0.len(), old.1.len()), (3, 74));
+    assert_eq!(old, grades("openlearn.sqlite"));
+
+    let exams = want["exams"].as_array().unwrap();
+    for e in exams {
+        let got = call(d, "exam_get", json!({ "id": e["id"] }));
+        kept(e, &got, &format!("exam {}", e["id"]));
+        assert_eq!(got["partial"], false);
+        let items = got.get("items").unwrap_or(&got["questions"]);
+        assert!(items
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|q| q["order"].is_null()));
+    }
+
+    let open = &exams[2];
+    assert_eq!(open["state"], "in_progress");
+    let r = call(
+        d,
+        "exam_submit",
+        json!({ "id": open["id"], "today": today }),
+    );
+    assert_eq!(r["partial"], false);
+    let items = r["items"].as_array().unwrap();
+    for (i, x) in items.iter().enumerate() {
+        assert_eq!(x["correct"], i < 20, "{i}");
+        assert_eq!(
+            x["awarded"],
+            if i < 20 {
+                x["points"].clone()
+            } else {
+                json!(0.0)
+            }
+        );
+    }
+    assert_eq!(
+        call(d, "exam_start", json!({ "config": { "count": 35 } }))["count"],
+        35
     );
 }
 

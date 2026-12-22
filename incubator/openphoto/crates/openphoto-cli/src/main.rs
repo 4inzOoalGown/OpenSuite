@@ -27,6 +27,9 @@ enum Cmd {
         /// Do not look into subfolders
         #[arg(long)]
         flat: bool,
+        /// Do not read existing XMP sidecar files
+        #[arg(long)]
+        no_xmp: bool,
     },
     /// List the photos in the catalogue
     List {
@@ -73,6 +76,14 @@ enum Cmd {
         /// Replace sidecar files that already exist
         #[arg(long)]
         overwrite: bool,
+    },
+    /// Read rating, label, keywords, title and caption from XMP sidecar files (shows the changes; --apply stores them)
+    ReadXmp {
+        #[arg(required = true)]
+        ids: Vec<i64>,
+        /// Replace the catalogue values
+        #[arg(long)]
+        apply: bool,
     },
     /// Measure render time for a synthetic image held in memory
     Bench {
@@ -124,6 +135,16 @@ fn call(h: &Host, cmd: &str, args: Value) -> anyhow::Result<Value> {
         }
     })
     .map_err(|e| anyhow::anyhow!("{} ({})", e.message, e.code))
+}
+
+fn print_issues(v: &Value) {
+    for f in v.as_array().into_iter().flatten() {
+        println!(
+            "  sidecar {}: {}",
+            f["path"].as_str().unwrap_or(""),
+            f["message"].as_str().unwrap_or("")
+        );
+    }
 }
 
 fn typical() -> Edit {
@@ -256,11 +277,11 @@ fn main() -> anyhow::Result<()> {
             height,
             runs,
         } => bench(width, height, runs.max(1))?,
-        Cmd::Import { dir, flat } => {
+        Cmd::Import { dir, flat, no_xmp } => {
             let r = call(
                 &h,
                 "import",
-                json!({ "path": abs(dir)?, "recursive": !flat }),
+                json!({ "path": abs(dir)?, "recursive": !flat, "read_xmp": !no_xmp }),
             )?;
             println!(
                 "found {}, added {}, already in catalogue {}, not supported {}, failed {}",
@@ -277,6 +298,8 @@ fn main() -> anyhow::Result<()> {
                     f["message"].as_str().unwrap_or("")
                 );
             }
+            println!("XMP sidecars read {}", r["sidecars"]);
+            print_issues(&r["sidecar_issues"]);
         }
         Cmd::List { q, rating, json } => {
             let v = call(
@@ -347,6 +370,13 @@ fn main() -> anyhow::Result<()> {
                     s["conflict"].as_str().unwrap_or("")
                 );
             }
+            for f in r["warnings"].as_array().into_iter().flatten() {
+                println!(
+                    "warning {}: {}",
+                    f["path"].as_str().unwrap_or(""),
+                    f["message"].as_str().unwrap_or("")
+                );
+            }
             let failed = r["failed"].as_array().map_or(0, |a| a.len());
             for f in r["failed"].as_array().into_iter().flatten() {
                 println!(
@@ -368,6 +398,31 @@ fn main() -> anyhow::Result<()> {
             for w in r["written"].as_array().into_iter().flatten() {
                 println!("wrote {}", w.as_str().unwrap_or(""));
             }
+        }
+        Cmd::ReadXmp { ids, apply } => {
+            let r = call(&h, "read_xmp", json!({ "ids": ids, "apply": apply }))?;
+            for c in r["changes"].as_array().into_iter().flatten() {
+                let fields: Vec<&str> = c["fields"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|f| f.as_str())
+                    .collect();
+                println!(
+                    "{} {} ({}): {}",
+                    if apply { "changed" } else { "would change" },
+                    c["id"],
+                    c["name"].as_str().unwrap_or(""),
+                    fields.join(", ")
+                );
+            }
+            println!(
+                "changes {}, unchanged {}, without sidecar {}",
+                r["changes"].as_array().map_or(0, |a| a.len()),
+                r["unchanged"],
+                r["missing"]
+            );
+            print_issues(&r["issues"]);
         }
     }
     Ok(())

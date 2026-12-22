@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { api, isDesktop, parseError, type ApiError, type ExportReport, type ExportSettings, type ImportReport, type Info, type Photo, type ProgressEvent, type Target, type Edit } from './api';
+import { api, isDesktop, parseError, type ApiError, type ExportReport, type ExportSettings, type Failed, type ImportReport, type Info, type Photo, type ProgressEvent, type Target, type Edit } from './api';
 import type { Key, Lang } from './i18n';
 import { EXT, GROUPS, defaultExport, fileName, fitSize, fmtBytes, fmtCount, outputSize, templateError } from './model';
 import { Field, Modal, PathInput, type UI } from './shared';
@@ -19,6 +19,7 @@ export function ImportDialog({ ui, progress, onClose, onDone }: { ui: UI; progre
   const { t, tErr } = ui;
   const [path, setPath] = useState(() => localStorage.getItem('openphoto.lastImport') ?? '');
   const [recursive, setRecursive] = useState(true);
+  const [readXmp, setReadXmp] = useState(true);
   const [err, setErr] = useState<ApiError | null>(null);
   const [job, setJob] = useState<string | null>(null);
   const run = async () => {
@@ -26,7 +27,7 @@ export function ImportDialog({ ui, progress, onClose, onDone }: { ui: UI; progre
     setJob(id);
     setErr(null);
     try {
-      const r = await api.importFolder(path.trim(), recursive, id);
+      const r = await api.importFolder(path.trim(), recursive, readXmp, id);
       localStorage.setItem('openphoto.lastImport', path.trim());
       onDone(r);
     } catch (e) { setErr(parseError(e)); } finally { setJob(null); }
@@ -42,9 +43,17 @@ export function ImportDialog({ ui, progress, onClose, onDone }: { ui: UI; progre
         <PathInput value={path} onChange={setPath} placeholder={t('folderPlaceholder')} browse={api.pickFolder} label={t('field.folder')} t={t} testid="import-path" autoFocus />
       </Field>
       <label className="ou-check"><input type="checkbox" checked={recursive} onChange={(e) => setRecursive(e.target.checked)} />{t('includeSubfolders')}</label>
+      <div>
+        <label className="ou-check"><input type="checkbox" checked={readXmp} onChange={(e) => setReadXmp(e.target.checked)} aria-describedby="import-xmp-hint" data-testid="import-xmp" />{t('readSidecars')}</label>
+        <p className="op-hint op-check-hint" id="import-xmp-hint">{t('readSidecarsHint')}</p>
+      </div>
       {job && <Progress p={progress?.job === job ? progress : null} t={t} />}
     </Modal>
   );
+}
+
+export function FailedList({ ui, items }: { ui: UI; items: Failed[] }) {
+  return <ul className="op-failed">{items.slice(0, 20).map((f, i) => <li key={i}><span className="ou-mono">{f.path}</span><span>{ui.tErr(f)}</span></li>)}</ul>;
 }
 
 export function ImportResult({ ui, r }: { ui: UI; r: ImportReport }) {
@@ -52,7 +61,9 @@ export function ImportResult({ ui, r }: { ui: UI; r: ImportReport }) {
   return (
     <div className="op-import-result">
       <p>{t('importSummary', { a: fmtCount(r.added.length, locale), k: fmtCount(r.known, locale), u: fmtCount(r.unsupported, locale), f: fmtCount(r.failed.length, locale) })}</p>
-      {r.failed.length > 0 && <ul className="op-failed">{r.failed.slice(0, 20).map((f) => <li key={f.path}><span className="ou-mono">{f.path}</span><span>{ui.tErr({ code: f.code, message: f.message, params: {} })}</span></li>)}</ul>}
+      {r.failed.length > 0 && <FailedList ui={ui} items={r.failed} />}
+      {r.sidecars > 0 && <p data-testid="sidecars-read">{t('sidecarsRead', { n: fmtCount(r.sidecars, locale) })}</p>}
+      {r.sidecar_issues.length > 0 && <><p>{t('sidecarIssues')}</p><FailedList ui={ui} items={r.sidecar_issues} /></>}
     </div>
   );
 }
@@ -144,7 +155,7 @@ export function ExportDialog({ ui, photos, edits, progress, onClose, onDone }: {
             {(['none', 'low', 'standard', 'high'] as const).map((k) => <option key={k} value={k}>{t(`sharpen.${k}` as Key)}</option>)}
           </select>
         </Field>
-        <Field label={t('field.metadata')} hint={s.format === 'tiff' ? t('tiffNoExif') : undefined}>
+        <Field label={t('field.metadata')} hint={s.format === 'tiff' ? t('tiffNoExif') : s.metadata === 'all' ? t('xmpEmbedHint') : undefined}>
           <select className="ou-select" aria-label={t('field.metadata')} value={s.metadata} onChange={(e) => set('metadata', e.target.value as ExportSettings['metadata'])}>
             {(['all', 'copyright', 'none'] as const).map((k) => <option key={k} value={k}>{t(`meta.${k}` as Key)}</option>)}
           </select>

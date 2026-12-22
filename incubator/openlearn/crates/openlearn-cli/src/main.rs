@@ -327,7 +327,7 @@ fn main() -> anyhow::Result<()> {
                     );
                 } else {
                     println!(
-                        "{:>4}  grade {:<4} {}  {}/{} points  {} questions{}",
+                        "{:>4}  grade {:<4} {}  {}/{} points  {} questions{}{}",
                         n(&e["id"]),
                         e["grade"]
                             .as_f64()
@@ -343,6 +343,11 @@ fn main() -> anyhow::Result<()> {
                             .map(openlearn_core::grade::trim)
                             .unwrap_or_default(),
                         e["count"],
+                        if e["partial"] == true {
+                            "  partial points"
+                        } else {
+                            ""
+                        },
                         if e["timed_out"] == true {
                             "  time limit exceeded"
                         } else {

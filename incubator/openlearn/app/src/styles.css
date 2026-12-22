@@ -80,6 +80,7 @@ body { background: var(--ou-bg); }
 .ol-choices-view { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
 .ol-choices-view li { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border: 1px solid var(--ou-line); border-radius: var(--ou-radius-md); overflow-wrap: anywhere; }
 .ol-choices-view li.ol-correct { border-color: color-mix(in srgb, var(--ou-ok) 50%, var(--ou-line)); background: var(--ou-ok-soft); }
+.ol-choices-view li.ol-incorrect { border-color: color-mix(in srgb, var(--ou-error) 50%, var(--ou-line)); background: var(--ou-error-soft); }
 .ol-choices-view li > span:nth-child(2) { flex: 1; min-width: 0; }
 .ol-letter { width: 20px; height: 20px; flex: none; display: inline-grid; place-items: center; border: 1px solid var(--ou-line-strong); border-radius: var(--ou-radius-sm); font-size: var(--ou-fs-xs); font-weight: 600; color: var(--ou-text-2); }
 .ol-expl h4, .ol-help h4, .ol-about h4 { margin: 0 0 4px; color: var(--ou-text-2); font-size: var(--ou-fs-sm); font-weight: 600; }

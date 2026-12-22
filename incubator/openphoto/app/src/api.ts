@@ -40,8 +40,9 @@ export interface Rendered {
   url: string; w: number; h: number; full_w: number; full_h: number; out_w: number; out_h: number; histogram: Histogram;
   decode_ms: number; render_ms: number;
 }
-export interface Failed { path: string; code: string; message: string }
-export interface ImportReport { folder_id: number; found: number; added: number[]; known: number; unsupported: number; failed: Failed[]; cancelled: boolean }
+export interface Failed { path: string; code: string; message: string; params: Record<string, unknown> }
+export interface ImportReport { folder_id: number; found: number; added: number[]; known: number; unsupported: number; failed: Failed[]; sidecars: number; sidecar_issues: Failed[]; cancelled: boolean }
+export interface XmpRead { applied: boolean; changes: { id: number; name: string; sidecar: string; fields: string[] }[]; unchanged: number; missing: number; skipped_copies: number[]; issues: Failed[] }
 export interface Preset { id: number; name: string; groups: string[]; edit: Edit; created_at: number }
 export interface Suggestion { temperature: number; tint: number; exposure: number; grey_world: number[]; median: number; p995: number; used: number; wb_found: boolean }
 export interface ExportSettings {
@@ -51,7 +52,7 @@ export interface ExportSettings {
 }
 export interface Target { id: number; path: string; conflict: 'exists' | 'duplicate' | 'original' | null }
 export interface Written { id: number; path: string; width: number; height: number; bytes: number }
-export interface ExportReport { written: Written[]; skipped: Target[]; failed: Failed[]; cancelled: boolean }
+export interface ExportReport { written: Written[]; skipped: Target[]; failed: Failed[]; warnings: Failed[]; cancelled: boolean }
 export interface Filter {
   folder?: number; collection?: number; q?: string; min_rating?: number; label?: string; flag?: number; keyword?: string;
   edited?: boolean; raw?: boolean; sort?: string; desc?: boolean;
@@ -121,7 +122,7 @@ export const api = {
   undo: (id: number) => call<Detail>('undo', { id }),
   redo: (id: number) => call<Detail>('redo', { id }),
   goto: (id: number, seq: number) => call<Detail>('history_goto', { id, seq }),
-  importFolder: (path: string, recursive: boolean, job: string) => call<ImportReport>('import', { path, recursive, job }),
+  importFolder: (path: string, recursive: boolean, read_xmp: boolean, job: string) => call<ImportReport>('import', { path, recursive, read_xmp, job }),
   cancel: (job: string) => call<{ cancelled: boolean }>('cancel', { job }),
   removeFolder: (id: number) => call<{ removed: number }>('remove_folder', { id }),
   setMeta: (ids: number[], v: Partial<Pick<Photo, 'rating' | 'label' | 'flag' | 'title' | 'caption'>>) => call<unknown>('set_meta', { ids, ...v }),
@@ -143,6 +144,7 @@ export const api = {
   auto: (id: number, edit: Edit) => call<Suggestion>('auto', { id, edit }),
   pickWb: (id: number, edit: Edit, x: number, y: number) => call<{ temperature: number; tint: number }>('pick_wb', { id, edit, x, y }),
   writeXmp: (ids: number[], overwrite: boolean) => call<{ written: string[]; skipped_copies: number[] }>('write_xmp', { ids, overwrite }),
+  readXmp: (ids: number[], apply: boolean) => call<XmpRead>('read_xmp', { ids, apply }),
   exportPlan: (ids: number[], settings: ExportSettings) => call<Target[]>('export_plan', { ids, settings }),
   exportRun: (ids: number[], settings: ExportSettings, on_conflict: string, job: string) => call<ExportReport>('export', { ids, settings, on_conflict, job }),
   pickFile: (kind: 'preset') => raw<string | null>('pick_file', { kind }).catch((e) => { throw parseError(e); }),

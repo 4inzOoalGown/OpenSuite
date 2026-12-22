@@ -155,6 +155,37 @@ impl Answer {
         }
     }
 
+    pub fn share(&self, response: &Value) -> Result<f64, String> {
+        if self.check(response)? {
+            return Ok(1.0);
+        }
+        let (Answer::Multiple { correct, .. }, Some(ticks)) = (self, response.as_array()) else {
+            return Ok(0.0);
+        };
+        let ticks: std::collections::BTreeSet<usize> = ticks
+            .iter()
+            .filter_map(|v| v.as_u64().map(|n| n as usize))
+            .collect();
+        let right = ticks.iter().filter(|i| correct.contains(i)).count() as f64;
+        let wrong = ticks.len() as f64 - right;
+        Ok(((right - wrong) / correct.len() as f64).max(0.0))
+    }
+
+    pub fn choices(&self) -> Option<&[String]> {
+        match self {
+            Answer::Single { choices, .. } | Answer::Multiple { choices, .. } => Some(choices),
+            _ => None,
+        }
+    }
+
+    pub fn correct_choices(&self) -> Option<Vec<usize>> {
+        match self {
+            Answer::Single { correct, .. } => Some(vec![*correct]),
+            Answer::Multiple { correct, .. } => Some(correct.clone()),
+            _ => None,
+        }
+    }
+
     pub fn display(&self) -> String {
         match self {
             Answer::Single { choices, correct } => {
@@ -282,6 +313,8 @@ pub struct Question {
     pub images: Vec<String>,
     #[serde(default)]
     pub reference: Option<SourceRef>,
+    #[serde(default)]
+    pub keep_order: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -403,6 +436,33 @@ mod tests {
             s.public(),
             json!({ "type": "single", "choices": ["a", "b"] })
         );
+    }
+
+    #[test]
+    fn partial_share() {
+        let m = Answer::Multiple {
+            choices: ["a", "b", "c", "d", "e"].map(String::from).to_vec(),
+            correct: vec![0, 2, 4],
+        };
+        let share = |v: Value| m.share(&v).unwrap();
+        assert_eq!(share(json!([4, 2, 0])), 1.0);
+        assert_eq!(share(json!([0, 2])), 2.0 / 3.0);
+        assert_eq!(share(json!([0, 2, 1])), 1.0 / 3.0);
+        assert_eq!(share(json!([0, 0, 2])), 2.0 / 3.0);
+        assert_eq!(share(json!([0, 2, 4, 1])), 2.0 / 3.0);
+        assert_eq!(share(json!([0, 1])), 0.0);
+        assert_eq!(share(json!([0, 1, 3])), 0.0);
+        assert_eq!(share(json!([0, 1, 2, 3, 4])), 1.0 / 3.0);
+        assert_eq!(share(json!([0, 2, 9])), 1.0 / 3.0);
+        assert_eq!(share(json!([])), 0.0);
+        assert_eq!(share(Value::Null), 0.0);
+        assert!(m.share(&json!("x")).is_err());
+        let s = Answer::Single {
+            choices: vec!["a".into(), "b".into()],
+            correct: 1,
+        };
+        assert_eq!(s.share(&json!(1)).unwrap(), 1.0);
+        assert_eq!(s.share(&json!(0)).unwrap(), 0.0);
     }
 
     #[test]

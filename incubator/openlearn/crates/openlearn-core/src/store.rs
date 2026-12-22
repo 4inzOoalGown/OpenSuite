@@ -6,7 +6,7 @@ use serde::Serialize;
 use std::path::Path;
 
 pub const DB_FILE: &str = "openlearn.sqlite";
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 4;
 
 const SCHEMA_V1: &str = "
 CREATE TABLE IF NOT EXISTS subjects(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
@@ -69,6 +69,12 @@ ALTER TABLE questions ADD COLUMN ref_title TEXT;
 ALTER TABLE questions ADD COLUMN ref_sha256 TEXT;
 ALTER TABLE questions ADD COLUMN ref_page INTEGER;
 ALTER TABLE questions ADD COLUMN ref_excerpt TEXT;
+";
+
+const MIGRATE_V4: &str = "
+ALTER TABLE questions ADD COLUMN keep_order INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE exams ADD COLUMN partial INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE exam_items ADD COLUMN choice_order TEXT;
 ";
 
 pub fn open(data: &Path) -> Result<Connection, String> {
@@ -142,6 +148,13 @@ fn migrate(c: &mut Connection) -> Result<(), String> {
             [v.to_string()],
         )
         .map_err(err)?;
+    }
+    if v < 4 {
+        tx.execute_batch(MIGRATE_V4)
+            .map_err(|e| format!("database upgrade to schema 4 failed: {e}"))?;
+        if v == 3 {
+            crate::srs::put_setting(&tx, "migrated_from", "3")?;
+        }
     }
     tx.execute_batch(&format!("PRAGMA user_version={SCHEMA_VERSION}"))
         .map_err(err)?;
@@ -368,7 +381,7 @@ pub fn find_topic(c: &Connection, subject: &str, topic: &str) -> Result<Option<i
 
 const Q_COLS: &str =
     "q.id, q.topic_id, s.name, t.name, q.prompt, q.answer, q.explanation, q.source, q.points,
-  q.origin, q.origin_source, q.ai_model, q.ai_date, q.created, q.updated, q.ref_title, q.ref_sha256, q.ref_page, q.ref_excerpt";
+  q.origin, q.origin_source, q.ai_model, q.ai_date, q.created, q.updated, q.ref_title, q.ref_sha256, q.ref_page, q.ref_excerpt, q.keep_order";
 
 fn q_row(r: &Row) -> rusqlite::Result<Question> {
     let answer: String = r.get(5)?;
@@ -412,6 +425,7 @@ fn q_row(r: &Row) -> rusqlite::Result<Question> {
             }),
             _ => None,
         },
+        keep_order: r.get(19)?,
     })
 }
 
@@ -525,6 +539,7 @@ pub struct NewQuestion {
     pub origin: Origin,
     pub images: Vec<String>,
     pub reference: Option<SourceRef>,
+    pub keep_order: bool,
 }
 
 pub const MAX_IMAGES: usize = 4;
@@ -558,8 +573,8 @@ pub fn insert_question(c: &Connection, q: &NewQuestion) -> Result<i64, String> {
     let rf = q.reference.as_ref();
     c.execute(
         "INSERT INTO questions(topic_id, kind, prompt, answer, explanation, source, points, origin, origin_source, ai_model, ai_date, created, updated,
-           ref_title, ref_sha256, ref_page, ref_excerpt)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12, ?13, ?14, ?15, ?16)",
+           ref_title, ref_sha256, ref_page, ref_excerpt, keep_order)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12, ?13, ?14, ?15, ?16, ?17)",
         params![
             q.topic_id,
             q.answer.kind(),
@@ -576,7 +591,8 @@ pub fn insert_question(c: &Connection, q: &NewQuestion) -> Result<i64, String> {
             rf.map(|r| r.title.clone()),
             rf.map(|r| r.sha256.clone()),
             rf.map(|r| r.page),
-            rf.map(|r| r.excerpt.clone())
+            rf.map(|r| r.excerpt.clone()),
+            q.keep_order && q.answer.choices().is_some()
         ],
     )
     .map_err(err)?;
@@ -621,7 +637,7 @@ pub fn update_question(c: &Connection, id: i64, q: &NewQuestion) -> Result<(), S
     let n = c
         .execute(
             "UPDATE questions SET topic_id = ?1, kind = ?2, prompt = ?3, answer = ?4, explanation = ?5, source = ?6, points = ?7, updated = ?8,
-               ref_title = ?10, ref_sha256 = ?11, ref_page = ?12, ref_excerpt = ?13
+               ref_title = ?10, ref_sha256 = ?11, ref_page = ?12, ref_excerpt = ?13, keep_order = ?14
              WHERE id = ?9",
             params![
                 q.topic_id,
@@ -636,7 +652,8 @@ pub fn update_question(c: &Connection, id: i64, q: &NewQuestion) -> Result<(), S
                 rf.map(|r| r.title.clone()),
                 rf.map(|r| r.sha256.clone()),
                 rf.map(|r| r.page),
-                rf.map(|r| r.excerpt.clone())
+                rf.map(|r| r.excerpt.clone()),
+                q.keep_order && q.answer.choices().is_some()
             ],
         )
         .map_err(err)?;

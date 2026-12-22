@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Photo } from './api';
 import {
   cropAspect, defaultEdit, defaultExport, fileName, fitCrop, fitSize, fmtBytes, fmtCaptured, fmtNumber, fmtSigned, getPath, histMax, histPath,
-  isEditable, markClipping, monotone, outputSize, setPath, snap, templateError, viewFilter,
+  isEditable, markClipping, monotone, outputSize, setPath, showSettings, slidesFor, snap, templateError, viewFilter,
 } from './model';
 
 const photo = (over: Partial<Photo> = {}): Photo => ({
@@ -141,5 +141,21 @@ describe('views and clipping', () => {
     expect(isEditable({ tagName: 'INPUT', type: 'range' } as unknown as Element)).toBe(false);
     expect(isEditable({ tagName: 'INPUT', type: 'text' } as unknown as Element)).toBe(true);
     expect(isEditable({ tagName: 'TEXTAREA' } as unknown as Element)).toBe(true);
+  });
+});
+
+describe('slideshow', () => {
+  it('keeps the stored interval between 2 and 30 seconds and survives bad data', () => {
+    expect(showSettings(null)).toEqual({ interval: 5, caption: true });
+    expect(showSettings('{broken')).toEqual({ interval: 5, caption: true });
+    expect(showSettings('{"interval":1,"caption":false}')).toEqual({ interval: 2, caption: false });
+    expect(showSettings('{"interval":99}').interval).toBe(30);
+    expect(showSettings('{"interval":"x"}').interval).toBe(5);
+  });
+  it('shows a selection of several photos, else the whole view from the active photo', () => {
+    const list = [1, 2, 3].map((id) => photo({ id }));
+    expect(slidesFor(list, new Set([3, 1]), 3)).toEqual({ photos: [list[0], list[2]], start: 1 });
+    expect(slidesFor(list, new Set([2]), 2)).toEqual({ photos: list, start: 1 });
+    expect(slidesFor(list, new Set(), null)).toEqual({ photos: list, start: 0 });
   });
 });

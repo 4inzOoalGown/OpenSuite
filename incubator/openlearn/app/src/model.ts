@@ -1,4 +1,4 @@
-import type { Answer, Kind, Origin, PublicAnswer } from './api';
+import type { Answer, Checked, Kind, Origin, PublicAnswer } from './api';
 
 export type Lang = 'en' | 'de';
 export const localeOf = (lang: Lang) => (lang === 'de' ? 'de-CH' : 'en-GB');
@@ -59,6 +59,16 @@ export const isAi = (o: Origin | null | undefined): o is { kind: 'ai'; model: st
 
 export function choiceLetter(i: number): string {
   return String.fromCharCode(65 + i);
+}
+
+export function shownOrder(n: number, order?: number[] | null): number[] {
+  return order && order.length === n ? order : Array.from({ length: n }, (_, i) => i);
+}
+
+export function expectedText(r: Pick<Checked, 'answer' | 'expected'>, order?: number[] | null): string {
+  const a = r.answer;
+  if (a.type !== 'multiple') return r.expected;
+  return shownOrder(a.choices.length, order).filter((i) => a.correct.includes(i)).map((i) => a.choices[i]).join('; ');
 }
 
 export function answerText(a: Answer, yes: string, no: string, locale: string): string {
@@ -167,6 +177,7 @@ const CORE_DE: [RegExp, string][] = [
   [/^points must be greater than 0 and at most 1000$/, 'Punkte müssen über 0 und höchstens 1000 sein'],
   [/^AI-generated questions need the model \(ai_model\)$/, 'KI-erzeugte Fragen brauchen das Modell (ai_model)'],
   [/^AI-generated questions need the generation date as YYYY-MM-DD \(ai_date\), got "(.*)"$/, 'KI-erzeugte Fragen brauchen das Erzeugungsdatum als JJJJ-MM-TT (ai_date), erhalten: «$1»'],
+  [/^keep_order must be true or false, got (.*)$/, 'keep_order muss true oder false sein, erhalten: $1'],
   [/^origin must be user, imported or ai, got "(.*)"$/, 'origin muss user, imported oder ai sein, erhalten: «$1»'],
   [/^the question text is empty$/, 'Der Fragetext ist leer'],
   [/^the question text is longer than 4000 characters$/, 'Der Fragetext ist länger als 4000 Zeichen'],

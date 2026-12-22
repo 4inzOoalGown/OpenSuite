@@ -35,6 +35,7 @@ function Inspector({ q, t, locale }: { q: Question; t: Tr; locale: string }) {
         <span className="ou-key">{t('solution')}</span><span className="ou-val">{answerText(a, t('true'), t('false'), locale)}</span>
         {a.type === 'numeric' && <><span className="ou-key">{t('tolerance')}</span><span className="ou-val">{a.tolerance > 0 ? `± ${fmtNum(a.tolerance, locale, 0, 6)} ${a.unit}` : t('exactValue')}</span></>}
         {a.type === 'text' && <><span className="ou-key">{t('matching')}</span><span className="ou-val">{t(`match.${a.match}` as Key)}</span></>}
+        {q.keep_order && <><span className="ou-key">{t('choiceOrder')}</span><span className="ou-val">{t('choiceOrderKept')}</span></>}
         <span className="ou-key">{t('points')}</span><span className="ou-val">{fmtNum(q.points, locale)}</span>
         <div className="ou-group">{t('details')}</div>
         <span className="ou-key">{t('subjectTopic')}</span><span className="ou-val">{q.subject} / {q.topic}</span>

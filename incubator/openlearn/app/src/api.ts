@@ -31,6 +31,7 @@ export interface Question {
   updated: number;
   images: string[];
   reference: SourceRef | null;
+  keep_order: boolean;
   card?: { box: number; due: string | null; stability?: number | null; retrievability?: number | null };
 }
 
@@ -46,6 +47,7 @@ export interface PublicQuestion {
   images?: string[];
   pos?: number;
   factor?: number;
+  order?: number[] | null;
   card?: { box: number; due: string | null; new: boolean; stability?: number | null; retrievability?: number | null };
   mistake?: { wrong: number; streak: number; target: number };
 }
@@ -60,7 +62,7 @@ export interface Info {
 }
 
 export type SchedulerName = 'fsrs' | 'leitner';
-export interface DbSettings { scheduler: SchedulerName; retention: number; repeat_target: number; fsrs: string; migrated_from: number | null }
+export interface DbSettings { scheduler: SchedulerName; retention: number; repeat_target: number; shuffle_choices: boolean; fsrs: string; migrated_from: number | null }
 
 export type PracticeMode = 'due' | 'mistakes';
 
@@ -79,13 +81,13 @@ export interface Checked {
 
 export interface ExamConfig {
   count: number; subject_id: number | null; weights: Record<string, number>; origin: OriginFilter; time_limit_min: number | null; step: Step; seed?: number;
-  topic_ids: number[] | null; factors: Record<string, number>;
+  topic_ids: number[] | null; factors: Record<string, number>; shuffle?: boolean; partial: boolean;
 }
 
 export interface ExamPlan { count: number; drawn: number; topics: { topic_id: number; name: string; weight: number; factor: number; available: number; drawn: number }[] }
 
 export interface OpenExam {
-  id: number; status: 'open' | 'abandoned'; state: 'in_progress' | 'abandoned'; started: number; abandoned: number | null; time_limit_s: number | null; step: number;
+  id: number; status: 'open' | 'abandoned'; state: 'in_progress' | 'abandoned'; started: number; abandoned: number | null; time_limit_s: number | null; step: number; partial: boolean;
   requested: number; count: number; available?: number; active_ms: number; remaining_ms: number | null; current_pos: number; revision: number;
   answered: number; responses: Record<string, unknown>; saved_at: Record<string, number>; server_now: number; questions: PublicQuestion[];
 }
@@ -97,12 +99,12 @@ export interface Unfinished { id: number; started: number; count: number; time_l
 export interface ResultItem {
   pos: number; question_id: number; subject: string; topic: string; prompt: string; answer: PublicAnswer; response: unknown; answered: boolean;
   response_display: string; correct_display: string; correct: boolean; awarded: number; points: number; base_points: number; factor: number; ms: number | null;
-  explanation: string; source: string; origin: Origin; reference: SourceRef | null; images: string[];
+  explanation: string; source: string; origin: Origin; reference: SourceRef | null; images: string[]; order: number[] | null; correct_choices: number[] | null;
 }
 
 export interface ExamResult {
   id: number; status: 'submitted'; state: 'submitted'; started: number; finished: number; duration_ms: number; wall_ms: number; time_limit_s: number | null; timed_out: boolean;
-  weighted: boolean; already_submitted?: boolean;
+  weighted: boolean; partial: boolean; already_submitted?: boolean;
   step: number; requested: number; count: number; points: number; max: number; raw: number; grade: number; passed: boolean; formula: string;
   ai_items: number; items: ResultItem[]; topics: { subject: string; topic: string; count: number; correct: number; points: number; max: number }[];
 }
@@ -110,7 +112,7 @@ export interface ExamResult {
 export interface ExamSummary {
   id: number; started: number; finished: number | null; status: 'open' | 'submitted' | 'abandoned'; state: 'in_progress' | 'submitted' | 'abandoned'; count: number;
   requested: number; points: number | null; max: number | null; grade: number | null; passed: boolean | null; timed_out: boolean; time_limit_s: number | null; step: number;
-  ai_items: number; subjects: string; active_ms: number; answered: number;
+  ai_items: number; subjects: string; active_ms: number; answered: number; partial: boolean;
 }
 
 export interface TopicStats {
@@ -175,7 +177,7 @@ export const api = {
   saveTopic: (subject_id: number, name: string, weight: number, id?: number, factor?: number) => run<number>('topic_save', { id: id ?? null, subject_id, name, weight, factor: factor ?? null }),
   deleteTopic: (id: number) => run<null>('topic_delete', { id }),
   questions: (f: QuestionFilter) => run<Question[]>('questions', { filter: f, today: localDay() }),
-  saveQuestion: (q: { id?: number; topic_id: number; prompt: string; answer: Answer; explanation: string; source: string; points: number; images: string[]; reference: SourceRef | null }) => run<Question>('question_save', { question: q }),
+  saveQuestion: (q: { id?: number; topic_id: number; prompt: string; answer: Answer; explanation: string; source: string; points: number; images: string[]; reference: SourceRef | null; keep_order: boolean }) => run<Question>('question_save', { question: q }),
   deleteQuestions: (ids: number[]) => run<number>('question_delete', { ids }),
   queue: (a: { subject_id?: number | null; topic_id?: number | null; origin?: OriginFilter; new_limit?: number; mode?: PracticeMode }) => run<Queue>('practice_queue', { ...a, today: localDay() }),
   answer: (id: number, response: unknown, ms: number | null, mode: 'practice' | 'mistakes') => run<Checked>('practice_answer', { id, response, today: localDay(), ms, mode }),
@@ -197,7 +199,7 @@ export const api = {
   exportQuestions: (format: 'json' | 'csv', f: QuestionFilter) => run<{ content: string; count: number; filename: string }>('export', { format, filter: f, today: localDay() }),
   loadExample: () => run<ImportResult>('example_load'),
   settingsGet: () => run<DbSettings>('settings_get'),
-  settingsSet: (s: Partial<Pick<DbSettings, 'scheduler' | 'retention' | 'repeat_target'>>) => run<DbSettings>('settings_set', s),
+  settingsSet: (s: Partial<Pick<DbSettings, 'scheduler' | 'retention' | 'repeat_target' | 'shuffle_choices'>>) => run<DbSettings>('settings_set', s),
   attachmentAdd: (name: string, data: string) => run<Attachment>('attachment_add', { name, data }),
   attachmentGet: (sha256: string) => run<Attachment>('attachment_get', { sha256 }),
   documentImport: (name: string, data: string, title?: string) => run<DocInfo>('document_import', { name, data, title: title || null }),

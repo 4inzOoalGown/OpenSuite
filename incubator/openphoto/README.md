@@ -9,12 +9,14 @@ Incubating inside OpenSuite; not released. Command line plus a desktop app (Taur
 - **Catalogue by reference.** Import a folder (optionally with subfolders). Files are opened read-only; they are never moved, renamed or changed. The catalogue (`catalog.sqlite`) and the thumbnail cache (`thumbs/<id>.jpg`, 400 px, rendered with the current edit) live in the app data folder, not next to the photos. Supported: JPEG, PNG, TIFF (8 and 16 bit) and RAW through rawler (see "RAW").
 - **EXIF** is read with kamadak-exif: camera, lens, capture time, shutter, aperture, ISO, focal length, GPS, artist, copyright, description, orientation, plus the full field list in the inspector. Missing values are shown as "not available".
 - **Catalogue data:** rating 0–5, colour label (red, yellow, green, blue, purple), pick/reject flag, title, caption, keywords, collections. Filters: search (name, title, caption, keyword, camera), minimum rating, colour label, picks, rejects, edited, RAW, folder, collection, keyword; sorting by capture time, name, rating, import or edit time.
-- **XMP sidecar, only on request.** "Write XMP sidecar" creates `<name>.xmp` next to the original (Adobe naming) with `xmp:Rating` (−1 for rejects), `xmp:Label`, `dc:title`, `dc:description`, `dc:subject`. An existing sidecar is only replaced after a confirmation. Virtual copies are skipped (a sidecar belongs to the original). The original image file is never written.
+- **XMP sidecar, only on request.** "Write XMP sidecar" creates `<name>.xmp` next to the original (Adobe naming) with `xmp:Rating` (−1 for rejects), `xmp:Label`, `dc:title`, `dc:description`, `dc:subject`. A rejected photo also gets its stars in an own field (`openphoto:Rating`), so nothing is lost when the file is read again. An existing sidecar is only replaced after a confirmation. Virtual copies are skipped (a sidecar belongs to the original). The original image file is never written.
+- **Reading XMP sidecars.** The import (option, on by default) fills rating, colour label, title, caption and keywords from `<name>.xmp`, or else from `<name>.<ext>.xmp` (darktable naming); if both exist, `<name>.xmp` counts. Rating −1 means rejected and leaves the stars as they are. Labels are taken in English or German, from darktable also as `darktable:colorlabels` (the first one). For photos already in the catalogue, "Read XMP sidecar" shows how many of the selected photos would change and which fields, and replaces values only after a confirmation; catalogue fields have no undo. A field missing in the sidecar stays as it is in the catalogue, except in sidecars written by OpenPhoto, where missing means empty. Unknown labels, ratings outside −1 to 5, texts over 2000 characters, keywords over 100 characters and lists of more than 1000 keywords are left out and reported, as is a damaged file. Edit settings from other programs are ignored.
 - **Non-destructive edit stack** stored as JSON per photo: white balance (temperature/tint and picker), exposure, contrast, highlights, shadows, whites, blacks, tone curve (points), HSL for 8 bands, saturation, vibrance, crop with aspect presets, 90° rotation, flip, straighten, sharpening, noise reduction (luminance and colour), vignette, lens correction (distortion, lens vignetting, lateral chromatic aberration) with values the user enters. No lens profiles are included.
 - **History** with undo/redo and jumping to any step, **virtual copies** (share the file, own edit and catalogue data), **presets** (save the chosen settings groups, apply, delete, export as `<name>.openphoto-preset.json`, import), **copy/paste settings** by group to all selected photos.
 - **Develop view:** large canvas with before, after and split view, crop overlay with handles, white balance picker, clipping overlay, RGB + luminance histogram with clipped-pixel percentages taken from the rendered preview, EXIF summary, render time in the status bar.
 - **Auto (heuristic, not AI):** a suggestion from image statistics only. White balance: grey world over pixels between the 5th and 95th luminance percentile, then the temperature/tint that neutralises that average. Exposure: `log2(0.18 / median luminance)`, limited so the 99.5th percentile does not clip, clamped to ±3 EV, rounded to 0.05 EV. The suggestion is shown and only applied when you click Apply. Nothing is downloaded and nothing leaves the computer.
-- **Export:** JPEG (8 bit, quality 1–100), PNG (8/16 bit), TIFF (8/16 bit); sRGB or Display P3 with the ICC profile embedded; full size, long edge or fit in a box; output sharpening (none/low/standard/high); metadata all/copyright only/none with "remove location" on by default; file name templates `{name} {seq} {seq:N} {date} {rating} {label} {copy} {id}`; batch export with progress and cancel. Before writing, the targets are checked: existing files, duplicate names inside the batch and the original itself are reported, and you choose skip, add a number (`name (2).jpg`) or overwrite. No original in the catalogue can be a target, even with "overwrite": an existing target is compared with every catalogued original as the same file (resolved path), so a different spelling of the path or another photo's original is refused too. New files are created with create-new semantics; overwrites go through a temporary file and rename.
+- **Export:** JPEG (8 bit, quality 1–100), PNG (8/16 bit), TIFF (8/16 bit); sRGB or Display P3 with the ICC profile embedded; full size, long edge or fit in a box; output sharpening (none/low/standard/high); metadata all/copyright only/none with "remove location" on by default; with "all", JPEG and PNG also carry rating, label, title, caption and keywords as an XMP packet (APP1 or iTXt); file name templates `{name} {seq} {seq:N} {date} {rating} {label} {copy} {id}`; batch export with progress and cancel. Before writing, the targets are checked: existing files, duplicate names inside the batch and the original itself are reported, and you choose skip, add a number (`name (2).jpg`) or overwrite. No original in the catalogue can be a target, even with "overwrite": an existing target is compared with every catalogued original as the same file (resolved path), so a different spelling of the path or another photo's original is refused too. New files are created with create-new semantics; overwrites go through a temporary file and rename.
+- **Slideshow** (Ctrl+Enter) in the full window for the selected photos (two or more) or the current view, starting at the active photo: 2 to 30 seconds per photo, pause, next/previous, optional line with title and caption. It uses the same rendered previews as Develop (at most 2048 px), loads the next photo in advance and changes only when that photo is decoded. After the last photo it starts again.
 - **Library view:** grid (adjustable size) or dense list, filmstrip, navigation (catalogue views, folders, collections, keywords), inspector with editable catalogue fields, file data and EXIF. Menu bar, context menus, resizable panes, keyboard shortcuts, dark and light theme, English (en-GB) and German (de-CH, for example 03.12.2026 and 1’234.50).
 
 ## What it does not do
@@ -24,9 +26,9 @@ Incubating inside OpenSuite; not released. Command line plus a desktop app (Taur
 - No lens or camera profile database; lens correction values are entered by hand.
 - Embedded ICC profiles of source files other than sRGB are ignored (the file is treated as sRGB).
 - Highlights/shadows are global tone operators (luminance-dependent gain), not local (no edge-aware masks).
-- TIFF exports carry the ICC profile but no EXIF. Exported EXIF is rebuilt from the catalogue fields (camera, lens, capture time, artist, copyright, caption, GPS when allowed); other original EXIF tags are not copied. Keywords and ratings are not embedded in exported files.
-- XMP sidecars are written, not read: an existing sidecar's rating or keywords are not imported. The pick flag is not written to XMP (no standard field).
-- No printing, slideshow, maps, face recognition, HDR or panorama merge, local brushes or masks, healing.
+- TIFF exports carry the ICC profile but no EXIF and no XMP (the encoder used cannot write these tags). Exported EXIF is rebuilt from the catalogue fields (camera, lens, capture time, artist, copyright, caption, GPS when allowed); other original EXIF tags are not copied. If title, caption and keywords are too long for a JPEG segment (64 KiB), the JPEG is written without XMP and the export result says so.
+- Sidecars are read only on import or on request, not watched for changes. The pick flag is not written to XMP (no standard field). XMP embedded in the photos themselves is not read. Control characters that XML does not allow are lost in a sidecar.
+- No printing, maps, face recognition, HDR or panorama merge, local brushes or masks, healing.
 
 ## RAW
 
@@ -70,17 +72,19 @@ Preview: Develop renders from a cached proxy (long edge 2048 px, 4 photos kept) 
 | Ctrl+' | Virtual copy |
 | Ctrl+E / Ctrl+Shift+I | Export / import |
 | Ctrl+F | Search |
+| Ctrl+Enter | Slideshow (Space pause, arrow keys next/previous, Esc end) |
 | Delete | Remove from catalogue (asks; files stay on disk) |
 | Double-click slider label | Reset the slider |
 
 ## Command line
 
 ```
-openphoto [--data DIR] import <folder> [--flat]
+openphoto [--data DIR] import <folder> [--flat] [--no-xmp]
 openphoto [--data DIR] list [--q TEXT] [--rating N] [--json]
 openphoto [--data DIR] show <id>
 openphoto [--data DIR] export <ids…> --dir DIR [--format jpeg|png|tiff] [--bits 8|16] [--long-edge N] [--template T] [--on-conflict ask|skip|rename|overwrite] [--keep-location]
 openphoto [--data DIR] xmp <ids…> [--overwrite]
+openphoto [--data DIR] read-xmp <ids…> [--apply]
 openphoto bench [--width 6000 --height 4000 --runs 3]
 ```
 
@@ -107,7 +111,7 @@ The browser e2e talks to the real core through a development-only Vite middlewar
 
 `[profile.dev.package]` in `Cargo.toml` builds `openphoto-core`, `image`, `zune-jpeg` and `rawler` with `opt-level = 2` even in debug builds, so a debug app is usable for editing. Debug numbers below were measured with that setting.
 
-### Test results (run on 2026-12-10)
+### Test results (run on 2026-12-22; native GUI on 2026-12-10, before XMP reading and the slideshow)
 
 | Suite | Command | Result |
 |---|---|---|
@@ -115,15 +119,16 @@ The browser e2e talks to the real core through a development-only Vite middlewar
 | Pipeline (numeric checks per adjustment on synthetic images) | `tests/pipeline.rs` | 20 passed |
 | RAW (synthetic DNG) | `tests/raw.rs` | 2 passed |
 | Catalogue, import, export round trip, XMP, presets | `tests/service.rs` | 9 passed |
+| XMP: reading (attribute and element form, darktable, limits, entities, truncated and damaged files), import, preview and apply, lossless round trip, packet in JPEG and PNG | `tests/xmp.rs` | 7 passed |
 | CLI | `crates/openphoto-cli/tests/cli.rs` | 2 passed |
 | Tauri mock runtime (IPC commands, progress events; not a GUI test) | `app/src-tauri/tests/commands.rs` | 3 passed |
-| Core without RAW feature | `cargo test -p openphoto-core --no-default-features` | 42 passed |
-| Frontend unit (vitest) | `npm test` | 21 passed |
-| Browser e2e (Chromium, Playwright 1.63.0) | `node e2e/ui.e2e.mjs` | 19 passed |
+| Core without RAW feature | `cargo test -p openphoto-core --no-default-features` | 51 passed |
+| Frontend unit (vitest) | `npm test` | 23 passed |
+| Browser e2e (Chromium, Playwright 1.63.0) | `node e2e/ui.e2e.mjs` | 21 passed |
 | Native GUI (Linux, WebKitGTK via tauri-driver, Xvfb) | `node e2e/native.e2e.mjs` | 5 passed |
 | Windows | `cargo check --target x86_64-pc-windows-msvc` | not verified: the bundled SQLite C code needs the MSVC tools (`lib.exe`), which are not available for cross-compilation here. The Windows CI job builds and runs the native test. |
 
-The pipeline tests check, for example: +1 EV doubles linear values; the default edit and the identity curve are lossless; the picker neutralises a known cast; contrast keeps middle grey; HSL changes only the selected band; crop/rotate/flip map known pixels; straighten leaves no empty corners; lens distortion and CA follow the formula above; vignette darkens corners only; sharpening adds edge contrast but not noise on flat areas; bilateral NR keeps a step edge while reducing noise; sRGB and Display P3 output values match the matrices; histogram and clipping counts match the rendered pixels; a preview equals a downscaled full render within tolerance. The browser e2e and the native test check that the originals are byte-identical after import, editing, export and XMP writing.
+The pipeline tests check, for example: +1 EV doubles linear values; the default edit and the identity curve are lossless; the picker neutralises a known cast; contrast keeps middle grey; HSL changes only the selected band; crop/rotate/flip map known pixels; straighten leaves no empty corners; lens distortion and CA follow the formula above; vignette darkens corners only; sharpening adds edge contrast but not noise on flat areas; bilateral NR keeps a step edge while reducing noise; sRGB and Display P3 output values match the matrices; histogram and clipping counts match the rendered pixels; a preview equals a downscaled full render within tolerance. The slideshow e2e samples every frame while photos change and expects exactly one decoded photo in each. The browser e2e and the native test check that the originals are byte-identical after import, editing, export and XMP writing.
 
 ### Render time (measured 2026-12-10)
 
@@ -170,6 +175,7 @@ Native screenshots from the Linux GUI test (WebKitGTK under Xvfb): `openphoto-na
 
 - Original files are opened read-only. The only files OpenPhoto writes outside its data folder are XMP sidecars (on explicit request, with confirmation before replacing) and exports into the folder you choose (never over the original, never over an existing file without your choice).
 - Input files are untrusted: image decoders are the Rust crates `image`, `zune-jpeg`, `png`, `tiff` and `rawler`. RAW decoding runs inside `catch_unwind`; preset files are limited to 1 MiB and validated (format name, version, value ranges).
+- XMP sidecars are untrusted XML: at most 8 MiB and 64 levels, UTF-8 only, no DOCTYPE and so no own or external entities; parsed as a stream with quick-xml.
 - The catalogue is refused (not modified) if it was written by a newer OpenPhoto schema.
 - No network code, no telemetry, no downloads, no execution of external programs. The desktop app's content security policy allows only its own assets and `data:`/`blob:` images.
 - The browser bridge is a development tool for tests; it is only enabled when `OPENPHOTO_BRIDGE_DATA` is set and is not part of the desktop app.
@@ -182,6 +188,7 @@ Native screenshots from the Linux GUI test (WebKitGTK under Xvfb): `openphoto-na
 | image | 0.25.10 | MIT OR Apache-2.0 |
 | zune-jpeg, png, tiff (via image) | 0.5 / 0.18 / 0.11 | MIT/Apache-2.0/Zlib, MIT OR Apache-2.0, MIT |
 | kamadak-exif | 0.6.2 | BSD-2-Clause |
+| quick-xml | 0.42 | MIT |
 | rayon | 1.12 | MIT OR Apache-2.0 |
 | moxcms | 0.8.1 | BSD-3-Clause OR Apache-2.0 |
 | rawler (optional feature `raw`, default on) | 0.8.0 | **LGPL-2.1** |
@@ -194,6 +201,6 @@ Native screenshots from the Linux GUI test (WebKitGTK under Xvfb): `openphoto-na
 | TypeScript, Playwright (dev) | 5.9 / 1.63.0 | Apache-2.0 |
 | OpenUI (shared CSS and React helpers) | in repository | see `incubator/openui` |
 
-All 157 crates in the core's dependency tree are permissively licensed except rawler (LGPL-2.1) and r-efi (MIT OR Apache-2.0 OR LGPL-2.1-or-later, used under MIT/Apache-2.0). rawler is linked statically; its complete source is available from crates.io and upstream. Distributing binaries with the `raw` feature therefore carries LGPL-2.1 obligations (allow relinking with a modified rawler, for example by providing the object files or the source of OpenPhoto). Build with `--no-default-features` for a binary without LGPL code.
+All 158 crates in the core's dependency tree are permissively licensed except rawler (LGPL-2.1) and r-efi (MIT OR Apache-2.0 OR LGPL-2.1-or-later, used under MIT/Apache-2.0). rawler is linked statically; its complete source is available from crates.io and upstream. Distributing binaries with the `raw` feature therefore carries LGPL-2.1 obligations (allow relinking with a modified rawler, for example by providing the object files or the source of OpenPhoto). Build with `--no-default-features` for a binary without LGPL code.
 
 OpenPhoto itself: Apache-2.0 (see `LICENSE`).

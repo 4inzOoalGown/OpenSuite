@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, onProgress, parseError, type Detail, type Edit, type ExportReport, type ImportReport, type Info, type Library, type Photo, type Preset, type ProgressEvent } from './api';
+import { api, onProgress, parseError, type Detail, type Edit, type ExportReport, type ImportReport, type Info, type Library, type Photo, type Preset, type ProgressEvent, type XmpRead } from './api';
 import { Develop } from './develop';
-import { ExportDialog, ExportResult, GroupsDialog, ImportDialog, ImportResult, NameDialog, PathDialog, SettingsDialog } from './dialogs';
+import { ExportDialog, ExportResult, FailedList, GroupsDialog, ImportDialog, ImportResult, NameDialog, PathDialog, SettingsDialog } from './dialogs';
 import { initialLang, translate, translateError, type Key, type Lang, type Tr } from './i18n';
 import { Filmstrip, Grid, Inspector, ListTable, Nav, loadThumbs, type ThumbMap } from './library';
-import { LABELS, fmtCount, isEditable, viewFilter, type Locale, type View } from './model';
+import { LABELS, fmtCount, isEditable, slidesFor, viewFilter, type Locale, type View } from './model';
 import { Modal, type Notify, type UI } from './shared';
+import { Slideshow } from './slideshow';
 import { Confirm, Icon, Toasts, useSplitter, type ConfirmSpec, type Toast } from './ui';
 
 type Module = 'library' | 'develop';
@@ -76,6 +77,8 @@ export function App() {
   const [clip, setClip] = useState<{ edit: Edit; groups: string[] } | null>(null);
   const [importReport, setImportReport] = useState<ImportReport | null>(null);
   const [exportReport, setExportReport] = useState<ExportReport | null>(null);
+  const [xmpReport, setXmpReport] = useState<XmpRead | null>(null);
+  const [show, setShow] = useState<ReturnType<typeof slidesFor> | null>(null);
   const [sideW, sideHandle] = useSplitter(220, 170, 380, 'before', 'openphoto.sideWidth');
   const [inspW, inspHandle] = useSplitter(320, 260, 560, 'after', 'openphoto.inspectorWidth');
   const searchRef = useRef<HTMLInputElement>(null);
@@ -183,6 +186,36 @@ export function App() {
       } else fail(err);
     }
   };
+  const xmpRest = (r: XmpRead) => t('xmpReadRest', { u: fmtCount(r.unchanged, locale), s: fmtCount(r.missing, locale) });
+  const applyXmp = async (ids: number[], issues: XmpRead['issues']) => {
+    try {
+      const r = await api.readXmp(ids, true);
+      await afterMeta();
+      toast(issues.length ? 'warn' : 'ok', t('xmpReadDone', { n: fmtCount(r.changes.length, locale) }));
+      if (issues.length) setXmpReport({ ...r, issues });
+    } catch (e) { fail(e); }
+  };
+  const readXmp = async () => {
+    try {
+      const r = await api.readXmp(selIds, false);
+      const copies = r.skipped_copies.length ? t('xmpCopiesSkipped', { n: r.skipped_copies.length }) : '';
+      if (!r.changes.length) {
+        if (r.issues.length) setXmpReport(r);
+        else toast('info', t('xmpReadNone'), [xmpRest(r), copies].filter(Boolean).join('. '));
+        return;
+      }
+      const fields = ['rating', 'label', 'title', 'caption', 'keywords'].map((f) => [f, r.changes.filter((c) => c.fields.includes(f)).length] as const).filter(([, n]) => n);
+      setConfirm({
+        title: t('xmpReadTitle'), action: t('xmpReadApply'), danger: true,
+        body: [
+          t('xmpReadBody', { n: fmtCount(r.changes.length, locale), m: fmtCount(selIds.length, locale), f: fields.map(([f, n]) => `${t(`field.${f}` as Key)} (${fmtCount(n, locale)})`).join(', ') }),
+          r.issues.length ? t('xmpReadIssues', { n: fmtCount(r.issues.length, locale) }) : '', copies && `${copies}.`,
+        ].filter(Boolean).join(' '),
+        run: () => void applyXmp(r.changes.map((c) => c.id), r.issues),
+      });
+    } catch (e) { fail(e); }
+  };
+  const startShow = () => { if (photos.length) setShow(slidesFor(photos, sel, active)); };
   const virtualCopy = async () => {
     if (active == null) return;
     try {
@@ -233,6 +266,7 @@ export function App() {
       if (e.key === 'F5') { e.preventDefault(); void reload(); return; }
       if (isEditable(document.activeElement)) return;
       if (mod && k === 'a' && module === 'library') { e.preventDefault(); setSel(new Set(photos.map((p) => p.id))); return; }
+      if (mod && e.key === 'Enter') { e.preventDefault(); startShow(); return; }
       if (mod) return;
       if (k === 'g') { setModule('library'); return; }
       if (k === 'd') { openDevelop(); return; }
@@ -282,6 +316,7 @@ export function App() {
       { label: `${t('importFolder')}…`, kbd: 'Ctrl+Shift+I', run: () => setDlg({ k: 'import' }) },
       { label: `${t('export')}…`, kbd: 'Ctrl+E', run: () => setDlg({ k: 'export', ids: selIds }), disabled: !selIds.length },
       { label: t('writeXmp'), run: () => void writeXmp(), disabled: !selIds.length, sep: true },
+      { label: `${t('readXmp')}…`, run: () => void readXmp(), disabled: !selIds.length },
       { label: `${t('importPreset')}…`, run: () => setDlg({ k: 'importPreset' }) },
       { label: `${t('settings')}…`, run: () => setDlg({ k: 'settings' }), sep: true },
     ],
@@ -303,6 +338,7 @@ export function App() {
     view: [
       { label: t('module.library'), kbd: 'G', run: () => setModule('library') },
       { label: t('module.develop'), kbd: 'D', run: () => openDevelop(), disabled: active == null },
+      { label: t('slideshow'), kbd: 'Ctrl+Enter', run: startShow, disabled: !photos.length },
       { label: t('layout.grid'), run: () => setLayout('grid'), sep: true },
       { label: t('layout.list'), run: () => setLayout('list') },
       { label: t('theme.dark'), run: () => setTheme('dark'), sep: true },
@@ -396,7 +432,7 @@ export function App() {
           <aside className="ou-panel op-insp" style={{ flex: `0 0 ${inspW}px` }} aria-label={t('inspector')}>
             <div className="ou-panel-head">{t('inspector')}</div>
             <div className="ou-panel-body">
-              <Inspector ui={ui} detail={detail} selCount={selIds.length} lib={lib} onMeta={(v) => void setMeta(v)} onKeywords={(a, r) => void setKeywords(a, r)} onCollection={(id, add) => void setCollection(id, add)} onXmp={() => void writeXmp()} />
+              <Inspector ui={ui} detail={detail} selCount={selIds.length} lib={lib} onMeta={(v) => void setMeta(v)} onKeywords={(a, r) => void setKeywords(a, r)} onCollection={(id, add) => void setCollection(id, add)} onXmp={() => void writeXmp()} onReadXmp={() => void readXmp()} />
             </div>
           </aside>
         </>) : detail && detail.photo.id === active ? (
@@ -427,9 +463,10 @@ export function App() {
         <span className="op-sb op-sb-path" title={info?.catalog ?? ''}>{info ? t('sbCatalogue', { p: info.catalog }) : ''}</span>
       </footer>
       {ctx && (
-        <div className="ou-menu op-ctx" role="menu" style={{ left: Math.min(ctx.x, window.innerWidth - 260), top: Math.min(ctx.y, window.innerHeight - 300) }} onClick={(e) => e.stopPropagation()}>
+        <div className="ou-menu op-ctx" role="menu" style={{ left: Math.min(ctx.x, window.innerWidth - 260), top: Math.min(ctx.y, window.innerHeight - 360) }} onClick={(e) => e.stopPropagation()}>
           {ctx.kind === 'photo' && (<>
             <button role="menuitem" onClick={() => { setCtx(null); openDevelop(ctx.id); }}>{t('openInDevelop')}<kbd>D</kbd></button>
+            <button role="menuitem" onClick={() => { setCtx(null); startShow(); }}>{t('slideshow')}<kbd>Ctrl+Enter</kbd></button>
             <button role="menuitem" onClick={() => { setCtx(null); void virtualCopy(); }}>{t('virtualCopy')}<kbd>Ctrl+'</kbd></button>
             <button role="menuitem" onClick={() => { setCtx(null); setDlg({ k: 'export', ids: selIds }); }}>{t('export')}…<kbd>Ctrl+E</kbd></button>
             <button role="menuitem" disabled={!clip} onClick={() => { setCtx(null); void paste(); }}>{t('pasteSettings')}<kbd>Ctrl+Shift+V</kbd></button>
@@ -437,6 +474,7 @@ export function App() {
             {(lib?.collections ?? []).map((c) => <button key={c.id} role="menuitem" onClick={() => { setCtx(null); void setCollection(c.id, true); }}>{t('addToCollection', { n: c.name })}</button>)}
             <button role="menuitem" onClick={() => { setCtx(null); setDlg({ k: 'newCollection', ids: selIds }); }}>{t('addToNewCollection')}…</button>
             <button role="menuitem" onClick={() => { setCtx(null); void writeXmp(); }}>{t('writeXmp')}</button>
+            <button role="menuitem" onClick={() => { setCtx(null); void readXmp(); }}>{t('readXmp')}…</button>
             <hr />
             <button role="menuitem" onClick={() => { setCtx(null); removePhotos(); }}>{t('removeFromCatalogue')}…<kbd>Del</kbd></button>
           </>)}
@@ -468,9 +506,14 @@ export function App() {
       {importReport && <ReportDialog ui={ui} id="import-result" title={t('importResult')} onClose={() => setImportReport(null)}><ImportResult ui={ui} r={importReport} /></ReportDialog>}
       {exportReport && <ReportDialog ui={ui} id="export-result" title={t('exportResult')} onClose={() => setExportReport(null)}>
         <ExportResult ui={ui} r={exportReport} />
-        {exportReport.failed.length > 0 && <ul className="op-failed">{exportReport.failed.map((f) => <li key={f.path}><span className="ou-mono">{f.path}</span><span>{tErr({ code: f.code, message: f.message, params: {} })}</span></li>)}</ul>}
+        {exportReport.failed.length > 0 && <FailedList ui={ui} items={exportReport.failed} />}
+        {exportReport.warnings.length > 0 && <FailedList ui={ui} items={exportReport.warnings} />}
         {exportReport.written.length > 0 && <ul className="op-written">{exportReport.written.slice(0, 8).map((w) => <li key={w.path} className="ou-mono">{w.path} · {w.width} × {w.height}</li>)}</ul>}
       </ReportDialog>}
+      {xmpReport && <ReportDialog ui={ui} id="xmp-result" title={t('readXmp')} onClose={() => setXmpReport(null)}>
+        <div className="op-import-result"><p>{xmpReport.applied ? t('xmpReadDone', { n: fmtCount(xmpReport.changes.length, locale) }) : `${t('xmpReadNone')}: ${xmpRest(xmpReport)}`}</p><p>{t('sidecarIssues')}</p><FailedList ui={ui} items={xmpReport.issues} /></div>
+      </ReportDialog>}
+      {show && <Slideshow ui={ui} photos={show.photos} start={show.start} onClose={() => setShow(null)} />}
       <Confirm spec={confirm} cancelLabel={t('cancel')} onClose={() => setConfirm(null)} />
     </div>
   );

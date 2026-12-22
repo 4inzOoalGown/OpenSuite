@@ -5,10 +5,32 @@ import { AiNotice, DataTable, OriginBadge, originLabel, type Col, type Tr } from
 import type { ViewProps } from './library';
 import { Rich } from './math';
 import { QImages, RefLine } from './media';
-import { fmtClock, fmtDateTime, fmtGrade, fmtNum, fmtTime, formulaText, isAnswered } from './model';
+import { choiceLetter, fmtClock, fmtDateTime, fmtGrade, fmtNum, fmtTime, formulaText, isAnswered, shownOrder } from './model';
 import { Icon, useSplitter, type ConfirmSpec } from './ui';
 
 type Row = ResultItem & { id: number };
+
+const verdict = (x: ResultItem) => (x.correct ? { key: 'right', cls: 'ou-ok', rank: 2 } as const : x.awarded > 0 ? { key: 'partly', cls: 'ou-warn', rank: 1 } as const : { key: 'wrong', cls: 'ou-error', rank: 0 } as const);
+
+function ShownChoices({ x, t }: { x: ResultItem; t: Tr }) {
+  const { choices } = x.answer;
+  if (!choices) return null;
+  const ticked = (i: number) => (Array.isArray(x.response) ? x.response.includes(i) : x.response === i);
+  return (
+    <ol className="ol-choices-view" aria-label={t('choices')}>
+      {shownOrder(choices.length, x.order).map((i, at) => {
+        const ok = !!x.correct_choices?.includes(i);
+        return (
+          <li key={i} className={ok ? 'ol-correct' : ticked(i) ? 'ol-incorrect' : undefined}>
+            <span className="ol-letter">{choiceLetter(at)}</span><span><Rich text={choices[i]} /></span>
+            {ticked(i) && <span className="ou-badge" data-k="ticked">{t('colYourAnswer')}</span>}
+            {ok && <span className="ou-badge ou-ok">{t('correctAnswer')}</span>}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
 
 export function ResultView({ r, t, locale }: { r: ExamResult; t: Tr; locale: string }) {
   const [sel, setSel] = useState<number | null>(0);
@@ -22,7 +44,7 @@ export function ResultView({ r, t, locale }: { r: ExamResult; t: Tr; locale: str
     { key: 'yours', label: t('colYourAnswer'), width: 150, render: (x) => (x.answered ? x.response_display : <span className="ol-muted">{t('noAnswer')}</span>), title: (x) => x.response_display },
     { key: 'right', label: t('colCorrectAnswer'), width: 150, render: (x) => x.correct_display, title: (x) => x.correct_display },
     { key: 'pts', label: t('colPoints'), width: 76, num: true, render: (x) => `${fmtNum(x.awarded, locale)} / ${fmtNum(x.points, locale)}`, sort: (x) => x.awarded - x.points },
-    { key: 'res', label: t('colResult'), width: 92, render: (x) => <span className={`ou-badge ${x.correct ? 'ou-ok' : 'ou-error'}`}>{x.correct ? t('right') : t('wrong')}</span>, sort: (x) => Number(x.correct) },
+    { key: 'res', label: t('colResult'), width: 92, render: (x) => <span className={`ou-badge ${verdict(x).cls}`}>{t(verdict(x).key)}</span>, sort: (x) => verdict(x).rank },
     { key: 'origin', label: t('colOrigin'), width: 124, render: (x) => <OriginBadge o={x.origin} t={t} locale={locale} short />, title: (x) => originLabel(x.origin, t, locale), sort: (x) => x.origin.kind },
   ];
   return (
@@ -39,6 +61,7 @@ export function ResultView({ r, t, locale }: { r: ExamResult; t: Tr; locale: str
             <span>{t('correctOf', { c: r.items.filter((i) => i.correct).length, n: r.count })}</span>
             <span className="ol-muted" title={t('timeUsedTip')}>{fmtDateTime(r.finished, locale)} · {fmtClock(r.duration_ms)}</span>
             {r.weighted && <span className="ou-badge" title={t('factorText')}>{t('weightedScore')}</span>}
+            {r.partial && <span className="ou-badge" data-k="partial" title={t('partialText')}>{t('partialPoints')}</span>}
           </div>
           <div className="ol-formula" aria-label={t('formula')}>
             <code>{t('gradeEq')} = {formulaText(r.points, r.max, r.raw, r.grade, r.step, locale)}</code>
@@ -69,10 +92,11 @@ export function ResultView({ r, t, locale }: { r: ExamResult; t: Tr; locale: str
                 <AiNotice o={cur.origin} t={t} locale={locale} />
                 <p className="ol-prompt">{cur.pos + 1}. <Rich text={cur.prompt} /></p>
                 <QImages images={cur.images} t={t} small />
+                <ShownChoices x={cur} t={t} />
                 <div className="ou-props ol-props">
                   <span className="ou-key">{t('colYourAnswer')}</span><span className="ou-val">{cur.answered ? cur.response_display : t('noAnswer')}</span>
                   <span className="ou-key">{t('colCorrectAnswer')}</span><span className="ou-val">{cur.correct_display}</span>
-                  <span className="ou-key">{t('colResult')}</span><span className="ou-val">{cur.correct ? t('right') : t('wrong')} ({fmtNum(cur.awarded, locale)} / {fmtNum(cur.points, locale)})</span>
+                  <span className="ou-key">{t('colResult')}</span><span className="ou-val">{t(verdict(cur).key)} ({fmtNum(cur.awarded, locale)} / {fmtNum(cur.points, locale)})</span>
                   <span className="ou-key">{t('subjectTopic')}</span><span className="ou-val">{cur.subject} / {cur.topic}</span>
                   <span className="ou-key">{t('origin')}</span><span className="ou-val">{originLabel(cur.origin, t, locale)}</span>
                   <span className="ou-key">{t('source')}</span><span className="ou-val">{cur.source || t('noSource')}</span>
@@ -107,6 +131,7 @@ export function ExamView(p: ViewProps & { confirm: (c: ConfirmSpec | null) => vo
   const [step, setStep] = useState<Step>(settings.step);
   const [origin, setOrigin] = useState<OriginFilter>('all');
   const [weights, setWeights] = useState<Record<string, number>>({});
+  const [partial, setPartial] = useState(false);
   const [factors, setFactors] = useState<Record<string, number>>({});
   const [excluded, setExcluded] = useState<number[]>([]);
   const [plan, setPlan] = useState<ExamPlan | null>(null);
@@ -151,7 +176,7 @@ export function ExamView(p: ViewProps & { confirm: (c: ConfirmSpec | null) => vo
   const topicIds = plan ? plan.topics.map((x) => x.topic_id).filter((id) => !excluded.includes(id)) : null;
   const config: ExamConfig = {
     count, subject_id: subject, weights, origin, time_limit_min: limitOn ? minutes : null, step,
-    topic_ids: excluded.length && plan ? topicIds : null, factors,
+    topic_ids: excluded.length && plan ? topicIds : null, factors, partial,
   };
   useEffect(() => {
     if (!p.active || run) return;
@@ -306,6 +331,7 @@ export function ExamView(p: ViewProps & { confirm: (c: ConfirmSpec | null) => vo
                 <span>{t('questionOf', { i: run.idx + 1, n: qs.length })}</span>
                 <span>{cur.subject} / {cur.topic}</span>
                 <span>{t('pointsN', { n: fmtNum(cur.points * (cur.factor ?? 1), locale) })}{cur.factor && cur.factor !== 1 ? ` (× ${fmtNum(cur.factor, locale)})` : ''}</span>
+                {run.exam.partial && cur.answer.type === 'multiple' && <span className="ou-badge" title={t('partialText')}>{t('partialPoints')}</span>}
                 <span className="ou-grow" />
                 <OriginBadge o={cur.origin} t={t} locale={locale} short />
               </div>
@@ -359,6 +385,8 @@ export function ExamView(p: ViewProps & { confirm: (c: ConfirmSpec | null) => vo
               <span className="ou-val"><select id="ex-step" className="ou-select" value={step} onChange={(e) => setStep(Number(e.target.value) as Step)}>
                 {[0.5, 0.25, 0.1].map((s) => <option key={s} value={s}>{fmtNum(s, locale)}</option>)}
               </select></span>
+              <label className="ou-key" htmlFor="ex-partial">{t('partialPoints')}</label>
+              <span className="ou-val"><label className="ou-check" title={t('partialText')}><input id="ex-partial" type="checkbox" checked={partial} onChange={(e) => setPartial(e.target.checked)} />{t('partialOn')}</label></span>
               <label className="ou-key" htmlFor="ex-origin">{t('origin')}</label>
               <span className="ou-val"><select id="ex-origin" className="ou-select" value={origin} onChange={(e) => setOrigin(e.target.value as OriginFilter)}>
                 {(['all', 'not_ai', 'ai', 'user', 'imported'] as const).map((o) => <option key={o} value={o}>{t(`originFilter.${o}`)}</option>)}
@@ -402,7 +430,7 @@ export function ExamView(p: ViewProps & { confirm: (c: ConfirmSpec | null) => vo
             <section className="ol-help">
               <h4>{t('gradingTitle')}</h4>
               <p><code>{t('gradeEq')} = 1 + 5 × {t('points')} / {t('maxPoints')}</code></p>
-              <p className="ol-muted">{t('gradingText', { s: fmtNum(step, locale) })}</p>
+              <p className="ol-muted">{t('gradingText', { s: fmtNum(step, locale) })} {t(partial ? 'partialText' : 'allOrNothing')}</p>
               <p className="ol-muted">{t('factorText')}</p>
             </section>
           </div>

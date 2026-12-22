@@ -273,3 +273,20 @@ export function fitCrop(c: { x: number; y: number; w: number; h: number }, ratio
   const y = clamp(cy - h / 2, 0, 1 - h);
   return { x, y, w, h };
 }
+
+export const SHOW_MIN = 2;
+export const SHOW_MAX = 30;
+export interface ShowSettings { interval: number; caption: boolean }
+
+export function showSettings(raw: string | null): ShowSettings {
+  let v: Partial<ShowSettings> | null = null;
+  try { v = JSON.parse(raw ?? 'null'); } catch { /* defaults */ }
+  const n = Number(v?.interval);
+  return { interval: Number.isFinite(n) && n ? clamp(Math.round(n), SHOW_MIN, SHOW_MAX) : 5, caption: v?.caption !== false };
+}
+
+export function slidesFor(photos: Photo[], sel: Set<number>, active: number | null) {
+  const chosen = photos.filter((p) => sel.has(p.id));
+  const list = chosen.length > 1 ? chosen : photos;
+  return { photos: list, start: Math.max(0, list.findIndex((p) => p.id === active)) };
+}

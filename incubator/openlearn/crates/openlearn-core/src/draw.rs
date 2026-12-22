@@ -1,5 +1,6 @@
+use crate::question::Question;
 use rand::seq::SliceRandom;
-use rand::{rngs::StdRng, SeedableRng};
+use rand::{rngs::StdRng, Rng, SeedableRng};
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -73,6 +74,27 @@ pub fn draw(count: usize, pools: &[Pool], seed: u64) -> Vec<i64> {
     out
 }
 
+const CHOICE_STREAM: u64 = 0x6f72_6465_725f_6f66;
+
+pub fn choice_rng(seed: u64) -> StdRng {
+    StdRng::seed_from_u64(seed ^ CHOICE_STREAM)
+}
+
+pub fn choice_order(q: &Question, rng: &mut impl Rng) -> Option<Vec<usize>> {
+    if q.keep_order {
+        return None;
+    }
+    let mut order: Vec<usize> = (0..q.answer.choices()?.len()).collect();
+    order.shuffle(rng);
+    Some(order)
+}
+
+pub fn valid_order(order: &[usize], n: usize) -> bool {
+    let mut seen = order.to_vec();
+    seen.sort_unstable();
+    seen.into_iter().eq(0..n)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -82,5 +104,13 @@ mod tests {
         let a = allocate(25, &[(1, 1.0, 100), (2, 1.0, 100), (3, 2.0, 100)]);
         assert_eq!(a.values().sum::<usize>(), 25);
         assert_eq!((a[&1], a[&2], a[&3]), (6, 6, 13));
+    }
+
+    #[test]
+    fn orders_are_permutations() {
+        assert!(valid_order(&[2, 0, 1], 3));
+        assert!(!valid_order(&[2, 0, 0], 3));
+        assert!(!valid_order(&[0, 1], 3));
+        assert!(!valid_order(&[1, 2, 3], 3));
     }
 }

@@ -169,8 +169,11 @@ const answerHere = async (right) => s.exec(`
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(inp, v);
     inp.dispatchEvent(new Event('input', { bubbles: true }));
   }
-  return { type: a.type, ks, v, points: right ? q.points : 0 };`, [right]).then(async (g) => {
-  for (const k of g.ks ?? []) {
+  const shown = [...card.querySelectorAll('.ol-choice-text')].map((x) => x.innerText.trim());
+  const at = ks && (a.choices ? ks.map((k) => shown.indexOf(a.choices[k].trim())) : ks);
+  if (at?.includes(-1)) return { error: 'choice not shown: ' + JSON.stringify({ ks, choices: a.choices, shown }) };
+  return { type: a.type, ks, at, v, points: right ? q.points : 0 };`, [right]).then(async (g) => {
+  for (const k of g.at ?? []) {
     await s.exec(`document.querySelectorAll('${V} .ol-card .ol-choice input')[arguments[0]].click(); return null`, [k]);
     await waitFor(`return document.querySelectorAll('${V} .ol-card .ol-choice')[${k}].classList.contains('ol-checked')`, 5000);
   }
@@ -179,7 +182,7 @@ const answerHere = async (right) => s.exec(`
 const shownInCard = (g) => s.exec(`
   const g = arguments[0];
   const card = document.querySelector('${V} .ol-card');
-  if (g.ks) return g.ks.every((k) => card.querySelectorAll('.ol-choice')[k].classList.contains('ol-checked')) && card.querySelectorAll('.ol-choice.ol-checked').length === g.ks.length;
+  if (g.at) return g.at.every((k) => card.querySelectorAll('.ol-choice')[k].classList.contains('ol-checked')) && card.querySelectorAll('.ol-choice.ol-checked').length === g.at.length;
   return card.querySelector('.ol-free input').value === g.v;`, [g]);
 const stored = (g, r) => {
   if (g.type === 'single') return r === g.ks[0];

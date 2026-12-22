@@ -268,6 +268,28 @@ body { background: var(--ou-bg); overflow: hidden; }
 .op-kv > span:first-child { color: var(--ou-text-3); }
 .op-kv > span:last-child { color: var(--ou-text); overflow-wrap: anywhere; }
 
+.op-check-hint { margin: 2px 0 0 22px; }
+
+.op-show { position: fixed; inset: 0; width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden; background: #000; color: var(--ou-text); outline: none; }
+.op-show:focus-visible { outline: none; }
+.op-show::backdrop { background: #000; }
+.op-show > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; user-select: none; }
+.op-show > img.op-on { opacity: 1; }
+.op-show.op-idle { cursor: none; }
+.op-show-error { position: absolute; left: 10%; right: 10%; top: 45%; margin: 0; text-align: center; color: var(--ou-warn); line-height: 1.5; overflow-wrap: anywhere; }
+.op-show-wait { position: absolute; left: 50%; top: 50%; }
+.op-show-foot { position: absolute; left: 0; right: 0; bottom: 0; display: grid; gap: 8px; }
+.op-show-text { justify-self: center; display: grid; gap: 2px; max-width: min(900px, 90vw); padding: 6px 14px; border-radius: var(--ou-radius-sm); background: rgba(0, 0, 0, .6); color: #fff; text-align: center; line-height: 1.4; overflow-wrap: anywhere; }
+.op-show-text b { font-size: var(--ou-fs-title); font-weight: 600; }
+.op-show-text span { white-space: pre-line; max-height: 5.6em; overflow: hidden; }
+.op-show-bar { display: flex; align-items: center; gap: 6px; padding: 6px 12px; background: var(--ou-surface); border-top: 1px solid var(--ou-line); transition: opacity var(--ou-motion-fast); }
+.op-show.op-idle .op-show-bar:not(:focus-within) { opacity: 0; }
+.op-show-pos, .op-show-sec { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.op-show-sec { min-width: 32px; color: var(--ou-text); }
+.op-show-name { min-width: 0; color: var(--ou-text-2); }
+.op-show-bar .ou-grow { flex: 1; }
+.op-show-bar .ou-btn[aria-pressed="true"] { background: var(--ou-accent-soft); color: var(--ou-accent); border-color: var(--ou-accent); }
+
 @media (max-width: 1180px) {
   .op-develop { grid-template-columns: 180px minmax(0, 1fr) 290px; }
   .op-menubar > button { padding: 0 6px; }

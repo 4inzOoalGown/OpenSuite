@@ -2,10 +2,11 @@ use crate::catalog::{self, Filter, Photo};
 use crate::edit::{self, Edit, OutSpace};
 use crate::export::{self, Settings};
 use crate::img::Img;
-use crate::import::{self, thumb_path};
+use crate::import::{self, thumb_path, Failed};
 use crate::pipeline::{self, histogram, render_fit, to_rgb8};
 use crate::{auto, color, decode, now_ms, xmp, Error, Result};
 use base64::Engine;
+use rayon::prelude::*;
 use rusqlite::Connection;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
@@ -186,7 +187,7 @@ impl Host {
             "collections": catalog::photo_collections(c, id)?,
             "copies": catalog::copies(c, p.file_id)?.into_iter().map(|(id, n)| json!({ "id": id, "copy_name": n })).collect::<Vec<_>>(),
             "exists": exists,
-            "sidecar": exists && xmp::sidecar(Path::new(&p.path)).is_file(),
+            "sidecar": exists && xmp::find(Path::new(&p.path)).is_some(),
             "photo": p,
         }))
     }
@@ -221,6 +222,7 @@ impl Host {
             "import" => {
                 let dir = path_arg(args, "path")?;
                 let recursive = arg::<bool>(args, "recursive")?.unwrap_or(true);
+                let read_xmp = arg::<bool>(args, "read_xmp")?.unwrap_or(true);
                 let (job, flag) = self.job(args)?;
                 let mut c = self.db()?;
                 let r = import::import_folder(
@@ -228,6 +230,7 @@ impl Host {
                     &self.data,
                     &dir,
                     recursive,
+                    read_xmp,
                     &|d, t, p| {
                         progress(
                             json!({ "job": job, "kind": "import", "done": d, "total": t, "item": p }),
@@ -539,6 +542,51 @@ impl Host {
                 Ok(
                     json!({ "written": written, "skipped_copies": copies.iter().map(|p| p.id).collect::<Vec<_>>() }),
                 )
+            }
+            "read_xmp" => {
+                let ids = ids(args)?;
+                let apply = arg::<bool>(args, "apply")?.unwrap_or(false);
+                let mut c = self.db()?;
+                let photos = ids
+                    .iter()
+                    .map(|i| catalog::photo(&c, *i))
+                    .collect::<Result<Vec<_>>>()?;
+                let (masters, copies): (Vec<&Photo>, Vec<&Photo>) =
+                    photos.iter().partition(|p| p.copy_name.is_none());
+                let found: Vec<_> = masters
+                    .par_iter()
+                    .map(|p| {
+                        let path = xmp::find(Path::new(&p.path))?;
+                        let r = xmp::read(&path);
+                        Some((path, r))
+                    })
+                    .collect();
+                let (mut changes, mut issues) = (Vec::new(), Vec::new());
+                let (mut unchanged, mut missing) = (0, 0);
+                let tx = c.transaction()?;
+                for (p, f) in masters.iter().zip(found) {
+                    match f {
+                        None => missing += 1,
+                        Some((path, Err(e))) => issues.push(Failed::new(&path, e)),
+                        Some((path, Ok(s))) => {
+                            issues.extend(s.issues());
+                            let fields = s.changes(p);
+                            if fields.is_empty() {
+                                unchanged += 1;
+                                continue;
+                            }
+                            if apply {
+                                catalog::apply_sidecar(&tx, p.id, &s)?;
+                            }
+                            changes.push(json!({ "id": p.id, "name": p.name, "sidecar": path.display().to_string(), "fields": fields }));
+                        }
+                    }
+                }
+                tx.commit()?;
+                Ok(json!({
+                    "applied": apply, "changes": changes, "unchanged": unchanged, "missing": missing,
+                    "skipped_copies": copies.iter().map(|p| p.id).collect::<Vec<_>>(), "issues": issues,
+                }))
             }
             "export_plan" => {
                 let ids = ids(args)?;

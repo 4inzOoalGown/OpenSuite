@@ -52,6 +52,7 @@ export function QuestionEditor({ t, locale, tree, scope, q, draft, errText, onCl
   const [explanation, setExplanation] = useState(q?.explanation ?? draft?.explanation ?? '');
   const [images, setImages] = useState<string[]>(q?.images ?? []);
   const [reference, setReference] = useState<SourceRef | null>(q?.reference ?? draft?.reference ?? null);
+  const [keepOrder, setKeepOrder] = useState(q?.keep_order ?? false);
   const imgInput = useRef<HTMLInputElement>(null);
   const addImages = async (files: FileList | null) => {
     if (!files) return;
@@ -86,7 +87,7 @@ export function QuestionEditor({ t, locale, tree, scope, q, draft, errText, onCl
     if (pts === null) { setError(t('pointsInvalid')); return; }
     setBusy(true);
     try {
-      const r = await api.saveQuestion({ id: q?.id, topic_id: topic, prompt, answer: a, explanation, source, points: pts, images, reference });
+      const r = await api.saveQuestion({ id: q?.id, topic_id: topic, prompt, answer: a, explanation, source, points: pts, images, reference, keep_order: keepOrder });
       onSaved(r, !q);
     } catch (e) { setError(errText(e)); } finally { setBusy(false); }
   };
@@ -126,7 +127,13 @@ export function QuestionEditor({ t, locale, tree, scope, q, draft, errText, onCl
         </div>
         <span className="ol-label">{t('answer')}</span>
         <div>
-          {(answer.type === 'single' || answer.type === 'multiple') && <ChoicesEditor a={answer} set={setAnswer} t={t} />}
+          {(answer.type === 'single' || answer.type === 'multiple') && (
+            <div className="ol-text-edit">
+              <ChoicesEditor a={answer} set={setAnswer} t={t} />
+              <label className="ou-check"><input id="ed-keep-order" type="checkbox" checked={keepOrder} onChange={(e) => setKeepOrder(e.target.checked)} />{t('keepOrder')}</label>
+              <span className="ol-hint">{t('keepOrderHint')}</span>
+            </div>
+          )}
           {answer.type === 'true_false' && (
             <div className="ol-row-inline" role="radiogroup" aria-label={t('solution')}>
               <label className="ou-check"><input type="radio" name="ed-tf" checked={answer.correct} onChange={() => setAnswer({ type: 'true_false', correct: true })} />{t('true')}</label>
@@ -360,7 +367,7 @@ export function SettingsDialog({ t, lang, setLang, theme, setTheme, settings, se
   const [db, setDb] = useState<DbSettings | null>(null);
   const [dbError, setDbError] = useState<string | null>(null);
   useEffect(() => { api.settingsGet().then(setDb, (e) => setDbError(errText(e))); }, []);
-  const setDbValue = async (x: Partial<Pick<DbSettings, 'scheduler' | 'retention' | 'repeat_target'>>) => {
+  const setDbValue = async (x: Partial<Pick<DbSettings, 'scheduler' | 'retention' | 'repeat_target' | 'shuffle_choices'>>) => {
     setDbError(null);
     try { setDb(await api.settingsSet(x)); onDbSaved(); } catch (e) { setDbError(errText(e)); }
   };
@@ -387,6 +394,8 @@ export function SettingsDialog({ t, lang, setLang, theme, setTheme, settings, se
             <option value={0}>{t('noLimit')}</option>
             {[10, 15, 20, 30, 45, 60, 90, 120].map((m) => <option key={m} value={m}>{t('minutesN', { n: m })}</option>)}
           </select></div>
+        <div className="ou-setting"><div>{t('shuffleChoices')}<div className="ol-hint">{t('shuffleChoicesHint')}</div></div>
+          <input type="checkbox" aria-label={t('shuffleChoices')} disabled={!db} checked={db?.shuffle_choices ?? true} onChange={(e) => void setDbValue({ shuffle_choices: e.target.checked })} /></div>
         <div className="ou-setting"><div>{t('scheduler')}<div className="ol-hint">{db?.scheduler === 'leitner' ? t('schedulerLeitnerHint') : t('schedulerFsrsHint')}</div></div>
           <select className="ou-select" aria-label={t('scheduler')} disabled={!db} value={db?.scheduler ?? 'fsrs'} onChange={(e) => void setDbValue({ scheduler: e.target.value as SchedulerName })}>
             <option value="fsrs">{t('schedulerFsrs')}</option>

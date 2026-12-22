@@ -1,6 +1,6 @@
 import { createServer } from 'vite';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -23,6 +23,8 @@ const data = join(dir, 'data');
 const out = join(dir, 'out');
 mkdirSync(out);
 execFileSync(bin, ['synth', photos]);
+writeFileSync(join(photos, 'patches.png.xmp'), '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title><rdf:Alt><rdf:li xml:lang="x-default">Test chart</rdf:li></rdf:Alt></dc:title></rdf:Description></rdf:RDF></x:xmpmeta>');
+writeFileSync(join(photos, 'day2', 'noise.xmp'), '<x:xmpmeta');
 const raw = JSON.parse(execFileSync(bin, ['--data', data, 'ipc', 'info', '{}'], { encoding: 'utf8' })).ok.raw_decoder !== null;
 const hashes = () => readdirSync(photos, { recursive: true }).filter((f) => !String(f).endsWith('.xmp')).sort()
   .map((f) => { const p = join(photos, String(f)); try { return `${f}:${createHash('sha256').update(readFileSync(p)).digest('hex')}`; } catch { return String(f); } }).join('|');
@@ -104,6 +106,8 @@ await check('import adds the synthetic folder by reference and reports unsupport
   await dialog('import-result').waitFor();
   let txt;
   await eventually(async () => { txt = await dialog('import-result').innerText(); return txt.includes(`${expectedPhotos} added`) && txt.includes('1 not supported') && txt.includes('1 failed') && txt.includes('broken.jpg'); }, async () => txt);
+  assert(txt.includes('1 XMP sidecar read') && txt.includes('noise.xmp') && txt.includes('damaged or not valid'), txt);
+  assert(byName('patches.png').title === 'Test chart' && byName('patches.png').rating === 0, 'title from the sidecar');
   await closeReport();
   await until(async () => (await cells().count()) === expectedPhotos, 'grid shows the photos');
   assert((await page.locator('.ou-statusbar').innerText()).includes(`${expectedPhotos} photos in catalogue`), 'status bar');
@@ -269,6 +273,7 @@ await check('export writes a JPEG, asks on conflict and never overwrites without
   const f = join(out, 'warm-cast.jpg');
   const b = readFileSync(f);
   assert(b[0] === 0xff && b[1] === 0xd8, 'jpeg magic');
+  assert(b.includes('http://ns.adobe.com/xap/1.0/\0'), 'XMP packet embedded');
   await page.keyboard.press('Control+e');
   await dialog('export').getByRole('button', { name: 'Export', exact: true }).click();
   await page.getByTestId('conflicts').waitFor();
@@ -291,6 +296,90 @@ await check('XMP sidecar is written only on request, next to the original', asyn
   assert(s.includes('beach'), 'keywords in sidecar');
 });
 
+const readXmp = async () => {
+  await cell('gradient.jpg').click({ button: 'right' });
+  await page.locator('.op-ctx').getByRole('menuitem', { name: 'Read XMP sidecar' }).click();
+};
+await check('reading a sidecar shows what changes and asks before it replaces catalogue values', async () => {
+  const id = byName('gradient.jpg').id;
+  await readXmp();
+  await page.locator('.ou-toast', { hasText: 'Nothing to change' }).waitFor();
+  ipc('set_meta', { ids: [id], rating: 1, title: 'Mine' });
+  const ask = page.locator('dialog[open]', { hasText: 'Read XMP sidecars?' });
+  await readXmp();
+  await ask.waitFor();
+  const txt = await ask.innerText();
+  assert(txt.includes('1 of 1 photos would change') && txt.includes('Rating (1), Title (1)') && txt.includes('ignored'), txt);
+  await ask.getByRole('button', { name: 'Cancel' }).click();
+  await until(async () => (await ask.count()) === 0, 'dialog closed');
+  assert(byName('gradient.jpg').title === 'Mine', 'cancel changes nothing');
+  await readXmp();
+  await ask.getByRole('button', { name: 'Replace values' }).click();
+  await until(() => { const p = byName('gradient.jpg'); return p.rating === 4 && p.title === ''; }, 'values from the sidecar');
+  await page.locator('.ou-toast', { hasText: '1 photo updated from its XMP sidecar' }).waitFor();
+});
+
+await check('slideshow fills the window, preloads, never blanks and follows the keyboard', async () => {
+  const show = page.getByTestId('slideshow');
+  const shown = async () => Number(await show.getAttribute('data-shown'));
+  const pos = () => page.getByTestId('slide-pos').innerText();
+  await nav('All photos').click();
+  await until(async () => (await cells().count()) === expectedPhotos, 'all photos');
+  const order = await cells().evaluateAll((l) => l.map((c) => Number(c.dataset.id)));
+  await cells().first().click();
+  await page.keyboard.press('Control+Enter');
+  await until(async () => (await shown()) === order[0], 'first slide');
+  const box = await show.boundingBox();
+  assert(box.x === 0 && box.y === 0 && box.width === 1280 && box.height === 720, JSON.stringify(box));
+  await page.keyboard.press(' ');
+  await show.getByRole('button', { name: 'Continue' }).waitFor();
+  await show.locator(`img[data-id="${order[1]}"]`).waitFor({ state: 'attached' });
+  await page.evaluate(() => {
+    window.__blank = 0;
+    window.__frames = 0;
+    const tick = () => {
+      const d = document.querySelector('.op-show');
+      if (!d) return;
+      const on = d.querySelectorAll('img.op-on');
+      window.__frames++;
+      if (on.length !== 1 || !on[0].complete || !on[0].naturalWidth) window.__blank++;
+      requestAnimationFrame(tick);
+    };
+    tick();
+  });
+  for (let i = 1; i <= order.length; i++) {
+    await page.keyboard.press('ArrowRight');
+    await until(async () => (await shown()) === order[i % order.length], `slide ${i}`);
+  }
+  await page.keyboard.press('ArrowLeft');
+  await until(async () => (await shown()) === order[order.length - 1], 'wraps to the last photo');
+  assert((await pos()) === `${expectedPhotos} / ${expectedPhotos}`, await pos());
+  await page.mouse.move(600, 300);
+  await show.getByLabel('Interval').fill('2');
+  await show.locator('.op-show-pos').click();
+  const last = await shown();
+  await page.keyboard.press(' ');
+  await until(async () => (await shown()) !== last, 'advances by itself');
+  const f = await page.evaluate(() => [window.__frames, window.__blank]);
+  assert(f[0] > 20 && f[1] === 0, `frames ${f[0]}, blank ${f[1]}`);
+  await page.keyboard.press('Escape');
+  await until(async () => (await show.count()) === 0, 'closed');
+
+  await cell('patches.png').click();
+  await cell('gradient.jpg').click({ modifiers: ['Control'] });
+  await page.locator('[data-menu="view"]').click();
+  await page.locator('.op-dropdown').getByRole('menuitem', { name: 'Slideshow' }).click();
+  await until(async () => (await pos()).endsWith('/ 2'), 'only the selection');
+  await page.keyboard.press(' ');
+  await until(async () => { if ((await shown()) === byName('patches.png').id) return true; await page.keyboard.press('ArrowRight'); return false; }, 'patches.png shown');
+  assert((await page.getByTestId('slide-text').innerText()) === 'Test chart', 'title line');
+  await show.getByRole('button', { name: 'Title and caption' }).click();
+  await until(async () => (await page.getByTestId('slide-text').count()) === 0, 'title line off');
+  await show.getByRole('button', { name: 'Title and caption' }).click();
+  await show.getByRole('button', { name: 'End slideshow' }).click();
+  await until(async () => (await show.count()) === 0, 'closed by button');
+});
+
 await check('virtual copy and remove from catalogue', async () => {
   await cell('patches.png').click();
   await page.keyboard.press('Control+Quote');
@@ -309,6 +398,26 @@ await check('German UI uses de-CH formats', async () => {
   assert((await page.locator('.ou-statusbar').innerText()).includes('Fotos im Katalog'), 'german status bar');
   await cell('gradient.jpg').click();
   await until(async () => (await page.locator('.op-insp').innerText()).includes('17.05.2026 10:30'), 'Swiss date');
+  if (shots) {
+    await page.keyboard.press('Control+Shift+I');
+    await dialog('import').waitFor();
+    await shot('openphoto-import-dark-de-1280.png');
+    await dialog('import').getByRole('button', { name: 'Abbrechen' }).click();
+    ipc('set_meta', { ids: [byName('gradient.jpg').id], title: 'Aare bei Bern', caption: 'Abendlicht im Mai', rating: 2 });
+    await cell('gradient.jpg').click({ button: 'right' });
+    await page.locator('.op-ctx').getByRole('menuitem', { name: 'XMP-Filialdatei lesen' }).click();
+    const ask = page.locator('dialog[open]', { hasText: 'XMP-Filialdateien lesen?' });
+    await ask.waitFor();
+    await shot('openphoto-read-xmp-dark-de-1280.png');
+    await ask.getByRole('button', { name: 'Abbrechen' }).click();
+    await page.keyboard.press('F5');
+    await until(async () => (await page.locator('[data-testid="grid"] .op-active .op-stars .op-on').count()) === 2, 'grid reloaded');
+    await page.keyboard.press('Control+Enter');
+    await page.getByTestId('slide-text').waitFor();
+    await page.keyboard.press(' ');
+    await page.screenshot({ path: join(shots, 'openphoto-slideshow-dark-de-1280.png') });
+    await page.keyboard.press('Escape');
+  }
   await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
   await dialog('settings').getByLabel('Sprache').selectOption('en');
   await dialog('settings').getByRole('button', { name: 'Close' }).click();
