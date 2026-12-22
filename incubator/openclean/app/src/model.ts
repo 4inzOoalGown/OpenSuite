@@ -104,6 +104,21 @@ export function baseName(p: string): string {
   return p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 }
 
+export function parentPath(p: string): string {
+  const cut = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'));
+  if (cut < 0) return p;
+  return cut === 0 || p[cut - 1] === ':' ? p.slice(0, cut + 1) : p.slice(0, cut);
+}
+
+export function share(part: number, whole: number): number {
+  return whole > 0 ? Math.min(1, Math.max(0, part / whole)) : 0;
+}
+
+export function formatShare(v: number, locale: string): string {
+  if (v > 0 && v < 0.001) return `< ${(0.001).toLocaleString(locale, { style: 'percent', minimumFractionDigits: 1 })}`;
+  return v.toLocaleString(locale, { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 });
+}
+
 export function formatSize(n: number | null | undefined, locale: string): string {
   if (n === null || n === undefined) return '–';
   const nf = (v: number, d: number) => v.toLocaleString(locale, { minimumFractionDigits: d, maximumFractionDigits: d });

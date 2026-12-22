@@ -1,5 +1,5 @@
 import { createServer } from 'vite';
-import { mkdtempSync, existsSync, mkdirSync, writeFileSync, truncateSync, utimesSync, readdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, existsSync, mkdirSync, writeFileSync, truncateSync, utimesSync, readdirSync, readFileSync, linkSync, symlinkSync, lstatSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -376,6 +376,169 @@ await check('a quarantine limit is saved, shown before a move and blocks a move 
   await page.click('button:has-text("Select recommended")');
 });
 
+const diskRow = (name) => page.locator(`.oc-disk tbody tr:has(td[title$="${name}"])`);
+const crumbs = async () => (await page.locator('.oc-crumbs').innerText()).replace(/\s+/g, ' ');
+const treeOf = (d) => readdirSync(d, { recursive: true, withFileTypes: true }).map((e) => { const p = join(e.parentPath, e.name); const st = lstatSync(p); return `${p} ${st.size} ${st.mtimeMs}`; }).sort().join('\n');
+
+await check('disk usage measures a folder, largest first, and offers no action on files', async () => {
+  linkSync(join(home, 'Videos', 'movie.mkv'), join(home, 'Videos', 'same-movie.mkv'));
+  symlinkSync(cache, join(home, 'linked-cache'), 'junction');
+  put('Home/.ssh/id_test', 300);
+  const before = treeOf(home);
+  const analysis = readFileSync(join(data, 'analysis.json'), 'utf8');
+  await view('Disk usage');
+  await page.locator('.ou-empty:has-text("Nothing measured yet")').waitFor();
+  assert((await page.locator('.oc-disk-head').innerText()).includes('nothing can be selected, moved or deleted here'), 'read-only text');
+  assert(await page.locator('.oc-disk-form button:has-text("Measure")').isDisabled(), 'measures without a folder');
+  await page.locator('input[aria-label="Folder or drive to measure"]').fill(home);
+  await page.keyboard.press('Enter');
+  await page.locator('.oc-disk tbody tr').first().waitFor();
+  let names;
+  await eventually(async () => { names = await page.locator('.oc-disk .oc-link').allInnerTexts(); return names.join() === 'Videos,Backup,Downloads,Old,.ssh'; }, () => names.join());
+  const sum = await page.locator('.oc-disk-sum').innerText();
+  assert(/308\.\d MB in 7 files and 5 folders/.test(sum) && sum.includes('not the space occupied on the drive') && sum.includes('1 links'), sum);
+  const first = await page.locator('.oc-disk tbody tr').first().innerText();
+  assert(/300\.0 MB\s+97\.\d%\s+1\s/.test(first), first);
+  const widths = await page.$$eval('.oc-disk .oc-bar > span', (l) => l.map((e) => e.getBoundingClientRect().width));
+  assert(widths[0] > widths[1] * 10 && widths.every((w, i) => i === 0 || w <= widths[i - 1]), widths.join());
+  assert(await page.locator('.oc-main input[type="checkbox"]').count() === 0, 'checkbox in the disk view');
+  assert(await page.locator('button:has-text("Move to quarantine")').count() === 0, 'move button in the disk view');
+  assert(!/move to|delete perm|quarantine/i.test(await page.locator('.oc-main').innerText()), 'clean wording in the disk view');
+  assert(treeOf(home) === before, 'files changed');
+  assert(readFileSync(join(data, 'analysis.json'), 'utf8') === analysis, 'analysis changed');
+});
+
+await check('disk usage goes into a folder and back', async () => {
+  await page.locator('.oc-disk .oc-link:has-text("Videos")').click();
+  await eventually(async () => /Home.*Videos/.test(await crumbs()), crumbs);
+  await diskRow('same-movie.mkv').waitFor();
+  assert(await page.locator('.oc-disk .ou-badge:has-text("hard link")').count() === 1, 'one counted name');
+  assert((await crumbs()).includes('300.0 MB'), await crumbs());
+  assert(await page.locator('.oc-disk-changed').count() === 0, 'reported as changed');
+  put('Home/Videos/new.bin', 1000);
+  await page.locator('.oc-crumbs .oc-link').first().click();
+  await eventually(async () => !/Videos/.test(await crumbs()), crumbs);
+  await page.locator('.oc-disk .oc-link:has-text("Videos")').click();
+  await page.locator('.oc-disk-changed:has-text("Measure again")').waitFor();
+  await page.keyboard.press('F5');
+  await page.locator('.oc-disk-changed').waitFor({ state: 'detached' });
+  await page.locator('.oc-disk-sum:has-text("8 files")').waitFor();
+});
+
+await check('disk usage lists the largest files and the file types', async () => {
+  await page.locator('[role="tab"]:has-text("Largest files")').click();
+  await page.locator('.oc-disk[aria-label="Largest files"]').waitFor();
+  const files = await page.locator('.oc-disk .oc-base').allInnerTexts();
+  assert(/movie\.mkv$/.test(files[0]) && files.length === 8 && files.filter((f) => f === 'setup-a.exe').length === 3, files.join());
+  await page.locator('[role="tab"]:has-text("File types")').click();
+  await page.locator('.oc-types').waitFor();
+  const types = await page.locator('.oc-types tbody tr td:first-child').allInnerTexts();
+  assert(types.join() === 'Videos,Programs,Documents,Other', types.join());
+  await page.locator('[role="tab"]:has-text("Folders")').click();
+});
+
+await check('look for large files here only fills in the location', async () => {
+  await clearToasts();
+  await setList('Search for large files in', []);
+  await page.locator(`button[aria-label="Look for large files here: ${attr(join(home, 'Videos'))}"]`).click();
+  await page.locator('.ou-toast:has-text("Nothing is selected")').waitFor();
+  const listed = page.locator('.oc-list[aria-label="Search for large files in"] li');
+  await eventually(async () => (await listed.count()) === 1 && (await listed.first().innerText()).includes('Videos'));
+  assert(await page.locator('.oc-disk').count() === 1, 'left the view');
+  assert(await page.locator(`button[aria-label="Look for large files here: ${attr(join(home, '.ssh'))}"]`).isDisabled(), 'offered for a protected folder');
+  assert(await page.locator('.oc-disk .ou-badge:has-text("protected")').count() === 1, 'protected badge');
+  await clearToasts();
+  await view('All findings');
+  await analyse();
+  assert(!(await checked()).some((p) => p.includes('Videos')), 'large file preselected');
+  await setList('Search for large files in', [home]);
+  await analyse();
+});
+
+await check('the last measurement is kept, a wrong folder is refused', async () => {
+  await page.reload();
+  await view('Disk usage');
+  await page.locator('.oc-disk tbody tr').first().waitFor();
+  const path = page.locator('input[aria-label="Folder or drive to measure"]');
+  assert(await path.inputValue() === home, 'folder forgotten');
+  for (const [p, why] of [['Downloads', 'not a full path'], [join(home, 'gone'), 'not found'], [movie, 'not a folder']]) {
+    await path.fill(p);
+    await path.press('Enter');
+    await page.locator(`.ou-toast:has-text("${why}")`).waitFor();
+    await clearToasts();
+  }
+  assert(await page.locator('.oc-disk tbody tr').count() > 0, 'old result dropped');
+  await path.fill(home);
+});
+
+await check('measuring shows progress, can be stopped and opens the containing folder', async () => {
+  const p2 = await ctx.newPage();
+  p2.on('pageerror', (e) => errors.push(String(e)));
+  await p2.addInitScript(() => {
+    const cbs = new Map();
+    let n = 0;
+    window.__calls = [];
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
+    window.__emit = (payload) => window.__listener({ event: 'progress', id: 1, payload });
+    window.__TAURI_INTERNALS__ = {
+      transformCallback: (f) => { cbs.set(++n, f); return n; },
+      invoke: async (cmd, args) => {
+        window.__calls.push([cmd, args]);
+        if (cmd === 'plugin:event|listen') { window.__listener = cbs.get(args.handler); return 1; }
+        if (cmd.startsWith('plugin:') || cmd === 'reveal_path') return null;
+        if (cmd === 'pick_folder') return '/picked';
+        if (cmd === 'disk_scan' && window.__hold) return new Promise((_, no) => { window.__stop = () => no('cancelled'); });
+        if (cmd === 'cancel') return window.__stop?.();
+        const r = await (await fetch(`/__bridge/${cmd}`, { method: 'POST', body: JSON.stringify(args ?? {}) })).json();
+        if ('err' in r) throw r.err;
+        return r.ok;
+      },
+    };
+  });
+  await p2.goto('http://localhost:5199/');
+  await p2.locator('.oc-nav button:has-text("Disk usage")').click();
+  await p2.locator('.oc-disk tbody tr').first().waitFor();
+  await p2.locator('.oc-disk button[aria-label^="Open containing folder"]').first().click();
+  await eventually(() => p2.evaluate((v) => window.__calls.some(([c, a]) => c === 'reveal_path' && a.path === v), join(home, 'Videos')));
+  await p2.evaluate(() => { window.__hold = true; });
+  await p2.locator('.oc-disk-form button:has-text("Measure")').click();
+  await p2.locator('.oc-disk-progress:has-text("Measuring…")').waitFor();
+  await p2.evaluate(() => window.__emit({ phase: 'disk', count: 12345, bytes: 5 * 1024 ** 3 }));
+  await p2.locator('.oc-disk-progress:has-text("Measuring: 12,345 files, 5.00 GB")').waitFor();
+  assert(await p2.locator('.ou-toolbar button:has-text("Analyse")').isDisabled(), 'analysis offered while measuring');
+  await p2.locator('.oc-disk-form button:has-text("Stop")').click();
+  await p2.locator('.ou-toast:has-text("Measuring stopped")').waitFor();
+  assert(await p2.locator('.oc-disk tbody tr').count() > 0, 'old result dropped after stop');
+  await p2.locator('.oc-disk-form button:has-text("Browse")').click();
+  await eventually(async () => (await p2.locator('input[aria-label="Folder or drive to measure"]').inputValue()) === '/picked');
+  const cmds = await p2.evaluate(() => [...new Set(window.__calls.map(([c]) => c))]);
+  assert(!cmds.some((c) => ['clean', 'purge', 'restore', 'rollback_restore', 'analyze'].includes(c)), cmds.join());
+  await p2.close();
+  await page.evaluate((v) => localStorage.setItem('openclean.diskRoot', v), home);
+});
+
+await check('unmeasured folders are listed with the reason', async () => {
+  const file = join(data, 'disk-usage.json');
+  const before = readFileSync(file, 'utf8');
+  const notes = [{ kind: 'unreadable', path: join(home, 'Closed'), reason: 'permission denied (os error 13)' }, { kind: 'volume', path: join(home, 'Usb'), reason: 'another volume' }];
+  editJson(file, (d) => { Object.assign(d.scan, { unreadable: 1, volumes: 2, notes }); d.folders[1][7] = 1; });
+  await page.reload();
+  await view('Disk usage');
+  const box = page.locator('.oc-disk-missed');
+  await box.waitFor();
+  assert((await box.innerText()).includes('1 unreadable, 2 on other drives'), await box.innerText());
+  await box.locator('button:has-text("Show list")').click();
+  let text;
+  await eventually(async () => { text = await box.innerText(); return text.includes('Closed – No permission') && text.includes('Usb – Another drive') && text.includes('and 1 more'); }, () => text);
+  assert(await page.locator('.oc-disk .ou-badge:has-text("Not measured: 1")').count() === 1, 'badge on the folder');
+  if (shots) await page.screenshot({ path: join(shots, 'openclean-disk-light-1280.png') });
+  writeFileSync(file, before);
+  await page.reload();
+  await view('Disk usage');
+  await page.locator('.oc-disk tbody tr').first().waitFor();
+  await view('All findings');
+});
+
 async function clearToasts() {
   while (await page.locator('.ou-toast button').count()) await page.locator('.ou-toast button').first().click();
 }
@@ -399,6 +562,25 @@ await check('settings: German, dark theme, Swiss numbers', async () => {
   assert(/2\.0 MB/.test(t) && t.includes('Duplikate'), t.slice(0, 200));
   assert(await page.locator('button:has-text("In Quarantäne verschieben")').count() === 1, 'German toolbar');
   assert(/Quarantäne [\d.’]+ (B|KB|MB|GB) · [\d.’]+ (B|KB|MB|GB) frei/.test(await page.locator('.ou-statusbar').innerText()), await page.locator('.ou-statusbar').innerText());
+});
+
+await check('disk usage in German and dark fits at every size', async () => {
+  await view('Speicherplatz');
+  await page.locator('.oc-disk tbody tr').first().waitFor();
+  const head = await page.locator('.oc-main').innerText();
+  assert(head.includes('Hier lässt sich nichts auswählen, verschieben oder löschen') && head.includes('nicht der belegte Platz'), head.slice(0, 300));
+  for (const [w, h] of [[960, 600], [1280, 720], [2560, 1440]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.waitForTimeout(150);
+    const m = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: innerWidth, sh: document.documentElement.scrollHeight, ih: innerHeight }));
+    assert(m.sw <= m.iw && m.sh <= m.ih, `page overflows: ${JSON.stringify(m)}`);
+    const tw = await page.locator('.oc-tablewrap').evaluate((e) => ({ s: e.scrollWidth, c: e.clientWidth, h: e.clientHeight }));
+    assert(tw.s <= tw.c && tw.h > 60, `table: ${JSON.stringify(tw)}`);
+    const nameW = await page.locator('.oc-disk thead th').first().evaluate((e) => e.getBoundingClientRect().width);
+    assert(nameW >= 150, `name column ${nameW} at ${w}`);
+    if (shots) await page.screenshot({ path: join(shots, `openclean-disk-dark-${w}.png`) });
+  }
+  await view('Alle Funde');
 });
 
 for (const [w, h] of [[1280, 720], [1920, 1080], [2560, 1440], [3440, 1440], [3840, 2160]]) {

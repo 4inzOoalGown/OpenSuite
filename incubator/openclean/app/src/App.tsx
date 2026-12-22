@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, held, isDesktop, onProgress, type Analysis, type Category, type Options, type Progress, type Status } from './api';
+import { DiskView, useDisk } from './Disk';
 import { errText, initialLang, translate, type Key, type Lang } from './i18n';
 import { baseName, capacity, defaultOptions, formatCount, formatSize, formatTime, GiB, MiB, parseAmount, recommended, remoteSelection, selectDuplicatesKeepingOldest, selectionInfo, sortItems, type SortKey } from './model';
 import { Confirm, Icon, Toasts, useSplitter, type ConfirmSpec, type Toast } from './ui';
 
-type View = 'all' | Category | 'quarantine' | 'history';
+type View = 'all' | Category | 'disk' | 'quarantine' | 'history';
 type T = (k: Key, v?: Record<string, string | number>) => string;
 const CATS: Category[] = ['temp', 'cache', 'large', 'duplicate'];
 
@@ -52,7 +53,7 @@ export function App() {
   const [sel, setSel] = useState<Set<number>>(new Set());
   const [focus, setFocus] = useState<number | null>(null);
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'size', desc: true });
-  const [busy, setBusy] = useState<'analyse' | 'clean' | null>(null);
+  const [busy, setBusy] = useState<'analyse' | 'clean' | 'disk' | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [confirm, setConfirm] = useState<ConfirmSpec | null>(null);
@@ -69,6 +70,14 @@ export function App() {
     if (x.kind !== 'error' && x.kind !== 'warn') setTimeout(() => setToasts((l) => l.filter((y) => y.id !== id)), 5000);
   }, []);
   const fail = useCallback((e: unknown) => toast({ kind: 'error', title: t('failed2'), text: errText(e) }), [t, toast]);
+
+  const disk = useDisk({
+    active: view === 'disk',
+    begin: () => { setBusy('disk'); setProgress(null); },
+    end: () => { setBusy(null); setProgress(null); },
+    stopped: () => toast({ kind: 'warn', title: t('diskStopped') }),
+    fail,
+  });
 
   const load = useCallback(async () => {
     try {
@@ -107,13 +116,20 @@ export function App() {
   const remote = useMemo(() => remoteSelection(a, sel), [a, sel]);
   const appData = useMemo(() => (a ? a.items.filter((i) => sel.has(i.id) && i.kind === 'app-data').length : 0), [a, sel]);
   const rows = useMemo(() => {
-    if (!a || view === 'quarantine' || view === 'history') return [];
+    if (!a || view === 'disk' || view === 'quarantine' || view === 'history') return [];
     const of = view === 'all' ? a.items : a.items.filter((i) => i.category === view);
     return sortItems(of, sort.key, sort.desc);
   }, [a, view, sort]);
   const focused = focus !== null ? byId.get(focus) ?? null : null;
   const setO = (patch: Partial<Options>) => setOpts((o) => (o ? { ...o, ...patch } : o));
   const setList = (k: ListKey) => (f: (v: string[]) => string[]) => setOpts((o) => (o ? { ...o, [k]: f(o[k]) } : o));
+
+  const lookForLarge = (path: string) => {
+    if (!opts) return;
+    const has = opts.large_roots.includes(path);
+    if (!has) setList('large_roots')((l) => [...l, path]);
+    toast({ kind: 'info', title: t(has ? 'diskPrefilledHas' : 'diskPrefilled'), text: t('diskPrefilledText', { path }) });
+  };
 
   const analyse = async () => {
     if (!opts) return;
@@ -124,7 +140,7 @@ export function App() {
       setStatus((s) => (s ? { ...s, analysis: res } : s));
       setSel(recommended(res));
       setFocus(null);
-      if (view === 'quarantine' || view === 'history') setView('all');
+      if (view === 'disk' || view === 'quarantine' || view === 'history') setView('all');
     } catch (e) {
       if (String((e as Error).message ?? e) === 'cancelled') toast({ kind: 'warn', title: t('analysisStopped') });
       else fail(e);
@@ -216,7 +232,7 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'F5' && !busy) { e.preventDefault(); void analyse(); }
+      if (e.key === 'F5' && !busy) { e.preventDefault(); void (view === 'disk' ? disk.measure() : analyse()); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -242,10 +258,10 @@ export function App() {
         <span className="ou-sep" />
         {busy === 'analyse'
           ? <button className="ou-btn" onClick={() => void api.cancel()}><Icon name="stop" />{t('stop')}</button>
-          : <button className="ou-btn" disabled={busy !== null} onClick={() => void analyse()} title="F5"><Icon name="search" />{t('analyse')}</button>}
+          : <button className="ou-btn" disabled={busy !== null} onClick={() => void analyse()} title={view === 'disk' ? undefined : 'F5'}><Icon name="search" />{t('analyse')}</button>}
         <span className="ou-grow" />
-        {a && <span className="oc-selinfo">{t('selected', { n: formatCount(info.count, locale), size: formatSize(info.bytes, locale) })}</span>}
-        <button className="ou-btn ou-primary" disabled={!a || info.count === 0 || busy !== null || info.wholeGroups.length > 0} onClick={() => { setNetOk(false); setCleaning(true); }}><Icon name="trash" />{t('toQuarantine')}</button>
+        {a && view !== 'disk' && <span className="oc-selinfo">{t('selected', { n: formatCount(info.count, locale), size: formatSize(info.bytes, locale) })}</span>}
+        {view !== 'disk' && <button className="ou-btn ou-primary" disabled={!a || info.count === 0 || busy !== null || info.wholeGroups.length > 0} onClick={() => { setNetOk(false); setCleaning(true); }}><Icon name="trash" />{t('toQuarantine')}</button>}
         <button className="ou-icon-btn" aria-label={t('settings')} title={t('settings')} onClick={openSettings}><Icon name="gear" /></button>
       </div>
       <div className="ou-workspace">
@@ -255,6 +271,7 @@ export function App() {
               {nav('all', t('all'), a ? formatCount(a.items.length, locale) : undefined, 'apps')}
               {CATS.map((c) => nav(c, t(`cat.${c}` as Key), a ? formatSize(sumOf(c)?.bytes ?? 0, locale) : undefined, c === 'duplicate' ? 'copy' : c === 'large' ? 'box' : 'file'))}
               <h4>OpenClean</h4>
+              {nav('disk', t('disk'), undefined, 'tree')}
               {nav('quarantine', t('quarantine'), status.batches.length ? formatSize(quarantined, locale) : undefined, 'shield')}
               {nav('history', t('history'), undefined, 'clock')}
             </nav>
@@ -292,7 +309,9 @@ export function App() {
               </div>
             </div>
           ))}
-          {view === 'quarantine' ? (<>
+          {view === 'disk' ? (
+            <DiskView disk={disk} t={t} locale={locale} busy={busy !== null} measuring={busy === 'disk'} progress={progress} fail={fail} onLarge={lookForLarge} />
+          ) : view === 'quarantine' ? (<>
             {usage && (
               <div className="oc-head oc-usage" aria-label={t('quarantine')}>
                 <div className="oc-head-text">
@@ -404,7 +423,7 @@ export function App() {
           )}
           <Toasts items={toasts} dismiss={(id) => setToasts((l) => l.filter((x) => x.id !== id))} />
         </main>
-        {a && view !== 'quarantine' && view !== 'history' && <>
+        {a && view !== 'disk' && view !== 'quarantine' && view !== 'history' && <>
           <div {...detHandle} aria-label="Resize details" />
           <aside className="ou-panel oc-details" style={{ flex: `0 0 ${detW}px` }} aria-label={t('details')}>
             <div className="ou-panel-head">{t('details')}</div>
@@ -451,10 +470,10 @@ export function App() {
       <footer className="ou-statusbar">
         {busy === 'analyse'
           ? <span><span className="ou-spinner oc-inline-spin" />{progress ? t('analysing', { phase: progress.phase, n: formatCount(progress.count, locale) }) : t('analyse')}</span>
-          : a && <span>{t('analysedIn', { d: formatTime(a.created, locale), ms: formatCount(a.duration_ms, locale) })}</span>}
-        {a && <span>{t('skipped', { p: formatCount(a.protected_skipped, locale), u: formatCount(a.unreadable, locale) })}</span>}
+          : a && view !== 'disk' && <span>{t('analysedIn', { d: formatTime(a.created, locale), ms: formatCount(a.duration_ms, locale) })}</span>}
+        {a && view !== 'disk' && <span>{t('skipped', { p: formatCount(a.protected_skipped, locale), u: formatCount(a.unreadable, locale) })}</span>}
         <span className="ou-grow" />
-        {a && <span>{t('savings', { size: formatSize(reclaimable, locale) })}</span>}
+        {a && view !== 'disk' && <span>{t('savings', { size: formatSize(reclaimable, locale) })}</span>}
         {usage && <span className="oc-qstatus" title={usage.path}>{t('qStatus', { size: formatSize(usage.bytes, locale), free: freeText })}</span>}
       </footer>
       <Confirm spec={confirm} cancelLabel={t('cancel')} onClose={() => setConfirm(null)} />

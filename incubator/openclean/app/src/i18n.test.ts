@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dicts, translate } from './i18n';
+import { dicts, reasonKey, translate } from './i18n';
 
 const vars = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
@@ -17,5 +17,12 @@ describe('i18n', () => {
     const k = (Object.keys(dicts.en) as (keyof typeof dicts.en)[]).find((x) => vars(dicts.en[x]).length > 0)!;
     const filled = Object.fromEntries(vars(dicts.en[k]).map((v) => [v, 'X']));
     expect(translate('en', k, filled)).not.toMatch(/\{\w+\}/);
+  });
+
+  it('names the common reasons for unreadable folders', () => {
+    expect(reasonKey('permission denied (Permission denied (os error 13))')).toBe('why.permission');
+    expect(reasonKey('access denied: no permission, read-only')).toBe('why.permission');
+    expect(reasonKey('no longer available (x)')).toBe('why.gone');
+    expect(reasonKey('something else')).toBeNull();
   });
 });

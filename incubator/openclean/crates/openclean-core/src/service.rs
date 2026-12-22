@@ -3,6 +3,7 @@ use crate::clean::{
     Batch, CleanReport, Confirm, HistoryEntry, Interrupted, PurgeReport, RecoveryReport, Settings,
     Store, Usage, VerifyReport,
 };
+use crate::disk::{self, DiskTree, Level};
 use crate::error::{Error, Result};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -97,6 +98,34 @@ pub fn set_settings(dir: &Path, s: &Settings) -> Result<Usage> {
     Store::open(dir)?.set_settings(s)
 }
 
+const DISK_FILE: &str = "disk-usage.json";
+
+pub fn disk_scan(
+    dir: &Path,
+    root: &str,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<DiskTree> {
+    let st = Store::open(dir)?;
+    let _lock = st.lock()?;
+    let t = disk::scan(Path::new(root.trim()), cancel, progress)?;
+    t.save(&dir.join(DISK_FILE))?;
+    Ok(t)
+}
+
+pub fn disk_last(dir: &Path) -> Option<DiskTree> {
+    DiskTree::load(&dir.join(DISK_FILE))
+}
+
+pub fn disk_level(tree: Option<&DiskTree>, scan: &str, folder: u32) -> Result<Level> {
+    match tree {
+        Some(t) if t.scan.id == scan => t.level(folder, disk::LEVEL_ROWS),
+        _ => Err(Error::NotFound(
+            "this measurement is no longer available; measure again".into(),
+        )),
+    }
+}
+
 fn arg<T: DeserializeOwned>(args: &Value, key: &str) -> Result<T> {
     serde_json::from_value(args.get(key).cloned().unwrap_or(Value::Null))
         .map_err(|e| Error::Invalid(format!("{key}: {e}")))
@@ -143,6 +172,23 @@ pub fn dispatch(
         )?),
         "get_usage" => json!(usage(dir)?),
         "set_settings" => json!(set_settings(dir, &arg::<Settings>(args, "settings")?)?),
+        "disk_scan" => json!(
+            disk_scan(
+                dir,
+                &arg::<String>(args, "root")?,
+                cancel,
+                &mut |files, bytes| {
+                    progress(json!({ "phase": "disk", "count": files, "bytes": bytes }))
+                }
+            )?
+            .scan
+        ),
+        "disk_status" => json!(disk_last(dir).map(|t| t.scan)),
+        "disk_level" => json!(disk_level(
+            disk_last(dir).as_ref(),
+            &arg::<String>(args, "scan")?,
+            arg::<u32>(args, "folder")?
+        )?),
         other => return Err(Error::NotFound(format!("unknown command {other}"))),
     })
 }

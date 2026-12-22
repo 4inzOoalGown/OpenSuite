@@ -197,3 +197,45 @@ fn a_quarantine_limit_is_saved_and_refuses_a_clean() {
     assert_eq!(st["quarantine"]["items"], 1);
     assert_eq!(st["quarantine"]["bytes"], 300_000);
 }
+
+#[test]
+fn disk_usage_is_measured_with_progress_and_selects_nothing() {
+    use std::sync::{Arc, Mutex};
+    use tauri::Listener;
+    let fx = fixture();
+    let w = &fx.win;
+    assert_eq!(call(w, "disk_status", json!({})).unwrap(), Value::Null);
+    let seen = Arc::new(Mutex::new(vec![]));
+    let sink = seen.clone();
+    w.listen_any("progress", move |e| {
+        let v: Value = serde_json::from_str(e.payload()).unwrap();
+        sink.lock().unwrap().push(v);
+    });
+    call(w, "cancel", json!({})).unwrap();
+    let d = call(w, "disk_scan", json!({"root": fx.files})).unwrap();
+    assert_eq!(
+        (d["bytes"].as_u64(), d["files"].as_u64()),
+        (Some(900_000), Some(3))
+    );
+    let last = seen.lock().unwrap().last().cloned().unwrap();
+    assert_eq!(last, json!({"phase": "disk", "count": 3, "bytes": 900_000}));
+    let l = call(w, "disk_level", json!({"scan": d["id"], "folder": 0})).unwrap();
+    assert_eq!(l["entries"].as_array().unwrap().len(), 3);
+    let e = call(w, "disk_level", json!({"scan": "old", "folder": 0})).unwrap_err();
+    assert!(e.as_str().unwrap().contains("measure again"), "{e}");
+    assert_eq!(call(w, "disk_status", json!({})).unwrap(), d);
+
+    let e = call(w, "clean", json!({"analysis": d["id"], "items": [0, 1]})).unwrap_err();
+    assert!(e.as_str().unwrap().contains("no analysis yet"), "{e}");
+    let e = call(w, "reveal_path", json!({"path": "/etc/passwd"})).unwrap_err();
+    assert!(
+        e.as_str().unwrap().contains("not part of the analysis"),
+        "{e}"
+    );
+    let st = call(w, "get_status", json!({})).unwrap();
+    assert_eq!(
+        (&st["analysis"], &st["batches"]),
+        (&Value::Null, &json!([]))
+    );
+    assert!(fx.files.join("a/setup.exe").exists());
+}

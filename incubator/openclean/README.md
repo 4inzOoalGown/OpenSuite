@@ -52,6 +52,7 @@ These windows remain. They are narrow, but they are not closed:
 - **Windows, removal:** done through the handle that was checked, so there is no window for a swap; a write between the comparison and the removal is caught by the change-time check.
 - Retries cover short locks; a scanner that holds a file longer than about 0.8 s makes that item fail (it is left in place or put back).
 - A cross-volume copy keeps contents, the modified time and the Unix permission bits, not ownership, ACLs, extended attributes or alternate data streams. Restoring such an item restores those parts only.
+- Disk usage of cloud placeholders, junctions, whole Windows drives and macOS volumes is not tested; the code for Windows is type-checked only.
 - Real network shares, real FUSE mounts, real antivirus products, real locked files on Windows and the protected-path list on a real Windows profile are not tested. The network and read-only paths are tested with an injected volume class.
 
 ### Risk table
@@ -87,7 +88,8 @@ The seven tests marked as confirmed defects in sessions 3 and 4 were run against
 | Replacement before `unlinkat`, folder swap during the rename, locks, purge verification, network, user-space and read-only volumes, case collisions | Linux; Windows CI | `crates/openclean-core/tests/residual.rs` (11 on Linux; 8 on Windows) |
 | Real cross-device move and restore | Linux only (disk ↔ `/dev/shm` tmpfs) | `safety.rs::real_cross_device_move_and_restore` |
 | Process aborted at after-pending, after-rename, mid-copy, after-copied, before-source-removal, before-private-move, after-private-move, mid-source-removal, before-private-rmdir, mid-rollback (with an injected removal failure), after-moved, and at every restore step (restore-journal, restore-after-restoring, mid-copy, restore-after-copy, restore-after-rename, restore-after-entry) and rollback step, then resumed or rolled back by the next run; a removal failure without a crash; a folder swapped for a link during removal; `--allow-network`; `verify` and `purge --even-if-changed` | Linux | `crates/openclean-cli/tests/crash.rs` (12), `--features fault-injection` |
-| CLI `usage`, `settings` and a clean refused by the limit | Linux | `crates/openclean-cli/tests/cli.rs` (2) |
+| CLI `usage`, `settings` and a clean refused by the limit; `usage-tree` | Linux | `crates/openclean-cli/tests/cli.rs` (3) |
+| Disk usage: sums per level, hard links, links and special files, other volumes, unreadable folders, limits, cancel, damaged result file, files and analysis unchanged, a measurement refused by `clean` | Linux (the test for unreadable folders as an unprivileged user) | `crates/openclean-core/tests/disk.rs` (18), `app/src-tauri/tests/commands.rs`, browser e2e |
 | Cross-volume moves on Windows, the Windows rename by handle on real volumes, real locked files and antivirus, real network, FUSE and read-only mounts, power loss, macOS at run time, real Windows desktop | — | **not verified** |
 
 ## Quarantine capacity
@@ -100,6 +102,24 @@ openclean settings --no-limit
 
 `usage` prints the quarantine folder, items, batches, size, free space on its volume, the limit and the margin. The same values are shown in the app's Quarantine view and status bar; "Change limits…" opens the settings with the limit in GB and the margin in MB. A value that cannot be measured is shown as unavailable.
 
+## Disk usage
+
+The view "Disk usage" and `openclean usage-tree <folder>` show what takes up space below a folder or drive:
+
+```
+openclean usage-tree /home/me --top 20 --largest 10
+openclean usage-tree D:\ --json
+```
+
+- The folders and files of one level, largest first, with size, share of the level, number of files and last change; click into a folder and go back up through the path. Also the 100 largest files and a table by file type (pictures, videos, music, documents, archives, programs, other; by extension only).
+- It only measures. The view has no checkbox and no move or delete button, and its result is a separate data type without item numbers: `clean` accepts only items of the last analysis and refuses the number of a measurement. Because nothing can be cleaned from here, system folders, credentials and browser profiles are measured where they are readable; they are marked "protected". Only names, sizes and dates are read, never file contents.
+- "Look for large files here" only adds the folder to "Search for large files in". It selects nothing and starts nothing, and it is disabled for protected locations, which the analysis leaves out anyway. "Open containing folder" (desktop app) accepts paths of the analysis and of the last measurement.
+- Sizes are file sizes (apparent size), as everywhere else in OpenClean, not the space occupied on the drive: sparse and compressed files count with their full size, and folders themselves count nothing. A file with several names (hard links) counts once, under the name found first.
+- Links, junctions and other reparse points are never followed; cloud placeholders are not counted. Both are shown as a number. Folders are opened with the same handle-based, link-refusing calls as a move. The measurement stays on the volume of the chosen folder; other volumes mounted below it are listed and can be measured separately.
+- Nothing is missing silently: unreadable entries, other volumes and entries beyond the limits are counted, listed with the reason (the first 1,000), and marked on every folder above them.
+- Memory: one record per folder, not per file; files are only added up. Individual files are kept only for the 100 largest and for hard-linked files (identity only). At most 500,000 folders are kept one by one; further folders are added to the nearest kept folder and shown as "Folders not broken down". At most 500,000 hard-linked files are remembered (the view says so when there are more), at most 1,000,000 folders beyond the first limit wait to be read, and folders nested more than 1,000 deep are reported. The files of a level are read from the folder when the level is opened; at most 500 rows are shown and the rest is summed. If the folder changed since the measurement, the view says so.
+- The app keeps the last measurement in `disk-usage.json` in its data folder, so it is there on the next start; a damaged file is ignored. The command line version writes nothing.
+
 ## What it does
 
 - Temporary folders: top-level entries unchanged for at least N days (default 2), folders aggregated with file count and size
@@ -107,6 +127,7 @@ openclean settings --no-limit
 - Large files above a threshold in folders you choose
 - Duplicates in folders you choose: size, then SHA-256 of the first 64 KiB, then the full SHA-256; hard links to the same file are not counted as copies
 - Exclusions by name pattern or path; estimated savings per category (duplicates count every copy but one; large files and hard-linked files count nothing)
+- Disk usage: what takes up space below a folder or drive, read-only (see above)
 - Desktop app: categories, checkbox table, details with duplicate group and hash, "keep oldest" selection, confirmation with warnings, the quarantine size after the move and an explicit confirmation for network and user-space file systems, quarantine view with size, item count, free space, limit and margin, verification, restore and permanent delete (asked again when an entry changed), a banner to resume or undo an interrupted restore, history, German and English, light and dark theme
 
 Not yet: Windows Recycle Bin integration (the own quarantine is used everywhere), browser cache cleaning (profiles are protected as a whole), application-specific cleaners, scheduled runs, cancelling a running clean from the browser test bridge, real Windows runs (CI builds and tests it on Windows; nobody has used it on a real Windows desktop).
@@ -115,8 +136,8 @@ Not yet: Windows Recycle Bin integration (the own quarantine is used everywhere)
 
 | Path | |
 |---|---|
-| `crates/openclean-core` | `analyze`, `protect`, `clean` (quarantine store and journal), `tree` (handle-based walk, copy, manifest, verified removal), `fsx`, `service` with `dispatch` |
-| `crates/openclean-cli` | `openclean` binary: `analyze`, `items`, `clean --yes [--allow-network]`, `quarantine`, `usage`, `settings`, `restore [--rollback]`, `verify`, `purge --yes [--even-if-changed]`, `history`, hidden `ipc` |
+| `crates/openclean-core` | `analyze`, `disk` (disk usage), `protect`, `clean` (quarantine store and journal), `tree` (handle-based walk, copy, manifest, verified removal), `fsx`, `service` with `dispatch` |
+| `crates/openclean-cli` | `openclean` binary: `analyze`, `items`, `clean --yes [--allow-network]`, `quarantine`, `usage`, `usage-tree`, `settings`, `restore [--rollback]`, `verify`, `purge --yes [--even-if-changed]`, `history`, hidden `ipc` |
 | `app/` | Tauri 2 + React desktop app using OpenUI |
 
 ## Build and test
@@ -135,16 +156,26 @@ xvfb-run -a -s "-screen 0 1280x800x24" node e2e/native.e2e.mjs
 
 `cargo test -p openclean-app` builds `target/debug/openclean-app` without the embedded frontend; run `npx tauri build --debug --no-bundle` again before the native test.
 
-The permission test in `guard.rs` returns early when run as root. To run it as an unprivileged user on Linux: `setpriv --reuid=65534 --regid=65534 --clear-groups target/debug/deps/guard-<hash>`.
+The permission tests in `guard.rs` and `disk.rs` return early when run as root. To run them as an unprivileged user on Linux: `setpriv --reuid=65534 --regid=65534 --clear-groups target/debug/deps/guard-<hash>` (or `disk-<hash>`).
 
 All tests use generated fixture folders in a temporary directory; none touch real user data. The browser end-to-end test drives the React UI in Chromium against the real `openclean` binary through `openclean ipc` and checks the files on disk after each step. The native test drives the built app through WebDriver (WebKitWebDriver on Linux, port 4520) and checks the files on disk.
 
 ## Screenshots
 
-Browser screenshots (Chromium, generated fixtures) in `docs/screenshots/`: `openclean-light-1280.png`, `openclean-dark-{1280,1920,2560,3440,3840}.png`, `openclean-quarantine-light-1280.png` (quarantine usage), `openclean-settings-light-1280.png` (limit and margin), `openclean-limit-light-1280.png` (move refused above the limit), `openclean-interrupted-light-1280.png` (interrupted restore offered on start), `openclean-network-light-1280.png` (confirmation for an item on a network file system, injected volume class). Native app screenshots on Linux: `openclean-native-linux-webdriver.png` and `openclean-native-linux-xvfb.png` (X screen grab after the limit check).
+Browser screenshots (Chromium, generated fixtures) in `docs/screenshots/`: `openclean-light-1280.png`, `openclean-dark-{1280,1920,2560,3440,3840}.png`, `openclean-quarantine-light-1280.png` (quarantine usage), `openclean-settings-light-1280.png` (limit and margin), `openclean-limit-light-1280.png` (move refused above the limit), `openclean-interrupted-light-1280.png` (interrupted restore offered on start), `openclean-network-light-1280.png` (confirmation for an item on a network file system, injected volume class), `openclean-disk-light-1280.png` and `openclean-disk-dark-1280.png` (disk usage; the unmeasured entries in the light one are injected). Native app screenshots on Linux: `openclean-native-linux-webdriver.png` and `openclean-native-linux-xvfb.png` (X screen grab after the limit check).
 
 ## Measured
 
 `openclean analyze` (release build) over a generated tree of 20,000 files (about 1.6 GB) with duplicate and large-file search, warm page cache, 4 vCPU Xeon at 2.30 GHz, Linux 6.18: 706, 749 and 759 ms in three runs, 976 duplicate files in 488 groups found. Cold cache, spinning disks and Windows are not measured.
+
+`openclean usage-tree` (release build, 4 vCPU shared with other jobs, Linux 6.18, warm cache, three runs each), generated trees:
+
+| Tree | Time | Peak memory of the process |
+|---|---|---|
+| 200,000 files in 21,020 folders | 627, 642 and 674 ms | below 10 MiB |
+| 200,000 files in one folder | 316, 335 and 360 ms | below 10 MiB |
+| 520,520 empty folders (above the limit of 500,000) | 2,679, 2,740 and 2,904 ms | 57 MiB |
+
+The result file of the app is 1.0 MiB for the first tree and 16.1 MiB for the last one. The app's own memory was not measured.
 
 Verified cross-volume move (release build, same machine, shared with other jobs, load average about 2.2): 20 temp folders with 4,000 files (195.3 MiB of random data) from the disk into a quarantine on `/dev/shm`, each copied, hashed, re-hashed, compared file by file with the source and removed entry by entry; then restored to the disk. Three runs: clean 791, 1,696 and 4,391 ms; restore 2,196, 2,668 and 2,024 ms. The spread comes from the shared machine; these are single measurements, not a benchmark suite.

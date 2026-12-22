@@ -51,6 +51,20 @@ const en = {
   'confirm.purge.changed.title': 'Items in this batch changed in the quarantine', 'confirm.purge.changed.body': '{text} Delete the batch anyway?', purgeAnyway: 'Delete anyway',
   netWarn: 'Items on a network or user-space file system: {n} ({kinds}). There, file identity, atomic renames and locks are not reliable, so the safety checks are weaker.', netConfirm: 'Move them anyway',
   'action.recover': 'Interrupted operation finished', 'action.rollback': 'Restore undone',
+  disk: 'Disk usage', diskHint: 'Shows what takes up space. This view only measures: nothing can be selected, moved or deleted here. That is why it also measures system folders.',
+  diskFolder: 'Folder or drive to measure', diskMeasure: 'Measure', diskMeasuring: 'Measuring: {n} files, {size}', diskStart: 'Measuring…', diskStopped: 'Measuring stopped',
+  diskNone: 'Nothing measured yet', diskNoneHint: 'Enter a folder or a drive above and choose Measure. Only names, sizes and dates are read, never file contents.',
+  diskSum: '{size} in {files} files and {folders} folders', diskWhen: 'Measured {d} in {ms} ms',
+  diskSizes: 'Sizes are file sizes, as everywhere in OpenClean, not the space occupied on the drive. Files with several names (hard links) count once.',
+  diskLevels: 'Folders', diskLargest: 'Largest files', diskTypes: 'File types', diskPath: 'Path in the measured folder', diskShare: 'Share', diskType: 'File type',
+  'type.pictures': 'Pictures', 'type.videos': 'Videos', 'type.music': 'Music', 'type.documents': 'Documents', 'type.archives': 'Archives', 'type.programs': 'Programs', 'type.other': 'Other',
+  diskLarge: 'Look for large files here', diskLargeNo: 'The analysis leaves out protected locations such as system folders and credentials',
+  diskPrefilled: 'Added under “Search for large files in”', diskPrefilledText: '{path}. Nothing is selected. Choose Analyse when you are ready.', diskPrefilledHas: 'Already listed under “Search for large files in”',
+  diskMissed: 'Not measured: {n}', diskMissedHint: 'Entries below this folder could not be measured', diskSystem: 'protected', diskSystemHint: 'System folder or credentials: OpenClean measures it but never cleans it', diskLinked: 'hard link', diskLinkedHint: 'Another name of a file that is already counted',
+  diskMissedSum: 'Not measured: {u} unreadable, {v} on other drives, {l} beyond the limits. The sizes above are too small by these entries.', diskShow: 'Show list', diskHide: 'Hide list', diskNotesMore: 'and {n} more',
+  'missed.volume': 'Another drive; measure it separately', 'missed.limit': 'Too many or too deeply nested folders', 'why.permission': 'No permission', 'why.gone': 'No longer available', 'why.busy': 'In use',
+  diskSkipped: 'Not counted: {l} links, {o} online-only files ({size}), {s} special files', diskOver: 'There are too many hard links to follow. Some files are counted more than once.',
+  diskMore: 'Smaller entries: {n}', diskFolded: 'Folders not broken down: {n}', diskEmpty: 'This folder is empty', diskChanged: 'This folder has changed since the measurement. Measure again for current numbers.', diskProblem: 'The files directly in this folder cannot be listed: {reason}',
 } as const;
 
 export type Key = keyof typeof en;
@@ -108,6 +122,20 @@ const de: Record<Key, string> = {
   'confirm.purge.changed.title': 'Elemente dieses Stapels wurden in der Quarantäne verändert', 'confirm.purge.changed.body': '{text} Den Stapel trotzdem löschen?', purgeAnyway: 'Trotzdem löschen',
   netWarn: 'Elemente auf einem Netzwerk- oder Benutzerbereich-Dateisystem: {n} ({kinds}). Dort sind Dateiidentität, atomares Umbenennen und Sperren nicht zuverlässig; die Sicherheitsprüfungen sind schwächer.', netConfirm: 'Trotzdem verschieben',
   'action.recover': 'Unterbrochener Vorgang abgeschlossen', 'action.rollback': 'Wiederherstellung rückgängig gemacht',
+  disk: 'Speicherplatz', diskHint: 'Zeigt, was Platz braucht. Diese Ansicht misst nur: Hier lässt sich nichts auswählen, verschieben oder löschen. Darum misst sie auch Systemordner.',
+  diskFolder: 'Ordner oder Laufwerk zum Messen', diskMeasure: 'Messen', diskMeasuring: 'Messung: {n} Dateien, {size}', diskStart: 'Messung läuft…', diskStopped: 'Messung gestoppt',
+  diskNone: 'Noch nichts gemessen', diskNoneHint: 'Geben Sie oben einen Ordner oder ein Laufwerk ein und wählen Sie Messen. Gelesen werden nur Namen, Grössen und Daten, nie Dateiinhalte.',
+  diskSum: '{size} in {files} Dateien und {folders} Ordnern', diskWhen: 'Gemessen {d} in {ms} ms',
+  diskSizes: 'Die Grössen sind Dateigrössen wie überall in OpenClean, nicht der belegte Platz auf dem Laufwerk. Dateien mit mehreren Namen (harte Links) zählen einmal.',
+  diskLevels: 'Ordner', diskLargest: 'Grösste Dateien', diskTypes: 'Dateitypen', diskPath: 'Pfad im gemessenen Ordner', diskShare: 'Anteil', diskType: 'Dateityp',
+  'type.pictures': 'Bilder', 'type.videos': 'Videos', 'type.music': 'Musik', 'type.documents': 'Dokumente', 'type.archives': 'Archive', 'type.programs': 'Programme', 'type.other': 'Andere',
+  diskLarge: 'Hier grosse Dateien suchen', diskLargeNo: 'Die Analyse lässt geschützte Orte wie Systemordner und Zugangsdaten aus',
+  diskPrefilled: 'Eingetragen unter «Grosse Dateien suchen in»', diskPrefilledText: '{path}. Es ist nichts ausgewählt. Wählen Sie Analysieren, wenn Sie bereit sind.', diskPrefilledHas: 'Steht schon unter «Grosse Dateien suchen in»',
+  diskMissed: 'Nicht gemessen: {n}', diskMissedHint: 'Einträge unter diesem Ordner liessen sich nicht messen', diskSystem: 'geschützt', diskSystemHint: 'Systemordner oder Zugangsdaten: OpenClean misst sie, bereinigt sie aber nie', diskLinked: 'harter Link', diskLinkedHint: 'Weiterer Name einer Datei, die schon gezählt ist',
+  diskMissedSum: 'Nicht gemessen: {u} unlesbar, {v} auf anderen Laufwerken, {l} über den Grenzen. Um diese Einträge sind die Grössen oben zu klein.', diskShow: 'Liste zeigen', diskHide: 'Liste ausblenden', diskNotesMore: 'und {n} weitere',
+  'missed.volume': 'Anderes Laufwerk; separat messen', 'missed.limit': 'Zu viele oder zu tief verschachtelte Ordner', 'why.permission': 'Keine Berechtigung', 'why.gone': 'Nicht mehr vorhanden', 'why.busy': 'In Verwendung',
+  diskSkipped: 'Nicht gezählt: {l} Links, {o} Dateien nur in der Cloud ({size}), {s} Spezialdateien', diskOver: 'Es gibt zu viele harte Links. Einige Dateien sind mehrfach gezählt.',
+  diskMore: 'Kleinere Einträge: {n}', diskFolded: 'Nicht aufgeteilte Ordner: {n}', diskEmpty: 'Dieser Ordner ist leer', diskChanged: 'Dieser Ordner hat sich seit der Messung geändert. Messen Sie neu für aktuelle Zahlen.', diskProblem: 'Die Dateien direkt in diesem Ordner lassen sich nicht auflisten: {reason}',
 };
 
 export const dicts = { en, de };
@@ -132,11 +160,24 @@ const DE_ERRORS: [RegExp, string][] = [
   [/^refused: the quarantine folder is on a read-only file system \((.+)\)$/, 'Der Quarantäne-Ordner liegt auf einem schreibgeschützten Laufwerk ($1)'],
   [/^refused: the quarantine would hold (\d+) bytes, more than its limit of (\d+) bytes \((\d+) bytes held now\).*$/, 'Die Quarantäne würde ihre Grenze überschreiten ($1 statt höchstens $2 Bytes, jetzt $3 Bytes). Alte Stapel wiederherstellen oder löschen, oder die Grenze erhöhen.'],
   [/^refused: not enough free space on the quarantine volume: (\d+) bytes must be copied and (\d+) bytes kept free, (\d+) bytes are free$/, 'Zu wenig Platz auf dem Quarantäne-Laufwerk: $1 Bytes sind zu kopieren, $2 Bytes bleiben reserviert, $3 Bytes sind frei'],
+  [/^invalid: not a full path: /, 'Geben Sie einen vollständigen Pfad ein: '],
+  [/^invalid: not a folder: /, 'Das ist kein Ordner: '],
+  [/^not found: this measurement is no longer available; measure again$/, 'Diese Messung ist nicht mehr verfügbar. Messen Sie neu.'],
   [/^refused: /, 'Abgelehnt: '],
   [/^invalid: /, 'Ungültig: '],
   [/^not found: /, 'Nicht gefunden: '],
   [/^busy: /, 'Beschäftigt: '],
 ];
+
+const REASONS: [RegExp, Key][] = [
+  [/^(permission|access) denied/, 'why.permission'],
+  [/^no longer available/, 'why.gone'],
+  [/^in use/, 'why.busy'],
+];
+
+export function reasonKey(reason: string): Key | null {
+  return REASONS.find(([re]) => re.test(reason))?.[1] ?? null;
+}
 
 export function errText(e: unknown): string {
   const m = String((e as Error)?.message ?? e);

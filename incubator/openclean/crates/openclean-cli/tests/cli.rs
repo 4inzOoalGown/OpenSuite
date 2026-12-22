@@ -91,3 +91,32 @@ fn ipc_reports_errors_as_json() {
     let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
     assert!(v["ok"]["batches"].as_array().unwrap().is_empty());
 }
+
+#[test]
+fn usage_tree_measures_and_writes_nothing() {
+    let t = tempfile::tempdir().unwrap();
+    let files = t.path().join("files");
+    let data = t.path().join("data");
+    std::fs::create_dir_all(files.join("sub")).unwrap();
+    std::fs::write(files.join("sub/film.mkv"), vec![1u8; 3 << 20]).unwrap();
+    std::fs::write(files.join("a.txt"), vec![1u8; 1 << 20]).unwrap();
+    let f = files.to_str().unwrap();
+    let o = run(&data, &["usage-tree", f]);
+    let out = text(&o);
+    assert!(o.status.success(), "{out}");
+    assert!(out.contains("4.0 MiB in 2 files and 1 folders"), "{out}");
+    assert!(out.contains("75.0%"), "{out}");
+    assert!(out.contains("videos"), "{out}");
+    assert!(out.find("sub").unwrap() < out.find("a.txt").unwrap());
+    assert!(!data.exists());
+    let o = run(&data, &["usage-tree", f, "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(v["scan"]["bytes"], 4 << 20);
+    assert_eq!(v["level"]["entries"][0]["name"], "sub");
+    let o = run(
+        &data,
+        &["usage-tree", files.join("a.txt").to_str().unwrap()],
+    );
+    assert!(!o.status.success());
+    assert!(text(&o).contains("not a folder"), "{}", text(&o));
+}

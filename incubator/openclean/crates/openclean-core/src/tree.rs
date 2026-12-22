@@ -630,6 +630,23 @@ mod imp {
             Ok(out)
         }
 
+        pub fn each(&self, f: &mut dyn FnMut(&OsStr) -> bool) -> io::Result<()> {
+            let fd = rfs::openat(
+                &self.fd,
+                ".",
+                OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+                Mode::empty(),
+            )?;
+            for e in rfs::Dir::new(fd)? {
+                let e = e?;
+                let n = e.file_name().to_bytes();
+                if n != b"." && n != b".." && !f(OsStr::from_bytes(n)) {
+                    break;
+                }
+            }
+            Ok(())
+        }
+
         pub fn open_file(&self, name: &OsStr) -> io::Result<(fs::File, Info)> {
             let fd = rfs::openat(
                 &self.fd,
@@ -839,6 +856,15 @@ mod imp {
             fs::read_dir(&self.path)?
                 .map(|e| e.map(|e| e.file_name()))
                 .collect()
+        }
+
+        pub fn each(&self, f: &mut dyn FnMut(&OsStr) -> bool) -> io::Result<()> {
+            for e in fs::read_dir(&self.path)? {
+                if !f(&e?.file_name()) {
+                    break;
+                }
+            }
+            Ok(())
         }
 
         pub fn open_file(&self, name: &OsStr) -> io::Result<(fs::File, Info)> {

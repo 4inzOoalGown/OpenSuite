@@ -1,6 +1,6 @@
 use anyhow::{bail, Context};
 use clap::{Parser, Subcommand};
-use openclean_core::{service, Options};
+use openclean_core::{disk, service, DiskTree, Level, Options};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -87,6 +87,18 @@ enum Cmd {
     History,
     /// Show the size of the quarantine, free space and limits
     Usage,
+    /// Show what takes up space below a folder or drive (only measures; nothing can be cleaned from here)
+    UsageTree {
+        folder: PathBuf,
+        /// Entries to show
+        #[arg(long, default_value_t = 20)]
+        top: usize,
+        /// Largest files to show (at most 100)
+        #[arg(long, default_value_t = 10)]
+        largest: usize,
+        #[arg(long)]
+        json: bool,
+    },
     /// Show or change the quarantine limit and the free-space margin
     Settings {
         /// Largest total size of the quarantine in MiB
@@ -142,6 +154,84 @@ fn print_usage(u: &openclean_core::Usage) {
     println!("free-space margin: {}", mib(u.margin));
 }
 
+fn print_tree(t: &DiskTree, l: &Level, largest: usize) {
+    let s = &t.scan;
+    println!("{}", s.root);
+    println!(
+        "{} in {} files and {} folders (file sizes, not space on disk), {} ms",
+        mib(s.bytes),
+        s.files,
+        s.folders,
+        s.duration_ms
+    );
+    let row = |bytes: u64, files: u64, name: &str| {
+        let share = bytes as f64 * 100.0 / l.bytes.max(1) as f64;
+        println!("{:>14} {share:>5.1}% {files:>9} files  {name}", mib(bytes));
+    };
+    for e in &l.entries {
+        let end = if e.folder.is_some() {
+            std::path::MAIN_SEPARATOR_STR
+        } else {
+            ""
+        };
+        let mut notes = String::new();
+        if e.linked {
+            notes += " (hard link, counted elsewhere)";
+        }
+        if e.missed > 0 {
+            notes += &format!(" (not measured below: {})", e.missed);
+        }
+        row(e.bytes, e.files, &format!("{}{end}{notes}", e.name));
+    }
+    if let Some(r) = &l.more {
+        row(r.bytes, r.files, &format!("{} smaller entries", r.count));
+    }
+    if let Some(r) = &l.folded {
+        row(
+            r.bytes,
+            r.files,
+            &format!("{} folders not broken down", r.count),
+        );
+    }
+    if let Some(p) = &l.problem {
+        println!("files of this folder not listed: {p}");
+    }
+    if largest > 0 && !s.largest.is_empty() {
+        println!("largest files:");
+        for f in s.largest.iter().take(largest) {
+            println!("{:>14}  {}", mib(f.bytes), f.path);
+        }
+    }
+    println!("file types:");
+    for k in &s.types {
+        let name = format!("{:?}", k.kind).to_lowercase();
+        println!("{:>14} {:>9} files  {name}", mib(k.bytes), k.files);
+    }
+    println!(
+        "not measured: {} unreadable, {} on other volumes, {} beyond the limits",
+        s.unreadable, s.volumes, s.limited
+    );
+    for n in &s.notes {
+        println!("  {}: {}", n.path, n.reason);
+    }
+    let all = s.unreadable + s.volumes + s.limited;
+    if all > s.notes.len() as u64 {
+        println!("  and {} more", all - s.notes.len() as u64);
+    }
+    println!(
+        "not counted: {} links, {} special files, {} online-only files ({}), {} further names of hard-linked files ({})",
+        s.links,
+        s.special,
+        s.placeholders,
+        mib(s.placeholder_bytes),
+        s.hard_links,
+        mib(s.hard_link_bytes)
+    );
+    if s.hard_links_over {
+        println!("too many hard links to follow: some files are counted more than once");
+    }
+}
+
 fn default_data() -> PathBuf {
     let base = std::env::var_os("LOCALAPPDATA")
         .or_else(|| std::env::var_os("XDG_DATA_HOME"))
@@ -166,7 +256,10 @@ fn run(cli: Cli) -> anyhow::Result<()> {
     let data = cli.data.unwrap_or_else(default_data);
     let data = data.as_path();
     let never = AtomicBool::new(false);
-    if !matches!(cli.cmd, Cmd::Ipc { .. } | Cmd::Restore { .. }) {
+    if !matches!(
+        cli.cmd,
+        Cmd::Ipc { .. } | Cmd::Restore { .. } | Cmd::UsageTree { .. }
+    ) {
         notice_interrupted(data);
     }
     match cli.cmd {
@@ -375,6 +468,26 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             }
         }
         Cmd::Usage => print_usage(&service::usage(data)?),
+        Cmd::UsageTree {
+            folder,
+            top,
+            largest,
+            json,
+        } => {
+            let root = std::path::absolute(&folder)?;
+            let t = disk::scan(&root, &never, &mut |_, _| {})?;
+            let l = t.level(0, top)?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(
+                        &serde_json::json!({ "scan": t.scan, "level": l })
+                    )?
+                );
+            } else {
+                print_tree(&t, &l, largest);
+            }
+        }
         Cmd::Settings {
             limit_mib,
             no_limit,

@@ -175,9 +175,76 @@ export interface PurgeReport {
   changed?: number;
 }
 
+export type FileType = 'pictures' | 'videos' | 'music' | 'documents' | 'archives' | 'programs' | 'other';
+
+export interface DiskNote {
+  kind: 'unreadable' | 'volume' | 'limit';
+  path: string;
+  reason: string;
+}
+
+export interface DiskScan {
+  id: string;
+  created: number;
+  duration_ms: number;
+  root: string;
+  bytes: number;
+  files: number;
+  folders: number;
+  modified: number;
+  types: { kind: FileType; files: number; bytes: number }[];
+  largest: { path: string; bytes: number; modified: number; system: boolean }[];
+  unreadable: number;
+  volumes: number;
+  limited: number;
+  notes: DiskNote[];
+  links: number;
+  special: number;
+  placeholders: number;
+  placeholder_bytes: number;
+  hard_links: number;
+  hard_link_bytes: number;
+  hard_links_over: boolean;
+}
+
+export interface DiskRest {
+  count: number;
+  files: number;
+  bytes: number;
+  modified: number;
+}
+
+export interface DiskEntry {
+  folder: number | null;
+  name: string;
+  path: string;
+  bytes: number;
+  files: number;
+  modified: number;
+  missed: number;
+  system: boolean;
+  linked: boolean;
+}
+
+export interface DiskLevel {
+  scan: string;
+  folder: number;
+  path: string;
+  crumbs: { folder: number; name: string }[];
+  bytes: number;
+  files: number;
+  system: boolean;
+  entries: DiskEntry[];
+  more: DiskRest | null;
+  folded: DiskRest | null;
+  changed: boolean;
+  problem: string | null;
+}
+
 export interface Progress {
   phase: string;
   count: number;
+  bytes?: number;
   total?: number;
 }
 
@@ -205,6 +272,9 @@ export const api = {
   purge: (batch: string, evenIfChanged = false) => call<PurgeReport>('purge', { batch, even_if_changed: evenIfChanged }),
   verify: (batch?: string) => call<VerifyReport>('verify', { batch: batch ?? null }),
   setSettings: (settings: Settings) => call<Usage>('set_settings', { settings }),
+  diskScan: (root: string) => call<DiskScan>('disk_scan', { root }),
+  diskStatus: () => call<DiskScan | null>('disk_status'),
+  diskLevel: (scan: string, folder: number) => call<DiskLevel>('disk_level', { scan, folder }),
   reveal: (path: string) => call<void>('reveal_path', { path }),
   pickFolder: () => call<string | null>('pick_folder'),
 };

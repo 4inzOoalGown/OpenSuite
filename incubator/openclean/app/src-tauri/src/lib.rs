@@ -1,13 +1,15 @@
 use openclean_core::service::{self, Status};
-use openclean_core::{Analysis, CleanReport, Options};
+use openclean_core::{Analysis, CleanReport, DiskScan, DiskTree, Level, Options};
 use serde_json::json;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
 pub struct Ctx {
     pub data: PathBuf,
     cancel: AtomicBool,
+    disk: Mutex<Option<Arc<DiskTree>>>,
 }
 
 impl Ctx {
@@ -15,7 +17,16 @@ impl Ctx {
         Ctx {
             data,
             cancel: AtomicBool::new(false),
+            disk: Mutex::new(None),
         }
+    }
+
+    fn disk(&self) -> Option<Arc<DiskTree>> {
+        let mut d = self.disk.lock().unwrap_or_else(|e| e.into_inner());
+        if d.is_none() {
+            *d = service::disk_last(&self.data).map(Arc::new);
+        }
+        d.clone()
     }
 }
 
@@ -107,6 +118,35 @@ fn set_settings(
 }
 
 #[tauri::command]
+async fn disk_scan<R: Runtime>(
+    app: AppHandle<R>,
+    ctx: State<'_, Ctx>,
+    root: String,
+) -> Result<DiskScan, String> {
+    ctx.cancel.store(false, Ordering::Relaxed);
+    let t = service::disk_scan(&ctx.data, &root, &ctx.cancel, &mut |files, bytes| {
+        let _ = app.emit(
+            "progress",
+            json!({ "phase": "disk", "count": files, "bytes": bytes }),
+        );
+    })
+    .map_err(err)?;
+    let scan = t.scan.clone();
+    *ctx.disk.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(t));
+    Ok(scan)
+}
+
+#[tauri::command]
+async fn disk_status(ctx: State<'_, Ctx>) -> Result<Option<DiskScan>, String> {
+    Ok(ctx.disk().map(|t| t.scan.clone()))
+}
+
+#[tauri::command]
+async fn disk_level(ctx: State<'_, Ctx>, scan: String, folder: u32) -> Result<Level, String> {
+    service::disk_level(ctx.disk().as_deref(), &scan, folder).map_err(err)
+}
+
+#[tauri::command]
 async fn pick_folder<R: Runtime>(app: AppHandle<R>) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
     Ok(app
@@ -120,10 +160,11 @@ async fn pick_folder<R: Runtime>(app: AppHandle<R>) -> Result<Option<String>, St
 #[tauri::command]
 fn reveal_path<R: Runtime>(app: AppHandle<R>, ctx: State<Ctx>, path: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
-    let st = service::status(&ctx.data).map_err(err)?;
-    let known = st
-        .analysis
-        .is_some_and(|a| a.items.iter().any(|i| i.path == path));
+    let known = ctx.disk().is_some_and(|t| t.contains(&path))
+        || service::status(&ctx.data)
+            .map_err(err)?
+            .analysis
+            .is_some_and(|a| a.items.iter().any(|i| i.path == path));
     if !known {
         return Err(format!("{path} is not part of the analysis"));
     }
@@ -143,6 +184,9 @@ pub fn with_commands<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         purge,
         verify,
         set_settings,
+        disk_scan,
+        disk_status,
+        disk_level,
         pick_folder,
         reveal_path
     ])

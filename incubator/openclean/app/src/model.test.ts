@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Analysis, Item } from './api';
-import { capacity, formatSize, MiB, parseAmount, recommended, remoteSelection, selectDuplicatesKeepingOldest, selectionInfo, sortItems } from './model';
+import { capacity, formatShare, formatSize, MiB, parentPath, parseAmount, recommended, remoteSelection, selectDuplicatesKeepingOldest, selectionInfo, share, sortItems } from './model';
 
 const item = (id: number, category: Item['category'], extra: Partial<Item> = {}): Item => ({
   id, category, path: `/x/${id}`, folder: false, size: id * 10, files: 1, mtime: 100 - id, group: null, location: '/x', documents: 0, ...extra,
@@ -69,5 +69,22 @@ describe('selection', () => {
   it('formats sizes with Swiss grouping', () => {
     expect(formatSize(1536, 'de-CH')).toBe('1.5 KB');
     expect(formatSize(5 * 1024 ** 3, 'en-GB')).toBe('5.00 GB');
+  });
+});
+
+describe('disk usage', () => {
+  it('computes the share of a level', () => {
+    expect(share(25, 100)).toBe(0.25);
+    expect(share(5, 0)).toBe(0);
+    expect(share(300, 100)).toBe(1);
+    expect(formatShare(0.256, 'en-GB')).toBe('25.6%');
+    expect(formatShare(0.00001, 'en-GB')).toBe('< 0.1%');
+    expect(formatShare(0, 'en-GB')).toBe('0.0%');
+  });
+  it('finds the folder of a path', () => {
+    expect(parentPath('/home/a/b.txt')).toBe('/home/a');
+    expect(parentPath('/b.txt')).toBe('/');
+    expect(parentPath('C:\\Users\\b.txt')).toBe('C:\\Users');
+    expect(parentPath('C:\\b.txt')).toBe('C:\\');
   });
 });
