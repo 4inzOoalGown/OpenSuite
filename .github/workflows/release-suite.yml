@@ -31,6 +31,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps
+          cache-on-failure: true
       - run: npm ci
       - name: Zusatzprogramme und Lichtplaner aus dem letzten Release
         run: |

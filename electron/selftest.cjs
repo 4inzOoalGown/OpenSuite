@@ -140,7 +140,7 @@ module.exports = (win, suite) => {
         srv.stop(() => {}); fs.rmSync(dl, { recursive: true, force: true });
       } catch (e) { res.push({ fall: 'NAS über WebDAV', ok: false, info: String(e.message || e) }); }
       // Alle neuen Programme im eigenen Fenster
-      const NEW = { print: ['.p3', "document.querySelector('.p3-info')?.innerText.includes('cm³')"], scan: ['.scan', 'true'], bim: ['.bim', 'true'], system: ['.sys', "document.querySelector('.sys-card')?.innerText.length > 10 && document.body.innerText.includes('/s') && (document.body.innerText.includes('°C') || !document.body.innerText.includes('NVIDIA')) && document.body.innerText.includes('Als Administrator neu starten')"],
+      const NEW = { print: ['.p3', "document.querySelector('.p3-info')?.innerText.includes('cm³')"], scan: ['.scan', 'true'], bim: ['.bim', 'true'], system: ['.sys', "document.querySelector('.sys-card')?.innerText.length > 10 && document.body.innerText.includes('/s') && (document.body.innerText.includes('°C') || document.body.innerText.includes('Live-Werte gibt es für NVIDIA')) && /Als Administrator neu starten|läuft als Administrator/.test(document.body.innerText)"],
         notes: ['.notes', 'true'], checklist: ['.chk-wrap', 'true'], photos: ['.photos', 'true'], net: ['.netw', 'true'], speech: ['.speech', "!!document.querySelector('.speech-sum')"],
         calc: ['.calc', "document.querySelector('.calc-res')?.innerText.includes('A')"], pdf: ['.pdfe', 'true'], storage: ['.nas-lock', 'true'], cad: ['.cad-canvas', 'true'], circuit: ['.circ-svg', "!!document.querySelector('.circ-svg rect')"],
         board: ['.ph-svg', "document.querySelectorAll('.ph-hole').length === 4 && document.body.innerText.includes('Alle Prüfungen bestanden')"],
@@ -172,7 +172,9 @@ module.exports = (win, suite) => {
         const ni = await win.webContents.executeJavaScript('window.opensuite.netInfo()');
         const gw = ni.adapters.find((x) => x.gateway);
         const pg = gw ? await win.webContents.executeJavaScript(`window.opensuite.netPing(${JSON.stringify(gw.gateway)})`) : null;
-        res.push({ fall: 'Netzwerk: Adressen und Ping', ok: ni.adapters.length > 0 && (!gw || pg.ok), info: gw ? `${gw.ip} → Gateway ${gw.gateway}: ${pg.ms} ms` : 'kein Gateway' });
+        // GitHub-Rechner: Ping nach aussen gesperrt
+        const lo = process.env.GITHUB_ACTIONS && gw && !pg.ok ? await win.webContents.executeJavaScript("window.opensuite.netPing('127.0.0.1')") : null;
+        res.push({ fall: 'Netzwerk: Adressen und Ping', ok: ni.adapters.length > 0 && (!gw || pg.ok || !!lo?.ok), info: gw ? `${gw.ip} → Gateway ${gw.gateway}: ${pg.ms} ms${lo ? `, eigener Rechner: ${lo.ms} ms` : ''}` : 'kein Gateway' });
       } catch (e) { res.push({ fall: 'Netzwerk', ok: false, info: String(e.message || e) }); }
       // Baustellenfotos: nummerieren und rückgängig
       if (fs.existsSync(path.join(FX, 'foto.jpg'))) try {
