@@ -436,7 +436,7 @@ export function App() {
         <span data-sb="count">{t('sbCount', { n: fmtInt(devices.length, lang), p: fmtInt(problems, lang), u: fmtInt(unsigned, lang), m: fmtInt(modules.length, lang) })}</span>
         <span className="ou-grow" />
         {loading && <span className="ou-spinner od-sb-spin" aria-label={t('loading')} />}
-        <span className="od-sb-ro"><Icon name="shield" />{t('readOnly')}</span>
+        <span className="od-sb-ro" title={t('readOnly')}><Icon name="shield" />{t('readOnly')}</span>
       </footer>
       {ctx && <MenuList items={ctx.items} x={ctx.x} y={ctx.y} label={t('copyName')} onClose={() => setCtx(null)} />}
       {exp && (

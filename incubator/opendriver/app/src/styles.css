@@ -44,7 +44,7 @@ body { background: var(--ou-bg); }
 .ou-statusbar { min-width: 0; }
 .od-sb-fixture { color: var(--ou-warn); font-weight: 600; }
 .od-sb-ro { display: inline-flex; gap: 4px; align-items: center; color: var(--ou-ok); }
-.od-sb-ro svg { width: 12px; height: 12px; }
+.od-sb-ro svg { width: 12px; height: 12px; flex: none; }
 .od-sb-spin { width: 12px; height: 12px; }
 
 .od-export { width: min(640px, calc(100vw - 32px)); }
@@ -55,7 +55,7 @@ body { background: var(--ou-bg); }
 .od-export-done { display: grid; gap: 8px; }
 .od-export-path { overflow-wrap: anywhere; white-space: normal; }
 .od-about p { margin: 0 0 8px; line-height: 1.5; max-width: 560px; }
-.od-statusfilter { width: auto; flex: none; }
+.od-statusfilter { width: auto; flex: 0 1 auto; min-width: 120px; }
 .od-main > .od-tablewrap { flex: 1 1 0; }
 .od-row-problem td:first-child { box-shadow: inset 3px 0 0 var(--ou-error); }
 .od-row-absent td { color: var(--ou-text-3); }
@@ -76,6 +76,7 @@ body { background: var(--ou-bg); }
 .od-navlabel { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .ou-statusbar > span { white-space: nowrap; flex: none; }
 .ou-statusbar > .od-sb-source { flex: 0 1 auto; max-width: none; }
+.ou-statusbar > .od-sb-ro { flex: 0 1 auto; min-width: 16px; overflow: hidden; }
 .ou-statusbar > .ou-grow { flex: 1 1 0; }
 
 .od-pagebar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 12px; border-bottom: 1px solid var(--ou-line); background: var(--ou-surface); }
