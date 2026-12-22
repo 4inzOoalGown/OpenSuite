@@ -13,7 +13,17 @@ Incubating inside OpenSuite as registry entry D06; not released. Command line pl
   - IPv4-mapped IPv6 addresses are treated as the IPv4 address. Host names are resolved first and every resolved address is compared with the scope.
   - The same check is enforced in the core, so the CLI, the desktop app and the browser bridge refuse out-of-scope targets the same way. The UI also shows the refusal (scope test, target dialog hint, inline errors).
 - **Rate limits in the core.** A single limiter is shared by all probe types: probes per second (default 4, cap 10), parallel probes (default 2, cap 4), spacing per host (default 1000 ms, minimum 250 ms) and timeout (200–10000 ms). Values outside the caps are refused (`limit_range`), so limits can only be lowered. On Windows a refused TCP connection is retried by the system and is reported only after about 2 s; with a timeout of 2000 ms or less a closed port can show as `timeout` instead of `closed`. Further caps: at most 4 service ports per target, 30 hops, 20 latency samples, 2000 SNMP values per walk, 10 s per bandwidth test, monitoring interval at least 30 s, at most 64 devices per check.
-- **Targets and availability history.** Targets have a name, address, up to four service ports and an optional monitoring interval. A check sends one ICMP echo if the system allows unprivileged ICMP, plus one TCP connect per listed port. Results go into a local SQLite database (kept 90 days) with the method used. The history view shows availability, average RTT, a latency chart with an up/down strip, and every check with its probes.
+- **Connection check** ("Check connection" / "Verbindung prüfen"). One button runs a fixed chain and says in plain words where the problem is: network adapter connected and has an address → router (default gateway) answers → DNS server answers → one address on the internet answers. Each step shows ok, problem or not checked, the method and how long it took. The result can be copied as text and is part of the report.
+  - Router and internet: up to two ICMP echoes. Without an answer one TCP connect follows; where ICMP is not available up to two TCP connects are made instead. The ports are fixed: **80 on the router, 443 on the internet address**. A refused connection counts as an answer. These ports are used only in this check and for the two targets of the internet log, and the view names them before the first run.
+  - DNS: an A query for `example.com` to the first two DNS servers of this computer that are inside the scope (one server is asked at most twice).
+  - The internet step needs one public address (suggested: 9.9.9.9, Quad9, changeable). OpenNet asks once, says what is sent, when and who sees it, and adds exactly this address to the scope after an explicit tick. That works only while the scope is already confirmed. Without it the step is "not checked" and the others still run.
+  - Every step goes through the scope check and the shared limiter. A router or DNS server outside the scope is "not checked". A router that ignores the check while the internet answers is not reported as a problem.
+- **Internet log** ("Internet-Protokoll"). Shows from the stored checks of two monitored targets, the router and the internet address, when the connection was gone: list of outages, day timeline, totals for today, 7 and 30 days and per day, average and worst latency of the internet address. "Start recording" creates the two targets (every 60 s, or reuses existing ones with the same address and their history) and switches monitoring on; it needs the confirmed internet address. Export as two new CSV files (outages and daily totals, German files with `;`) and as a section of the report.
+  - **Outage:** at least two failed checks of the internet address in a row. It starts at the first failed check and ends at the next successful one, so the times are as exact as the interval, and outages shorter than about two intervals can go unnoticed. A single missed check is counted but is not an outage. A refused TCP connect counts as an answer.
+  - **Router away / internet away:** "Router away" if the router check closest in time is also part of at least two failed ones in a row, otherwise "Internet away". The cause of "Router away" can also be the cable, Wi-Fi or this computer. If the internet address answers, a silent router is not an outage.
+  - **Not measured:** more than 1.5 × interval + 30 s between two checks (OpenNet closed, monitoring paused, computer asleep). This time counts neither as outage nor as available, and failed checks before and after it are not joined. Shorter pauses are not noticed. An outage next to such a gap is shown as "at least".
+  - Days follow the time zone of the computer when the log is opened (23 or 25 hours when the clock changes); outages are stored in UTC and do not move. On Linux and macOS a time zone change is seen after a restart of OpenNet.
+- **Targets and availability history.** Targets have a name, address, up to four service ports and an optional monitoring interval. A check sends one ICMP echo if the system allows unprivileged ICMP, plus one TCP connect per listed port. Results go into a local SQLite database (kept 90 days) with the method used. Removing a target deletes its checks; its number is never used again. Databases of earlier versions are upgraded when opened, and an older OpenNet then refuses them. The history view shows availability, average RTT, a latency chart with an up/down strip, and every check with its probes.
 - **Monitoring.** A background loop checks monitored targets when they are due, within the same limiter. It is switched on and off in the toolbar.
 - **Device inventory (passive).** Devices come from the neighbour (ARP) table of the computer (`/proc/net/arp` on Linux, `GetIpNetTable2` on Windows) and from addresses you checked. The user can check listed in-scope devices (ICMP plus the ports they list). There is no address sweep.
 - **Interfaces, routes and resolvers** of this computer (via `netdev`, `/proc/net/route`, `/proc/net/ipv6_route`, `/etc/resolv.conf` on Linux; `GetIpForwardTable2` on Windows; default gateway only on macOS).
@@ -23,14 +33,16 @@ Incubating inside OpenSuite as registry entry D06; not released. Command line pl
 - **SNMP, read-only.** GET of the system group or chosen OIDs, GETBULK walks of a subtree, and the interface table, with v2c (community) or v3 authPriv (SHA-2/SHA-1/MD5 with AES/DES), using the `snmp2` crate. OpenNet never sends SET; a test scans the source for it. Credentials stay in memory for one request and are never stored or logged.
 - **Bandwidth between two OpenNet endpoints.** One OpenNet runs the built-in server (bound to an address of this computer, default port 47301, six-digit access code). The other measures upload or download for 1–10 s. The client sends bulk data only after the server has answered `OK` to the `OPENNET-BW/1` greeting with the right code; it is never used against third-party servers.
 - **Inferred topology.** A layered graph of this computer, its interfaces, gateways, neighbours, targets and the routers seen in the last trace of each target. It is labelled as inferred everywhere (view, report, JSON `inferred: true`).
-- **Diagnostic report.** Markdown and JSON with scope, limits, ICMP and trace availability, interfaces, routes, resolvers, targets with availability for the chosen range, outages, and the stored latency, trace, DNS, bandwidth and SNMP runs. Files are created new (`opennet-report-<time>.md/.json`, with `-1`, `-2` … on name clashes) and never overwrite existing files.
+- **Diagnostic report.** Markdown and JSON with scope, limits, ICMP and trace availability, interfaces, routes, resolvers, targets with availability for the chosen range, outages, the internet log, and the stored connection checks, latency, trace, DNS, bandwidth and SNMP runs. Files are created new (`opennet-report-<time>.md/.json`, with `-1`, `-2` … on name clashes) and never overwrite existing files.
 
 ## What it does not do
 
-- No port scanning: only the ports the user lists for a target or device (at most 4) are connected to. No ping sweeps of address ranges.
+- No port scanning: only the ports the user lists for a target or device (at most 4) are connected to, plus the fixed fallback ports 80 (router) and 443 (internet address) described above. No ping sweeps of address ranges.
 - No OS fingerprinting, vulnerability checks, banner grabbing, credential guessing, packet injection, raw sockets, promiscuous capture or ARP spoofing.
 - No SNMP SET or any other write to devices.
 - No admin or root rights. Where unprivileged ICMP is not allowed, OpenNet uses TCP connect and says so; it never fakes results.
+- No speed test in the connection check or the internet log. The internet address is never contacted before it is confirmed.
+- No recording while OpenNet is closed: it does not install a background service.
 - No bandwidth tests against public speed-test or third-party servers.
 - No cloud, account or telemetry.
 
@@ -48,6 +60,10 @@ opennet scope confirm
 opennet scope test 192.168.1.1
 opennet targets add Router 192.168.1.1 --port 443 --monitor --interval 300
 opennet check 192.168.1.1 --port 443
+opennet connection
+opennet connection --internet 9.9.9.9 --confirm
+opennet internet-log --start
+opennet internet-log --csv /path/to/folder --lang de
 opennet latency 192.168.1.1 --count 5 --port 443
 opennet trace 192.168.1.1
 opennet dns example.org --server 192.168.1.1 --type MX
@@ -83,11 +99,11 @@ xvfb-run -a -s "-screen 0 1280x800x24" node e2e/native.e2e.mjs   # native GUI te
 
 Test layout:
 
-- `crates/opennet-core` unit tests (scope rules, limiter, parsers for `/proc/net/*` and `resolv.conf`, dates, store, topology) and integration tests in `crates/opennet-core/tests/service.rs`. The integration tests use only 127.0.0.1: a local TCP listener, a fake DNS server (UDP and TCP, truncation, NXDOMAIN), a fake SNMP v2c agent written for the test (it also counts SET requests, which must stay at zero), and the built-in bandwidth server. Route traces use base port 47380.
+- `crates/opennet-core` unit tests (scope rules, limiter, parsers for `/proc/net/*` and `resolv.conf`, dates, local days and offsets, store and upgrade of a version 1 database, topology, connection hints, outage rule with borders, gaps, midnight, time zones and clock changes) and integration tests in `crates/opennet-core/tests/service.rs`. The integration tests use only 127.0.0.1: a local TCP listener, a fake DNS server (UDP and TCP, truncation, NXDOMAIN), a fake SNMP v2c agent written for the test (it also counts SET requests, which must stay at zero), and the built-in bandwidth server. Route traces use base port 47380. The connection check gets a made-up gateway and DNS server on loopback.
 - `crates/opennet-cli/tests/cli.rs` runs the CLI binary.
 - `app/src-tauri/tests/commands.rs` drives the Tauri commands through the mock runtime (not a GUI test).
 - `app/src/*.test.ts` (vitest): translations complete for every UI key and every core error, reason and note code; formats; port parsing; topology layout.
-- `app/e2e/ui.e2e.mjs`: Playwright + Chromium against the Vite dev server (port 5254). The dev-only bridge (`/__bridge/call`, active only when `OPENNET_BRIDGE_DATA` is set) talks to one long-running `opennet ipc-serve` process, so the limiter, monitoring and bandwidth server behave as in the app. It runs its own TCP listener and fake DNS server on 127.0.0.1 and checks resulting state after each step.
+- `app/e2e/ui.e2e.mjs`: Playwright + Chromium against the Vite dev server (port 5254). The dev-only bridge (`/__bridge/call`, active only when `OPENNET_BRIDGE_DATA` is set) talks to one long-running `opennet ipc-serve` process, so the limiter, monitoring and bandwidth server behave as in the app. It runs its own TCP listener and fake DNS server on 127.0.0.1 and checks resulting state after each step. The internet log is tested with checks written into the test database (`node:sqlite`, Node 22.13 or later), and the "router has no internet" result with a canned answer; the internet address there is on loopback, no public address is contacted.
 - `app/e2e/native.e2e.mjs`: the built desktop app through WebDriver (`tauri-driver` on Linux, Edge WebDriver on Windows) on port 4548, using `incubator/openui/tools/webdriver.mjs`. Text is entered by setting the input value and dispatching an input event, an automation workaround for dropped characters in WebDriver typing.
 
 ## Security considerations
@@ -103,8 +119,9 @@ Test layout:
 ## Limitations and not verified
 
 - **Real networks: not verified.** All tests and measurements here ran on 127.0.0.1 in a Linux container. Behaviour against real routers, switches, SNMP agents and DNS servers has not been tested.
+- **Connection check and internet log: not verified against a real router, provider or real outage,** and not with ICMP. A failing router or internet step is tested only in the decision logic, not with real timeouts.
 - **ICMP echo: not verified here.** The test container has `net.ipv4.ping_group_range = 1 0`, so unprivileged ICMP is not permitted and every test used the TCP connect path. The ICMP datagram socket code (Linux) and `IcmpSendEcho2` (Windows) are type-checked but did not run.
-- **Windows and macOS: not verified at runtime.** The network modules were type-checked with `cargo check --target x86_64-pc-windows-msvc` and `--target x86_64-apple-darwin` in a scratch crate without SQLite (the bundled SQLite C code cannot be cross-compiled here). CI runs the Windows build and native test; results are not known at the time of writing.
+- **Windows and macOS: not verified at runtime.** The network modules were type-checked with `cargo check --target x86_64-pc-windows-msvc` and `--target x86_64-apple-darwin` in a scratch crate without SQLite (the bundled SQLite C code cannot be cross-compiled here). The core with the connection check and internet log was type-checked with `cargo check --target x86_64-pc-windows-gnu`; the Windows time zone code did not run. CI runs the Windows build and native test; results are not known at the time of writing.
 - **SNMP v3: not verified.** Only v2c was tested against the fake agent.
 - Route tracing on macOS is not implemented (shown as unavailable). IPv6 tracing on Windows is not implemented.
 - IPv6 neighbours are not read on Linux (only `/proc/net/arp`).
@@ -156,4 +173,4 @@ Loopback bandwidth mostly measures memory copies in this container, not a networ
 
 ## Screenshots
 
-Browser screenshots (Chromium through the dev bridge, synthetic loopback data) in `docs/screenshots/`: `opennet-light-1280.png`, `opennet-dark-1280.png`, `opennet-dark-1920.png`, `opennet-dark-2560.png`, `opennet-dark-3440.png`, `opennet-dark-3840.png`, `opennet-de-light-1280.png` and one light screenshot per view. Native screenshots are named `opennet-native-*`.
+Browser screenshots (Chromium through the dev bridge, synthetic loopback data) in `docs/screenshots/`: `opennet-light-1280.png`, `opennet-dark-1280.png`, `opennet-dark-1920.png`, `opennet-dark-2560.png`, `opennet-dark-3440.png`, `opennet-dark-3840.png`, `opennet-de-light-1280.png` and one light screenshot per view; `opennet-connection-de-dark-1280.png` and `opennet-internet-log-de-dark-1280.png` for the connection check and the internet log. Native screenshots are named `opennet-native-*`.

@@ -170,6 +170,27 @@ enum Cmd {
         #[arg(long = "port")]
         ports: Vec<u16>,
     },
+    /// Adapter, router, DNS and internet in one check
+    Connection {
+        /// Internet address for the last step; adds this one address to the confirmed scope (needs --confirm)
+        #[arg(long)]
+        internet: Option<String>,
+        /// Yes, OpenNet may contact this address on each check
+        #[arg(long, requires = "internet")]
+        confirm: bool,
+    },
+    /// Outages of router and internet from the stored checks
+    InternetLog {
+        /// Monitor the router and the internet address every 60 s
+        #[arg(long)]
+        start: bool,
+        /// Write the outages and the daily totals as CSV into this folder
+        #[arg(long)]
+        csv: Option<PathBuf>,
+        /// Language of the CSV files: en or de
+        #[arg(long, default_value = "en")]
+        lang: String,
+    },
     /// Latency series
     Latency {
         target: String,
@@ -557,6 +578,83 @@ fn run() -> anyhow::Result<()> {
         Cmd::Check { target, ports } => {
             let v = call(&h, "check", json!({ "address": target, "ports": ports }))?;
             out(&v, &print_check);
+        }
+        Cmd::Connection { internet, confirm } => {
+            if let Some(a) = internet {
+                call(
+                    &h,
+                    "connection_allow",
+                    json!({ "address": a, "confirm": confirm }),
+                )?;
+            }
+            let v = call(&h, "connection_check", json!({}))?;
+            out(&v, &|v| {
+                for x in v["steps"].as_array().into_iter().flatten() {
+                    println!(
+                        "{:<10} {:<10} {:<20} {:<16} {:<9} {}",
+                        s(&x["id"]),
+                        s(&x["status"]),
+                        s(&x["code"]),
+                        s(&x["address"]),
+                        s(&x["method"]),
+                        ms(&x["took_ms"])
+                    );
+                }
+                println!(
+                    "{}",
+                    opennet_core::connection::explain(v["hint"].as_str().unwrap_or_default())
+                );
+            });
+        }
+        Cmd::InternetLog { start, csv, lang } => {
+            let v = call(&h, if start { "netlog_start" } else { "netlog" }, json!({}))?;
+            if let Some(dir) = csv {
+                let dir = std::path::absolute(&dir).unwrap_or(dir);
+                let v = call(&h, "netlog_export", json!({ "dir": dir, "lang": lang }))?;
+                out(&v, &|v| println!("{}\n{}", s(&v["outages"]), s(&v["days"])));
+                return Ok(());
+            }
+            out(&v, &|v| {
+                let l = &v["log"];
+                if l.is_null() {
+                    println!("not set up; use --start");
+                    return;
+                }
+                println!(
+                    "router {}, internet {}, monitoring {}",
+                    s(&v["router"]["address"]),
+                    s(&v["internet"]["address"]),
+                    if v["monitor"] == true { "on" } else { "off" }
+                );
+                for (n, t) in [
+                    ("today", &l["days"][0]["totals"]),
+                    ("7 days", &l["week"]),
+                    ("30 days", &l["month"]),
+                ] {
+                    let d = |k: &str| opennet_core::netlog::duration(t[k].as_i64().unwrap_or(0));
+                    println!(
+                        "{n:<8} {} outages, internet away {}, router away {}, not measured {}, avg {}, worst {}",
+                        s(&t["outages"]),
+                        d("internet_ms"),
+                        d("router_ms"),
+                        d("unmeasured_ms"),
+                        ms(&t["avg_ms"]),
+                        ms(&t["max_ms"])
+                    );
+                }
+                for o in l["outages"].as_array().into_iter().flatten() {
+                    let (a, b) = (
+                        o["from"].as_i64().unwrap_or(0),
+                        o["to"].as_i64().unwrap_or(0),
+                    );
+                    println!(
+                        "  {:<9} {}  {}",
+                        s(&o["kind"]),
+                        opennet_core::iso(a),
+                        opennet_core::netlog::duration(b - a)
+                    );
+                }
+            });
         }
         Cmd::Latency {
             target,

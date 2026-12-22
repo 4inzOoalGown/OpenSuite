@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TopoEdge, TopoNode } from './api';
-import { cmp, fmtBps, fmtBytes, fmtDate, fmtMs, fmtNumber, fmtPct, ipKey, layout, nextSort, niceMax, parsePorts } from './model';
+import { cmp, dayTicks, fmtBps, fmtBytes, fmtDate, fmtDay, fmtDuration, fmtMs, fmtNumber, fmtPct, ipKey, layout, nextSort, niceMax, parsePorts } from './model';
 
 describe('formats', () => {
   it('uses Swiss separators in German', () => {
@@ -18,6 +18,21 @@ describe('formats', () => {
     const d = Date.UTC(2026, 11, 3, 12, 0);
     expect(fmtDate(d, 'de-CH')).toMatch(/^03\.12\.2026/);
     expect(fmtDate(d, 'en-GB')).toMatch(/^03\/12\/2026/);
+  });
+});
+
+describe('internet log', () => {
+  it('formats days and durations', () => {
+    expect(fmtDay('2026-12-03', 'de-CH')).toBe('03.12.2026');
+    expect(fmtDay('2026-12-03', 'en-GB')).toBe('03/12/2026');
+    expect([0, 59_999, 60_000, 90_000, 3_600_000, 90_000_000, 200_000_000].map(fmtDuration)).toEqual(['0 s', '59 s', '1 min', '1 min 30 s', '1 h 0 min', '25 h 0 min', '2 d 7 h']);
+  });
+  it('places the hour marks inside the day', () => {
+    const from = new Date(2026, 11, 3).getTime();
+    const v = dayTicks(from, from + 86_400_000);
+    expect(v.length).toBe(8);
+    expect(v[0]).toBe(from);
+    expect(new Date(v[7]).getHours()).toBe(21);
   });
 });
 

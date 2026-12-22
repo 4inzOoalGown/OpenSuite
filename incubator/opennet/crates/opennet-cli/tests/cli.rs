@@ -151,3 +151,23 @@ fn ipc_json_targets_latency_and_report() {
         "{i}"
     );
 }
+
+#[test]
+fn connection_and_internet_log_need_the_confirmed_scope() {
+    let (_d, data) = setup();
+    let c: Value = serde_json::from_str(&ok(&data, &["--json", "connection"])).unwrap();
+    assert_eq!(c["steps"].as_array().unwrap().len(), 4);
+    assert_ne!(c["steps"][3]["status"], "ok");
+    let e = fail(
+        &data,
+        &["connection", "--internet", "198.51.100.7", "--confirm"],
+    );
+    assert!(e.contains("scope_unconfirmed"), "{e}");
+    let l = ok(&data, &["internet-log"]);
+    assert!(l.contains("not set up"), "{l}");
+    let e = fail(&data, &["internet-log", "--start"]);
+    assert!(e.contains("scope_unconfirmed"), "{e}");
+    ok(&data, &["scope", "confirm"]);
+    let e = fail(&data, &["connection", "--internet", "198.51.100.7"]);
+    assert!(e.contains("public_needs_ack"), "{e}");
+}

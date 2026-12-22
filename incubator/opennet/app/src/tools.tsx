@@ -6,7 +6,7 @@ import type { Key } from './i18n';
 import { fmtBps, fmtBytes, fmtDate, fmtMs, fmtNumber, fmtPct, fmtTime } from './model';
 import { Icon } from './ui';
 
-function useLogs<T>(kind: string) {
+export function useLogs<T>(kind: string) {
   const c = useC();
   const [logs, setLogs] = useState<LogEntry<T>[]>([]);
   const load = useCallback(async () => { try { setLogs(await api.logs<T>(kind, 50)); } catch (e) { c.fail(e); } }, [kind]);
@@ -14,7 +14,7 @@ function useLogs<T>(kind: string) {
   return [logs, load] as const;
 }
 
-function Recent<T>({ logs, onPick, empty, label }: { logs: LogEntry<T>[]; onPick: (l: LogEntry<T>) => void; empty: string; label: (l: LogEntry<T>) => string }) {
+export function Recent<T>({ logs, onPick, empty, label }: { logs: LogEntry<T>[]; onPick: (l: LogEntry<T>) => void; empty: string; label: (l: LogEntry<T>) => string }) {
   const { locale } = useC();
   if (!logs.length) return <p className="on-note on-pad">{empty}</p>;
   return (
@@ -26,7 +26,7 @@ function Recent<T>({ logs, onPick, empty, label }: { logs: LogEntry<T>[]; onPick
   );
 }
 
-function ErrMsg({ err }: { err: string | null }) {
+export function ErrMsg({ err }: { err: string | null }) {
   return err ? <p className="ou-inline-msg ou-error on-msg" role="alert" data-error>{err}</p> : null;
 }
 

@@ -5,7 +5,7 @@ import { nextSort, type Locale, type Sort } from './model';
 import type { ConfirmSpec } from './ui';
 
 export type Notify = (kind: 'ok' | 'warn' | 'error' | 'info', title: string, text?: string) => void;
-export type View = 'targets' | 'devices' | 'history' | 'topology' | 'latency' | 'trace' | 'dns' | 'snmp' | 'bandwidth' | 'interfaces' | 'routes' | 'scope' | 'reports';
+export type View = 'connection' | 'internetlog' | 'targets' | 'devices' | 'history' | 'topology' | 'latency' | 'trace' | 'dns' | 'snmp' | 'bandwidth' | 'interfaces' | 'routes' | 'scope' | 'reports';
 export interface Prefill { address?: string; id?: number; port?: number | null }
 
 export interface Ctx {
@@ -19,6 +19,7 @@ export interface Ctx {
   reloadInfo: () => Promise<void>;
   targets: TargetRow[];
   reloadTargets: () => Promise<void>;
+  reloadMonitor: () => Promise<void>;
   go: (v: View, p?: Prefill) => void;
   prefill: Prefill | null;
   q: string;

@@ -1,7 +1,9 @@
 use crate::bandwidth;
+use crate::connection::{self, Env};
 use crate::dns;
 use crate::limits::{self, Limiter, Limits};
 use crate::local;
+use crate::netlog;
 use crate::probe::{self, Probe};
 use crate::report;
 use crate::scope::{self, Entry, Scope};
@@ -167,7 +169,7 @@ impl Host {
         store::open(&self.db_path())
     }
 
-    fn guard(&self) -> MutexGuard<'_, ()> {
+    pub(crate) fn guard(&self) -> MutexGuard<'_, ()> {
         self.lock.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -217,6 +219,29 @@ impl Host {
                 json!({ "deleted": id })
             }
             "check" => json!(self.check(args)?),
+            "connection" => json!({
+                "address": connection::internet_address(self)?,
+                "in_scope": connection::internet_in_scope(self)?,
+                "suggested": connection::SUGGESTED,
+                "dns_name": connection::DNS_NAME,
+                "router_port": connection::ROUTER_PORT,
+                "internet_port": connection::INTERNET_PORT,
+            }),
+            "connection_allow" => {
+                let confirm: bool = arg(args, "confirm")?.unwrap_or(false);
+                self.scope_view(&connection::allow_internet(
+                    self,
+                    &text(args, "address")?,
+                    confirm,
+                )?)
+            }
+            "connection_check" => json!(connection::run(self, &Env::read())?),
+            "netlog" => self.netlog(&Env::read())?,
+            "netlog_start" => self.netlog_start(&Env::read())?,
+            "netlog_export" => {
+                let lang: String = arg(args, "lang")?.unwrap_or_else(|| "en".into());
+                netlog::export(self, &PathBuf::from(text(args, "dir")?), &lang)?
+            }
             "latency" => self.latency(args)?,
             "history" => self.history(args)?,
             "check_detail" => {
@@ -287,12 +312,7 @@ impl Host {
             }
             "monitor" => self.monitor_status(),
             "monitor_set" => {
-                let on: bool = need(args, "on")?;
-                self.mon.on.store(on, Ordering::Relaxed);
-                store::set_setting(&self.db()?, "monitor_on", &on)?;
-                if on {
-                    self.start_monitor();
-                }
+                self.set_monitor(need(args, "on")?)?;
                 self.monitor_status()
             }
             "monitor_pass" => {
@@ -911,6 +931,30 @@ impl Host {
             })
             .collect();
         Ok(topology::build(&ifs, &routes, &tinfo, &devs))
+    }
+
+    pub fn netlog(&self, env: &Env) -> Result<Value> {
+        let mut v = netlog::view(self, env)?;
+        v["monitor"] = json!(self.mon.on.load(Ordering::Relaxed));
+        Ok(v)
+    }
+
+    pub fn netlog_start(&self, env: &Env) -> Result<Value> {
+        {
+            let _g = self.guard();
+            netlog::start(self, env)?;
+        }
+        self.set_monitor(true)?;
+        self.netlog(env)
+    }
+
+    fn set_monitor(&self, on: bool) -> Result<()> {
+        self.mon.on.store(on, Ordering::Relaxed);
+        store::set_setting(&self.db()?, "monitor_on", &on)?;
+        if on {
+            self.start_monitor();
+        }
+        Ok(())
     }
 
     fn monitor_status(&self) -> Value {

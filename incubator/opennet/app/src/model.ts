@@ -54,6 +54,29 @@ export function fmtTime(ms: number, locale: Locale) {
   return new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date(ms));
 }
 
+export function fmtDay(date: string, locale: Locale) {
+  const [y, m, d] = date.split('-');
+  return locale === 'de-CH' ? `${d}.${m}.${y}` : `${d}/${m}/${y}`;
+}
+
+export function fmtDuration(ms: number) {
+  const s = Math.floor(ms / 1000);
+  if (s < 60) return `${s} s`;
+  if (s < 3600) return s % 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s / 60} min`;
+  if (s < 172_800) return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
+  return `${Math.floor(s / 86_400)} d ${Math.floor((s % 86_400) / 3600)} h`;
+}
+
+export function dayTicks(from: number, to: number) {
+  const out: number[] = [];
+  for (let h = 0; h < 24; h += 3) {
+    const d = new Date(from);
+    d.setHours(h, 0, 0, 0);
+    if (d.getTime() >= from && d.getTime() < to) out.push(d.getTime());
+  }
+  return out;
+}
+
 export function fmtAxisTime(ms: number, span: number, locale: Locale) {
   const o: Intl.DateTimeFormatOptions = span > 2 * 86_400_000 ? { day: '2-digit', month: '2-digit' } : { hour: '2-digit', minute: '2-digit' };
   return new Intl.DateTimeFormat(locale, o).format(new Date(ms));

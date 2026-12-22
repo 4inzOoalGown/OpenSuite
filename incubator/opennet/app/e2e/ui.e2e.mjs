@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { DatabaseSync } from 'node:sqlite';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -64,7 +65,7 @@ async function eventually(cond, msg, ms = 10000) {
 }
 
 const browser = await chromium.launch();
-const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-GB' });
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-GB', permissions: ['clipboard-read', 'clipboard-write'] });
 const page = await ctx.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
@@ -350,6 +351,171 @@ await check('monitoring can be switched on and off from the toolbar', async () =
   await b.click();
   await page.waitForFunction((w) => document.querySelector('[data-monitor]')?.getAttribute('data-monitor') === w, was);
 });
+
+const rpc = (cmd, args = {}) => page.evaluate(async ([c, a]) => {
+  const r = await (await fetch('/__bridge/call', { method: 'POST', body: JSON.stringify({ cmd: c, args: a }) })).json();
+  if (r.err) throw new Error(r.err);
+  return r.ok;
+}, [cmd, args]);
+const seed = (fn) => {
+  const db = new DatabaseSync(join(process.env.OPENNET_BRIDGE_DATA, 'opennet.sqlite'));
+  db.exec('PRAGMA busy_timeout = 5000; BEGIN IMMEDIATE');
+  try { fn(db); db.exec('COMMIT'); } finally { db.close(); }
+};
+const setting = (db, k, v) => db.prepare('INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, JSON.stringify(v));
+const step = (id) => page.locator(`[data-step="${id}"]`);
+const stepIs = (id, code) => eventually(async () => (await step(id).getAttribute('data-code')) === code, async () => `${id}: ${await step(id).getAttribute('data-code')} instead of ${code}`, 30000);
+const inet = page.locator('dialog[data-dialog="internet"]');
+const oldScope = (await rpc('scope')).entries.map(({ net, label, public: p }) => ({ net, label, public: p }));
+
+await check('connection check contacts nothing while the scope is unconfirmed', async () => {
+  await rpc('scope_save', { entries: oldScope, confirm: false });
+  await refreshInfo();
+  await page.locator('[data-banner="scope"]').waitFor();
+  const before = await issued();
+  await nav('connection').click();
+  await eventually(async () => (await page.locator('[data-conn-how]').innerText()).includes('port 80'), 'explanation before the first run');
+  await page.locator('[data-run-connection]').click();
+  await page.locator('[data-hint="scope_unconfirmed"]').waitFor();
+  await stepIs('adapter', 'adapter_ok');
+  await stepIs('internet', 'scope_unconfirmed');
+  assert(await inet.count() === 0, 'no internet question without a scope');
+  await waitIssued('eq', before);
+});
+
+await check('connection check asks once for the internet address and works without it', async () => {
+  await rpc('scope_save', { entries: [{ net: '127.0.0.1' }], confirm: true });
+  await refreshInfo();
+  await page.locator('[data-banner="scope"]').waitFor({ state: 'detached' });
+  const before = await issued();
+  await page.locator('[data-run-connection]').click();
+  await inet.waitFor();
+  const text = await inet.innerText();
+  assert(text.includes('port 443') && text.includes('public IP address'), text);
+  assert(await inet.locator('[data-field="internet"]').inputValue() === '9.9.9.9', 'suggested address');
+  assert(await inet.locator('[data-allow]').isDisabled(), 'needs the tick');
+  await inet.locator('[data-field="internet"]').fill('192.168.1.1');
+  await inet.locator('[data-internet-ack]').check();
+  await inet.locator('[data-allow]').click();
+  await errorHas('is not an address on the internet');
+  await inet.locator('[data-skip]').click();
+  await stepIs('internet', 'internet_not_set');
+  await stepIs('adapter', 'adapter_ok');
+  assert((await rpc('scope')).entries.length === 1, 'scope unchanged');
+  await page.locator('[data-run-connection]').click();
+  await eventually(async () => (await rpc('logs', { kind: 'connection' })).length === 3, 'third run stored');
+  assert(await inet.count() === 0, 'asked only once');
+  await waitIssued('eq', before);
+});
+
+await check('allowing an internet address adds only this address and the cause is explained', async () => {
+  const before = await issued();
+  const s = (id, status, code, address) => ({ id, status, code, method: 'icmp', address, detail: null, rtt_ms: 3, took_ms: 12 });
+  await page.route('**/__bridge/call', (r) => (JSON.parse(r.request().postData()).cmd === 'connection_check'
+    ? r.fulfill({ json: { ok: { at: Date.now(), hint: 'router_no_internet', steps: [s('adapter', 'ok', 'adapter_ok', '192.168.1.5'), s('router', 'ok', 'router_ok', '192.168.1.1'), s('dns', 'problem', 'dns_no_answer', '192.168.1.1'), s('internet', 'problem', 'internet_no_answer', '198.51.100.7')] } } })
+    : r.continue()));
+  await page.locator('[data-internet-edit]').click();
+  await inet.locator('[data-field="internet"]').fill('198.51.100.7');
+  await inet.locator('[data-internet-ack]').check();
+  await inet.locator('[data-allow]').click();
+  await page.locator('[data-hint="router_no_internet"]').waitFor();
+  await page.unroute('**/__bridge/call');
+  await eventually(async () => (await page.locator('.on-conn').innerText()).includes('Restart the router or ask your provider.'), 'hint');
+  assert(await page.locator('[data-status="problem"]').count() === 2, 'two problem steps');
+  const sc = await rpc('scope');
+  assert(sc.confirmed && sc.entries.map((e) => e.net).join() === '127.0.0.1/32,198.51.100.7/32', JSON.stringify(sc.entries));
+  await waitIssued('eq', before);
+});
+
+await check('connection check reaches the confirmed address and copies the result', async () => {
+  seed((db) => setting(db, 'internet', { address: '127.0.0.1', confirmed_at: 1 }));
+  await page.locator('[data-run-connection]').click();
+  await stepIs('internet', 'internet_ok');
+  await page.locator('[data-copy]').click();
+  await toastHas('Copied');
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  assert(text.includes('4. Internet: ok – 127.0.0.1 answers') && text.includes('1. Network adapter: ok'), text);
+});
+
+await check('internet log shows outages, gaps and totals from the stored checks', async () => {
+  await nav('internetlog').click();
+  await page.locator('[data-log-setup]').waitFor();
+  assert((await page.locator('[data-log-how]').innerText()).includes('port 443'), 'explanation before the first run');
+  const noon = new Date();
+  noon.setDate(noon.getDate() - 1);
+  noon.setHours(10, 0, 0, 0);
+  seed((db) => {
+    const add = (name, a) => Number(db.prepare("INSERT INTO targets(name, address, ports, monitor, interval_s, notes, created) VALUES (?, ?, '[]', 1, 60, '', 0)").run(name, a).lastInsertRowid);
+    const router = add('Router', '127.0.0.3');
+    const internet = add('Internet', '127.0.0.4');
+    setting(db, 'netlog', { router, router_address: '127.0.0.3', internet, internet_address: '127.0.0.4' });
+    const ins = db.prepare("INSERT INTO checks(at, target_id, address, up, rtt_ms, method, interval_s) VALUES (?, ?, ?, ?, ?, 'icmp', 60)");
+    for (let m = 0; m <= 240; m++) {
+      if (m > 180 && m < 210) continue;
+      const rDown = m >= 120 && m < 123;
+      const iDown = rDown || (m >= 60 && m < 72) || m === 90;
+      const at = noon.getTime() + m * 60_000;
+      ins.run(at, router, '127.0.0.3', rDown ? 0 : 1, rDown ? null : 2);
+      ins.run(at, internet, '127.0.0.4', iDown ? 0 : 1, iDown ? null : m === 30 ? 180 : 20);
+    }
+  });
+  await refreshInfo();
+  await page.locator('[data-log-totals]').waitFor();
+  await page.locator('[data-log-days] tbody tr').nth(1).click();
+  await eventually(async () => await page.locator('[data-outages] li').count() === 2, 'two outages, the single miss is none');
+  const list = page.locator('[data-outages] li');
+  const [a, b] = [await list.nth(0).innerText(), await list.nth(1).innerText()];
+  assert(a.includes('Router away') && a.includes('3 min') && a.includes('12:00:00'), a);
+  assert(b.includes('Internet away') && b.includes('12 min') && b.includes('11:00:00'), b);
+  const strip = page.locator('.on-day-big');
+  assert(await strip.locator('.on-k-internet').count() === 1 && await strip.locator('.on-k-router').count() === 1, 'timeline');
+  assert(await strip.locator('.on-k-unmeasured').count() === 3, 'before, gap and after');
+  const week = await page.locator('[data-total="week"]').innerText();
+  assert(/^7 days\s+2\s+12 min\s+3 min\s+92\.\d %/.test(week) && week.includes('180 ms'), week);
+  assert(await page.locator('[data-log-days] tbody tr').count() === 30, '30 days');
+  assert((await page.locator('.on-main').innerText()).includes('Recording is paused'), 'paused is shown');
+});
+
+await check('internet log exports CSV files and appears in the report', async () => {
+  const csv = join(dir, 'csv');
+  mkdirSync(csv);
+  await page.locator('[data-log-csv]').click();
+  await page.locator('[data-log-export] input').fill(csv);
+  await page.locator('[data-log-export] .ou-primary').click();
+  await page.locator('[data-log-exported]').waitFor();
+  const files = readdirSync(csv).sort();
+  assert(files.length === 2, files.join());
+  const text = readFileSync(join(csv, files[1]), 'utf8');
+  assert(text.includes('Internet away,') && text.includes('Router away,') && text.includes('not measured,'), text);
+  await nav('reports').click();
+  await eventually(async () => (await page.locator('[data-report-log]').innerText()).includes('2 outages'), 'report line');
+  await page.locator('.on-head .on-seg button', { hasText: '90 days' }).click();
+  await eventually(async () => await page.locator('.on-head .on-seg button[aria-pressed="true"]').innerText() === '90 days' && (await page.locator('[data-report-log]').innerText()).includes('2 outages'), '90 days');
+  assert(!(await page.locator('.ou-toast', { hasText: 'Action failed' }).count()), '90 days failed');
+});
+
+if (shots) {
+  await page.evaluate(() => { localStorage.setItem('opennet.lang', 'de'); });
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((x) => { localStorage.setItem('opennet.theme', x); }, theme);
+    await page.reload();
+    await nav('internetlog').click();
+    await page.locator('[data-log-days] tbody tr').nth(1).click();
+    await page.locator('[data-outages] li').first().waitFor();
+    await page.screenshot({ path: join(shots, `opennet-internet-log-de-${theme}-1280.png`) });
+    await nav('connection').click();
+    await page.locator('[data-run-connection]').click();
+    await stepIs('internet', 'internet_ok');
+    await page.screenshot({ path: join(shots, `opennet-connection-de-${theme}-1280.png`) });
+    await page.locator('[data-internet-edit]').click();
+    await inet.waitFor();
+    await page.screenshot({ path: join(shots, `opennet-internet-dialog-de-${theme}-1280.png`) });
+    await inet.locator('button', { hasText: 'Abbrechen' }).click();
+  }
+  await page.evaluate(() => { localStorage.setItem('opennet.lang', 'en'); });
+  await page.reload();
+}
+await rpc('scope_save', { entries: oldScope, confirm: true });
 
 await check('no console errors', async () => {
   assert(errors.length === 0, errors.join('\n'));

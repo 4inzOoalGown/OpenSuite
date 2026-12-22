@@ -143,6 +143,7 @@ export function ReportsView() {
   };
   const targets = (r?.targets as ReportTarget[] | undefined) ?? [];
   const count = (k: string) => ((r?.[k] as unknown[] | undefined) ?? []).length;
+  const nl = r?.internet_log as { outages_total: number } | null | undefined;
   const sc = r?.scope as { confirmed: boolean; entries: unknown[] } | undefined;
   return (
     <Frame title={t('nav.reports')} sub={t('reportsSub')}
@@ -171,8 +172,9 @@ export function ReportsView() {
               <div className="on-summary">
                 <span>{t('generated')}: <b>{fmtDate(Number(r.generated_ms), locale)}</b></span>
                 <span>{t('nav.scope')}: <b>{sc?.confirmed ? t('confirmed') : t('notConfirmed')}</b> · {t('entriesN', { n: sc?.entries.length ?? 0 })}</span>
-                <span>{t('logCounts', { t: count('traces'), l: count('latency'), d: count('dns'), b: count('bandwidth'), s: count('snmp') })}</span>
+                <span>{t('logCounts', { c: count('connection'), t: count('traces'), l: count('latency'), d: count('dns'), b: count('bandwidth'), s: count('snmp') })}</span>
               </div>
+              {nl && <p className="on-note" data-report-log>{t('logInReport', { n: fmtNumber(nl.outages_total, locale) })}</p>}
               {targets.length ? (
                 <table className="ou-table on-report" data-report-table>
                   <thead><tr><th>{t('col.name')}</th><th>{t('col.address')}</th><th className="ou-num">{t('col.checks')}</th><th className="ou-num">{t('availability')}</th><th className="ou-num">{t('avgRtt')}</th><th className="ou-num">{t('col.outages')}</th><th>{t('col.method')}</th></tr></thead>

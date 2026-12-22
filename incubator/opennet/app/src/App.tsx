@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, parseError, type Info, type Monitor, type Target, type TargetRow } from './api';
 import { C, type Ctx, type Notify, type Prefill, type View } from './common';
+import { ConnectionView } from './connection';
 import { initialLang, translate, translateError, type Key, type Lang, type Tr } from './i18n';
 import { fmtNumber, fmtTime, isEditable, type Locale } from './model';
+import { InternetLogView } from './netlog';
 import { ReportsView, ScopeView, SettingsDialog, TargetDialog } from './setup';
 import { BandwidthView, DnsView, LatencyView, SnmpView, TraceView } from './tools';
 import { TopologyView } from './topology';
@@ -26,6 +28,7 @@ function Brand() {
 type Dlg = { k: 'target'; target: Target | null; address?: string } | { k: 'settings' } | null;
 
 const NAV: { group: Key; items: { v: View; icon: string }[] }[] = [
+  { group: 'nav.own', items: [{ v: 'connection', icon: 'link' }, { v: 'internetlog', icon: 'clock' }] },
   { group: 'nav.monitor', items: [{ v: 'targets', icon: 'check' }, { v: 'history', icon: 'clock' }, { v: 'devices', icon: 'box' }, { v: 'topology', icon: 'tree' }] },
   { group: 'nav.diagnostics', items: [{ v: 'latency', icon: 'up' }, { v: 'trace', icon: 'link' }, { v: 'dns', icon: 'search' }, { v: 'snmp', icon: 'file' }, { v: 'bandwidth', icon: 'download' }] },
   { group: 'nav.local', items: [{ v: 'interfaces', icon: 'apps' }, { v: 'routes', icon: 'open' }] },
@@ -104,7 +107,7 @@ export function App() {
       if (e.key === 'F5' || (mod && e.key.toLowerCase() === 'r')) { e.preventDefault(); void refresh(); return; }
       if (mod && e.key === ',') { e.preventDefault(); setDlg({ k: 'settings' }); return; }
       if (e.altKey && /^[1-9]$/.test(e.key)) {
-        const all = NAV.flatMap((g) => g.items);
+        const all = NAV.slice(1).flatMap((g) => g.items);
         const it = all[Number(e.key) - 1];
         if (it) { e.preventDefault(); go(it.v); }
       }
@@ -114,10 +117,12 @@ export function App() {
   }, [editTarget, refresh, go]);
 
   const ctx: Ctx = useMemo(() => ({
-    t, lang, locale, tErr, toast, fail, info, reloadInfo, targets, reloadTargets, go, prefill, q, detW, detHandle: detHandle as unknown as Record<string, unknown>, editTarget, confirm: setConfirm,
-  }), [t, lang, locale, tErr, toast, fail, info, reloadInfo, targets, reloadTargets, go, prefill, q, detW, detHandle, editTarget]);
+    t, lang, locale, tErr, toast, fail, info, reloadInfo, targets, reloadTargets, reloadMonitor: reloadMon, go, prefill, q, detW, detHandle: detHandle as unknown as Record<string, unknown>, editTarget, confirm: setConfirm,
+  }), [t, lang, locale, tErr, toast, fail, info, reloadInfo, targets, reloadTargets, reloadMon, go, prefill, q, detW, detHandle, editTarget]);
 
   const views: Record<View, ReactNode> = {
+    connection: <ConnectionView />,
+    internetlog: <InternetLogView />,
     targets: <TargetsView sel={sel} setSel={setSel} />,
     history: <HistoryView />,
     devices: <DevicesView />,

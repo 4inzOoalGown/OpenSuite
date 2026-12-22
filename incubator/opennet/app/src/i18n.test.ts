@@ -30,9 +30,9 @@ describe('i18n', () => {
     expect(used.size).toBeGreaterThan(250);
     for (const k of used) expect(has(k), k).toBe(true);
     const fam: Record<string, string[]> = {
-      nav: ['monitor', 'diagnostics', 'local', 'setup', 'targets', 'history', 'devices', 'topology', 'latency', 'trace', 'dns', 'snmp', 'bandwidth', 'interfaces', 'routes', 'scope', 'reports'],
+      nav: ['own', 'connection', 'internetlog', 'monitor', 'diagnostics', 'local', 'setup', 'targets', 'history', 'devices', 'topology', 'latency', 'trace', 'dns', 'snmp', 'bandwidth', 'interfaces', 'routes', 'scope', 'reports'],
       state: ['open', 'closed', 'timeout', 'unreachable', 'error', 'reply', 'unavailable'],
-      method: ['auto', 'icmp', 'tcp', 'icmp+tcp'],
+      method: ['auto', 'icmp', 'tcp', 'icmp+tcp', 'local', 'dns'],
       mech: ['icmp_dgram', 'icmp_win', 'udp_recverr'],
       hop: ['hop', 'reached', 'unreachable', 'no_reply'],
       class: ['loopback', 'private', 'link_local', 'shared', 'unique_local', 'public', 'forbidden'],
@@ -41,6 +41,10 @@ describe('i18n', () => {
       node: ['host', 'interface', 'gateway', 'hop', 'device', 'target'],
       edge: ['local', 'route', 'neighbour', 'trace', 'inferred'],
       bwMode: ['up', 'down'],
+      stepName: ['adapter', 'router', 'dns', 'internet'],
+      stepAbout: ['adapter', 'router', 'dns', 'internet'],
+      stepState: ['ok', 'problem', 'unchecked', 'none'],
+      logKind: ['ok', 'internet', 'router', 'unmeasured'],
       snmpNote: ['limit_reached', 'not_increasing'],
     };
     for (const [f, xs] of Object.entries(fam)) for (const x of xs) expect(has(`${f}.${x}`), `${f}.${x}`).toBe(true);
@@ -72,6 +76,18 @@ describe('i18n', () => {
     const mech = new Set([...core.matchAll(/(?:mechanism|method): Some\("([a-z_]+)"\)/g)].map((m) => m[1]));
     expect(mech.size).toBe(3);
     for (const m of mech) expect(has(`mech.${m}`), m).toBe(true);
+  });
+
+  it('every step and hint of the connection check has a text', () => {
+    const src2 = core.slice(core.indexOf('pub const ROUTER_PORT'));
+    const body = src2.slice(0, src2.indexOf('mod tests'));
+    const steps = new Set([...body.matchAll(/"((?:adapter|router|dns|internet)_[a-z_]+)"/g)].map((m) => m[1]).filter((x) => x !== 'router_no_internet' && x !== 'internet_away'));
+    expect(steps.size).toBeGreaterThan(14);
+    for (const x of [...steps, 'skipped', 'scope_unconfirmed', 'out_of_scope', 'forbidden_target']) expect(has(`step.${x}`), x).toBe(true);
+    const explain = body.slice(body.indexOf('pub fn explain'));
+    const hints = new Set([...explain.matchAll(/"([a-z_]+)"(?= (?:=>|\|))/g)].map((m) => m[1]));
+    expect(hints.size).toBe(13);
+    for (const x of hints) for (const f of ['hint', 'todo']) expect(has(`${f}.${x}`), `${f}.${x}`).toBe(true);
   });
 
   it('translates errors with field names and Swiss number formats', () => {

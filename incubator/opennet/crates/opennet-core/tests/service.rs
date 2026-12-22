@@ -1,5 +1,7 @@
 mod common;
 use common::*;
+use opennet_core::connection::{self, Env};
+use opennet_core::store;
 use serde_json::json;
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -581,4 +583,304 @@ fn local_information_is_read_without_probes() {
     assert!(d["items"].is_array());
     assert_eq!(h.limiter().issued(), 0);
     assert_eq!(code(h.run("frobnicate", &json!({}))), "unknown_command");
+}
+
+fn env(gateway: Option<&str>, resolvers: Vec<String>) -> Env {
+    let mut interfaces = opennet_core::local::interfaces();
+    interfaces.retain(|i| i.loopback);
+    for i in &mut interfaces {
+        i.loopback = false;
+        i.up = true;
+        i.state = "up".into();
+        i.default = true;
+        i.gateway = gateway.iter().map(|g| g.to_string()).collect();
+    }
+    Env {
+        interfaces,
+        routes: vec![],
+        resolvers,
+        read_ms: 0.0,
+    }
+}
+
+fn seed_internet(t: &T, address: &str) {
+    let c = store::open(&t.h.db_path()).unwrap();
+    store::set_setting(
+        &c,
+        "internet",
+        &json!({ "address": address, "confirmed_at": 1 }),
+    )
+    .unwrap();
+}
+
+#[test]
+fn internet_address_needs_a_confirmed_scope_and_an_explicit_yes() {
+    let t = host_with(json!([{ "net": "127.0.0.1" }]), false);
+    let h = &t.h;
+    let allow =
+        |a: &str, yes: bool| h.run("connection_allow", &json!({ "address": a, "confirm": yes }));
+    assert_eq!(code(allow("198.51.100.7", true)), "scope_unconfirmed");
+    h.run(
+        "scope_save",
+        &json!({ "entries": [{ "net": "127.0.0.1" }], "confirm": true }),
+    )
+    .unwrap();
+    assert_eq!(code(allow("198.51.100.7", false)), "public_needs_ack");
+    assert_eq!(code(allow("192.168.1.1", true)), "not_public");
+    assert_eq!(code(allow("224.0.0.1", true)), "not_public");
+    assert_eq!(code(allow("198.51.100.0/24", true)), "not_an_address");
+    assert_eq!(code(allow("example.com", true)), "not_an_address");
+    assert_eq!(h.scope().unwrap().entries.len(), 1);
+    assert!(h.run("connection", &json!({})).unwrap()["address"].is_null());
+    let s = allow("198.51.100.7", true).unwrap();
+    assert_eq!(s["confirmed"], true);
+    assert_eq!(s["entries"][1]["net"], "198.51.100.7/32");
+    assert_eq!(s["entries"][1]["public"], true);
+    allow("198.51.100.7", true).unwrap();
+    assert_eq!(h.scope().unwrap().entries.len(), 2, "added once");
+    assert_eq!(
+        code(h.run(
+            "check",
+            &json!({ "address": "198.51.100.8", "ports": [80] })
+        )),
+        "out_of_scope"
+    );
+    assert_eq!(h.limiter().issued(), 0, "allowing sends nothing");
+}
+
+#[test]
+fn connection_check_stays_inside_the_scope() {
+    let t = host_with(json!([{ "net": "127.0.0.1" }]), false);
+    seed_internet(&t, "127.0.0.1");
+    let all = env(Some("127.0.0.1"), vec!["127.0.0.1:47353".into()]);
+    let v = json!(connection::run(&t.h, &all).unwrap());
+    assert_eq!(v["hint"], "scope_unconfirmed");
+    assert_eq!(v["steps"][0]["status"], "ok");
+    for i in 1..4 {
+        assert_eq!(v["steps"][i]["status"], "unchecked");
+        assert_eq!(v["steps"][i]["code"], "scope_unconfirmed");
+    }
+    let t = host();
+    seed_internet(&t, "198.51.100.7");
+    let v = json!(connection::run(
+        &t.h,
+        &env(Some("192.168.1.1"), vec!["198.51.100.53".into()])
+    )
+    .unwrap());
+    for i in 1..4 {
+        assert_eq!(v["steps"][i]["code"], "out_of_scope", "{v}");
+    }
+    let mut none = env(None, vec![]);
+    none.interfaces.clear();
+    let v = json!(connection::run(&t.h, &none).unwrap());
+    assert_eq!(v["hint"], "adapter_down");
+    assert_eq!(v["steps"][3]["code"], "skipped");
+    assert_eq!(t.h.limiter().issued(), 0);
+}
+
+#[test]
+fn connection_check_runs_the_chain_and_lands_in_the_report() {
+    let t = host();
+    t.h.run("limits_save", &json!({ "limits": { "rate": 10, "concurrency": 4, "host_interval_ms": 250, "timeout_ms": 5000 } })).unwrap();
+    let dns = fake_dns();
+    let all = env(Some("127.0.0.1"), vec![dns.addr.to_string()]);
+    let v = json!(connection::run(&t.h, &all).unwrap());
+    let codes = |v: &serde_json::Value| -> Vec<String> {
+        v["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["code"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(
+        codes(&v),
+        ["adapter_ok", "router_ok", "dns_ok", "internet_not_set"]
+    );
+    assert_eq!(v["hint"], "partly_ok");
+    assert!(v["steps"][1]["rtt_ms"].is_number());
+    assert_eq!(dns.queries.load(Ordering::SeqCst), 1);
+    let sent = t.h.limiter().issued();
+    assert_eq!(sent, 2, "one probe per answering step");
+    seed_internet(&t, "127.0.0.1");
+    let v = json!(connection::run(&t.h, &all).unwrap());
+    assert_eq!(v["hint"], "all_ok");
+    assert_eq!(t.h.limiter().issued(), sent + 3);
+    let dead = env(
+        Some("127.0.0.1"),
+        vec![format!("127.0.0.1:{}", closed_port())],
+    );
+    let v = json!(connection::run(&t.h, &dead).unwrap());
+    assert_eq!(codes(&v)[2], "dns_no_answer");
+    assert_eq!(v["hint"], "names_fail");
+    let r = t.h.run("report", &json!({ "range": "24h" })).unwrap();
+    assert_eq!(r["connection"].as_array().unwrap().len(), 3);
+    assert!(r["internet_log"].is_null());
+    let md = opennet_core::report::markdown(&r);
+    assert!(md.contains("## Connection checks") && md.contains("names cannot be resolved"));
+}
+
+#[test]
+fn internet_log_uses_stored_checks_and_exports() {
+    let t = host();
+    let h = &t.h;
+    let e = env(Some("127.0.0.1"), vec![]);
+    assert!(h.netlog(&e).unwrap()["log"].is_null());
+    assert_eq!(code(h.netlog_start(&env(None, vec![]))), "no_gateway");
+    assert_eq!(
+        code(h.netlog_start(&env(Some("192.168.1.1"), vec![]))),
+        "out_of_scope"
+    );
+    assert_eq!(code(h.netlog_start(&e)), "internet_not_set");
+    assert_eq!(
+        code(h.run(
+            "netlog_export",
+            &json!({ "dir": t.dir.path().display().to_string() })
+        )),
+        "netlog_not_set"
+    );
+    let own = h
+        .run(
+            "target_save",
+            &json!({ "target": { "name": "My router", "address": "127.0.0.1", "ports": [81], "interval_s": 60 } }),
+        )
+        .unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    h.run(
+        "scope_save",
+        &json!({ "entries": [{ "net": "127.0.0.1" }, { "net": "127.0.0.2" }], "confirm": true }),
+    )
+    .unwrap();
+    seed_internet(&t, "127.0.0.2");
+    let v = h.netlog_start(&e).unwrap();
+    assert_eq!(v["router"]["id"], own, "existing target is reused");
+    assert_eq!(v["router"]["monitor"], true);
+    assert_eq!(v["router"]["ports"], json!([81]));
+    assert_eq!(v["internet"]["name"], "Internet");
+    assert_eq!(v["monitor"], true);
+    assert_eq!(h.limiter().issued(), 0);
+    h.netlog_start(&e).unwrap();
+    assert_eq!(
+        h.run("targets", &json!({}))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+
+    let c = store::open(&h.db_path()).unwrap();
+    let net = v["internet"]["id"].as_i64().unwrap();
+    let now = opennet_core::now_ms();
+    let min = 60_000;
+    let add = |id: i64, a: &str, back: i64, up: bool| {
+        store::insert_check(
+            &c,
+            now - back * min,
+            Some(id),
+            a,
+            None,
+            up,
+            up.then_some(20.0),
+            Some("icmp"),
+            None,
+            &[],
+        )
+        .unwrap()
+    };
+    for back in (0..40).rev().filter(|b| !(20..25).contains(b)) {
+        add(own, "127.0.0.1", back, !(30..=33).contains(&back));
+        add(
+            net,
+            "127.0.0.2",
+            back,
+            !((30..=33).contains(&back) || (10..=11).contains(&back) || back == 5),
+        );
+    }
+    let v = h.netlog(&e).unwrap();
+    let o = v["log"]["outages"].as_array().unwrap();
+    let k: Vec<_> = o
+        .iter()
+        .map(|x| {
+            (
+                x["kind"].as_str().unwrap(),
+                (x["to"].as_i64().unwrap() - x["from"].as_i64().unwrap()) / min,
+            )
+        })
+        .collect();
+    assert_eq!(k, [("internet", 2), ("router", 4)]);
+    assert_eq!(v["log"]["week"]["missed"], 1);
+    assert_eq!(v["log"]["week"]["measured_ms"], (39 - 6) * min);
+
+    let p = opennet_core::probe::Probe {
+        at: now,
+        ip: "127.0.0.2".into(),
+        method: "tcp",
+        port: Some(443),
+        state: "closed",
+        ok: false,
+        reachable: true,
+        rtt_ms: Some(1.0),
+        detail: None,
+    };
+    for _ in 0..2 {
+        store::insert_check(
+            &c,
+            now,
+            Some(net),
+            "127.0.0.2",
+            None,
+            false,
+            None,
+            Some("tcp"),
+            None,
+            std::slice::from_ref(&p),
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        h.netlog(&e).unwrap()["outages_total"],
+        2,
+        "a refused connection is an answer"
+    );
+
+    let dir = t.dir.path().display().to_string();
+    let x = h
+        .run("netlog_export", &json!({ "dir": dir, "lang": "de" }))
+        .unwrap();
+    let y = h
+        .run("netlog_export", &json!({ "dir": dir, "lang": "de" }))
+        .unwrap();
+    assert_ne!(x["outages"], y["outages"], "never overwrites");
+    let text = std::fs::read_to_string(x["outages"].as_str().unwrap()).unwrap();
+    assert!(text.contains("Router weg;") && text.contains("nicht gemessen;"));
+    assert_eq!(
+        code(h.run("netlog_export", &json!({ "dir": "relative" }))),
+        "not_absolute"
+    );
+    let r = h.run("report", &json!({ "range": "24h" })).unwrap();
+    assert_eq!(r["internet_log"]["outages"].as_array().unwrap().len(), 2);
+    let md = opennet_core::report::markdown(&r);
+    assert!(
+        md.contains("## Internet log") && md.contains("| Router away |"),
+        "{md}"
+    );
+
+    h.run("target_delete", &json!({ "id": net })).unwrap();
+    let v = h.netlog(&e).unwrap();
+    assert!(v["internet"].is_null() && v["log"].is_null());
+}
+
+#[test]
+fn report_accepts_every_range_the_app_offers() {
+    let t = host();
+    for r in ["24h", "7d", "30d", "90d"] {
+        let v = t.h.run("report", &json!({ "range": r })).unwrap();
+        assert_eq!(v["range"], r);
+    }
+    assert_eq!(
+        code(t.h.run("report", &json!({ "range": "91d" }))),
+        "invalid"
+    );
 }

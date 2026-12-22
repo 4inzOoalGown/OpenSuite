@@ -53,6 +53,18 @@ export interface Topology { nodes: TopoNode[]; edges: TopoEdge[]; inferred: bool
 export interface LogEntry<T = unknown> { id: number; at: number; kind: string; target: string; summary: string; data: T }
 export interface Monitor { on: boolean; running: boolean; last_pass: number | null; last_error: string | null; min_interval_s: number }
 export interface Activity { issued: number; recent: { at: number; ip: string; kind: string }[] }
+export interface Connection { address: string | null; in_scope: boolean; suggested: string; dns_name: string; router_port: number; internet_port: number }
+export interface ConnectionStep { id: 'adapter' | 'router' | 'dns' | 'internet'; status: 'ok' | 'problem' | 'unchecked'; code: string; method: string; address: string | null; detail: string | null; rtt_ms: number | null; took_ms: number }
+export interface ConnectionResult { at: number; steps: ConnectionStep[]; hint: string }
+export interface LogTotals { checks: number; missed: number; outages: number; internet_ms: number; router_ms: number; measured_ms: number; unmeasured_ms: number; pct: number | null; avg_ms: number | null; max_ms: number | null }
+export interface LogSegment { from: number; to: number; kind: 'ok' | 'internet' | 'router' | 'unmeasured' }
+export interface LogDay { date: string; from: number; to: number; totals: LogTotals; segments: LogSegment[] }
+export interface LogOutage { from: number; to: number; kind: 'internet' | 'router'; router_known: boolean; start_open: boolean; end_open: boolean; ongoing: boolean }
+export interface Netlog {
+  gateway: string | null; gateway_in_scope: boolean; internet_address: string | null; internet_in_scope: boolean; router: Target | null; internet: Target | null; monitor: boolean; outages_total: number | null;
+  rule: { fails: number; interval_s: number };
+  log: { first: number | null; last: number | null; until: number; days: LogDay[]; week: LogTotals; month: LogTotals; outages: LogOutage[] } | null;
+}
 export interface Exported { markdown: string; json: string }
 export interface TargetInput { id?: number; name: string; address: string; ports: number[]; monitor: boolean; interval_s: number; notes: string }
 
@@ -138,5 +150,11 @@ export const api = {
   monitor: () => call<Monitor>('monitor'),
   monitorSet: (on: boolean) => call<Monitor>('monitor_set', { on }),
   activity: () => call<Activity>('activity'),
+  connection: () => call<Connection>('connection'),
+  connectionAllow: (address: string) => call<ScopeView>('connection_allow', { address, confirm: true }),
+  connectionCheck: () => call<ConnectionResult>('connection_check'),
+  netlog: () => call<Netlog>('netlog'),
+  netlogStart: () => call<Netlog>('netlog_start'),
+  netlogExport: (dir: string, lang: string) => call<{ outages: string; days: string }>('netlog_export', { dir, lang }),
   pickFolder: () => raw<string | null>('pick_folder', {}).catch((e) => { throw parseError(e); }),
 };

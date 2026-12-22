@@ -1,3 +1,4 @@
+use crate::netlog::Sample;
 use crate::probe::Probe;
 use crate::{now_ms, Error, Result};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -6,7 +7,31 @@ use serde_json::Value;
 use std::path::Path;
 
 pub const RETENTION_DAYS: i64 = 90;
-const SCHEMA: i64 = 1;
+const SCHEMA: i64 = 2;
+
+const V1: &str = "
+    CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS targets (id INTEGER PRIMARY KEY, name TEXT NOT NULL, address TEXT NOT NULL, ports TEXT NOT NULL, monitor INTEGER NOT NULL, interval_s INTEGER NOT NULL, notes TEXT NOT NULL, created INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS checks (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, target_id INTEGER, address TEXT NOT NULL, ip TEXT, up INTEGER NOT NULL, rtt_ms REAL, method TEXT, error TEXT);
+    CREATE INDEX IF NOT EXISTS checks_t ON checks(target_id, at);
+    CREATE TABLE IF NOT EXISTS probes (id INTEGER PRIMARY KEY, check_id INTEGER NOT NULL, at INTEGER NOT NULL, ip TEXT NOT NULL, method TEXT NOT NULL, port INTEGER, state TEXT NOT NULL, ok INTEGER NOT NULL, rtt_ms REAL, detail TEXT);
+    CREATE INDEX IF NOT EXISTS probes_c ON probes(check_id);
+    CREATE TABLE IF NOT EXISTS log (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL, summary TEXT NOT NULL, data TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS log_k ON log(kind, at);
+    CREATE TABLE IF NOT EXISTS devices (ip TEXT PRIMARY KEY, mac TEXT, interface TEXT, name TEXT NOT NULL DEFAULT '', source TEXT NOT NULL, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, check_at INTEGER, check_up INTEGER, check_rtt REAL, check_method TEXT);
+    PRAGMA user_version = 1;";
+
+const V2: &str = "
+    ALTER TABLE checks ADD COLUMN interval_s INTEGER;
+    CREATE TABLE targets_new (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, address TEXT NOT NULL, ports TEXT NOT NULL, monitor INTEGER NOT NULL, interval_s INTEGER NOT NULL, notes TEXT NOT NULL, created INTEGER NOT NULL);
+    INSERT INTO targets_new(id, name, address, ports, monitor, interval_s, notes, created) SELECT id, name, address, ports, monitor, interval_s, notes, created FROM targets;
+    DROP TABLE targets;
+    ALTER TABLE targets_new RENAME TO targets;
+    DELETE FROM sqlite_sequence WHERE name = 'targets';
+    INSERT INTO sqlite_sequence(name, seq) SELECT 'targets', MAX(COALESCE((SELECT MAX(id) FROM targets), 0), COALESCE((SELECT MAX(target_id) FROM checks), 0));
+    DELETE FROM probes WHERE check_id IN (SELECT id FROM checks WHERE target_id IS NOT NULL AND target_id NOT IN (SELECT id FROM targets));
+    DELETE FROM checks WHERE target_id IS NOT NULL AND target_id NOT IN (SELECT id FROM targets);
+    PRAGMA user_version = 2;";
 
 fn db(e: rusqlite::Error) -> Error {
     Error::new("db", e.to_string()).with("detail", e.to_string())
@@ -30,23 +55,28 @@ pub fn open(path: &Path) -> Result<Connection> {
         );
     }
     if v < SCHEMA {
-        c.execute_batch(
-            "BEGIN;
-            CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS targets (id INTEGER PRIMARY KEY, name TEXT NOT NULL, address TEXT NOT NULL, ports TEXT NOT NULL, monitor INTEGER NOT NULL, interval_s INTEGER NOT NULL, notes TEXT NOT NULL, created INTEGER NOT NULL);
-            CREATE TABLE IF NOT EXISTS checks (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, target_id INTEGER, address TEXT NOT NULL, ip TEXT, up INTEGER NOT NULL, rtt_ms REAL, method TEXT, error TEXT);
-            CREATE INDEX IF NOT EXISTS checks_t ON checks(target_id, at);
-            CREATE TABLE IF NOT EXISTS probes (id INTEGER PRIMARY KEY, check_id INTEGER NOT NULL, at INTEGER NOT NULL, ip TEXT NOT NULL, method TEXT NOT NULL, port INTEGER, state TEXT NOT NULL, ok INTEGER NOT NULL, rtt_ms REAL, detail TEXT);
-            CREATE INDEX IF NOT EXISTS probes_c ON probes(check_id);
-            CREATE TABLE IF NOT EXISTS log (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL, summary TEXT NOT NULL, data TEXT NOT NULL);
-            CREATE INDEX IF NOT EXISTS log_k ON log(kind, at);
-            CREATE TABLE IF NOT EXISTS devices (ip TEXT PRIMARY KEY, mac TEXT, interface TEXT, name TEXT NOT NULL DEFAULT '', source TEXT NOT NULL, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, check_at INTEGER, check_up INTEGER, check_rtt REAL, check_method TEXT);
-            PRAGMA user_version = 1;
-            COMMIT;",
-        )
-        .map_err(db)?;
+        migrate(&c)?;
     }
     Ok(c)
+}
+
+fn migrate(c: &Connection) -> Result<()> {
+    c.execute_batch("BEGIN IMMEDIATE").map_err(db)?;
+    let r = c
+        .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+        .and_then(|v| {
+            if v < 1 {
+                c.execute_batch(V1)?;
+            }
+            if v < 2 {
+                c.execute_batch(V2)?;
+            }
+            c.execute_batch("COMMIT")
+        });
+    if r.is_err() {
+        let _ = c.execute_batch("ROLLBACK");
+    }
+    r.map_err(db)
 }
 
 pub fn prune(c: &Connection, now: i64) -> Result<usize> {
@@ -160,13 +190,21 @@ pub fn save_target(c: &Connection, t: &Target) -> Result<i64> {
 }
 
 pub fn delete_target(c: &Connection, id: i64) -> Result<()> {
-    let n = c
+    let tx = c.unchecked_transaction().map_err(db)?;
+    let n = tx
         .execute("DELETE FROM targets WHERE id = ?1", [id])
         .map_err(db)?;
     if n == 0 {
         return Err(Error::not_found("target", id));
     }
-    Ok(())
+    tx.execute(
+        "DELETE FROM probes WHERE check_id IN (SELECT id FROM checks WHERE target_id = ?1)",
+        [id],
+    )
+    .map_err(db)?;
+    tx.execute("DELETE FROM checks WHERE target_id = ?1", [id])
+        .map_err(db)?;
+    tx.commit().map_err(db)
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -196,7 +234,7 @@ pub fn insert_check(
     probes: &[Probe],
 ) -> Result<i64> {
     c.execute(
-        "INSERT INTO checks(at, target_id, address, ip, up, rtt_ms, method, error) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        "INSERT INTO checks(at, target_id, address, ip, up, rtt_ms, method, error, interval_s) VALUES (?1, (SELECT id FROM targets WHERE id = ?2), ?3, ?4, ?5, ?6, ?7, ?8, (SELECT interval_s FROM targets WHERE id = ?2))",
         params![at, target_id, address, ip, up as i64, rtt, method, error],
     )
     .map_err(db)?;
@@ -229,6 +267,31 @@ pub fn checks(c: &Connection, target_id: i64, since: i64, limit: usize) -> Resul
                 error: r.get(8)?,
             })
         })
+        .map_err(db)?;
+    let mut v = it.collect::<rusqlite::Result<Vec<_>>>().map_err(db)?;
+    v.reverse();
+    Ok(v)
+}
+
+pub fn samples(c: &Connection, t: &Target, limit: usize) -> Result<Vec<Sample>> {
+    let mut st = c
+        .prepare(
+            "SELECT at, up = 1 OR EXISTS (SELECT 1 FROM probes p WHERE p.check_id = checks.id AND p.state = 'closed'), rtt_ms, COALESCE(interval_s, ?3)
+             FROM checks WHERE target_id = ?1 AND address = ?2 ORDER BY at DESC, id DESC LIMIT ?4",
+        )
+        .map_err(db)?;
+    let it = st
+        .query_map(
+            params![t.id, t.address, t.interval_s as i64, limit as i64],
+            |r| {
+                Ok(Sample {
+                    at: r.get(0)?,
+                    up: r.get::<_, i64>(1)? != 0,
+                    rtt_ms: r.get(2)?,
+                    interval_s: r.get(3)?,
+                })
+            },
+        )
         .map_err(db)?;
     let mut v = it.collect::<rusqlite::Result<Vec<_>>>().map_err(db)?;
     v.reverse();
@@ -448,6 +511,102 @@ pub fn devices(c: &Connection) -> Result<Vec<Device>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn version_1_database_is_upgraded_and_keeps_its_data() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("old.sqlite");
+        {
+            let c = Connection::open(&p).unwrap();
+            c.execute_batch(V1).unwrap();
+            c.execute_batch(
+                "INSERT INTO settings VALUES ('monitor_on', 'true');
+                 INSERT INTO targets VALUES (3, 'Router', '127.0.0.1', '[80]', 1, 60, 'n', 5);
+                 INSERT INTO checks(id, at, target_id, address, up, rtt_ms) VALUES (1, 1000, 3, '127.0.0.1', 1, 2.5), (2, 1000, 9, '127.0.0.9', 1, 2.5), (3, 1000, NULL, '127.0.0.8', 1, 2.5);
+                 INSERT INTO probes(check_id, at, ip, method, state, ok) VALUES (1, 1000, 'x', 'tcp', 'open', 1), (2, 1000, 'x', 'tcp', 'open', 1);",
+            )
+            .unwrap();
+        }
+        let hs: Vec<_> = (0..4)
+            .map(|_| {
+                let p = p.clone();
+                std::thread::spawn(move || open(&p).map(|_| ()))
+            })
+            .collect();
+        for h in hs {
+            h.join().unwrap().unwrap();
+        }
+        let c = open(&p).unwrap();
+        let mut t = target(&c, 3).unwrap();
+        assert_eq!(
+            (t.name.as_str(), t.interval_s, t.created),
+            ("Router", 60, 5)
+        );
+        assert_eq!(get_setting::<bool>(&c, "monitor_on").unwrap(), Some(true));
+        let s = samples(&c, &t, 10).unwrap();
+        assert_eq!((s.len(), s[0].at, s[0].interval_s), (1, 1000, 60));
+        let count = |q: &str| c.query_row(q, [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(count("SELECT COUNT(*) FROM checks"), 2);
+        assert_eq!(count("SELECT COUNT(*) FROM probes"), 1);
+        t.id = 0;
+        assert_eq!(save_target(&c, &t).unwrap(), 10);
+    }
+
+    #[test]
+    fn deleted_target_takes_its_checks_and_id_along() {
+        let d = tempfile::tempdir().unwrap();
+        let c = open(&d.path().join("x.sqlite")).unwrap();
+        let t = Target {
+            id: 0,
+            name: "A".into(),
+            address: "127.0.0.1".into(),
+            ports: vec![],
+            monitor: false,
+            interval_s: 60,
+            notes: String::new(),
+            created: 0,
+        };
+        let keep = save_target(&c, &t).unwrap();
+        let gone = save_target(&c, &t).unwrap();
+        let p = Probe {
+            at: 1,
+            ip: "127.0.0.1".into(),
+            method: "tcp",
+            port: Some(1),
+            state: "open",
+            ok: true,
+            reachable: true,
+            rtt_ms: Some(1.0),
+            detail: None,
+        };
+        let add = |id| {
+            insert_check(
+                &c,
+                1,
+                Some(id),
+                "127.0.0.1",
+                None,
+                true,
+                Some(1.0),
+                Some("tcp"),
+                None,
+                std::slice::from_ref(&p),
+            )
+            .unwrap()
+        };
+        let kept = add(keep);
+        let lost = add(gone);
+        delete_target(&c, gone).unwrap();
+        assert!(checks(&c, gone, 0, 10).unwrap().is_empty());
+        assert!(probes_of(&c, lost).unwrap().is_empty());
+        assert_eq!(checks(&c, keep, 0, 10).unwrap().len(), 1);
+        assert_eq!(probes_of(&c, kept).unwrap().len(), 1);
+        add(gone);
+        assert!(checks(&c, gone, 0, 10).unwrap().is_empty());
+        let new = save_target(&c, &t).unwrap();
+        assert!(new > gone);
+        assert!(checks(&c, new, 0, 10).unwrap().is_empty());
+    }
 
     #[test]
     fn schema_targets_checks() {

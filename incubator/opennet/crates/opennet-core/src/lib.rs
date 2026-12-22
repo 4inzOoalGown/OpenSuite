@@ -1,7 +1,10 @@
 pub mod bandwidth;
+pub mod connection;
 pub mod dns;
 pub mod limits;
 pub mod local;
+pub mod localtime;
+pub mod netlog;
 pub mod probe;
 pub mod report;
 pub mod scope;

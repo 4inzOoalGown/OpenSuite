@@ -1,4 +1,5 @@
 use crate::limits::Limits;
+use crate::netlog;
 use crate::service::Host;
 use crate::{iso, local, now_ms, probe, stamp, store, trace, Error, Result};
 use serde::Serialize;
@@ -15,6 +16,7 @@ fn range_ms(range: &str) -> Result<i64> {
         "24h" => 86_400_000,
         "7d" => 7 * 86_400_000,
         "30d" => 30 * 86_400_000,
+        "90d" => 90 * 86_400_000,
         _ => return Err(Error::invalid("range", format!("unknown range {range}"))),
     })
 }
@@ -26,7 +28,7 @@ pub fn build(h: &Host, range: &str) -> Result<Value> {
     let scope = h.scope()?;
     let mut targets = Vec::new();
     for t in store::targets(&c)? {
-        let checks = store::checks(&c, t.id, from, 100_000)?;
+        let checks = store::checks(&c, t.id, from, 300_000)?;
         let rtts: Vec<f64> = checks
             .iter()
             .filter(|x| x.up)
@@ -78,6 +80,8 @@ pub fn build(h: &Host, range: &str) -> Result<Value> {
         "routes": routes,
         "resolvers": resolvers,
         "targets": targets,
+        "connection": logs("connection", 50)?,
+        "internet_log": netlog::for_report(h, from, if range == "90d" { 90 } else { netlog::DAYS })?,
         "traces": logs("trace", 50)?,
         "latency": logs("latency", 50)?,
         "dns": logs("dns", 50)?,
@@ -266,7 +270,9 @@ pub fn markdown(r: &Value) -> String {
             .filter(|x| !x.is_empty())
             .unwrap_or_else(|| "none found".into())
     );
+    s.push_str(&netlog::markdown(&r["internet_log"]));
     for (k, title) in [
+        ("connection", "Connection checks"),
         ("traces", "Route traces"),
         ("latency", "Latency tests"),
         ("dns", "DNS queries"),
@@ -304,7 +310,7 @@ pub struct Exported {
     pub json: String,
 }
 
-fn create_new(dir: &Path, base: &str, ext: &str, bytes: &[u8]) -> Result<PathBuf> {
+pub(crate) fn create_new(dir: &Path, base: &str, ext: &str, bytes: &[u8]) -> Result<PathBuf> {
     for i in 0..100 {
         let name = if i == 0 {
             format!("{base}.{ext}")
@@ -330,7 +336,7 @@ fn create_new(dir: &Path, base: &str, ext: &str, bytes: &[u8]) -> Result<PathBuf
         .with("path", dir.display().to_string()))
 }
 
-pub fn export(h: &Host, dir: &Path, range: &str) -> Result<Exported> {
+pub(crate) fn check_dir(dir: &Path) -> Result<()> {
     if !dir.is_absolute() {
         return Err(Error::new(
             "not_absolute",
@@ -344,6 +350,11 @@ pub fn export(h: &Host, dir: &Path, range: &str) -> Result<Exported> {
                 .with("path", dir.display().to_string()),
         );
     }
+    Ok(())
+}
+
+pub fn export(h: &Host, dir: &Path, range: &str) -> Result<Exported> {
+    check_dir(dir)?;
     let r = build(h, range)?;
     let base = format!(
         "opennet-report-{}",
