@@ -236,3 +236,45 @@ fn corrupted_chunk_is_detected() {
     assert!(visible(&a).is_empty());
     assert!(parts(&a).is_empty());
 }
+
+#[test]
+fn files_for_several_devices_are_hashed_once_and_one_broken_receiver_does_not_stop_the_others() {
+    let s = Dev::new("Sender");
+    let a = Dev::new("Alpha");
+    let b = Dev::new("Bravo");
+    s.receive();
+    for d in [&a, &b] {
+        d.receive();
+        pair(d, &s);
+    }
+    let dir = s.dir.path().join("Set");
+    std::fs::create_dir_all(&dir).unwrap();
+    let bytes = data(6 * MIB, 4);
+    std::fs::write(dir.join("one.bin"), &bytes).unwrap();
+    std::fs::write(dir.join("two.bin"), data(1000, 5)).unwrap();
+    let faults = &s.h.node().faults;
+    faults.stall_after.store(3 * MIB as u64, Ordering::SeqCst);
+    let r = s.call(
+        "send",
+        json!({ "fingerprints": [a.fp(), b.fp()], "paths": [dir] }),
+    );
+    let ids: Vec<String> = serde_json::from_value(r["ids"].clone()).unwrap();
+    for d in [&a, &b] {
+        let o = d.offer();
+        assert_eq!(o["file_count"], 2);
+        d.call("offer_decide", json!({ "id": o["id"], "accept": true }));
+        d.wait_state("data before the stall", |x| {
+            x["transfers"][0]["done_bytes"].as_u64().unwrap_or(0) >= 3 * MIB as u64
+        });
+    }
+    assert_eq!(faults.hashed_files.load(Ordering::SeqCst), 2);
+    a.call("set_receive", json!({ "enabled": false }));
+    let t = s.finished(&ids[0]);
+    assert_eq!(t["status"], "interrupted", "{t}");
+    faults.stall_after.store(u64::MAX, Ordering::SeqCst);
+    let t = s.finished(&ids[1]);
+    assert_eq!(t["status"], "completed", "{t}");
+    assert_eq!(b.last_in(1)["checksum"], t["checksum"]);
+    assert_eq!(std::fs::read(b.down.join("Set/one.bin")).unwrap(), bytes);
+    assert!(visible(&a).is_empty());
+}

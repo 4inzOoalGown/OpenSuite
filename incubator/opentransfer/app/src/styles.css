@@ -112,6 +112,15 @@ body { background: var(--ou-bg); }
 .ot-wait { display: inline-flex; align-items: center; gap: 8px; color: var(--ou-text-2); }
 .ot-wait .ou-spinner { width: 12px; height: 12px; }
 .ot-preview { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--ou-line); border-radius: var(--ou-radius-sm); background: var(--ou-surface-2); font-size: var(--ou-fs-sm); }
+.ot-recipients { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 4px; }
+.ot-recipients legend { padding: 0; margin-bottom: 4px; }
+.ot-recipient-list { display: grid; gap: 6px; max-height: 132px; overflow: auto; padding: 8px 10px; border: 1px solid var(--ou-line); border-radius: var(--ou-radius-sm); background: var(--ou-surface-2); }
+.ot-recipient-list .ou-check { min-width: 0; }
+.ot-textarea { min-height: 120px; }
+.ot-text { margin: 0; padding: 10px; max-height: 320px; overflow: auto; border: 1px solid var(--ou-line); border-radius: var(--ou-radius-sm); background: var(--ou-surface-2); color: var(--ou-text); font: inherit; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.ot-text:focus-visible { outline: 2px solid var(--ou-focus); outline-offset: 1px; }
+.ot-side-note.ot-warn { color: var(--ou-warn); }
+.ot-link-url { max-height: 160px; overflow: auto; }
 .ot-paths { resize: vertical; min-height: 64px; }
 .ot-offer-files { max-height: 240px; overflow: auto; border: 1px solid var(--ou-line); border-radius: var(--ou-radius-sm); }
 .ot-offer-files .ou-table { table-layout: fixed; }

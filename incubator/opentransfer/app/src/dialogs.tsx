@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { api, isDesktop, parseError, type ApiError, type Info, type Offer, type Pairing, type Peer, type Preview, type Settings, type State } from './api';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { api, isDesktop, parseError, type ApiError, type Info, type Link, type Offer, type Pairing, type Peer, type Preview, type Settings, type State } from './api';
 import type { Key, Lang, Tr } from './i18n';
-import { fmtBytes, fmtCount, fmtTime, linesToList, shortFp, type Locale } from './model';
+import { encodeText, fmtBytes, fmtCount, fmtTime, linesToList, shortFp, TEXT_MAX, type Locale } from './model';
 import { Icon } from './ui';
 
 export type TErr = (e: unknown) => string;
@@ -44,10 +44,11 @@ export function OfferDialog({ t, locale, offer, peer, onDecide, onLater }: {
 }) {
   const resumed = offer.files.filter((f) => f.offset > 0 && !f.already).length;
   const already = offer.files.filter((f) => f.already).length;
+  const text = offer.kind === 'text';
   return (
-    <Modal id="offer" title={t('offerTitle', { n: offer.peer_name })} onClose={onLater} className="ot-wide-dlg"
+    <Modal id="offer" title={t(text ? 'offerTextTitle' : 'offerTitle', { n: offer.peer_name })} onClose={onLater} className={text ? '' : 'ot-wide-dlg'}
       footer={<>
-        <span className="ot-foot-note">{t('offerFoot')}</span>
+        <span className="ot-foot-note">{text ? '' : t('offerFoot')}</span>
         <button type="button" className="ou-btn" onClick={onLater}>{t('decideLater')}</button>
         <button type="button" className="ou-btn ou-danger" onClick={() => onDecide(false)} autoFocus>{t('decline')}</button>
         <button type="button" className="ou-btn ou-primary" onClick={() => onDecide(true)}>{t('accept')}</button>
@@ -56,12 +57,14 @@ export function OfferDialog({ t, locale, offer, peer, onDecide, onLater }: {
         <span>{t('field.device')}</span><b>{offer.peer_name}{offer.sender_name !== offer.peer_name && <span className="ot-muted"> · {t('callsItself', { n: offer.sender_name })}</span>}</b>
         <span>{t('field.fingerprint')}</span><code className="ou-mono">{shortFp(offer.peer_fp)}</code>
         {peer && <><span>{t('field.check')}</span><code className="ou-mono">{peer.sas}</code></>}
-        <span>{t('field.size')}</span><span data-testid="offer-total">{t('offerSize', { s: fmtBytes(offer.total, locale), n: fmtCount(offer.file_count, locale), d: fmtCount(offer.dirs, locale) })}</span>
+        {text && <><span>{t('field.length')}</span><span data-testid="offer-total">{fmtBytes(offer.total, locale)}</span></>}
+        {!text && <><span>{t('field.size')}</span><span data-testid="offer-total">{t('offerSize', { s: fmtBytes(offer.total, locale), n: fmtCount(offer.file_count, locale), d: fmtCount(offer.dirs, locale) })}</span>
         <span>{t('field.destination')}</span><code className="ou-mono">{offer.dest_root}</code>
-        <span>{t('field.freeSpace')}</span><span>{offer.free_space != null ? t('freeOf', { f: fmtBytes(offer.free_space, locale), n: fmtBytes(offer.needed, locale) }) : t('freeUnknown')}</span>
+        <span>{t('field.freeSpace')}</span><span>{offer.free_space != null ? t('freeOf', { f: fmtBytes(offer.free_space, locale), n: fmtBytes(offer.needed, locale) }) : t('freeUnknown')}</span></>}
       </div>
       {(resumed > 0 || already > 0) && <p className="ou-inline-msg ou-info">{t('offerResume', { r: resumed, a: already })}</p>}
-      <div className="ot-offer-files">
+      {text && <p className="ot-dlg-text">{t('offerTextNote')}</p>}
+      {!text && <div className="ot-offer-files">
         <table className="ou-table ou-dense">
           <thead><tr><th>{t('col.file')}</th><th className="ou-num">{t('col.size')}</th><th>{t('col.savedAs')}</th></tr></thead>
           <tbody>
@@ -75,7 +78,7 @@ export function OfferDialog({ t, locale, offer, peer, onDecide, onLater }: {
           </tbody>
         </table>
         {offer.file_count > offer.files.length && <p className="ot-side-note">{t('moreFiles', { n: fmtCount(offer.file_count - offer.files.length, locale) })}</p>}
-      </div>
+      </div>}
     </Modal>
   );
 }
@@ -178,10 +181,96 @@ export function PairDialog({ t, tErr, locale, st, onClose }: { t: Tr; tErr: TErr
   );
 }
 
-export function SendDialog({ t, tErr, locale, peers, initialPeer, onClose, onSent }: {
-  t: Tr; tErr: TErr; locale: Locale; peers: Peer[]; initialPeer?: string; onClose: () => void; onSent: (id: string, name: string) => void;
-}) {
-  const [peer, setPeer] = useState(initialPeer ?? peers[0]?.fingerprint ?? '');
+function Recipients({ t, peers, to, setTo }: { t: Tr; peers: Peer[]; to: string[]; setTo: (v: string[]) => void }) {
+  return (
+    <fieldset className="ot-recipients ot-wide">
+      <legend className="ou-label">{t('field.recipients')}</legend>
+      <div className="ot-recipient-list">
+        {peers.map((p) => (
+          <label key={p.fingerprint} className="ou-check" title={shortFp(p.fingerprint)}>
+            <input type="checkbox" aria-label={p.name} data-fp={p.fingerprint} checked={to.includes(p.fingerprint)}
+              onChange={(e) => setTo(e.target.checked ? [...to, p.fingerprint] : to.filter((x) => x !== p.fingerprint))} />
+            <span className="ou-trunc">{p.name}<span className="ot-muted"> · {p.address}</span></span>
+          </label>
+        ))}
+      </div>
+      {to.length > 1 && <span className="ou-hint">{t('eachDevice')}</span>}
+    </fieldset>
+  );
+}
+
+interface SendProps {
+  t: Tr; tErr: TErr; locale: Locale; peers: Peer[]; initialPeer?: string; onClose: () => void; onSent: (ids: string[], names: string) => void;
+}
+
+function useRecipients(peers: Peer[], initialPeer?: string) {
+  const [to, setTo] = useState(() => [initialPeer ?? peers[0]?.fingerprint].filter((x) => x != null));
+  const chosen = peers.filter((p) => to.includes(p.fingerprint));
+  return { setTo, fps: chosen.map((p) => p.fingerprint), names: chosen.map((p) => p.name).join(', ') };
+}
+
+export function SendTextDialog({ t, tErr, locale, peers, initialPeer, onClose, onSent }: SendProps) {
+  const { fps, names, setTo } = useRecipients(peers, initialPeer);
+  const [value, setValue] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const area = useRef<HTMLTextAreaElement>(null);
+  const { text, size } = useMemo(() => encodeText(value), [value]);
+  const tooLong = size > TEXT_MAX;
+  const paste = async () => {
+    setErr(null);
+    try {
+      const clip = await navigator.clipboard.readText();
+      const a = area.current;
+      setValue((v) => v.slice(0, a?.selectionStart ?? v.length) + clip + v.slice(a?.selectionEnd ?? v.length));
+      a?.focus();
+    } catch { setErr(t('pasteFailed')); }
+  };
+  const send = async () => {
+    if (!fps.length || !text.trim() || tooLong || busy) return;
+    setBusy(true); setErr(null);
+    try { onSent((await api.sendText(fps, text)).ids, names); } catch (e) { setErr(tErr(e)); } finally { setBusy(false); }
+  };
+  return (
+    <Modal id="send-text" title={t('sendText')} onClose={onClose} className="ot-wide-dlg" onSubmit={() => void send()}
+      footer={<>
+        <span className="ot-foot-note">{t('sendFoot')}</span>
+        <button type="button" className="ou-btn" onClick={onClose}>{t('cancel')}</button>
+        <button type="submit" className="ou-btn ou-primary" disabled={!fps.length || !text.trim() || tooLong || busy}>{t('send')}</button>
+      </>}>
+      <div className="ot-form">
+        <Recipients t={t} peers={peers} to={fps} setTo={setTo} />
+        <Field label={t('field.text')} wide error={tooLong ? t('textTooLong') : undefined} hint={t('textLength', { n: fmtBytes(size, locale), m: fmtBytes(TEXT_MAX, locale) })}>
+          <textarea ref={area} className="ou-textarea ot-textarea" aria-label={t('field.text')} rows={8} value={value} spellCheck={false} data-testid="send-text" onChange={(e) => setValue(e.target.value)} autoFocus />
+        </Field>
+        <div className="ot-actions ot-wide">
+          <button type="button" className="ou-btn" onClick={() => void paste()}><Icon name="copy" />{t('fromClipboard')}</button>
+        </div>
+      </div>
+      {err && <div className="ou-inline-msg ou-error" role="alert">{err}</div>}
+    </Modal>
+  );
+}
+
+export function LinkDialog({ t, link, onClose, onOpen }: { t: Tr; link: Link; onClose: () => void; onOpen: () => void }) {
+  return (
+    <Modal id="link" title={t('openLinkTitle')} onClose={onClose}
+      footer={<>
+        <button type="button" className="ou-btn" onClick={onClose} autoFocus>{t('cancel')}</button>
+        <button type="button" className="ou-btn ou-primary" onClick={onOpen}>{t('openLink')}</button>
+      </>}>
+      <div className="ot-props-grid">
+        <span>{t('field.host')}</span><b className="ou-mono" data-testid="link-host">{link.host}</b>
+        <span>{t('field.fullAddress')}</span><code className="ou-mono ot-link-url" data-testid="link-url">{link.url}</code>
+      </div>
+      {link.idn && <p className="ou-inline-msg ou-warn">{t('linkIdn')}</p>}
+      <p className="ot-dlg-text">{t('openLinkNote')}</p>
+    </Modal>
+  );
+}
+
+export function SendDialog({ t, tErr, locale, peers, initialPeer, onClose, onSent }: SendProps) {
+  const { fps, names, setTo } = useRecipients(peers, initialPeer);
   const [text, setText] = useState('');
   const [pv, setPv] = useState<Preview | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -194,25 +283,20 @@ export function SendDialog({ t, tErr, locale, peers, initialPeer, onClose, onSen
     return () => clearTimeout(h);
   }, [paths.join('\n'), tErr]);
   const add = (more: string[]) => setText((x) => [...linesToList(x), ...more].join('\n'));
-  const p = peers.find((x) => x.fingerprint === peer);
   const send = async () => {
-    if (!p || !paths.length || busy) return;
+    if (!fps.length || !paths.length || busy) return;
     setBusy(true); setErr(null);
-    try { const r = await api.send(p.fingerprint, paths); onSent(r.id, p.name); } catch (e) { setErr(tErr(e)); } finally { setBusy(false); }
+    try { onSent((await api.send(fps, paths)).ids, names); } catch (e) { setErr(tErr(e)); } finally { setBusy(false); }
   };
   return (
     <Modal id="send" title={t('sendTitle')} onClose={onClose} className="ot-wide-dlg" onSubmit={() => void send()}
       footer={<>
         <span className="ot-foot-note">{t('sendFoot')}</span>
         <button type="button" className="ou-btn" onClick={onClose}>{t('cancel')}</button>
-        <button type="submit" className="ou-btn ou-primary" disabled={!p || !pv || busy || pv.files + pv.dirs === 0}>{t('send')}</button>
+        <button type="submit" className="ou-btn ou-primary" disabled={!fps.length || !pv || busy || pv.files + pv.dirs === 0}>{t('send')}</button>
       </>}>
       <div className="ot-form">
-        <Field label={t('field.device')} wide>
-          <select className="ou-select" aria-label={t('field.device')} value={peer} onChange={(e) => setPeer(e.target.value)}>
-            {peers.map((x) => <option key={x.fingerprint} value={x.fingerprint}>{x.name} · {x.address}</option>)}
-          </select>
-        </Field>
+        <Recipients t={t} peers={peers} to={fps} setTo={setTo} />
         <Field label={t('field.paths')} hint={t('pathsHint')} wide>
           <textarea className="ou-textarea ou-mono ot-paths" aria-label={t('field.paths')} rows={4} value={text} spellCheck={false} data-testid="send-paths" onChange={(e) => setText(e.target.value)} placeholder={t('pathsPlaceholder')} />
         </Field>

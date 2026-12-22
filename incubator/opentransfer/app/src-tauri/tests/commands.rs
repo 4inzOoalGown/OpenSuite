@@ -1,6 +1,7 @@
 use opentransfer_app_lib::{with_commands, Ctx};
 use opentransfer_core::service::Host;
 use serde_json::{json, Value};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::ipc::{CallbackFn, InvokeBody};
 use tauri::test::{
@@ -19,6 +20,7 @@ struct App {
     peer: Host,
     _app: tauri::App<MockRuntime>,
     win: WebviewWindow<MockRuntime>,
+    opened: Arc<Mutex<Vec<String>>>,
 }
 
 fn settings(name: &str, down: &std::path::Path) -> Value {
@@ -39,7 +41,12 @@ fn app() -> App {
     let a = with_commands(mock_builder())
         .build(mock_context(noop_assets()))
         .unwrap();
-    a.manage(Ctx::new(host));
+    let opened: Arc<Mutex<Vec<String>>> = Arc::default();
+    let log = opened.clone();
+    a.manage(Ctx::new(host).with_opener(move |u| {
+        log.lock().unwrap().push(u.into());
+        Ok(())
+    }));
     let win = WebviewWindowBuilder::new(&a, "main", Default::default())
         .build()
         .unwrap();
@@ -48,18 +55,23 @@ fn app() -> App {
         peer,
         _app: a,
         win,
+        opened,
     }
 }
 
 fn call(w: &WebviewWindow<MockRuntime>, cmd: &str, args: Value) -> Result<Value, Value> {
+    invoke(w, "call", json!({ "cmd": cmd, "args": args }))
+}
+
+fn invoke(w: &WebviewWindow<MockRuntime>, cmd: &str, body: Value) -> Result<Value, Value> {
     get_ipc_response(
         w,
         InvokeRequest {
-            cmd: "call".into(),
+            cmd: cmd.into(),
             callback: CallbackFn(0),
             error: CallbackFn(1),
             url: ORIGIN.parse().unwrap(),
-            body: InvokeBody::Json(json!({ "cmd": cmd, "args": args })),
+            body: InvokeBody::Json(body),
             headers: Default::default(),
             invoke_key: INVOKE_KEY.to_string(),
         },
@@ -211,4 +223,67 @@ fn declined_offer_writes_nothing_through_tauri_ipc() {
     });
     assert_eq!(t["status"], "declined");
     assert!(!down.join("x.bin").exists());
+}
+
+#[test]
+fn only_received_web_addresses_can_be_opened() {
+    let a = app();
+    let w = &a.win;
+    ok(
+        w,
+        "save_settings",
+        settings("Desktop", &a.dir.path().join("app-down")),
+    );
+    ok(w, "set_receive", json!({ "enabled": true }));
+    let code = ok(w, "invite_start", json!({ "address": "127.0.0.1" }))["code"].clone();
+    let pid = a.peer.run("pair", &json!({ "code": code })).unwrap()["id"].clone();
+    let p = until("confirm", || {
+        let s = ok(w, "state", json!({}));
+        (s["pairings"][0]["status"] == "confirm").then(|| s["pairings"][0].clone())
+    });
+    ok(w, "pair_decide", json!({ "id": p["id"], "accept": true }));
+    a.peer
+        .run("pair_decide", &json!({ "id": pid, "accept": true }))
+        .unwrap();
+    until("paired", || {
+        (ok(w, "peers", json!({})).as_array().unwrap().len() == 1).then_some(())
+    });
+    let app_fp = ok(w, "info", json!({}))["fingerprint"].clone();
+    let receive = |text: &str| {
+        a.peer
+            .run("send_text", &json!({ "fingerprint": app_fp, "text": text }))
+            .unwrap();
+        let offer = until("offer", || {
+            ok(w, "state", json!({}))["offers"]
+                .as_array()
+                .unwrap()
+                .first()
+                .cloned()
+        });
+        assert_eq!(offer["kind"], "text");
+        let id = json!({ "id": offer["id"] });
+        assert_eq!(
+            err_code(invoke(w, "open_link", id.clone()).unwrap_err()),
+            "text_gone"
+        );
+        ok(
+            w,
+            "offer_decide",
+            json!({ "id": offer["id"], "accept": true }),
+        );
+        until("text", || call(w, "text", id.clone()).ok());
+        id
+    };
+    let link = receive("https://b\u{fc}cher.example/?q=1&x=\"y\"\n");
+    assert!(a.opened.lock().unwrap().is_empty());
+    invoke(w, "open_link", link).unwrap();
+    assert_eq!(
+        *a.opened.lock().unwrap(),
+        ["https://xn--bcher-kva.example/?q=1&x=%22y%22"]
+    );
+    for t in ["file:///etc/passwd", "javascript:alert(1)", "just words"] {
+        let id = receive(t);
+        assert_eq!(err_code(invoke(w, "open_link", id).unwrap_err()), "no_link");
+    }
+    assert_eq!(a.opened.lock().unwrap().len(), 1);
 }

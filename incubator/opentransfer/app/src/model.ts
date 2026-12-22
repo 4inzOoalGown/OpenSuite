@@ -118,6 +118,19 @@ export function linesToList(s: string) {
   return s.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
 }
 
+export const TEXT_MAX = 64 * 1024;
+
+export function encodeText(s: string) {
+  const b = new TextEncoder().encode(s);
+  return { text: new TextDecoder('utf-8', { ignoreBOM: true }).decode(b), size: b.length };
+}
+
+export function textFileName(ms: number) {
+  const d = new Date(ms);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `Text ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}-${p(d.getMinutes())}.txt`;
+}
+
 export function eta(t: Pick<Transfer, 'done_bytes' | 'total_bytes' | 'rate'>) {
   if (!t.rate || t.rate <= 0) return null;
   return ((t.total_bytes - t.done_bytes) / t.rate) * 1000;

@@ -3,7 +3,8 @@ use crate::db::{Db, FileRec, Peer, TransferRec};
 use crate::discovery::Discovery;
 use crate::identity::{self, Identity};
 use crate::paths::{self, Sources};
-use crate::proto::{self, Msg, OfferFile, CHUNK, MAX_FILES};
+use crate::proto::{self, Msg, OfferFile, CHUNK, MAX_FILES, MAX_MSG, MAX_TEXT_MSG};
+use crate::text::{self, TEXT_MAX};
 use crate::tls::{self, Trust};
 use crate::{hex, new_id, now_ms, Error, Result};
 use serde::Serialize;
@@ -15,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::Duration;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
@@ -23,11 +24,14 @@ pub const SKIP: u64 = u64::MAX;
 const PAIR_TIMEOUT: Duration = Duration::from_secs(300);
 const OFFER_TIMEOUT: Duration = Duration::from_secs(600);
 const INVITE_TTL_MS: i64 = 10 * 60 * 1000;
+const TEXT_TIMEOUT: Duration = Duration::from_secs(60);
+const MAX_TEXTS: usize = 50;
 const MAX_ATTEMPTS: u32 = 3;
 const CODE_DONE: u32 = 0;
 const CODE_CANCEL: u32 = 1;
 const CODE_REFUSED: u32 = 2;
 const CODE_ABORT: u32 = 3;
+const REASON_PROTOCOL: &[u8] = b"protocol";
 
 #[derive(Debug)]
 struct TrustSet {
@@ -67,6 +71,7 @@ pub struct Faults {
     pub stall_after: AtomicU64,
     pub abort_now: AtomicBool,
     pub corrupt_chunk: AtomicBool,
+    pub hashed_files: AtomicU64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -101,6 +106,7 @@ pub struct OfferItem {
 #[derive(Debug, Clone, Serialize)]
 pub struct OfferView {
     pub id: String,
+    pub kind: String,
     pub peer_fp: String,
     pub peer_name: String,
     pub sender_name: String,
@@ -155,6 +161,7 @@ struct St {
     pairings: Vec<Pairing>,
     offers: HashMap<String, PendingOffer>,
     live: HashMap<String, Arc<Live>>,
+    texts: VecDeque<(String, String)>,
     discovery: Option<Discovery>,
     discovery_error: Option<String>,
 }
@@ -213,18 +220,14 @@ pub fn combined_checksum(files: &[FileRec], incoming: bool) -> Option<String> {
     Some(hex(hasher.finalize().as_bytes()))
 }
 
-fn hash_file(
-    path: &Path,
-    progress: &AtomicU64,
-    cancel: &CancellationToken,
-) -> Result<(String, u64)> {
+fn hash_file(path: &Path, lives: &[Arc<Live>]) -> Result<(String, u64)> {
     let mut f = std::fs::File::open(path).map_err(|e| Error::io(path, &e))?;
     let mut h = blake3::Hasher::new();
     let mut buf = vec![0u8; CHUNK];
     let mut n = 0u64;
     loop {
-        if cancel.is_cancelled() {
-            return Err(Error::new("cancelled", "cancelled"));
+        if lives.iter().all(|l| l.cancel.is_cancelled()) {
+            return Err(cancelled());
         }
         let r = f.read(&mut buf).map_err(|e| Error::io(path, &e))?;
         if r == 0 {
@@ -232,7 +235,9 @@ fn hash_file(
         }
         h.update(&buf[..r]);
         n += r as u64;
-        progress.fetch_add(r as u64, Ordering::Relaxed);
+        for l in lives {
+            l.done.fetch_add(r as u64, Ordering::Relaxed);
+        }
     }
     Ok((hex(h.finalize().as_bytes()), n))
 }
@@ -260,6 +265,119 @@ fn link_or_rename(part: &Path, target: &Path) -> std::io::Result<()> {
             std::fs::rename(part, target)
         }
     }
+}
+
+fn place(part: &Path, first: &Path) -> Result<PathBuf> {
+    let parent = first
+        .parent()
+        .ok_or_else(|| Error::new("unsafe_path", "no parent").with("reason", "outside"))?;
+    let name = first.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+    let mut target = first.to_path_buf();
+    for _ in 0..5 {
+        if paths::exists(&target) {
+            target = paths::unique(parent, name, &|_| false);
+        }
+        match link_or_rename(part, &target) {
+            Ok(()) => return Ok(target),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(Error::io(&target, &e)),
+        }
+    }
+    Err(Error::new("io", "could not find a free file name"))
+}
+
+fn prepare_root(root: &Path) -> Result<()> {
+    if !root.is_absolute() {
+        return Err(Error::new(
+            "bad_download_dir",
+            "the download folder is not an absolute path",
+        ));
+    }
+    std::fs::create_dir_all(root).map_err(|e| Error::io(root, &e))?;
+    if std::fs::symlink_metadata(root)
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false)
+    {
+        return Err(Error::new(
+            "bad_download_dir",
+            "the download folder is a symbolic link",
+        ));
+    }
+    Ok(())
+}
+
+fn prepare_staging(root: &Path, part: &Path) -> Result<()> {
+    let staging = root.join(paths::STAGING);
+    std::fs::create_dir_all(&staging).map_err(|e| Error::io(&staging, &e))?;
+    for x in [staging.as_path(), part] {
+        if std::fs::symlink_metadata(x)
+            .map(|m| m.file_type().is_symlink())
+            .unwrap_or(false)
+        {
+            return Err(Error::new("unsafe_path", "symbolic link in staging folder")
+                .with("reason", "symlink"));
+        }
+    }
+    Ok(())
+}
+
+fn cancelled() -> Error {
+    Error::new("cancelled", "cancelled")
+}
+
+fn status_of(e: &Error) -> &'static str {
+    match e.code {
+        "cancelled" => "cancelled",
+        "cancelled_by_peer" => "cancelled_by_peer",
+        "declined" => "declined",
+        "network" => "interrupted",
+        _ => "failed",
+    }
+}
+
+fn reader(mut r: quinn::RecvStream, max: usize) -> mpsc::Receiver<Result<Msg>> {
+    let (tx, rx) = mpsc::channel(8);
+    tokio::spawn(async move {
+        loop {
+            let m = proto::read_msg_max(&mut r, max).await;
+            let end = !matches!(m, Ok(Some(_)));
+            let m = match m {
+                Ok(Some(m)) => Ok(m),
+                Ok(None) => Err(Error::net("control stream closed")),
+                Err(e) => Err(e),
+            };
+            if tx.send(m).await.is_err() || end {
+                break;
+            }
+        }
+    });
+    rx
+}
+
+fn new_rec(peer: &Peer, direction: &str, kind: &str, status: &str, total: u64) -> TransferRec {
+    TransferRec {
+        id: new_id(),
+        kind: kind.into(),
+        direction: direction.into(),
+        peer_fp: peer.fingerprint.clone(),
+        peer_name: peer.name.clone(),
+        status: status.into(),
+        files: Vec::new(),
+        file_count: 0,
+        total_bytes: total,
+        done_bytes: 0,
+        dest: None,
+        started: now_ms(),
+        finished: None,
+        error: None,
+    }
+}
+
+type Hashed = Option<Result<Arc<Vec<OfferFile>>>>;
+
+enum Outgoing {
+    Files(Arc<Sources>, watch::Receiver<Hashed>),
+    Text(Arc<str>),
 }
 
 struct Planned {
@@ -290,6 +408,7 @@ impl Node {
                 stall_after: AtomicU64::new(u64::MAX),
                 abort_now: AtomicBool::new(false),
                 corrupt_chunk: AtomicBool::new(false),
+                hashed_files: AtomicU64::new(0),
             },
         })
     }
@@ -995,15 +1114,26 @@ impl Node {
         }
     }
 
-    pub fn send(self: &Arc<Self>, fp: &str, sources: &[PathBuf]) -> Result<String> {
-        let peer = self
-            .db
-            .peer(fp)?
-            .ok_or_else(|| Error::not_found("peer", fp))?;
-        let addr: SocketAddr = peer
-            .address
-            .parse()
-            .map_err(|_| Error::invalid("address", "the device address is not valid"))?;
+    fn recipients(&self, fps: &[String]) -> Result<Vec<Peer>> {
+        let mut out: Vec<Peer> = Vec::new();
+        for fp in fps {
+            if out.iter().any(|p| &p.fingerprint == fp) {
+                continue;
+            }
+            out.push(
+                self.db
+                    .peer(fp)?
+                    .ok_or_else(|| Error::not_found("peer", fp))?,
+            );
+        }
+        if out.is_empty() {
+            return Err(Error::required("device"));
+        }
+        Ok(out)
+    }
+
+    pub fn send(self: &Arc<Self>, fps: &[String], sources: &[PathBuf]) -> Result<Vec<String>> {
+        let peers = self.recipients(fps)?;
         if sources.is_empty() {
             return Err(Error::required("paths"));
         }
@@ -1016,7 +1146,7 @@ impl Node {
                 .with("path", p.display().to_string()));
             }
         }
-        let src = paths::collect(sources)?;
+        let src = Arc::new(paths::collect(sources)?);
         if src.files.is_empty() && src.dirs.is_empty() {
             return Err(Error::new("nothing_to_send", "nothing to send"));
         }
@@ -1025,74 +1155,90 @@ impl Node {
                 Error::new("too_many_files", "too many files").with("max", MAX_FILES as u64)
             );
         }
-        let id = new_id();
-        let rec = TransferRec {
-            id: id.clone(),
-            direction: "out".into(),
-            peer_fp: peer.fingerprint.clone(),
-            peer_name: peer.name.clone(),
-            status: "hashing".into(),
-            files: src
-                .files
-                .iter()
-                .map(|f| FileRec {
-                    path: f.rel.clone(),
-                    size: f.size,
-                    hash: String::new(),
-                    status: "queued".into(),
-                    dest: None,
-                    offset: 0,
-                    received_hash: None,
-                })
-                .collect(),
-            file_count: src.files.len() as u64,
-            total_bytes: src.files.iter().map(|f| f.size).sum(),
-            done_bytes: 0,
-            dest: Some(peer.address.clone()),
-            started: now_ms(),
-            finished: None,
-            error: None,
-        };
-        let live = self.new_live(rec);
-        self.persist(&live);
-        let node = self.clone();
-        tokio::spawn(async move {
-            let r = node.send_inner(&live, addr, &peer, src).await;
-            match r {
-                Ok(()) => node.finish(&live, "completed", None),
-                Err(e) => {
-                    let status = match e.code {
-                        "cancelled" => "cancelled",
-                        "cancelled_by_peer" => "cancelled_by_peer",
-                        "declined" => "declined",
-                        "network" => "interrupted",
-                        _ => "failed",
-                    };
-                    node.finish(&live, status, Some(&e));
-                }
-            }
-        });
-        Ok(id)
+        let files: Vec<FileRec> = src
+            .files
+            .iter()
+            .map(|f| FileRec {
+                path: f.rel.clone(),
+                size: f.size,
+                hash: String::new(),
+                status: "queued".into(),
+                dest: None,
+                offset: 0,
+                received_hash: None,
+            })
+            .collect();
+        let total = src.files.iter().map(|f| f.size).sum();
+        let lives: Vec<Arc<Live>> = peers
+            .iter()
+            .map(|peer| {
+                let live = self.new_live(TransferRec {
+                    files: files.clone(),
+                    file_count: files.len() as u64,
+                    dest: Some(peer.address.clone()),
+                    ..new_rec(peer, "out", "files", "hashing", total)
+                });
+                self.persist(&live);
+                live
+            })
+            .collect();
+        let (tx, rx) = watch::channel(None);
+        {
+            let (node, src, lives) = (self.clone(), src.clone(), lives.clone());
+            tokio::task::spawn_blocking(move || {
+                let _ = tx.send(Some(node.hash_sources(&src, &lives)));
+            });
+        }
+        Ok(lives
+            .into_iter()
+            .zip(peers)
+            .map(|(live, peer)| {
+                self.start_out(live, peer, Outgoing::Files(src.clone(), rx.clone()))
+            })
+            .collect())
     }
 
-    async fn send_inner(
-        &self,
-        live: &Arc<Live>,
-        addr: SocketAddr,
-        peer: &Peer,
-        src: Sources,
-    ) -> Result<()> {
-        let cancel = live.cancel.clone();
+    pub fn send_text(self: &Arc<Self>, fps: &[String], text: &str) -> Result<Vec<String>> {
+        let peers = self.recipients(fps)?;
+        text::check(text)?;
+        let text: Arc<str> = text.into();
+        Ok(peers
+            .into_iter()
+            .map(|peer| {
+                let live = self.new_live(TransferRec {
+                    dest: Some(peer.address.clone()),
+                    ..new_rec(&peer, "out", "text", "connecting", text.len() as u64)
+                });
+                self.persist(&live);
+                self.start_out(live, peer, Outgoing::Text(text.clone()))
+            })
+            .collect())
+    }
+
+    fn start_out(self: &Arc<Self>, live: Arc<Live>, peer: Peer, what: Outgoing) -> String {
+        let id = live.rec().id.clone();
+        let node = self.clone();
+        tokio::spawn(async move {
+            let r = match what {
+                Outgoing::Files(src, hashed) => node.files_out(&live, &peer, &src, hashed).await,
+                Outgoing::Text(text) => node.text_out(&live, &peer, &text).await,
+            };
+            match r {
+                Ok(()) => node.finish(&live, "completed", None),
+                Err(e) => node.finish(&live, status_of(&e), Some(&e)),
+            }
+        });
+        id
+    }
+
+    fn hash_sources(&self, src: &Sources, lives: &[Arc<Live>]) -> Result<Arc<Vec<OfferFile>>> {
         let mut files = Vec::with_capacity(src.files.len());
         for (i, f) in src.files.iter().enumerate() {
-            let path = f.path.clone();
-            let l = live.clone();
-            let c = cancel.clone();
-            let (hash, size) = tokio::task::spawn_blocking(move || hash_file(&path, &l.done, &c))
-                .await
-                .map_err(net)??;
-            {
-                let mut r = live.rec();
+            #[cfg(feature = "fault-injection")]
+            self.faults.hashed_files.fetch_add(1, Ordering::SeqCst);
+            let (hash, size) = hash_file(&f.path, lives)?;
+            for l in lives {
+                let mut r = l.rec();
                 r.files[i].hash = hash.clone();
                 r.files[i].size = size;
             }
@@ -1102,6 +1248,48 @@ impl Node {
                 hash,
             });
         }
+        Ok(Arc::new(files))
+    }
+
+    async fn open_out(
+        &self,
+        live: &Live,
+        peer: &Peer,
+    ) -> Result<(
+        quinn::Endpoint,
+        quinn::Connection,
+        quinn::SendStream,
+        quinn::RecvStream,
+    )> {
+        let addr: SocketAddr = peer
+            .address
+            .parse()
+            .map_err(|_| Error::invalid("address", "the device address is not valid"))?;
+        let (ep, conn) = tokio::select! {
+            r = self.connect(addr, &peer.fingerprint, tls::ALPN_TRANSFER) => r?,
+            _ = live.cancel.cancelled() => return Err(cancelled()),
+        };
+        match conn.open_bi().await {
+            Ok((s, r)) => Ok((ep, conn, s, r)),
+            Err(e) => Err(self.refused_or(&conn, net(e))),
+        }
+    }
+
+    async fn files_out(
+        &self,
+        live: &Arc<Live>,
+        peer: &Peer,
+        src: &Sources,
+        mut hashed: watch::Receiver<Hashed>,
+    ) -> Result<()> {
+        let done = async {
+            let r = hashed.wait_for(|v| v.is_some()).await.ok()?;
+            r.clone()
+        };
+        let files = tokio::select! {
+            r = done => r.unwrap_or_else(|| Err(Error::new("runtime", "hashing stopped")))?,
+            _ = live.cancel.cancelled() => return Err(cancelled()),
+        };
         let total: u64 = files.iter().map(|f| f.size).sum();
         {
             let mut r = live.rec();
@@ -1110,15 +1298,88 @@ impl Node {
         }
         live.done.store(0, Ordering::Relaxed);
         self.persist(live);
-        let (_ep, conn) = tokio::select! {
-            r = self.connect(addr, &peer.fingerprint, tls::ALPN_TRANSFER) => r?,
-            _ = cancel.cancelled() => return Err(Error::new("cancelled", "cancelled")),
+        let (_ep, conn, s, r) = self.open_out(live, peer).await?;
+        self.send_offer(live, &conn, s, r, src, &files, total).await
+    }
+
+    async fn text_out(&self, live: &Arc<Live>, peer: &Peer, text: &str) -> Result<()> {
+        let (_ep, conn, mut s, r) = self.open_out(live, peer).await?;
+        let res = self
+            .offer_text(live, &mut s, reader(r, MAX_TEXT_MSG), text)
+            .await
+            .map_err(|e| self.outdated_or(&conn, e));
+        close_out(&conn, &mut s, &res).await;
+        res
+    }
+
+    async fn offer_text(
+        &self,
+        live: &Arc<Live>,
+        s: &mut quinn::SendStream,
+        mut crx: mpsc::Receiver<Result<Msg>>,
+        text: &str,
+    ) -> Result<()> {
+        let id = live.rec().id.clone();
+        proto::write_msg(
+            s,
+            &Msg::TextOffer {
+                id,
+                name: self.name(),
+                size: text.len() as u64,
+            },
+        )
+        .await?;
+        live.status("waiting");
+        self.persist(live);
+        let mut next = async |limit: Duration| {
+            tokio::select! {
+                m = timeout(limit, crx.recv()) => match m {
+                    Ok(Some(Ok(Msg::Cancel { reason }))) => {
+                        Err(Error::new("cancelled_by_peer", "cancelled by the other device").with("reason", reason))
+                    }
+                    Ok(Some(m)) => m,
+                    Ok(None) => Err(Error::net("closed")),
+                    Err(_) => Err(Error::net("no answer from the other device")),
+                },
+                _ = live.cancel.cancelled() => Err(cancelled()),
+            }
         };
-        let (s, r) = match conn.open_bi().await {
-            Ok(x) => x,
-            Err(e) => return Err(self.refused_or(&conn, net(e))),
-        };
-        self.send_offer(live, &conn, s, r, &src, files, total).await
+        match next(OFFER_TIMEOUT + TEXT_TIMEOUT).await? {
+            Msg::Accept { offsets } if offsets.is_empty() => {}
+            Msg::Decline { reason } => {
+                return Err(
+                    Error::new("declined", format!("declined: {reason}")).with("reason", reason)
+                )
+            }
+            _ => return Err(Error::new("protocol", "unexpected reply to offer")),
+        }
+        live.status("running");
+        self.persist(live);
+        let _ = self.db.touch_peer(&live.rec().peer_fp);
+        proto::write_msg(s, &Msg::Text { text: text.into() }).await?;
+        match next(TEXT_TIMEOUT).await? {
+            Msg::Done { ok: true } => {
+                live.done.store(text.len() as u64, Ordering::Relaxed);
+                Ok(())
+            }
+            _ => Err(Error::new("protocol", "unexpected message")),
+        }
+    }
+
+    fn outdated_or(&self, conn: &quinn::Connection, e: Error) -> Error {
+        match conn.close_reason() {
+            Some(quinn::ConnectionError::ApplicationClosed(c))
+                if e.code == "network"
+                    && c.error_code == quinn::VarInt::from_u32(CODE_REFUSED)
+                    && c.reason.as_ref() == REASON_PROTOCOL =>
+            {
+                Error::new(
+                    "needs_update",
+                    "the other device needs a newer version of OpenTransfer to receive texts",
+                )
+            }
+            _ => self.refused_or(conn, e),
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1129,7 +1390,7 @@ impl Node {
         mut s: quinn::SendStream,
         mut r: quinn::RecvStream,
         src: &Sources,
-        files: Vec<OfferFile>,
+        files: &[OfferFile],
         total: u64,
     ) -> Result<()> {
         let cancel = live.cancel.clone();
@@ -1139,7 +1400,7 @@ impl Node {
             &Msg::Offer {
                 id,
                 name: self.name(),
-                files: files.clone(),
+                files: files.to_vec(),
                 dirs: src.dirs.clone(),
                 total,
             },
@@ -1214,7 +1475,7 @@ impl Node {
             self.persist(live);
             let _ = self.db.touch_peer(&live.rec().peer_fp);
             tokio::select! {
-                r = self.send_files(conn, live, src, &files, &offsets) => {
+                r = self.send_files(conn, live, src, files, &offsets) => {
                     if let Err(e) = r {
                         return Err(peer_verdict(live, &mut crx, e).await);
                     }
@@ -1249,35 +1510,7 @@ impl Node {
         }
         .await;
         let res = res.map_err(|e| self.refused_or(conn, e));
-        match &res {
-            Ok(()) => {
-                let _ = s.finish();
-                conn.close(quinn::VarInt::from_u32(CODE_DONE), b"done");
-            }
-            Err(e) if e.code == "network" => {
-                conn.close(quinn::VarInt::from_u32(CODE_ABORT), b"error")
-            }
-            Err(e) if e.code == "declined" || e.code == "cancelled_by_peer" => {
-                conn.close(quinn::VarInt::from_u32(CODE_DONE), b"done")
-            }
-            Err(e) => {
-                let reason = if e.code == "cancelled" {
-                    "user"
-                } else {
-                    "failed"
-                };
-                let _ = proto::write_msg(
-                    &mut s,
-                    &Msg::Cancel {
-                        reason: reason.into(),
-                    },
-                )
-                .await;
-                let _ = s.finish();
-                let _ = timeout(Duration::from_secs(2), s.stopped()).await;
-                conn.close(quinn::VarInt::from_u32(CODE_CANCEL), b"cancelled");
-            }
-        }
+        close_out(conn, &mut s, &res).await;
         res
     }
 
@@ -1478,15 +1711,10 @@ impl Node {
         else {
             return;
         };
-        let Ok(Ok(Some(Msg::Offer {
-            id: offer_id,
-            name: sender_name,
-            files,
-            dirs,
-            total,
-        }))) = timeout(Duration::from_secs(30), proto::read_msg(&mut r)).await
+        let Ok(Ok(Some(msg @ (Msg::Offer { .. } | Msg::TextOffer { .. })))) =
+            timeout(Duration::from_secs(30), proto::read_msg(&mut r)).await
         else {
-            conn.close(quinn::VarInt::from_u32(CODE_REFUSED), b"protocol");
+            conn.close(quinn::VarInt::from_u32(CODE_REFUSED), REASON_PROTOCOL);
             return;
         };
         let decline = |reason: &str| Msg::Decline {
@@ -1504,6 +1732,19 @@ impl Node {
             conn.close(quinn::VarInt::from_u32(CODE_REFUSED), b"receive off");
             return;
         }
+        let (offer_id, sender_name, files, dirs, total) = match msg {
+            Msg::Offer {
+                id,
+                name,
+                files,
+                dirs,
+                total,
+            } => (id, name, files, dirs, total),
+            Msg::TextOffer { name, size, .. } => {
+                return self.text_in(conn, s, r, peer, name, size).await
+            }
+            _ => return,
+        };
         let settings = match self.db.settings() {
             Ok(s) => s,
             Err(_) => return,
@@ -1512,6 +1753,7 @@ impl Node {
         let id = new_id();
         let mut rec = TransferRec {
             id: id.clone(),
+            kind: "files".into(),
             direction: "in".into(),
             peer_fp: fp.clone(),
             peer_name: peer.name.clone(),
@@ -1550,22 +1792,7 @@ impl Node {
             let fl: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
             let dl: Vec<&str> = dirs.iter().map(|d| d.as_str()).collect();
             paths::check_list(&fl, &dl)?;
-            if !root.is_absolute() {
-                return Err(Error::new(
-                    "bad_download_dir",
-                    "the download folder is not an absolute path",
-                ));
-            }
-            std::fs::create_dir_all(&root).map_err(|e| Error::io(&root, &e))?;
-            if std::fs::symlink_metadata(&root)
-                .map(|m| m.file_type().is_symlink())
-                .unwrap_or(false)
-            {
-                return Err(Error::new(
-                    "bad_download_dir",
-                    "the download folder is a symbolic link",
-                ));
-            }
+            prepare_root(&root)?;
             let (planned, _) = self.plan(&fp, &files, &dirs, &root)?;
             let needed: u64 = files
                 .iter()
@@ -1614,9 +1841,9 @@ impl Node {
             .sum();
         let live = self.new_live(rec);
         self.persist(&live);
-        let (tx, rx) = oneshot::channel();
         let view = OfferView {
             id: id.clone(),
+            kind: "files".into(),
             peer_fp: fp.clone(),
             peer_name: peer.name.clone(),
             sender_name: clean_name(&sender_name),
@@ -1644,49 +1871,15 @@ impl Node {
             free_space: free,
             received: now_ms(),
         };
-        self.st().offers.insert(
-            id.clone(),
-            PendingOffer {
-                view,
-                decide: Some(tx),
-            },
-        );
         self.db.log(
             "offer_received",
             Some(&fp),
             json!({ "files": files.len(), "total": total, "id": offer_id }),
         );
-        let (ctx, mut crx) = mpsc::channel::<Result<Msg>>(8);
-        tokio::spawn(async move {
-            loop {
-                let m = proto::read_msg(&mut r).await;
-                let end = !matches!(m, Ok(Some(_)));
-                let m = match m {
-                    Ok(Some(m)) => Ok(m),
-                    Ok(None) => Err(Error::net("control stream closed")),
-                    Err(e) => Err(e),
-                };
-                if ctx.send(m).await.is_err() || end {
-                    break;
-                }
-            }
-        });
-        let decision = tokio::select! {
-            d = rx => d.unwrap_or(false),
-            m = crx.recv() => {
-                let e = match m {
-                    Some(Ok(Msg::Cancel { .. })) => Error::new("cancelled_by_peer", "the sender withdrew the offer"),
-                    Some(Err(e)) => e,
-                    _ => Error::new("protocol", "unexpected message"),
-                };
-                let status = if e.code == "network" { "interrupted" } else { "cancelled_by_peer" };
-                self.finish(&live, status, Some(&e));
-                conn.close(quinn::VarInt::from_u32(CODE_CANCEL), b"withdrawn");
-                return;
-            }
-            _ = tokio::time::sleep(OFFER_TIMEOUT) => false,
+        let mut crx = reader(r, MAX_MSG);
+        let Some(decision) = self.ask(&conn, &live, view, &mut crx).await else {
+            return;
         };
-        self.st().offers.remove(&id);
         if !decision {
             self.db.log(
                 "offer_declined",
@@ -1796,6 +1989,188 @@ impl Node {
         self.finish(&live, status, res.as_ref().err());
     }
 
+    async fn ask(
+        &self,
+        conn: &quinn::Connection,
+        live: &Live,
+        view: OfferView,
+        crx: &mut mpsc::Receiver<Result<Msg>>,
+    ) -> Option<bool> {
+        let id = view.id.clone();
+        let (tx, rx) = oneshot::channel();
+        self.st().offers.insert(
+            id.clone(),
+            PendingOffer {
+                view,
+                decide: Some(tx),
+            },
+        );
+        let decision = tokio::select! {
+            d = rx => d.unwrap_or(false),
+            m = crx.recv() => {
+                let e = match m {
+                    Some(Ok(Msg::Cancel { .. })) => Error::new("cancelled_by_peer", "the sender withdrew the offer"),
+                    Some(Err(e)) => e,
+                    _ => Error::new("protocol", "unexpected message"),
+                };
+                let status = if e.code == "network" { "interrupted" } else { "cancelled_by_peer" };
+                self.finish(live, status, Some(&e));
+                conn.close(quinn::VarInt::from_u32(CODE_CANCEL), b"withdrawn");
+                return None;
+            }
+            _ = tokio::time::sleep(OFFER_TIMEOUT) => false,
+        };
+        self.st().offers.remove(&id);
+        Some(decision)
+    }
+
+    async fn text_in(
+        &self,
+        conn: quinn::Connection,
+        mut s: quinn::SendStream,
+        r: quinn::RecvStream,
+        peer: Peer,
+        sender_name: String,
+        size: u64,
+    ) {
+        let fp = Some(peer.fingerprint.as_str());
+        let mut rec = new_rec(&peer, "in", "text", "pending", size);
+        let id = rec.id.clone();
+        if size == 0 || size > TEXT_MAX as u64 {
+            let e = Error::new("protocol", "text length not allowed").with("size", size);
+            self.db.log(
+                "offer_refused",
+                fp,
+                json!({ "reason": "invalid_offer", "error": e.message, "params": e.params }),
+            );
+            rec.status = "refused".into();
+            rec.finished = Some(now_ms());
+            rec.error = serde_json::from_str(&e.to_json()).ok();
+            let _ = self.db.save_transfer(&rec);
+            decline(&conn, &mut s, "invalid_offer", CODE_REFUSED).await;
+            return;
+        }
+        let live = self.new_live(rec);
+        self.persist(&live);
+        self.db.log("offer_received", fp, json!({ "text": size }));
+        let view = OfferView {
+            id: id.clone(),
+            kind: "text".into(),
+            peer_fp: peer.fingerprint.clone(),
+            peer_name: peer.name.clone(),
+            sender_name: clean_name(&sender_name),
+            files: Vec::new(),
+            file_count: 0,
+            dirs: 0,
+            total: size,
+            needed: 0,
+            dest_root: String::new(),
+            free_space: None,
+            received: now_ms(),
+        };
+        let mut crx = reader(r, MAX_TEXT_MSG);
+        let Some(accepted) = self.ask(&conn, &live, view, &mut crx).await else {
+            return;
+        };
+        if !accepted {
+            self.db.log("offer_declined", fp, json!({ "text": size }));
+            decline(&conn, &mut s, "declined", CODE_DONE).await;
+            self.finish(&live, "declined", None);
+            return;
+        }
+        live.status("running");
+        self.persist(&live);
+        if let Err(e) = proto::write_msg(&mut s, &Msg::Accept { offsets: vec![] }).await {
+            self.finish(&live, "interrupted", Some(&e));
+            return;
+        }
+        let res = tokio::select! {
+            m = timeout(TEXT_TIMEOUT, crx.recv()) => match m {
+                Ok(Some(Ok(Msg::Text { text }))) if text.len() as u64 == size => Ok(text),
+                Ok(Some(Ok(Msg::Cancel { reason }))) => {
+                    Err(Error::new("cancelled_by_peer", "cancelled by the sender").with("reason", reason))
+                }
+                Ok(Some(Ok(_))) => Err(Error::new("protocol", "unexpected message")),
+                Ok(Some(Err(e))) => Err(e),
+                Ok(None) | Err(_) => Err(Error::net("no text received")),
+            },
+            _ = live.cancel.cancelled() => Err(cancelled()),
+        };
+        let (status, err) = match res {
+            Ok(text) => {
+                live.done.store(size, Ordering::Relaxed);
+                let _ = proto::write_msg(&mut s, &Msg::Done { ok: true }).await;
+                let _ = s.finish();
+                let _ = timeout(Duration::from_secs(5), s.stopped()).await;
+                let _ = timeout(Duration::from_secs(2), conn.closed()).await;
+                let mut st = self.st();
+                if st.texts.len() >= MAX_TEXTS {
+                    st.texts.pop_front();
+                }
+                st.texts.push_back((id.clone(), text));
+                ("completed", None)
+            }
+            Err(e) => {
+                close_out(&conn, &mut s, &Err(e.clone())).await;
+                (status_of(&e), Some(e))
+            }
+        };
+        self.db
+            .log("transfer_end", fp, json!({ "status": status, "id": id }));
+        self.finish(&live, status, err.as_ref());
+    }
+
+    pub fn text(&self, id: &str) -> Result<String> {
+        let st = self.st();
+        st.texts
+            .iter()
+            .find(|(i, _)| i == id && !st.live.contains_key(i))
+            .map(|(_, t)| t.clone())
+            .ok_or_else(|| Error::new("text_gone", "the text is no longer available"))
+    }
+
+    pub fn clear_texts(&self) {
+        self.st().texts.clear();
+    }
+
+    pub fn text_save(&self, id: &str, name: &str) -> Result<PathBuf> {
+        let text = self.text(id)?;
+        let comps = paths::validate_rel(name)?;
+        if comps.len() != 1 {
+            return Err(Error::new("unsafe_path", "not a plain file name")
+                .with("path", name)
+                .with("reason", "outside"));
+        }
+        let root = PathBuf::from(self.db.settings()?.download_dir);
+        prepare_root(&root)?;
+        paths::check_space(text.len() as u64, paths::available_space(&root))?;
+        let part = root
+            .join(paths::STAGING)
+            .join(format!("text-{}.part", new_id()));
+        prepare_staging(&root, &part)?;
+        let reserved = self.db.reserved_paths()?;
+        let saved = (|| {
+            let mut f = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&part)
+                .map_err(|e| Error::io(&part, &e))?;
+            f.write_all(text.as_bytes())
+                .and_then(|_| f.sync_all())
+                .map_err(|e| Error::io(&part, &e))?;
+            drop(f);
+            let fin = paths::unique(&root, name, &|p| reserved.iter().any(|r| r == p));
+            paths::no_symlink_below(&root, &fin)?;
+            place(&part, &fin)
+        })();
+        if saved.is_err() {
+            let _ = std::fs::remove_file(&part);
+        }
+        let saved = saved?;
+        self.db.set_dest(id, &saved.display().to_string())?;
+        Ok(saved)
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn receive_all(
         &self,
@@ -1899,17 +2274,8 @@ impl Node {
         root: &Path,
         buf: &mut Vec<u8>,
     ) -> Result<(PathBuf, String)> {
-        let staging = root.join(paths::STAGING);
-        std::fs::create_dir_all(&staging).map_err(|e| Error::io(&staging, &e))?;
-        for x in [&staging, &p.part] {
-            if std::fs::symlink_metadata(x)
-                .map(|m| m.file_type().is_symlink())
-                .unwrap_or(false)
-            {
-                return Err(Error::new("unsafe_path", "symbolic link in staging folder")
-                    .with("reason", "symlink"));
-            }
-        }
+        let part = &p.part;
+        prepare_staging(root, part)?;
         let part = &p.part;
         let mut file = std::fs::OpenOptions::new()
             .read(true)
@@ -1978,37 +2344,19 @@ impl Node {
         paths::no_symlink_below(root, &p.fin)?;
         std::fs::create_dir_all(parent).map_err(|e| Error::io(parent, &e))?;
         paths::no_symlink_below(root, &p.fin)?;
-        let name = p
-            .fin
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("file")
-            .to_string();
-        let mut target = p.fin.clone();
-        for _ in 0..5 {
-            if paths::exists(&target) {
-                target = paths::unique(parent, &name, &|_| false);
-            }
-            match link_or_rename(part, &target) {
-                Ok(()) => {
-                    let _ = self.db.put_resume(
-                        &p.key,
-                        &live.rec().peer_fp,
-                        &p.rel,
-                        f.size,
-                        &f.hash,
-                        part,
-                        &target,
-                        &p.top,
-                        true,
-                    );
-                    return Ok((target, got));
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(Error::io(&target, &e)),
-            }
-        }
-        Err(Error::new("io", "could not find a free file name"))
+        let target = place(part, &p.fin)?;
+        let _ = self.db.put_resume(
+            &p.key,
+            &live.rec().peer_fp,
+            &p.rel,
+            f.size,
+            &f.hash,
+            part,
+            &target,
+            &p.top,
+            true,
+        );
+        Ok((target, got))
     }
 
     pub fn snapshot(&self) -> Value {
@@ -2054,6 +2402,7 @@ impl Node {
             "pairings": pairings,
             "offers": offers,
             "transfers": transfers,
+            "texts": st.texts.iter().map(|(id, _)| id).filter(|id| !st.live.contains_key(*id)).collect::<Vec<_>>(),
             "discovery": {
                 "enabled": st.discovery.is_some(),
                 "announcing": st.discovery.as_ref().and_then(|d| d.announced),
@@ -2092,6 +2441,49 @@ pub fn local_addresses() -> Vec<IpAddr> {
     v.sort();
     v.dedup();
     v
+}
+
+async fn decline(conn: &quinn::Connection, s: &mut quinn::SendStream, reason: &str, code: u32) {
+    let _ = proto::write_msg(
+        s,
+        &Msg::Decline {
+            reason: reason.into(),
+        },
+    )
+    .await;
+    let _ = s.finish();
+    let _ = timeout(Duration::from_secs(2), s.stopped()).await;
+    conn.close(quinn::VarInt::from_u32(code), b"declined");
+}
+
+async fn close_out(conn: &quinn::Connection, s: &mut quinn::SendStream, res: &Result<()>) {
+    match res {
+        Ok(()) => {
+            let _ = s.finish();
+            conn.close(quinn::VarInt::from_u32(CODE_DONE), b"done");
+        }
+        Err(e) if e.code == "network" => conn.close(quinn::VarInt::from_u32(CODE_ABORT), b"error"),
+        Err(e) if e.code == "declined" || e.code == "cancelled_by_peer" => {
+            conn.close(quinn::VarInt::from_u32(CODE_DONE), b"done")
+        }
+        Err(e) => {
+            let reason = if e.code == "cancelled" {
+                "user"
+            } else {
+                "failed"
+            };
+            let _ = proto::write_msg(
+                s,
+                &Msg::Cancel {
+                    reason: reason.into(),
+                },
+            )
+            .await;
+            let _ = s.finish();
+            let _ = timeout(Duration::from_secs(2), s.stopped()).await;
+            conn.close(quinn::VarInt::from_u32(CODE_CANCEL), b"cancelled");
+        }
+    }
 }
 
 async fn peer_verdict(live: &Live, crx: &mut mpsc::Receiver<Result<Msg>>, e: Error) -> Error {

@@ -1,7 +1,7 @@
 use crate::db::{Db, Settings};
 use crate::identity::{self, Identity};
 use crate::net::{self, Node};
-use crate::{paths, Error, Result};
+use crate::{paths, text, Error, Result};
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 use std::net::{IpAddr, SocketAddr};
@@ -42,6 +42,13 @@ fn arg<T: DeserializeOwned>(args: &Value, key: &str) -> Result<Option<T>> {
 
 fn req<T: DeserializeOwned>(args: &Value, key: &str) -> Result<T> {
     arg(args, key)?.ok_or_else(|| Error::required(key))
+}
+
+fn recipients(args: &Value) -> Result<Vec<String>> {
+    match arg::<Vec<String>>(args, "fingerprints")? {
+        Some(v) => Ok(v),
+        None => Ok(vec![req(args, "fingerprint")?]),
+    }
 }
 
 fn check_name(field: &str, s: &str) -> Result<String> {
@@ -92,6 +99,11 @@ impl Host {
 
     pub fn data(&self) -> &Path {
         &self.inner.data
+    }
+
+    pub fn link(&self, id: &str) -> Result<text::Link> {
+        text::link(&self.inner.node.text(id)?)
+            .ok_or_else(|| Error::new("no_link", "the text is not a web address"))
     }
 
     pub fn dispatch(&self, cmd: &str, args: &Value) -> std::result::Result<Value, String> {
@@ -253,10 +265,24 @@ impl Host {
                 })
             }
             "send" => {
-                let fp: String = req(args, "fingerprint")?;
                 let p: Vec<String> = req(args, "paths")?;
                 let paths: Vec<PathBuf> = p.iter().map(|x| PathBuf::from(x.trim())).collect();
-                json!({ "id": node.send(&fp, &paths)? })
+                let ids = node.send(&recipients(args)?, &paths)?;
+                json!({ "id": ids[0], "ids": ids })
+            }
+            "send_text" => {
+                let t: String = req(args, "text")?;
+                let ids = node.send_text(&recipients(args)?, &t)?;
+                json!({ "id": ids[0], "ids": ids })
+            }
+            "text" => {
+                let t = node.text(&req::<String>(args, "id")?)?;
+                serde_json::to_value(text::view(&t)).unwrap_or(Value::Null)
+            }
+            "text_save" => {
+                let name: String = req(args, "name")?;
+                let p = node.text_save(&req::<String>(args, "id")?, name.trim())?;
+                json!({ "path": p.display().to_string() })
             }
             "offer_decide" => {
                 node.offer_decide(&req::<String>(args, "id")?, req(args, "accept")?)?;
@@ -276,7 +302,10 @@ impl Host {
                         .collect(),
                 )
             }
-            "clear_history" => json!({ "removed": db.clear_history()? }),
+            "clear_history" => {
+                node.clear_texts();
+                json!({ "removed": db.clear_history()? })
+            }
             "events" => {
                 let limit = arg::<usize>(args, "limit")?.unwrap_or(200).min(5000);
                 serde_json::to_value(db.events(limit)?).unwrap_or(Value::Null)

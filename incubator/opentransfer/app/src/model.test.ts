@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { LogEvent, Peer, Transfer } from './api';
-import { eta, fmtBytes, fmtCount, fmtDate, fmtDuration, fmtRate, filterEvents, filterPeers, filterTransfers, groupHash, itemsLabel, linesToList, merge, progress, shortFp, statusKind } from './model';
+import { encodeText, eta, fmtBytes, fmtCount, fmtDate, fmtDuration, fmtRate, filterEvents, filterPeers, filterTransfers, groupHash, itemsLabel, linesToList, merge, progress, shortFp, statusKind, textFileName } from './model';
 
 const tr = (o: Partial<Transfer>): Transfer => ({
-  id: 'x', direction: 'in', peer_fp: 'aa', peer_name: 'Laptop', status: 'completed', files: [], file_count: 0, total_bytes: 0, done_bytes: 0,
+  id: 'x', kind: 'files', direction: 'in', peer_fp: 'aa', peer_name: 'Laptop', status: 'completed', files: [], file_count: 0, total_bytes: 0, done_bytes: 0,
   dest: null, started: 0, finished: null, error: null, rate: null, checksum: null, ...o,
 });
 const file = (path: string) => ({ path, size: 1, hash: 'h', status: 'verified', dest: null, offset: 0, received_hash: null });
@@ -28,6 +28,18 @@ describe('formatting', () => {
     expect(shortFp('0123456789abcdef0123')).toBe('0123 4567 89AB CDEF');
     expect(groupHash('aaaaaaaabbbbbbbbcc')).toBe('aaaaaaaa bbbbbbbb cc');
     expect(linesToList(' /a \r\n\n/b c\n')).toEqual(['/a', '/b c']);
+  });
+});
+
+describe('text', () => {
+  it('measures bytes and repairs broken characters without changing valid text', () => {
+    expect(encodeText('Grüezi 👋')).toEqual({ text: 'Grüezi 👋', size: 12 });
+    expect(encodeText('\ufeffa\u202eb').text).toBe('\ufeffa\u202eb');
+    expect(encodeText('a\ud800b').text).toBe('a\ufffdb');
+  });
+
+  it('suggests a file name that is allowed on every system', () => {
+    expect(textFileName(new Date(2026, 0, 5, 9, 7).getTime())).toBe('Text 2026-01-05 09-07.txt');
   });
 });
 

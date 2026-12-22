@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 pub const CHUNK: usize = 1 << 20;
 pub const MAX_MSG: usize = 16 << 20;
 pub const MAX_FILES: usize = 100_000;
+pub const MAX_TEXT_MSG: usize = 6 * crate::text::TEXT_MAX + 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct OfferFile {
@@ -35,6 +36,14 @@ pub enum Msg {
         files: Vec<OfferFile>,
         dirs: Vec<String>,
         total: u64,
+    },
+    TextOffer {
+        id: String,
+        name: String,
+        size: u64,
+    },
+    Text {
+        text: String,
     },
     Accept {
         offsets: Vec<u64>,
@@ -68,6 +77,10 @@ pub async fn write_msg(s: &mut quinn::SendStream, m: &Msg) -> Result<()> {
 }
 
 pub async fn read_msg(r: &mut quinn::RecvStream) -> Result<Option<Msg>> {
+    read_msg_max(r, MAX_MSG).await
+}
+
+pub async fn read_msg_max(r: &mut quinn::RecvStream, max: usize) -> Result<Option<Msg>> {
     let mut len = [0u8; 4];
     match r.read_exact(&mut len).await {
         Ok(()) => {}
@@ -75,7 +88,7 @@ pub async fn read_msg(r: &mut quinn::RecvStream) -> Result<Option<Msg>> {
         Err(e) => return Err(net(e)),
     }
     let n = u32::from_be_bytes(len) as usize;
-    if n > MAX_MSG {
+    if n > max {
         return Err(Error::new("protocol", "message too large"));
     }
     let mut body = vec![0u8; n];
@@ -140,5 +153,12 @@ mod tests {
         assert_eq!(s, r#"{"t":"accept","offsets":[0,1048576]}"#);
         assert_eq!(serde_json::from_str::<Msg>(&s).unwrap(), m);
         assert!(serde_json::from_str::<Msg>(r#"{"t":"exec","cmd":"x"}"#).is_err());
+    }
+
+    #[test]
+    fn largest_text_fits_the_message_limit() {
+        let text = "\u{1}".repeat(crate::text::TEXT_MAX);
+        let n = serde_json::to_vec(&Msg::Text { text }).unwrap().len();
+        assert!(n <= MAX_TEXT_MSG, "{n}");
     }
 }

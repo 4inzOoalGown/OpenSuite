@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, parseError, type Info, type LogEvent, type Offer, type Peer, type Settings, type State, type Transfer } from './api';
-import { OfferDialog, PairConfirmDialog, PairDialog, PeerDialog, SendDialog, SettingsDialog } from './dialogs';
+import { api, parseError, type Info, type Link, type LogEvent, type Offer, type Peer, type Settings, type State, type TextView, type Transfer } from './api';
+import { LinkDialog, OfferDialog, PairConfirmDialog, PairDialog, PeerDialog, SendDialog, SendTextDialog, SettingsDialog, type TErr } from './dialogs';
 import { initialLang, translate, translateError, type Key, type Lang, type Tr } from './i18n';
 import {
   ACTIVE, eta, fileState, filterEvents, filterPeers, filterTransfers, fmtBytes, fmtCount, fmtDate, fmtDuration, fmtRate, fmtStamp, groupHash, itemsLabel, merge,
-  progress, SECURITY_EVENTS, shortFp, statusKind, type Locale, type View,
+  progress, SECURITY_EVENTS, shortFp, statusKind, textFileName, type Locale, type View,
 } from './model';
 import { Confirm, Icon, Toasts, useSplitter, type ConfirmSpec, type Toast } from './ui';
 
 type Dlg =
   | { k: 'send'; peer?: string; paths?: string[] }
+  | { k: 'text'; peer?: string }
+  | { k: 'link'; id: string; link: Link }
   | { k: 'pair' }
   | { k: 'settings' }
   | { k: 'peer'; peer: Peer; field: 'name' | 'address' }
@@ -36,6 +38,30 @@ function Status({ s, t }: { s: string; t: Tr }) {
 
 function Bar({ v, kind }: { v: number; kind: string }) {
   return <span className={`ot-bar ot-bar-${kind}`} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(v * 100)}><span style={{ width: `${(v * 100).toFixed(1)}%` }} /></span>;
+}
+
+function ReceivedText({ id, t, tErr, onCopy, onLink, onSave }: { id: string; t: Tr; tErr: TErr; onCopy: (v: TextView) => void; onLink: (l: Link) => void; onSave: () => void }) {
+  const [v, setV] = useState<TextView | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    let stop = false;
+    api.text(id).then((x) => { if (!stop) setV(x); }).catch((e) => { if (!stop) setErr(tErr(e)); });
+    return () => { stop = true; };
+  }, [id, tErr]);
+  if (err) return <p className="ou-inline-msg ou-error" role="alert">{err}</p>;
+  if (!v) return null;
+  return (
+    <>
+      <pre className="ot-text" data-testid="received-text" tabIndex={0} aria-label={t('receivedText')}>{v.shown}</pre>
+      {v.hidden > 0 && <p className="ot-side-note ot-warn" data-testid="hidden-note">{t('hiddenNote', { n: v.hidden })}</p>}
+      <div className="ot-actions" role="toolbar" aria-label={t('receivedText')}>
+        <button className="ou-btn" onClick={() => onCopy(v)}><Icon name="copy" />{t('copy')}</button>
+        {v.link && <button className="ou-btn" onClick={() => onLink(v.link!)}><Icon name="open" />{t('openLink')}…</button>}
+        <button className="ou-btn" onClick={onSave}><Icon name="download" />{t('saveAsFile')}</button>
+      </div>
+      <p className="ot-side-note">{t('textKept')}</p>
+    </>
+  );
 }
 
 export function App() {
@@ -116,7 +142,7 @@ export function App() {
           }
         }
         for (const o of s.offers) {
-          if (!offerSeen.current.has(o.id)) { offerSeen.current.add(o.id); toast('info', t('offerToast', { n: o.peer_name })); }
+          if (!offerSeen.current.has(o.id)) { offerSeen.current.add(o.id); toast('info', t(o.kind === 'text' ? 'offerTextToast' : 'offerToast', { n: o.peer_name })); }
         }
       } catch (e) {
         if (!stop) setOffline(tErr(e));
@@ -162,13 +188,14 @@ export function App() {
   };
 
   const cancelTransfer = (x: Transfer) => setConfirm({
-    title: t('cancelTitle'), body: x.direction === 'in' ? t('cancelBodyIn') : t('cancelBodyOut'), action: t('cancelTransfer'), danger: true,
+    title: t('cancelTitle'), body: x.kind === 'text' ? t('cancelBodyText') : x.direction === 'in' ? t('cancelBodyIn') : t('cancelBodyOut'), action: t('cancelTransfer'), danger: true,
     run: () => void api.cancel(x.id).catch((e) => toast('error', t('failed'), tErr(e))),
   });
   const decide = async (o: Offer, accept: boolean) => {
     try {
       await api.offerDecide(o.id, accept);
       toast(accept ? 'ok' : 'info', accept ? t('acceptedToast', { n: o.peer_name }) : t('declinedToast', { n: o.peer_name }));
+      if (accept && o.kind === 'text') { setView('all'); setPeerFilter(null); setQ(''); }
       select(o.id);
     } catch (e) { toast('error', t('failed'), tErr(e)); }
   };
@@ -176,6 +203,10 @@ export function App() {
     title: t('unpairTitle', { n: p.name }), body: t('unpairBody'), action: t('unpair'), danger: true,
     run: () => void api.unpair(p.fingerprint).then(() => { toast('ok', t('unpaired', { n: p.name })); void loadPeers(); void loadEvents(); }).catch((e) => toast('error', t('failed'), tErr(e))),
   });
+  const copyText = (v: TextView) => void navigator.clipboard.writeText(v.clean).then(() => toast('ok', t('copied'), v.hidden > 0 ? t('copiedClean', { n: v.hidden }) : undefined)).catch(() => toast('error', t('copyFailed')));
+  const saveText = (x: Transfer) => void api.textSave(x.id, textFileName(x.started)).then((r) => { toast('ok', t('textSaved'), r.path); void loadHistory(); }).catch((e) => toast('error', t('failed'), tErr(e)));
+  const openLink = (id: string) => { setDlg(null); void api.openLink(id).catch((e) => toast('error', t('failed'), tErr(e))); };
+  const onSent = (ids: string[], names: string) => { setDlg(null); toast('info', t('sendingToast', { n: names })); setView('all'); setPeerFilter(null); select(ids[0]); };
   const copy = (s: string) => void navigator.clipboard?.writeText(s).then(() => toast('ok', t('copied')), () => {});
 
   useEffect(() => {
@@ -233,6 +264,7 @@ export function App() {
           <span>{view === 'requests' ? (st?.receive ? t('emptyRequestsOn') : t('emptyRequestsOff')) : t('emptyHint')}</span>
           <div className="ot-empty-actions">
             <button className="ou-btn ou-primary" onClick={() => setDlg({ k: 'send' })} disabled={peers.length === 0}><Icon name="open" />{t('sendFiles')}</button>
+            <button className="ou-btn" onClick={() => setDlg({ k: 'text' })} disabled={peers.length === 0}><Icon name="pencil" />{t('sendText')}</button>
             {peers.length === 0 && <button className="ou-btn" onClick={() => setDlg({ k: 'pair' })}><Icon name="link" />{t('pairDevice')}</button>}
           </div>
         </div>
@@ -248,7 +280,7 @@ export function App() {
                 <tr key={x.id} data-id={x.id} aria-selected={sel === x.id} onClick={() => setSel(x.id)} onContextMenu={(e) => { e.preventDefault(); setSel(x.id); setMenu({ x: e.clientX, y: e.clientY, kind: 'transfer', t: x }); }}>
                   <td><span className={`ot-dir ot-dir-${x.direction}`}><Icon name={x.direction === 'in' ? 'download' : 'up'} />{t(x.direction === 'in' ? 'dir.in' : 'dir.out')}</span></td>
                   <td className="ou-trunc" title={x.peer_fp}>{x.peer_name}</td>
-                  <td className="ou-trunc" title={x.files.map((f) => f.path).join('\n')}>{it.first || <span className="ot-muted">{t('noFiles')}</span>}{it.more > 0 && <span className="ot-muted"> {t('andMore', { n: it.more })}</span>}</td>
+                  <td className="ou-trunc" title={x.files.map((f) => f.path).join('\n')}>{x.kind === 'text' ? t('textItem') : it.first || <span className="ot-muted">{t('noFiles')}</span>}{it.more > 0 && <span className="ot-muted"> {t('andMore', { n: it.more })}</span>}</td>
                   <td className="ou-num">{fmtBytes(x.total_bytes, locale)}</td>
                   <td>
                     <div className="ot-prog">
@@ -336,6 +368,7 @@ export function App() {
     if (typeof d.address === 'string') parts.push(d.address);
     if (typeof d.expected === 'string') parts.push(t('expectedKey', { k: shortFp(d.expected) }));
     if (typeof d.actual === 'string') parts.push(t('actualKey', { k: shortFp(d.actual) }));
+    if (typeof d.text === 'number') parts.push(t('textOf', { s: fmtBytes(d.text, locale) }));
     if (typeof d.files === 'number') parts.push(t('nFiles', { n: fmtCount(d.files, locale) }));
     if (typeof d.error === 'string' && !d.reason) parts.push(d.error);
     const params = d.params as Record<string, unknown> | undefined;
@@ -370,6 +403,7 @@ export function App() {
   const selD = view === 'nearby' ? devices.find((d) => d.fingerprint === sel) : undefined;
   if (selT) {
     const x = selT;
+    const isText = x.kind === 'text';
     const o = x.status === 'pending' ? offerFor(x.id) : undefined;
     const peer = peers.find((p) => p.fingerprint === x.peer_fp);
     const p = progress(x);
@@ -385,29 +419,33 @@ export function App() {
             <Bar v={p} kind={statusKind(x.status)} />
             <span>{x.status === 'hashing' ? t('hashingProgress', { d: fmtBytes(x.done_bytes, locale), n: fmtBytes(x.total_bytes, locale) }) : t('progressOf', { d: fmtBytes(x.done_bytes, locale), n: fmtBytes(x.total_bytes, locale), p: Math.floor(p * 100) })}</span>
             {x.status === 'running' && x.rate != null && <span className="ot-muted">{fmtRate(x.rate, locale)}{left != null ? ` · ${t('remaining', { d: fmtDuration(left) })}` : ''}</span>}
-            <span className="ot-muted">{t(`statusHelp.${x.status}` as Key)}</span>
+            <span className="ot-muted">{t(isText && x.status === 'pending' ? 'offerTextNote' : `statusHelp.${x.status}` as Key)}</span>
           </div>
         )}
         <div className="ot-actions" role="toolbar" aria-label={t('actions')}>
           {o && <button className="ou-btn ou-primary" onClick={() => setDeferred((s) => { const n = new Set(s); n.delete(o.id); return n; })}><Icon name="check" />{t('reviewRequest')}</button>}
           {ACTIVE.includes(x.status) && !o && <button className="ou-btn ou-danger" onClick={() => cancelTransfer(x)}><Icon name="stop" />{t('cancelTransfer')}</button>}
-          {x.direction === 'out' && !ACTIVE.includes(x.status) && peer && <button className="ou-btn" onClick={() => setDlg({ k: 'send', peer: peer.fingerprint })}><Icon name="open" />{t('sendAgain')}</button>}
+          {isText && x.direction === 'out' && !ACTIVE.includes(x.status) && peer && <button className="ou-btn" onClick={() => setDlg({ k: 'text', peer: peer.fingerprint })}><Icon name="pencil" />{t('sendText')}</button>}
+          {!isText && x.direction === 'out' && !ACTIVE.includes(x.status) && peer && <button className="ou-btn" onClick={() => setDlg({ k: 'send', peer: peer.fingerprint })}><Icon name="open" />{t('sendAgain')}</button>}
           {x.checksum && <button className="ou-btn" onClick={() => copy(x.checksum!)}><Icon name="copy" />{t('copyChecksum')}</button>}
         </div>
         {x.error && <p className={`ou-inline-msg ${x.status === 'failed' || x.status === 'refused' ? 'ou-error' : 'ou-warn'}`} role="status">{tErr(x.error)}</p>}
-        {x.status === 'interrupted' && <p className="ot-side-note">{x.direction === 'in' ? t('interruptedIn') : t('interruptedOut')}</p>}
+        {isText && (x.direction === 'in' && st?.texts.includes(x.id)
+          ? <ReceivedText key={x.id} id={x.id} t={t} tErr={tErr} onCopy={copyText} onLink={(link) => setDlg({ k: 'link', id: x.id, link })} onSave={() => saveText(x)} />
+          : x.status === 'completed' && <p className="ot-side-note">{t('textNotKept')}</p>)}
+        {!isText && x.status === 'interrupted' && <p className="ot-side-note">{x.direction === 'in' ? t('interruptedIn') : t('interruptedOut')}</p>}
         <div className="ou-props ot-props">
           <span className="ou-key">{t('field.device')}</span><span className="ou-val">{x.peer_name}</span>
           <span className="ou-key">{t('field.fingerprint')}</span><span className="ou-val ou-mono" title={x.peer_fp}>{shortFp(x.peer_fp)}</span>
           <span className="ou-key">{t('field.direction')}</span><span className="ou-val">{t(x.direction === 'in' ? 'dir.inLong' : 'dir.outLong')}</span>
-          <span className="ou-key">{t(x.direction === 'in' ? 'field.destination' : 'field.address')}</span><span className="ou-val ou-mono">{x.dest ?? '–'}</span>
-          <span className="ou-key">{t('field.size')}</span><span className="ou-val">{t('sizeFiles', { s: fmtBytes(x.total_bytes, locale), n: fmtCount(x.file_count, locale) })}</span>
+          {(!isText || x.dest) && <><span className="ou-key">{t(x.direction === 'out' ? 'field.address' : isText ? 'col.savedAs' : 'field.destination')}</span><span className="ou-val ou-mono" data-testid="dest">{x.dest ?? '–'}</span></>}
+          <span className="ou-key">{t(isText ? 'field.length' : 'field.size')}</span><span className="ou-val">{isText ? fmtBytes(x.total_bytes, locale) : t('sizeFiles', { s: fmtBytes(x.total_bytes, locale), n: fmtCount(x.file_count, locale) })}</span>
           <span className="ou-key">{t('field.started')}</span><span className="ou-val">{fmtDate(x.started, locale)}</span>
           <span className="ou-key">{t('field.finished')}</span><span className="ou-val">{x.finished ? `${fmtDate(x.finished, locale)} (${fmtDuration(x.finished - x.started)})` : <span className="ot-muted">{t('notFinished')}</span>}</span>
-          <span className="ou-key">{t('field.checksum')}</span>
-          <span className={`ou-val ot-hash${x.checksum ? ' ou-mono' : ''}`} data-testid="checksum">{x.checksum ? groupHash(x.checksum) : <span className="ot-muted">{x.status === 'completed' ? t('checksumNone') : ACTIVE.includes(x.status) ? t('checksumPending') : t('checksumUnavailable')}</span>}</span>
+          {!isText && <><span className="ou-key">{t('field.checksum')}</span>
+          <span className={`ou-val ot-hash${x.checksum ? ' ou-mono' : ''}`} data-testid="checksum">{x.checksum ? groupHash(x.checksum) : <span className="ot-muted">{x.status === 'completed' ? t('checksumNone') : ACTIVE.includes(x.status) ? t('checksumPending') : t('checksumUnavailable')}</span>}</span></>}
         </div>
-        <h4>{t('filesN', { n: fmtCount(x.file_count, locale) })}</h4>
+        {!isText && <><h4>{t('filesN', { n: fmtCount(x.file_count, locale) })}</h4>
         <table className="ou-table ou-dense ot-files">
           <thead><tr><th>{t('col.file')}</th><th className="ou-num">{t('col.size')}</th><th>{t('col.state')}</th></tr></thead>
           <tbody>
@@ -421,6 +459,7 @@ export function App() {
           </tbody>
         </table>
         {x.files.length > 300 && <p className="ot-side-note">{t('moreFiles', { n: fmtCount(x.files.length - 300, locale) })}</p>}
+        </>}
         {x.files.length > 0 && x.files.length <= 20 && x.files.some((f) => f.hash) && (
           <>
             <h4>{t('fileHashes')}</h4>
@@ -437,6 +476,7 @@ export function App() {
         <div className="ot-dhead"><b>{p.name}</b><span className="ou-badge ot-st-ok">{t('pairedBadge')}</span></div>
         <div className="ot-actions" role="toolbar" aria-label={t('actions')}>
           <button className="ou-btn ou-primary" onClick={() => setDlg({ k: 'send', peer: p.fingerprint })}><Icon name="open" />{t('sendFiles')}</button>
+          <button className="ou-btn" onClick={() => setDlg({ k: 'text', peer: p.fingerprint })}><Icon name="pencil" />{t('sendText')}</button>
           <button className="ou-btn" onClick={() => setDlg({ k: 'peer', peer: p, field: 'name' })}><Icon name="pencil" />{t('rename')}</button>
           <button className="ou-btn" onClick={() => setDlg({ k: 'peer', peer: p, field: 'address' })}><Icon name="link" />{t('changeAddress')}</button>
           <button className="ou-btn ou-danger" onClick={() => unpair(p)}><Icon name="trash" />{t('unpair')}</button>
@@ -497,6 +537,7 @@ export function App() {
           <span className={`ou-dot ${st?.receive ? 'ou-ok' : ''}`} />{st?.receive ? t('receiveOn') : t('receiveOff')}
         </button>
         <button className="ou-btn ou-primary" title={`${t('sendFiles')} (Ctrl+O)`} aria-label={t('sendFiles')} disabled={peers.length === 0} onClick={() => setDlg({ k: 'send' })}><Icon name="open" /><span>{t('sendFiles')}</span></button>
+        <button className="ou-btn" title={t('sendText')} aria-label={t('sendText')} disabled={peers.length === 0} onClick={() => setDlg({ k: 'text' })}><Icon name="pencil" /><span>{t('sendText')}</span></button>
         <button className="ou-btn" title={`${t('pairDevice')} (Ctrl+Shift+P)`} aria-label={t('pairDevice')} onClick={() => setDlg({ k: 'pair' })}><Icon name="link" /><span>{t('pairDevice')}</span></button>
         <span className="ou-sep" />
         <div className="ou-search ot-search">
@@ -574,6 +615,7 @@ export function App() {
           {menu.kind === 'peer' && (
             <>
               <button role="menuitem" onClick={() => { setMenu(null); setDlg({ k: 'send', peer: menu.p.fingerprint }); }}>{t('sendFiles')}…</button>
+              <button role="menuitem" onClick={() => { setMenu(null); setDlg({ k: 'text', peer: menu.p.fingerprint }); }}>{t('sendText')}…</button>
               <button role="menuitem" onClick={() => { setMenu(null); setDlg({ k: 'peer', peer: menu.p, field: 'name' }); }}>{t('rename')}…</button>
               <button role="menuitem" onClick={() => { setMenu(null); setDlg({ k: 'peer', peer: menu.p, field: 'address' }); }}>{t('changeAddress')}…</button>
               <button role="menuitem" onClick={() => { setMenu(null); copy(menu.p.fingerprint); }}>{t('copyFingerprint')}</button>
@@ -592,9 +634,10 @@ export function App() {
           onLater={() => setDeferred((s) => new Set(s).add(pendingPair.id))} />
       )}
       {dlg?.k === 'send' && (
-        <SendDialog t={t} tErr={tErr} locale={locale} peers={peers} initialPeer={dlg.peer} onClose={() => setDlg(null)}
-          onSent={(id, name) => { setDlg(null); toast('info', t('sendingToast', { n: name })); setView('all'); setPeerFilter(null); select(id); }} />
+        <SendDialog t={t} tErr={tErr} locale={locale} peers={peers} initialPeer={dlg.peer} onClose={() => setDlg(null)} onSent={onSent} />
       )}
+      {dlg?.k === 'text' && <SendTextDialog t={t} tErr={tErr} locale={locale} peers={peers} initialPeer={dlg.peer} onClose={() => setDlg(null)} onSent={onSent} />}
+      {dlg?.k === 'link' && <LinkDialog t={t} link={dlg.link} onClose={() => setDlg(null)} onOpen={() => openLink(dlg.id)} />}
       {dlg?.k === 'pair' && <PairDialog t={t} tErr={tErr} locale={locale} st={st} onClose={() => setDlg(null)} />}
       {dlg?.k === 'peer' && <PeerDialog t={t} tErr={tErr} peer={dlg.peer} field={dlg.field} onClose={() => setDlg(null)} onSaved={() => { setDlg(null); void loadPeers(); toast('ok', t('savedDevice')); }} />}
       {dlg?.k === 'settings' && (

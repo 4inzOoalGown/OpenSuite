@@ -4,14 +4,14 @@ export interface Peer { fingerprint: string; name: string; address: string; pair
 
 export interface FileRec { path: string; size: number; hash: string; status: string; dest: string | null; offset: number; received_hash: string | null }
 export interface Transfer {
-  id: string; direction: 'in' | 'out'; peer_fp: string; peer_name: string; status: string; files: FileRec[]; file_count: number;
+  id: string; kind: 'files' | 'text'; direction: 'in' | 'out'; peer_fp: string; peer_name: string; status: string; files: FileRec[]; file_count: number;
   total_bytes: number; done_bytes: number; dest: string | null; started: number; finished: number | null; error: ErrorJson | null;
   rate: number | null; checksum: string | null;
 }
 export interface ErrorJson { code: string; message: string; params: Record<string, unknown> }
 export interface OfferItem { path: string; size: number; dest: string; offset: number; already: boolean }
 export interface Offer {
-  id: string; peer_fp: string; peer_name: string; sender_name: string; files: OfferItem[]; file_count: number; dirs: number;
+  id: string; kind: 'files' | 'text'; peer_fp: string; peer_name: string; sender_name: string; files: OfferItem[]; file_count: number; dirs: number;
   total: number; needed: number; dest_root: string; free_space: number | null; received: number;
 }
 export interface Pairing {
@@ -22,11 +22,14 @@ export interface InviteView { code: string; address: string; expires: number; qr
 export interface Device { name: string; fingerprint: string; addresses: string[]; port: number; seen: number }
 export interface State {
   receive: boolean; listening: string | null; server_error: ErrorJson | null; invite: InviteView | null; pairings: Pairing[];
-  offers: Offer[]; transfers: Transfer[];
+  offers: Offer[]; transfers: Transfer[]; texts: string[];
   discovery: { enabled: boolean; announcing: number | null; devices: Device[]; error: string | null };
 }
 export interface LogEvent { id: number; ts: number; kind: string; peer: string | null; detail: Record<string, unknown> }
 export interface Preview { files: number; dirs: number; total: number; skipped: string[]; items: { rel: string; size: number }[] }
+
+export interface Link { url: string; host: string; idn: boolean }
+export interface TextView { shown: string; clean: string; hidden: number; size: number; link: Link | null }
 
 export class ApiError extends Error {
   code: string;
@@ -89,7 +92,11 @@ export const api = {
   peerUpdate: (fingerprint: string, v: { name?: string; address?: string }) => call<null>('peer_update', { fingerprint, ...v }),
   unpair: (fingerprint: string) => call<null>('unpair', { fingerprint }),
   preview: (paths: string[]) => call<Preview>('preview', { paths }),
-  send: (fingerprint: string, paths: string[]) => call<{ id: string }>('send', { fingerprint, paths }),
+  send: (fingerprints: string[], paths: string[]) => call<{ ids: string[] }>('send', { fingerprints, paths }),
+  sendText: (fingerprints: string[], text: string) => call<{ ids: string[] }>('send_text', { fingerprints, text }),
+  text: (id: string) => call<TextView>('text', { id }),
+  textSave: (id: string, name: string) => call<{ path: string }>('text_save', { id, name }),
+  openLink: (id: string) => raw<null>('open_link', { id }).catch((e) => { throw parseError(e); }),
   offerDecide: (id: string, accept: boolean) => call<null>('offer_decide', { id, accept }),
   cancel: (id: string) => call<null>('cancel', { id }),
   history: () => call<Transfer[]>('history', { limit: 1000 }),

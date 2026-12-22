@@ -1,16 +1,52 @@
 use opentransfer_core::service::Host;
+use opentransfer_core::Error;
 use serde_json::Value;
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::Arc;
 use tauri::{AppHandle, Manager, Runtime, State};
+
+pub type Opener = dyn Fn(&str) -> Result<(), String> + Send + Sync;
 
 pub struct Ctx {
     pub host: Host,
+    opener: Arc<Opener>,
 }
 
 impl Ctx {
     pub fn new(host: Host) -> Ctx {
-        Ctx { host }
+        Ctx {
+            host,
+            opener: Arc::new(open_url),
+        }
     }
+    pub fn with_opener(
+        mut self,
+        f: impl Fn(&str) -> Result<(), String> + Send + Sync + 'static,
+    ) -> Ctx {
+        self.opener = Arc::new(f);
+        self
+    }
+}
+
+fn open_url(url: &str) -> Result<(), String> {
+    let (program, first) = if cfg!(windows) {
+        ("rundll32.exe", Some("url.dll,FileProtocolHandler"))
+    } else if cfg!(target_os = "macos") {
+        ("open", None)
+    } else {
+        ("xdg-open", None)
+    };
+    let mut child = Command::new(program)
+        .args(first)
+        .arg(url)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| Error::new("open_failed", format!("{program}: {e}")).to_json())?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
 }
 
 #[tauri::command]
@@ -20,6 +56,12 @@ async fn call(ctx: State<'_, Ctx>, cmd: String, args: Option<Value>) -> Result<V
     tauri::async_runtime::spawn_blocking(move || host.dispatch(&cmd, &args))
         .await
         .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn open_link(ctx: State<'_, Ctx>, id: String) -> Result<(), String> {
+    let link = ctx.host.link(&id).map_err(|e| e.to_json())?;
+    (ctx.opener)(&link.url)
 }
 
 #[tauri::command]
@@ -48,7 +90,12 @@ async fn pick_folder<R: Runtime>(app: AppHandle<R>) -> Result<Option<String>, St
 }
 
 pub fn with_commands<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
-    b.invoke_handler(tauri::generate_handler![call, pick_files, pick_folder])
+    b.invoke_handler(tauri::generate_handler![
+        call,
+        open_link,
+        pick_files,
+        pick_folder
+    ])
 }
 
 pub fn run() {
@@ -75,7 +122,8 @@ fn main_window<R: tauri::Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
         .first()
         .cloned()
         .unwrap_or_default();
-    let mut b = tauri::WebviewWindowBuilder::from_config(app.handle(), &conf)?;
+    let mut b =
+        tauri::WebviewWindowBuilder::from_config(app.handle(), &conf)?.enable_clipboard_access();
     if let Ok(t @ ("system" | "light" | "dark")) = std::env::var("OPENSUITE_THEME").as_deref() {
         b = b.initialization_script(format!("localStorage.setItem('opentransfer.theme', '{t}')"));
     }

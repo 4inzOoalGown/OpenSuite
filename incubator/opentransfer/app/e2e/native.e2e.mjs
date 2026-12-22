@@ -118,6 +118,30 @@ await check('receiving a file after approval writes the exact content to the dow
   assert(shown === h.checksum, `${shown} != ${h.checksum}`);
 });
 
+await check('a text is received after approval, copied, pasted from the clipboard and sent back', async () => {
+  const fp = (await peer.call('peers'))[0].fingerprint;
+  const files = listFiles().length;
+  await peer.call('set_receive', { enabled: true });
+  await peer.call('send_text', { fingerprint: fp, text: 'https://b\u00fccher.example/\u202E' });
+  await s.find('dialog[open][data-dialog="offer"]', 30000);
+  const o = await text('dialog[open][data-dialog="offer"]');
+  assert(o.includes('CLI Peer wants to send a text') && !o.includes('example'), o);
+  await clickText('dialog[open][data-dialog="offer"] footer button', 'Accept');
+  await waitFor("return document.querySelector('[data-testid=\"received-text\"]')?.textContent === 'https://b\u00fccher.example/[U+202E]'");
+  assert(listFiles().length === files, 'text written to the download folder');
+  await (await s.find('.ot-actions[aria-label="Received text"] button')).click();
+  await waitFor("return [...document.querySelectorAll('.ou-toast')].some((e) => e.innerText.includes('Without 1 hidden character'))");
+  await (await s.find('.ot-toolbar button[aria-label="Send text"]')).click();
+  await s.find('dialog[open][data-dialog="send-text"]');
+  await (await s.find('dialog[open][data-dialog="send-text"] .ot-actions button')).click();
+  await waitFor("return document.querySelector('[data-testid=\"send-text\"]').value === 'https://b\u00fccher.example/'");
+  await (await s.find('dialog[open][data-dialog="send-text"] footer .ou-primary')).click();
+  const offer = await until('text offer', async () => (await peer.call('state')).offers[0]);
+  await peer.call('offer_decide', { id: offer.id, accept: true });
+  const got = await until('text on the peer', async () => (await peer.call('state')).texts.includes(offer.id) && peer.call('text', { id: offer.id }));
+  assert(got.link?.host === 'xn--bcher-kva.example', JSON.stringify(got));
+});
+
 await s.exec("document.querySelectorAll('.ou-toast button').forEach((b) => b.click()); return null");
 if (shots) await s.screenshot(join(shots, `opentransfer-native-${os}-webdriver.png`));
 if (shots && process.platform === 'linux' && process.env.DISPLAY) screenGrab(join(shots, 'opentransfer-native-linux-xvfb.png'));

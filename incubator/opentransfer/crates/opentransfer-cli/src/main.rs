@@ -1,8 +1,10 @@
 use anyhow::{anyhow, bail, Context};
 use clap::{Parser, Subcommand};
 use opentransfer_core::service::Host;
+use opentransfer_core::text::TEXT_MAX;
 use serde_json::{json, Value};
-use std::io::{BufRead, Write};
+use std::collections::HashMap;
+use std::io::{BufRead, Read, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -49,11 +51,23 @@ enum Cmd {
     Unpair { peer: String },
     /// Listen for transfers from paired devices; every transfer must be approved here
     Receive,
-    /// Send files or folders to a paired device
+    /// Send files or folders to paired devices
     Send {
         peer: String,
+        /// Send to this device too (can be repeated)
+        #[arg(long)]
+        also: Vec<String>,
         #[arg(required = true)]
         paths: Vec<PathBuf>,
+    },
+    /// Send a text or link to paired devices
+    SendText {
+        peer: String,
+        /// Send to this device too (can be repeated)
+        #[arg(long)]
+        also: Vec<String>,
+        /// The text; - reads it from standard input
+        text: String,
     },
     /// Past transfers
     History,
@@ -163,6 +177,76 @@ fn wait_pairing(h: &Host, id: Option<&str>) -> anyhow::Result<()> {
         }
         std::thread::sleep(Duration::from_millis(200));
     }
+}
+
+fn find_peers(h: &Host, first: String, also: Vec<String>) -> anyhow::Result<Vec<Value>> {
+    std::iter::once(first)
+        .chain(also)
+        .map(|q| Ok(find_peer(h, &q)?["fingerprint"].clone()))
+        .collect()
+}
+
+fn wait_sent(h: &Host, ids: &Value) -> anyhow::Result<()> {
+    let mut open: Vec<Value> = ids.as_array().cloned().unwrap_or_default();
+    let many = open.len() > 1;
+    let mut shown: HashMap<String, (String, Instant)> = HashMap::new();
+    let mut failed = Vec::new();
+    while !open.is_empty() {
+        let st = call(h, "state", json!({}))?;
+        let live = st["transfers"].as_array().cloned().unwrap_or_default();
+        let past = call(h, "history", json!({ "limit": 1000 }))?;
+        open.retain(|id| {
+            let find = |l: &[Value]| l.iter().find(|t| &t["id"] == id).cloned();
+            let label = |t: &Value| match t["peer_name"].as_str() {
+                Some(n) if many => format!("{n}: "),
+                _ => String::new(),
+            };
+            let key = id.as_str().unwrap_or("").to_string();
+            if let Some(t) = find(&live) {
+                let s = t["status"].as_str().unwrap_or("").to_string();
+                let old = shown.get(&key);
+                if old.is_none_or(|(o, at)| *o != s || at.elapsed() > Duration::from_secs(2)) {
+                    println!(
+                        "{}{s}: {} of {}",
+                        label(&t),
+                        size(t["done_bytes"].as_u64().unwrap_or(0)),
+                        size(t["total_bytes"].as_u64().unwrap_or(0))
+                    );
+                    shown.insert(key, (s, Instant::now()));
+                }
+                return true;
+            }
+            let Some(t) = find(past.as_array().map(Vec::as_slice).unwrap_or(&[])) else {
+                return true;
+            };
+            println!("{}{}", label(&t), t["status"].as_str().unwrap_or(""));
+            for f in t["files"].as_array().into_iter().flatten() {
+                println!(
+                    "  {}  {}  {}",
+                    f["status"].as_str().unwrap_or(""),
+                    f["hash"].as_str().unwrap_or(""),
+                    f["path"].as_str().unwrap_or("")
+                );
+            }
+            if t["status"] != "completed" {
+                failed.push(format!(
+                    "{}{}",
+                    label(&t),
+                    t["error"]["message"]
+                        .as_str()
+                        .unwrap_or("transfer did not complete")
+                ));
+            } else if t["kind"] != "text" {
+                println!("checksum: {}", t["checksum"].as_str().unwrap_or("-"));
+            }
+            false
+        });
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    if !failed.is_empty() {
+        bail!("{}", failed.join("\n"));
+    }
+    Ok(())
 }
 
 fn serve(h: &Host) -> anyhow::Result<()> {
@@ -299,11 +383,14 @@ fn main() -> anyhow::Result<()> {
                     if !seen.insert(id.clone()) {
                         continue;
                     }
+                    let what = match o["kind"].as_str() {
+                        Some("text") => "a text".to_string(),
+                        _ => format!("{} files", o["file_count"]),
+                    };
                     println!(
-                        "\n{} ({}) wants to send {} files, {}:",
+                        "\n{} ({}) wants to send {what}, {}:",
                         o["peer_name"].as_str().unwrap_or(""),
                         &o["peer_fp"].as_str().unwrap_or("")[..16],
-                        o["file_count"],
                         size(o["total"].as_u64().unwrap_or(0))
                     );
                     for f in o["files"].as_array().into_iter().flatten().take(20) {
@@ -327,77 +414,51 @@ fn main() -> anyhow::Result<()> {
                         && seen.contains(t["id"].as_str().unwrap_or(""))
                         && seen.insert(id)
                     {
-                        println!(
-                            "{}: {} checksum {}",
+                        let head = format!(
+                            "{}: {}",
                             t["peer_name"].as_str().unwrap_or(""),
-                            t["status"].as_str().unwrap_or(""),
-                            t["checksum"].as_str().unwrap_or("-")
+                            t["status"].as_str().unwrap_or("")
                         );
+                        if t["kind"] != "text" {
+                            println!("{head} checksum {}", t["checksum"].as_str().unwrap_or("-"));
+                            continue;
+                        }
+                        println!("{head}");
+                        if let Ok(v) = call(&h, "text", json!({ "id": t["id"] })) {
+                            println!("{}", v["shown"].as_str().unwrap_or(""));
+                        }
                     }
                 }
                 std::thread::sleep(Duration::from_millis(300));
             }
         }
-        Cmd::Send { peer, paths } => {
-            let p = find_peer(&h, &peer)?;
+        Cmd::Send { peer, also, paths } => {
+            let fps = find_peers(&h, peer, also)?;
             let paths: Vec<PathBuf> = paths
                 .iter()
                 .map(|x| std::path::absolute(x).unwrap_or(x.clone()))
                 .collect();
+            let r = call(&h, "send", json!({ "fingerprints": fps, "paths": paths }))?;
+            wait_sent(&h, &r["ids"])?;
+        }
+        Cmd::SendText { peer, also, text } => {
+            let fps = find_peers(&h, peer, also)?;
+            let text = if text == "-" {
+                let mut s = String::new();
+                std::io::stdin()
+                    .take(TEXT_MAX as u64 + 1)
+                    .read_to_string(&mut s)
+                    .context("the text must be UTF-8")?;
+                s
+            } else {
+                text
+            };
             let r = call(
                 &h,
-                "send",
-                json!({ "fingerprint": p["fingerprint"], "paths": paths }),
+                "send_text",
+                json!({ "fingerprints": fps, "text": text }),
             )?;
-            let id = r["id"].as_str().unwrap_or("").to_string();
-            let mut last = Instant::now() - Duration::from_secs(5);
-            let mut status = String::new();
-            loop {
-                let st = call(&h, "state", json!({}))?;
-                if let Some(t) = st["transfers"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .find(|t| t["id"] == id.as_str())
-                {
-                    let s = t["status"].as_str().unwrap_or("").to_string();
-                    if s != status || last.elapsed() > Duration::from_secs(2) {
-                        println!(
-                            "{s}: {} of {}",
-                            size(t["done_bytes"].as_u64().unwrap_or(0)),
-                            size(t["total_bytes"].as_u64().unwrap_or(0))
-                        );
-                        status = s;
-                        last = Instant::now();
-                    }
-                } else if let Some(t) = call(&h, "history", json!({ "limit": 50 }))?
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .find(|t| t["id"] == id.as_str())
-                {
-                    println!("{}", t["status"].as_str().unwrap_or(""));
-                    for f in t["files"].as_array().into_iter().flatten() {
-                        println!(
-                            "  {}  {}  {}",
-                            f["status"].as_str().unwrap_or(""),
-                            f["hash"].as_str().unwrap_or(""),
-                            f["path"].as_str().unwrap_or("")
-                        );
-                    }
-                    if t["status"] != "completed" {
-                        bail!(
-                            "{}",
-                            t["error"]["message"]
-                                .as_str()
-                                .unwrap_or("transfer did not complete")
-                        );
-                    }
-                    println!("checksum: {}", t["checksum"].as_str().unwrap_or("-"));
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(200));
-            }
+            wait_sent(&h, &r["ids"])?;
         }
         Cmd::History => {
             for t in call(&h, "history", json!({}))?
@@ -412,7 +473,10 @@ fn main() -> anyhow::Result<()> {
                     t["status"].as_str().unwrap_or(""),
                     t["peer_name"].as_str().unwrap_or(""),
                     size(t["total_bytes"].as_u64().unwrap_or(0)),
-                    t["checksum"].as_str().unwrap_or("-")
+                    match t["kind"].as_str() {
+                        Some("text") => "text",
+                        _ => t["checksum"].as_str().unwrap_or("-"),
+                    }
                 );
             }
         }

@@ -12,7 +12,10 @@ struct Peer {
 
 impl Peer {
     fn start(data: &std::path::Path) -> Peer {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_opentransfer"))
+        Peer::start_bin(env!("CARGO_BIN_EXE_opentransfer"), data)
+    }
+    fn start_bin(bin: &str, data: &std::path::Path) -> Peer {
+        let mut child = Command::new(bin)
             .args(["--data", data.to_str().unwrap(), "serve"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -41,6 +44,17 @@ impl Peer {
         assert_eq!(v["id"], self.n);
         assert!(v.get("err").is_none(), "{cmd}: {}", v["err"]);
         v["ok"].clone()
+    }
+    fn finished(&mut self, id: &Value) -> Value {
+        let end = Instant::now() + Duration::from_secs(60);
+        loop {
+            let h = self.call("history", json!({}));
+            if let Some(t) = h.as_array().unwrap().iter().find(|t| &t["id"] == id) {
+                return t.clone();
+            }
+            assert!(Instant::now() < end, "timed out: transfer {id}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
     fn until(&mut self, what: &str, f: impl Fn(&Value) -> bool) -> Value {
         let end = Instant::now() + Duration::from_secs(60);
@@ -123,4 +137,58 @@ fn two_cli_processes_pair_and_transfer() {
     };
     assert_eq!(ta["status"], "completed", "{ta}");
     assert_eq!(ta["checksum"], t["checksum"]);
+}
+
+const OLD: &str = "OPENTRANSFER_OLD_BIN";
+
+#[test]
+#[ignore = "needs OPENTRANSFER_OLD_BIN, a build of the first version"]
+fn first_version_binary_exchanges_files_and_refuses_text() {
+    let old = std::env::var(OLD).expect(OLD);
+    let dir = tempfile::tempdir().unwrap();
+    let mut new = Peer::start(&dir.path().join("new"));
+    let mut old = Peer::start_bin(&old, &dir.path().join("old"));
+    setup(&mut new, "New", &dir.path().join("down-new"));
+    setup(&mut old, "Old", &dir.path().join("down-old"));
+    let code = new.call("invite_start", json!({ "address": "127.0.0.1" }))["code"].clone();
+    let pid = old.call("pair", json!({ "code": code }))["id"].clone();
+    let s = new.until("confirm", |s| s["pairings"][0]["status"] == "confirm");
+    old.until("confirm", |s| s["pairings"][0]["status"] == "confirm");
+    new.call(
+        "pair_decide",
+        json!({ "id": s["pairings"][0]["id"], "accept": true }),
+    );
+    old.call("pair_decide", json!({ "id": pid, "accept": true }));
+    new.until("paired", |s| s["pairings"][0]["status"] == "paired");
+    old.until("paired", |s| s["pairings"][0]["status"] == "paired");
+    let new_fp = new.call("info", json!({}))["fingerprint"].clone();
+    let old_fp = old.call("info", json!({}))["fingerprint"].clone();
+
+    let start = Instant::now();
+    let id = new.call("send_text", json!({ "fingerprint": old_fp, "text": "hi" }))["id"].clone();
+    let t = new.finished(&id);
+    assert_eq!(t["error"]["code"], "needs_update", "{t}");
+    assert!(start.elapsed() < Duration::from_secs(10));
+
+    let src = dir.path().join("data.bin");
+    std::fs::write(&src, "0123456789".repeat(300_000)).unwrap();
+    for new_sends in [true, false] {
+        let (from, to, fp, down) = if new_sends {
+            (&mut new, &mut old, &old_fp, "down-old")
+        } else {
+            (&mut old, &mut new, &new_fp, "down-new")
+        };
+        let id = from.call("send", json!({ "fingerprint": fp, "paths": [src] }))["id"].clone();
+        let s = to.until("offer", |s| !s["offers"].as_array().unwrap().is_empty());
+        to.call(
+            "offer_decide",
+            json!({ "id": s["offers"][0]["id"], "accept": true }),
+        );
+        let t = from.finished(&id);
+        assert_eq!(t["status"], "completed", "{t}");
+        assert_eq!(
+            std::fs::read(dir.path().join(down).join("data.bin")).unwrap(),
+            std::fs::read(&src).unwrap()
+        );
+    }
 }

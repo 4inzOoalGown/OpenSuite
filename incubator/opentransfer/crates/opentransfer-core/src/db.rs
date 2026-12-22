@@ -60,6 +60,7 @@ pub struct FileRec {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TransferRec {
     pub id: String,
+    pub kind: String,
     pub direction: String,
     pub peer_fp: String,
     pub peer_name: String,
@@ -125,6 +126,25 @@ fn default_name() -> String {
     }
 }
 
+fn migrate(conn: &Connection) -> Result<()> {
+    let has_kind = |c: &Connection| {
+        c.prepare("SELECT 1 FROM pragma_table_info('transfers') WHERE name = 'kind'")?
+            .exists([])
+    };
+    if has_kind(conn)? {
+        return Ok(());
+    }
+    conn.execute_batch("BEGIN IMMEDIATE")?;
+    let r = has_kind(conn).and_then(|done| {
+        if done {
+            return Ok(());
+        }
+        conn.execute_batch("ALTER TABLE transfers ADD COLUMN kind TEXT NOT NULL DEFAULT 'files'")
+    });
+    conn.execute_batch(if r.is_ok() { "COMMIT" } else { "ROLLBACK" })?;
+    Ok(r?)
+}
+
 impl Db {
     pub fn open(dir: &Path) -> Result<Db> {
         static SETUP: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -148,8 +168,9 @@ impl Db {
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.execute_batch(SCHEMA)?;
+        migrate(&conn)?;
         conn.execute(
-            "UPDATE transfers SET status = 'interrupted', finished = ?1 WHERE status IN ('waiting', 'hashing', 'running', 'pending')",
+            "UPDATE transfers SET status = 'interrupted', finished = ?1 WHERE status IN ('waiting', 'hashing', 'connecting', 'running', 'pending')",
             params![now_ms()],
         )?;
         Ok(Db {
@@ -266,8 +287,8 @@ impl Db {
 
     pub fn save_transfer(&self, t: &TransferRec) -> Result<()> {
         self.c().execute(
-            "INSERT INTO transfers(id, direction, peer_fp, peer_name, status, files, file_count, total_bytes, done_bytes, dest, started, finished, error)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+            "INSERT INTO transfers(id, direction, peer_fp, peer_name, status, files, file_count, total_bytes, done_bytes, dest, started, finished, error, kind)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
              ON CONFLICT(id) DO UPDATE SET status = excluded.status, files = excluded.files, done_bytes = excluded.done_bytes,
                dest = excluded.dest, finished = excluded.finished, error = excluded.error",
             params![
@@ -284,6 +305,7 @@ impl Db {
                 t.started,
                 t.finished,
                 t.error.as_ref().map(|e| e.to_string()),
+                t.kind,
             ],
         )?;
         Ok(())
@@ -292,7 +314,7 @@ impl Db {
     pub fn transfers(&self, limit: usize) -> Result<Vec<TransferRec>> {
         let c = self.c();
         let mut st = c.prepare(
-            "SELECT id, direction, peer_fp, peer_name, status, files, file_count, total_bytes, done_bytes, dest, started, finished, error
+            "SELECT id, direction, peer_fp, peer_name, status, files, file_count, total_bytes, done_bytes, dest, started, finished, error, kind
              FROM transfers ORDER BY started DESC LIMIT ?1",
         )?;
         let rows = st.query_map([limit as i64], |r| {
@@ -300,6 +322,7 @@ impl Db {
             let err: Option<String> = r.get(12)?;
             Ok(TransferRec {
                 id: r.get(0)?,
+                kind: r.get(13)?,
                 direction: r.get(1)?,
                 peer_fp: r.get(2)?,
                 peer_name: r.get(3)?,
@@ -317,9 +340,17 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
+    pub fn set_dest(&self, id: &str, dest: &str) -> Result<()> {
+        self.c().execute(
+            "UPDATE transfers SET dest = ?2 WHERE id = ?1",
+            params![id, dest],
+        )?;
+        Ok(())
+    }
+
     pub fn clear_history(&self) -> Result<usize> {
         Ok(self.c().execute(
-            "DELETE FROM transfers WHERE status NOT IN ('waiting', 'hashing', 'running', 'pending')",
+            "DELETE FROM transfers WHERE status NOT IN ('waiting', 'hashing', 'connecting', 'running', 'pending')",
             [],
         )?)
     }
@@ -458,6 +489,7 @@ mod tests {
         assert!(db.peers().unwrap().is_empty());
         let t = TransferRec {
             id: "t1".into(),
+            kind: "files".into(),
             direction: "in".into(),
             peer_fp: p.fingerprint.clone(),
             peer_name: "Laptop".into(),
@@ -481,5 +513,32 @@ mod tests {
             serde_json::json!({"reason": "wrong_code"}),
         );
         assert_eq!(db.events(5).unwrap()[0].kind, "pair_refused");
+    }
+
+    #[test]
+    fn databases_of_the_first_version_keep_their_history() {
+        let d = tempfile::tempdir().unwrap();
+        let old = Connection::open(d.path().join(DB_FILE)).unwrap();
+        old.execute_batch(SCHEMA).unwrap();
+        let insert = "INSERT INTO transfers(id, direction, peer_fp, peer_name, status, files, file_count, total_bytes, done_bytes, dest, started, finished, error)
+             VALUES (?1, 'out', 'f', 'Laptop', ?2, '[]', 0, 7, 7, NULL, 1, 2, NULL)";
+        old.execute(insert, ["a", "completed"]).unwrap();
+        old.execute(insert, ["b", "connecting"]).unwrap();
+        let db = Db::open(d.path()).unwrap();
+        let t = db.transfers(10).unwrap();
+        let find = |id: &str| t.iter().find(|x| x.id == id).unwrap().clone();
+        assert_eq!((t.len(), find("a").total_bytes), (2, 7));
+        assert_eq!(find("a").kind, "files");
+        assert_eq!(find("a").status, "completed");
+        assert_eq!(find("b").status, "interrupted");
+        let mut text = find("a");
+        text.id = "c".into();
+        text.kind = "text".into();
+        db.save_transfer(&text).unwrap();
+        old.execute(insert, ["d", "completed"]).unwrap();
+        drop(db);
+        let t = Db::open(d.path()).unwrap().transfers(10).unwrap();
+        let kind = |id: &str| t.iter().find(|x| x.id == id).unwrap().kind.clone();
+        assert_eq!((kind("c"), kind("d")), ("text".into(), "files".into()));
     }
 }

@@ -6,6 +6,7 @@ pub mod net;
 pub mod paths;
 pub mod proto;
 pub mod service;
+pub mod text;
 pub mod tls;
 
 use serde_json::{json, Map, Value};
