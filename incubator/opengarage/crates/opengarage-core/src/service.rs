@@ -90,7 +90,7 @@ pub fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
         .unwrap_or_default();
     let tmp = parent.join(format!(
         ".{name}.{}-{}.part",
-        std::process::id(),
+        crate::pid(),
         crate::now_secs()
     ));
     let res = (|| -> Result<()> {

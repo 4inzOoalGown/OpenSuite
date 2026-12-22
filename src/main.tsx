@@ -19,6 +19,7 @@ createRoot(document.getElementById('root')!).render(<Shell />);
 
 // Web-App: offline nutzbar und installierbar (nicht in der Desktop-App, nicht beim Entwickeln)
 declare const __APP_VERSION__: string;
+declare const __BUILD__: string;
 if ('serviceWorker' in navigator && import.meta.env.PROD && (location.protocol === 'https:' || location.hostname === 'localhost') && !(window as any).opensuite) {
-  navigator.serviceWorker.register(`./sw.js?v=${__APP_VERSION__}`).catch(() => { /* ohne Offline-Betrieb weiter */ });
+  navigator.serviceWorker.register(`./sw.js?v=${__APP_VERSION__}-${__BUILD__}`).catch(() => { /* ohne Offline-Betrieb weiter */ });
 }

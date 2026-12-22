@@ -10,3 +10,4 @@ tests/fixtures/*.stp
 tests/fixtures/*.dwg
 target/
 apps/gen/
+public/apps/

@@ -1,0 +1,34 @@
+name: OpenSuite Web
+
+on:
+  push:
+    branches-ignore: [main]
+    paths: ['src/**', 'web/**', 'public/**', 'apps/apps.json', 'incubator/opengarage/**', 'incubator/openparts/**', 'incubator/openui/**', 'scripts/build-web-apps.mjs', 'package-lock.json', '.github/workflows/web.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx tsc --noEmit
+      - run: rustup target add wasm32-wasip1
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld llvm wasi-libc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: web
+      - run: node scripts/build-web-apps.mjs
+      - run: npx vite build
+      - uses: actions/upload-artifact@v5
+        with:
+          name: OpenSuite-web
+          path: dist

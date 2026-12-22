@@ -138,11 +138,7 @@ pub fn add(c: &mut Connection, data: &Path, d: NewDoc) -> Result<Document> {
         .unwrap_or_else(|| original.clone());
     let dir = data.join(ATTACH_DIR);
     std::fs::create_dir_all(&dir)?;
-    let tmp = dir.join(format!(
-        ".incoming-{}-{}",
-        std::process::id(),
-        crate::now_secs()
-    ));
+    let tmp = dir.join(format!(".incoming-{}-{}", crate::pid(), crate::now_secs()));
     let (sha, size) = copy_hashing(d.source, &tmp).inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
     })?;

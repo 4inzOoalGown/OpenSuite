@@ -17,9 +17,11 @@
     "test": "vite build && electron . --selftest",
     "fixtures": "node tests/make-fixtures.mjs && python tests/make-images.py",
     "sync:lux": "node scripts/sync-lux.mjs",
-    "sync:tools": "node scripts/sync-tools.mjs"
+    "sync:tools": "node scripts/sync-tools.mjs",
+    "web-apps": "node scripts/build-web-apps.mjs"
   },
   "devDependencies": {
+    "@bjorn3/browser_wasi_shim": "^0.4.2",
     "@ffmpeg/core": "^0.12.10",
     "@ffmpeg/ffmpeg": "^0.12.15",
     "@ffmpeg/util": "^0.12.2",

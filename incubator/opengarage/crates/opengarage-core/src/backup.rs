@@ -79,7 +79,7 @@ impl Drop for TempDir {
 
 fn temp_in(parent: &Path, tag: &str) -> Result<TempDir> {
     for i in 0..100 {
-        let p = parent.join(format!(".{tag}-{}-{}-{i}", std::process::id(), now_secs()));
+        let p = parent.join(format!(".{tag}-{}-{}-{i}", crate::pid(), now_secs()));
         if std::fs::create_dir(&p).is_ok() {
             return Ok(TempDir(p));
         }

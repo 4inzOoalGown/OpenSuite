@@ -82,6 +82,15 @@ impl From<std::io::Error> for Error {
     }
 }
 
+// WebAssembly kennt keine Prozessnummer
+pub(crate) fn pid() -> u32 {
+    if cfg!(target_family = "wasm") {
+        0
+    } else {
+        std::process::id()
+    }
+}
+
 pub fn now_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

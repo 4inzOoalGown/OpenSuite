@@ -26,6 +26,12 @@ jobs:
           cache: npm
       # ohne Installationsskripte: Electron und ffmpeg braucht die Web-Version nicht
       - run: npm ci --ignore-scripts
+      - run: rustup target add wasm32-wasip1
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld llvm wasi-libc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: web
+      - run: node scripts/build-web-apps.mjs
       - run: npx vite build
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
