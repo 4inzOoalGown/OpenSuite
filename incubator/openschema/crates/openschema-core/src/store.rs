@@ -130,8 +130,16 @@ pub fn to_bytes(p: &Project) -> Vec<u8> {
 pub fn save(path: &Path, p: &Project) -> Result<Saved> {
     let mut p = p.clone();
     p.format = FORMAT.into();
-    p.version = VERSION;
+    if p.revisions.iter().any(|r| r.stripped) {
+        return Err(Error::invalid("revisions", "frozen states are missing"));
+    }
+    p.version = p.needed_version();
     let data = to_bytes(&p);
+    if data.len() as u64 > MAX_BYTES {
+        return Err(
+            Error::new("too_large", "project file too large").with("max", MAX_BYTES / 1024 / 1024)
+        );
+    }
     let backup = write_atomic(path, &data, true)?;
     Ok(Saved {
         path: path.to_path_buf(),

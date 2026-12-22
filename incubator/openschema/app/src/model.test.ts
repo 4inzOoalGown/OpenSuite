@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { Project, SymbolDef } from './api';
+import type { Project, Revision, SymbolDef } from './api';
 import lib from '../../crates/openschema-core/data/symbols.json';
 import {
-  addCable, addDevice, addPage, addSymbol, addWire, arcPath, baseName, columnOf, deleteCable, deleteDevice, deleteSymbol, fmtDate, fmtNumber,
+  addCable, addDevice, addGraphic, addPage, addRevision, allOf, deleteItems, existing, graphicBox, hasSel, inBox, joinSel, moveItems, nextIndex, restore, searchProject, selection, stateOf, toggleSel, toSel, updateGraphic, addSymbol, addWire, arcPath, baseName, columnOf, deleteCable, deleteDevice, deleteSymbol, fmtDate, fmtNumber,
   History, movePage, nextProduct, normRot, parseTag, pinPos, place, rotate, rotateSymbol, route, snap, symbolBox, tagFull, updateWire, wirePoints,
 } from './model';
 
@@ -132,5 +132,85 @@ describe('formats', () => {
     expect(fmtDate(new Date(2026, 11, 3), 'en-GB')).toBe('03/12/2026');
     expect(baseName('C:\\x\\plan.oschema')).toBe('plan.oschema');
     expect(baseName('/x/plan.oschema')).toBe('plan.oschema');
+  });
+});
+
+describe('selections, texts and frames', () => {
+  const setup = () => {
+    let [p, a] = addSymbol(blank(), 'p1', defs.get('coil')!, 100, 100);
+    let b = '';
+    let w: string | null = null;
+    let g = '';
+    let f = '';
+    [p, b] = addSymbol(p, 'p1', defs.get('contact_no')!, 100, 60);
+    [p, w] = addWire(p, 'p1', { sym: b, pin: '14' }, { x: 100, y: 80 });
+    [p, g] = addGraphic(p, 'p1', { t: 'text', x: 150, y: 50, text: 'Türe\nlinks', size: 3.5, rot: 0 });
+    [p, f] = addGraphic(p, 'p1', { t: 'frame', x: 80, y: 40, w: 50, h: 80, title: 'Feld 1' });
+    return { p, a, b, w: w!, g, f };
+  };
+  it('toggles, joins and normalises selections', () => {
+    const one = toggleSel(null, { k: 'sym', id: 'a' });
+    expect(one).toEqual({ k: 'sym', id: 'a' });
+    const two = toggleSel(one, { k: 'gfx', id: 'g' });
+    expect(two).toEqual({ k: 'multi', symbols: ['a'], wires: [], graphics: ['g'] });
+    expect(hasSel(two, { k: 'gfx', id: 'g' })).toBe(true);
+    expect(toggleSel(two, { k: 'sym', id: 'a' })).toEqual({ k: 'gfx', id: 'g' });
+    expect(joinSel(one, { symbols: ['a'], wires: ['w'], graphics: [] })).toEqual({ k: 'multi', symbols: ['a'], wires: ['w'], graphics: [] });
+    expect(toSel(selection(null))).toBeNull();
+  });
+  it('selects an area, moves and deletes together', () => {
+    const { p, a, b, w, g, f } = setup();
+    const all = inBox(p.pages[0], [200, 130, 70, 30], defs);
+    expect(all).toEqual({ symbols: [a, b], wires: [w], graphics: [g, f] });
+    expect(inBox(p.pages[0], [75, 35, 140, 130], defs).graphics).toEqual([f]);
+    expect(allOf(p.pages[0])).toEqual(all);
+    const q = moveItems(p, 'p1', all, 10, -5).pages[0];
+    expect(q.symbols.map((s) => [s.x, s.y])).toEqual([[110, 95], [110, 55]]);
+    expect(q.wires[0].b).toEqual({ x: 110, y: 75 });
+    expect(q.graphics?.map((x) => [x.x, x.y])).toEqual([[160, 45], [90, 35]]);
+    const r = deleteItems(p, 'p1', { symbols: [b], wires: [], graphics: [g] }, defs).pages[0];
+    expect(r.wires[0].a).toEqual({ x: 100, y: 70 });
+    expect(r.graphics?.map((x) => x.id)).toEqual([f]);
+    expect(existing(r, all)).toEqual({ symbols: [a], wires: [w], graphics: [f] });
+  });
+  it('turns the box of a text with its rotation', () => {
+    const { p, g } = setup();
+    const b0 = graphicBox(p.pages[0].graphics![0]);
+    const b1 = graphicBox(updateGraphic(p, 'p1', g, { rot: 90 }).pages[0].graphics![0]);
+    expect(b1[2] - b1[0]).toBeCloseTo(b0[3] - b0[1]);
+    expect(b1[3] - b1[1]).toBeCloseTo(b0[2] - b0[0]);
+  });
+  it('finds devices, texts, frames, numbers and pages', () => {
+    let { p } = setup();
+    let id = '';
+    [p, id] = addDevice(p, { function: 'A1', location: '', product: 'K1' }, '');
+    p.pages[0].symbols[0].device = id;
+    p.pages[0].wires[0].number = '17';
+    p.pages[0].title = 'Türsteuerung';
+    expect(searchProject(p, ' tür ').map((h) => h.kind)).toEqual(['page', 'text']);
+    expect(searchProject(p, 'feld').map((h) => [h.kind, h.target])).toEqual([['frame', 'gfx']]);
+    expect(searchProject(p, '-k1')[0]).toMatchObject({ kind: 'device', label: '=A1-K1', target: 'sym', id: p.pages[0].symbols[0].id });
+    expect(searchProject(p, '17')[0].kind).toBe('wire');
+    expect(searchProject(p, '  ')).toEqual([]);
+  });
+});
+
+describe('revisions', () => {
+  const rev = (index: string, state: Project): Revision => ({ id: `r${index}`, index, date: '2026-12-22', name: '', note: '', checksum: '', state });
+  it('suggests the next index', () => {
+    const p = { ...blank(), fields: [{ key: 'revision', label: 'Rev', value: 'A' }] };
+    expect(nextIndex(p)).toBe('A');
+    for (const [last, next] of [['A', 'B'], ['Z', 'AA'], ['AZ', 'BA'], ['b', 'c'], ['9', '10'], ['V1.09', 'V1.10'], ['x-y', 'x-y1']]) expect(nextIndex({ ...p, revisions: [rev(last, p)] }), last).toBe(next);
+    expect(nextIndex({ ...p, revisions: [rev('B', p), rev('A', p)] })).toBe('C');
+  });
+  it('keeps frozen states through undo and redo', () => {
+    const p = { ...blank(), fields: [{ key: 'revision', label: 'Rev', value: '' }] };
+    const q = addRevision(p, rev('A', p));
+    expect(q.fields[0].value).toBe('A');
+    const back = restore(p, { ...q, seq: 9 });
+    expect(back.revisions).toBe(q.revisions);
+    expect(back.seq).toBe(9);
+    expect('revisions' in restore(q, p)).toBe(false);
+    expect(stateOf(addRevision(q, rev('B', q)), q.revisions![0])?.revisions?.map((r) => r.index)).toEqual(['A']);
   });
 });

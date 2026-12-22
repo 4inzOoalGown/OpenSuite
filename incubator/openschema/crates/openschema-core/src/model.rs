@@ -2,7 +2,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub const FORMAT: &str = "openschema-project";
-pub const VERSION: u32 = 1;
+pub const BASE_VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, Hash, PartialOrd, Ord,
@@ -15,6 +16,7 @@ pub enum PageType {
     Distribution,
     Principle,
     Terminal,
+    Revisions,
 }
 
 impl PageType {
@@ -28,7 +30,11 @@ impl PageType {
             PageType::Distribution => "distribution",
             PageType::Principle => "principle",
             PageType::Terminal => "terminal",
+            PageType::Revisions => "revisions",
         }
+    }
+    pub fn generated(self) -> bool {
+        matches!(self, PageType::Terminal | PageType::Revisions)
     }
 }
 
@@ -182,6 +188,93 @@ pub struct Sym {
     pub pin_labels: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "t", rename_all = "snake_case")]
+pub enum Graphic {
+    Text {
+        id: String,
+        x: f64,
+        y: f64,
+        text: String,
+        #[serde(default = "text_size")]
+        size: f64,
+        #[serde(default)]
+        rot: i32,
+    },
+    Line {
+        id: String,
+        x: f64,
+        y: f64,
+        x2: f64,
+        y2: f64,
+        #[serde(default, skip_serializing_if = "is_false")]
+        dashed: bool,
+    },
+    Frame {
+        id: String,
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+        #[serde(default)]
+        title: String,
+    },
+}
+
+pub fn text_size() -> f64 {
+    3.5
+}
+
+impl Graphic {
+    pub fn id(&self) -> &str {
+        match self {
+            Graphic::Text { id, .. } | Graphic::Line { id, .. } | Graphic::Frame { id, .. } => id,
+        }
+    }
+    pub fn set_id(&mut self, v: String) {
+        match self {
+            Graphic::Text { id, .. } | Graphic::Line { id, .. } | Graphic::Frame { id, .. } => {
+                *id = v
+            }
+        }
+    }
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Graphic::Text { .. } => "text",
+            Graphic::Line { .. } => "line",
+            Graphic::Frame { .. } => "frame",
+        }
+    }
+    pub fn text(&self) -> &str {
+        match self {
+            Graphic::Text { text, .. } => text,
+            Graphic::Frame { title, .. } => title,
+            Graphic::Line { .. } => "",
+        }
+    }
+    pub fn at(&self) -> (f64, f64) {
+        match self {
+            Graphic::Text { x, y, .. }
+            | Graphic::Line { x, y, .. }
+            | Graphic::Frame { x, y, .. } => (*x, *y),
+        }
+    }
+    pub fn shift(&mut self, dx: f64, dy: f64) {
+        match self {
+            Graphic::Text { x, y, .. } | Graphic::Frame { x, y, .. } => {
+                *x += dx;
+                *y += dy;
+            }
+            Graphic::Line { x, y, x2, y2, .. } => {
+                *x += dx;
+                *y += dy;
+                *x2 += dx;
+                *y2 += dy;
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Page {
@@ -196,6 +289,23 @@ pub struct Page {
     pub fields: BTreeMap<String, String>,
     pub symbols: Vec<Sym>,
     pub wires: Vec<Wire>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub graphics: Vec<Graphic>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Revision {
+    pub id: String,
+    pub index: String,
+    pub date: String,
+    pub name: String,
+    pub note: String,
+    pub checksum: String,
+    #[serde(skip_serializing_if = "is_false")]
+    pub stripped: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<Box<Project>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -248,13 +358,15 @@ pub struct Project {
     pub cables: Vec<Cable>,
     pub pages: Vec<Page>,
     pub seq: u64,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub revisions: Vec<Revision>,
 }
 
 impl Default for Project {
     fn default() -> Self {
         Project {
             format: FORMAT.into(),
-            version: VERSION,
+            version: BASE_VERSION,
             name: String::new(),
             fields: default_fields(),
             numbering: Numbering::default(),
@@ -262,6 +374,7 @@ impl Default for Project {
             cables: vec![],
             pages: vec![],
             seq: 0,
+            revisions: vec![],
         }
     }
 }
@@ -289,6 +402,18 @@ impl Project {
     pub fn next_id(&mut self, prefix: &str) -> String {
         self.seq += 1;
         format!("{prefix}{}", self.seq)
+    }
+    pub fn needed_version(&self) -> u32 {
+        let new = !self.revisions.is_empty()
+            || self
+                .pages
+                .iter()
+                .any(|p| !p.graphics.is_empty() || p.kind == PageType::Revisions);
+        if new {
+            VERSION
+        } else {
+            BASE_VERSION
+        }
     }
     pub fn device(&self, id: &str) -> Option<&Device> {
         self.devices.iter().find(|d| d.id == id)

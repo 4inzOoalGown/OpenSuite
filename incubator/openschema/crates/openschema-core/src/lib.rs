@@ -1,7 +1,9 @@
 pub mod analysis;
 pub mod bench;
+pub mod blocks;
 pub mod csv;
 pub mod dxf;
+pub mod examples;
 pub mod geom;
 pub mod library;
 pub mod model;
@@ -9,6 +11,7 @@ pub mod numbering;
 pub mod pdf;
 pub mod render;
 pub mod reports;
+pub mod revisions;
 pub mod sample;
 pub mod service;
 pub mod store;

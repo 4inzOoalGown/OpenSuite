@@ -2,7 +2,9 @@ use crate::analysis::analyze;
 use crate::library::library;
 use crate::model::Project;
 use crate::numbering::{self, Mode};
-use crate::{csv, dxf, pdf, render, reports, sample, store, Error, Result};
+use crate::{
+    blocks, csv, dxf, examples, pdf, render, reports, revisions, sample, store, Error, Result,
+};
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -26,6 +28,14 @@ fn project(args: &Value) -> Result<Project> {
         .get("project")
         .cloned()
         .ok_or_else(|| Error::required("project"))?;
+    store::from_value(v)
+}
+
+fn state(args: &Value) -> Result<Project> {
+    let v = args
+        .get("state")
+        .cloned()
+        .ok_or_else(|| Error::required("state"))?;
     store::from_value(v)
 }
 
@@ -140,8 +150,9 @@ pub fn run(cmd: &str, args: &Value) -> Result<Value> {
             let p = path(args, "path")?;
             let t = Instant::now();
             let project = store::load(&p)?;
+            let altered = revisions::altered(&project);
             Ok(
-                json!({ "project": project, "path": p, "ms": ms(t), "backup_exists": store::backup_path(&p).is_file() }),
+                json!({ "project": project, "path": p, "ms": ms(t), "backup_exists": store::backup_path(&p).is_file(), "altered_revisions": altered }),
             )
         }
         "save" => {
@@ -260,6 +271,89 @@ pub fn run(cmd: &str, args: &Value) -> Result<Value> {
                 store::write_export(&names[k], &data, true)?;
             }
             Ok(json!({ "files": names, "bytes": bytes, "ms": ms(t) }))
+        }
+        "blocks_list" => {
+            let mut l = blocks::list(&blocks::dir())?;
+            l.blocks.splice(0..0, examples::blocks(&lang(args)));
+            Ok(serde_json::to_value(l).unwrap())
+        }
+        "block_make" => {
+            let project = project(args)?;
+            let page: String = req(args, "page")?;
+            let b = blocks::make(&project, &page, &req(args, "selection")?)?;
+            Ok(serde_json::to_value(b).unwrap())
+        }
+        "block_insert" => {
+            let mut project = project(args)?;
+            let page: String = req(args, "page")?;
+            let b: blocks::Block = req(args, "block")?;
+            let r = blocks::insert(&mut project, &page, &b, req(args, "x")?, req(args, "y")?)?;
+            Ok(json!({ "project": project, "inserted": r }))
+        }
+        "block_preview" => {
+            let mut project = project(args)?;
+            let page: String = req(args, "page")?;
+            let b: blocks::Block = req(args, "block")?;
+            let r = blocks::insert(&mut project, &page, &b, 0.0, 0.0)?;
+            Ok(json!({ "inserted": r }))
+        }
+        "block_save" => {
+            let b: blocks::Block = req(args, "block")?;
+            let overwrite = arg(args, "overwrite")?.unwrap_or(false);
+            let b = blocks::save(&blocks::dir(), &b, overwrite)?;
+            Ok(json!({ "id": b.id, "name": b.name }))
+        }
+        "block_delete" => {
+            let id: String = req(args, "id")?;
+            blocks::delete(&blocks::dir(), &id)?;
+            Ok(json!({ "id": id }))
+        }
+        "block_import" => {
+            let mut b = blocks::read(&path(args, "path")?)?;
+            if b.name.trim().is_empty() {
+                return Err(Error::new("invalid_block", "block without name")
+                    .with("detail", "block without name"));
+            }
+            b.id.clear();
+            let overwrite = arg(args, "overwrite")?.unwrap_or(false);
+            let b = blocks::save(&blocks::dir(), &b, overwrite)?;
+            Ok(json!({ "id": b.id, "name": b.name }))
+        }
+        "block_export" => {
+            let p = path(args, "path")?;
+            let b: blocks::Block = req(args, "block")?;
+            blocks::export(&p, &b, arg(args, "overwrite")?.unwrap_or(false))?;
+            Ok(json!({ "path": p }))
+        }
+        "freeze" => {
+            let text = |k: &str| arg::<String>(args, k).map(|v| v.unwrap_or_default());
+            let r = revisions::freeze(
+                &project(args)?,
+                &text("index")?,
+                &text("date")?,
+                &text("name")?,
+                &text("note")?,
+            )?;
+            Ok(json!({ "revision": r }))
+        }
+        "compare" => {
+            let (old, new) = (state(args)?, project(args)?);
+            let c = revisions::compare(&analyze(&old), &analyze(&new), &lang(args));
+            Ok(json!({ "summary": revisions::summary(&c), "changes": c }))
+        }
+        "export_changes" => {
+            let (old, new) = (state(args)?, project(args)?);
+            let p = path(args, "path")?;
+            let pages = revisions::compare_pages(
+                &analyze(&old),
+                &analyze(&new),
+                &req(args, "revision")?,
+                &lang(args),
+                arg(args, "marks")?.unwrap_or(true),
+            );
+            let data = pdf::write(&pages, &new.name);
+            store::write_export(&p, &data, arg(args, "overwrite")?.unwrap_or(false))?;
+            Ok(json!({ "path": p, "pages": pages.len(), "bytes": data.len() }))
         }
         _ => Err(Error::new("unknown_command", format!("unknown command {cmd}")).with("cmd", cmd)),
     }

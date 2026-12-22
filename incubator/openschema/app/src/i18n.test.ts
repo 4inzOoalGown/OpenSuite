@@ -24,18 +24,22 @@ describe('i18n', () => {
 
   it('every dynamic key family is complete', () => {
     const fam: Record<string, string[]> = {
-      pt: ['circuit', 'single_line', 'distribution', 'principle', 'terminal'],
-      ptShort: ['circuit', 'single_line', 'distribution', 'principle', 'terminal'],
+      pt: ['circuit', 'single_line', 'distribution', 'principle', 'terminal', 'revisions'],
+      ptShort: ['circuit', 'single_line', 'distribution', 'principle', 'terminal', 'revisions'],
       menu: ['file', 'edit', 'page', 'project', 'view'],
       left: ['pages', 'devices', 'cables'],
-      tab: ['checks', 'wires', 'terminals', 'cables', 'bom', 'nets'],
+      tab: ['checks', 'wires', 'terminals', 'cables', 'bom', 'nets', 'find', 'changes'],
+      lib: ['symbols', 'blocks'],
+      tool: ['select', 'wire', 'text', 'line', 'frame'],
+      gfx: ['text', 'line', 'frame'],
+      hit: ['page', 'device', 'cable', 'wire', 'symbol', 'text', 'frame'],
       sev: ['error', 'warning', 'info'],
       cat: ['control', 'power', 'loads', 'connections', 'overview'],
       contact: ['no', 'nc', 'power_no'],
       kind: ['no', 'nc', 'power_no'],
-      path: ['open', 'save', 'pdf', 'dxf', 'csv'],
-      pathAction: ['open', 'save', 'pdf', 'dxf', 'csv'],
-      pathHint: ['open', 'save', 'pdf', 'dxf', 'csv'],
+      path: ['open', 'save', 'pdf', 'dxf', 'csv', 'changes', 'state', 'block_import', 'block_export'],
+      pathAction: ['open', 'save', 'pdf', 'dxf', 'csv', 'changes', 'state', 'block_import', 'block_export'],
+      pathHint: ['open', 'save', 'pdf', 'dxf', 'csv', 'changes', 'state', 'block_import', 'block_export'],
       scheme: ['potential', 'page_column', 'wire'],
     };
     for (const [f, list] of Object.entries(fam)) for (const k of list) expect(`${f}.${k}` in dicts.en, `${f}.${k}`).toBe(true);

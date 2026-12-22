@@ -188,6 +188,7 @@ pub fn write(items: &[Item], title: &str) -> Vec<u8> {
                 s,
                 al,
                 layer,
+                rot,
             } => {
                 w.pair(0, "TEXT");
                 w.pair(8, layer.name());
@@ -196,6 +197,9 @@ pub fn write(items: &[Item], title: &str) -> Vec<u8> {
                 w.num(30, 0.0);
                 w.num(40, *h);
                 w.text(1, s);
+                if *rot != 0 {
+                    w.num(50, norm(-*rot as f64));
+                }
                 w.pair(7, "STANDARD");
                 let j = match al {
                     Align::L => 0,

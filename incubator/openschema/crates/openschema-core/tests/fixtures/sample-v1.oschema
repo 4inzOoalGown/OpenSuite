@@ -1,0 +1,994 @@
+{
+  "format": "openschema-project",
+  "version": 1,
+  "name": "Motor starter (sample)",
+  "fields": [
+    {
+      "key": "company",
+      "label": "Company",
+      "value": "Example Ltd (sample)"
+    },
+    {
+      "key": "project",
+      "label": "Project",
+      "value": "Motor starter (sample)"
+    },
+    {
+      "key": "customer",
+      "label": "Customer",
+      "value": ""
+    },
+    {
+      "key": "drawn",
+      "label": "Drawn",
+      "value": "OpenSchema"
+    },
+    {
+      "key": "checked",
+      "label": "Checked",
+      "value": ""
+    },
+    {
+      "key": "date",
+      "label": "Date",
+      "value": ""
+    },
+    {
+      "key": "revision",
+      "label": "Revision",
+      "value": "A"
+    }
+  ],
+  "numbering": {
+    "scheme": "potential",
+    "prefix": "",
+    "start": 1,
+    "digits": 0,
+    "potential_names": true
+  },
+  "devices": [
+    {
+      "id": "d1",
+      "tag": {
+        "function": "A1",
+        "location": "C1",
+        "product": "Q1"
+      },
+      "component": "gen-mpcb-3p",
+      "description": ""
+    },
+    {
+      "id": "d2",
+      "tag": {
+        "function": "A1",
+        "location": "C1",
+        "product": "K1"
+      },
+      "component": "gen-ct-3p-1no1nc",
+      "description": ""
+    },
+    {
+      "id": "d3",
+      "tag": {
+        "function": "A1",
+        "location": "F1",
+        "product": "M1"
+      },
+      "component": "gen-motor-3ph",
+      "description": ""
+    },
+    {
+      "id": "d4",
+      "tag": {
+        "function": "A1",
+        "location": "C1",
+        "product": "X1"
+      },
+      "component": "gen-terminal-2.5",
+      "description": ""
+    },
+    {
+      "id": "d5",
+      "tag": {
+        "function": "A1",
+        "location": "C1",
+        "product": "F1"
+      },
+      "component": "gen-mcb-1p",
+      "description": ""
+    },
+    {
+      "id": "d6",
+      "tag": {
+        "function": "A1",
+        "location": "C1",
+        "product": "T1"
+      },
+      "component": "gen-psu-24v",
+      "description": ""
+    },
+    {
+      "id": "d7",
+      "tag": {
+        "function": "A1",
+        "location": "F1",
+        "product": "S1"
+      },
+      "component": "gen-pb-nc",
+      "description": ""
+    },
+    {
+      "id": "d8",
+      "tag": {
+        "function": "A1",
+        "location": "F1",
+        "product": "S2"
+      },
+      "component": "gen-pb-no",
+      "description": ""
+    },
+    {
+      "id": "d9",
+      "tag": {
+        "function": "A1",
+        "location": "F1",
+        "product": "H1"
+      },
+      "component": "gen-lamp-24v",
+      "description": ""
+    }
+  ],
+  "cables": [
+    {
+      "id": "c10",
+      "tag": {
+        "function": "A1",
+        "location": "",
+        "product": "W1"
+      },
+      "component": "gen-cable-4g1.5",
+      "cores": [
+        "BN",
+        "BK",
+        "GY",
+        "GNYE"
+      ],
+      "length_m": 12.0
+    }
+  ],
+  "pages": [
+    {
+      "id": "p11",
+      "number": "1",
+      "type": "single_line",
+      "title": "Overview motor feeder",
+      "function": "A1",
+      "location": "C1",
+      "strip": "",
+      "fields": {},
+      "symbols": [
+        {
+          "id": "s12",
+          "symbol": "busbar",
+          "x": 100.0,
+          "y": 50.0,
+          "rot": 0
+        },
+        {
+          "id": "s13",
+          "symbol": "ov_breaker",
+          "x": 100.0,
+          "y": 80.0,
+          "rot": 0,
+          "device": "d1"
+        },
+        {
+          "id": "s14",
+          "symbol": "ov_contactor",
+          "x": 100.0,
+          "y": 120.0,
+          "rot": 0,
+          "device": "d2"
+        },
+        {
+          "id": "s15",
+          "symbol": "ov_motor",
+          "x": 100.0,
+          "y": 160.0,
+          "rot": 0,
+          "device": "d3"
+        }
+      ],
+      "wires": [
+        {
+          "id": "w16",
+          "a": {
+            "sym": "s12",
+            "pin": "3"
+          },
+          "b": {
+            "sym": "s13",
+            "pin": "1"
+          }
+        },
+        {
+          "id": "w17",
+          "a": {
+            "sym": "s13",
+            "pin": "2"
+          },
+          "b": {
+            "sym": "s14",
+            "pin": "1"
+          }
+        },
+        {
+          "id": "w18",
+          "a": {
+            "sym": "s14",
+            "pin": "2"
+          },
+          "b": {
+            "sym": "s15",
+            "pin": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "p19",
+      "number": "2",
+      "type": "circuit",
+      "title": "Power circuit",
+      "function": "A1",
+      "location": "C1",
+      "strip": "",
+      "fields": {},
+      "symbols": [
+        {
+          "id": "s20",
+          "symbol": "potential",
+          "x": 60.0,
+          "y": 35.0,
+          "rot": 0,
+          "name": "L1"
+        },
+        {
+          "id": "s21",
+          "symbol": "potential",
+          "x": 70.0,
+          "y": 35.0,
+          "rot": 0,
+          "name": "L2"
+        },
+        {
+          "id": "s22",
+          "symbol": "potential",
+          "x": 80.0,
+          "y": 35.0,
+          "rot": 0,
+          "name": "L3"
+        },
+        {
+          "id": "s23",
+          "symbol": "breaker_3",
+          "x": 60.0,
+          "y": 70.0,
+          "rot": 0,
+          "device": "d1"
+        },
+        {
+          "id": "s24",
+          "symbol": "contact_power_3",
+          "x": 60.0,
+          "y": 110.0,
+          "rot": 0,
+          "device": "d2"
+        },
+        {
+          "id": "s25",
+          "symbol": "terminal",
+          "x": 60.0,
+          "y": 150.0,
+          "rot": 0,
+          "device": "d4",
+          "name": "1"
+        },
+        {
+          "id": "s26",
+          "symbol": "terminal",
+          "x": 70.0,
+          "y": 150.0,
+          "rot": 0,
+          "device": "d4",
+          "name": "2"
+        },
+        {
+          "id": "s27",
+          "symbol": "terminal",
+          "x": 80.0,
+          "y": 150.0,
+          "rot": 0,
+          "device": "d4",
+          "name": "3"
+        },
+        {
+          "id": "s28",
+          "symbol": "motor_3",
+          "x": 70.0,
+          "y": 200.0,
+          "rot": 0,
+          "device": "d3"
+        },
+        {
+          "id": "s41",
+          "symbol": "potential",
+          "x": 220.0,
+          "y": 35.0,
+          "rot": 0,
+          "name": "L1"
+        },
+        {
+          "id": "s42",
+          "symbol": "potential",
+          "x": 230.0,
+          "y": 35.0,
+          "rot": 0,
+          "name": "N"
+        },
+        {
+          "id": "s43",
+          "symbol": "breaker_1",
+          "x": 220.0,
+          "y": 70.0,
+          "rot": 0,
+          "device": "d5"
+        },
+        {
+          "id": "s44",
+          "symbol": "psu",
+          "x": 225.0,
+          "y": 120.0,
+          "rot": 0,
+          "device": "d6"
+        },
+        {
+          "id": "s45",
+          "symbol": "link",
+          "x": 220.0,
+          "y": 160.0,
+          "rot": 0,
+          "name": "24V"
+        },
+        {
+          "id": "s46",
+          "symbol": "link",
+          "x": 230.0,
+          "y": 160.0,
+          "rot": 0,
+          "name": "0V"
+        }
+      ],
+      "wires": [
+        {
+          "id": "w29",
+          "a": {
+            "sym": "s20",
+            "pin": "P"
+          },
+          "b": {
+            "sym": "s23",
+            "pin": "1"
+          },
+          "number": "L1",
+          "cross_section": "1.5",
+          "colour": "BK"
+        },
+        {
+          "id": "w30",
+          "a": {
+            "sym": "s23",
+            "pin": "2"
+          },
+          "b": {
+            "sym": "s24",
+            "pin": "1"
+          },
+          "number": "1",
+          "cross_section": "1.5",
+          "colour": "BK"
+        },
+        {
+          "id": "w31",
+          "a": {
+            "sym": "s24",
+            "pin": "2"
+          },
+          "b": {
+            "sym": "s25",
+            "pin": "a"
+          },
+          "number": "4",
+          "cross_section": "1.5",
+          "colour": "BK"
+        },
+        {
+          "id": "w32",
+          "a": {
+            "sym": "s25",
+            "pin": "b"
+          },
+          "b": {
+            "sym": "s28",
+            "pin": "U1"
+          },
+          "number": "4",
+          "core": {
+            "cable": "c10",
+            "core": "BN"
+          },
+          "cross_section": "1.5",
+          "colour": "BK"
+        },
+        {
+          "id": "w33",
+          "a": {
+            "sym": "s21",
+            "pin": "P"
+          },
+          "b": {
+            "sym": "s23",
+            "pin": "3"
+          },
+          "number": "L2",
+          "cross_section": "1.5",
+          "colour": "BK"
+        },
+        {
+          "id": "w34",
+          "a": {
+            "sym": "s23",
+            "pin": "4"
+          },
+          "b": {
+            "sym": "s24",
+            "pin": "3"
+          },
+          "number": "2",
+          "cross_section": "1.5",
+          "colour": "BK"
+        },
+        {
+          "id": "w35",
+          "a": {
+            "sym": "s24",
+            "pin": "4"
+          },
+          "b": {
+            "sym": "s26",
+            "pin": "a"
+          },
+          "number": "5",
+          "cross_section": "1.5",
+          "colour": "BK"
+        },
+        {
+          "id": "w36",
+          "a": {
+            "sym": "s26",
+            "pin": "b"
+          },
+          "b": {
+            "sym": "s28",
+            "pin": "V1"
+          },
+          "number": "5",
+          "core": {
+            "cable": "c10",
+            "core": "BK"
+          },
+          "cross_section": "1.5",
+          "colour": "BK"
+        },
+        {
+          "id": "w37",
+          "a": {
+            "sym": "s22",
+            "pin": "P"
+          },
+          "b": {
+            "sym": "s23",
+            "pin": "5"
+          },
+          "number": "L3",
+          "cross_section": "1.5",
+          "colour": "BK"
+        },
+        {
+          "id": "w38",
+          "a": {
+            "sym": "s23",
+            "pin": "6"
+          },
+          "b": {
+            "sym": "s24",
+            "pin": "5"
+          },
+          "number": "3",
+          "cross_section": "1.5",
+          "colour": "BK"
+        },
+        {
+          "id": "w39",
+          "a": {
+            "sym": "s24",
+            "pin": "6"
+          },
+          "b": {
+            "sym": "s27",
+            "pin": "a"
+          },
+          "number": "6",
+          "cross_section": "1.5",
+          "colour": "BK"
+        },
+        {
+          "id": "w40",
+          "a": {
+            "sym": "s27",
+            "pin": "b"
+          },
+          "b": {
+            "sym": "s28",
+            "pin": "W1"
+          },
+          "number": "6",
+          "core": {
+            "cable": "c10",
+            "core": "GY"
+          },
+          "cross_section": "1.5",
+          "colour": "BK"
+        },
+        {
+          "id": "w47",
+          "a": {
+            "sym": "s41",
+            "pin": "P"
+          },
+          "b": {
+            "sym": "s43",
+            "pin": "1"
+          },
+          "number": "L1"
+        },
+        {
+          "id": "w48",
+          "a": {
+            "sym": "s43",
+            "pin": "2"
+          },
+          "b": {
+            "sym": "s44",
+            "pin": "L"
+          },
+          "number": "7"
+        },
+        {
+          "id": "w49",
+          "a": {
+            "sym": "s42",
+            "pin": "P"
+          },
+          "b": {
+            "sym": "s44",
+            "pin": "N"
+          },
+          "number": "N"
+        },
+        {
+          "id": "w50",
+          "a": {
+            "sym": "s44",
+            "pin": "+"
+          },
+          "b": {
+            "sym": "s45",
+            "pin": "P"
+          },
+          "number": "8"
+        },
+        {
+          "id": "w51",
+          "a": {
+            "sym": "s44",
+            "pin": "-"
+          },
+          "b": {
+            "sym": "s46",
+            "pin": "P"
+          },
+          "number": "9"
+        }
+      ]
+    },
+    {
+      "id": "p52",
+      "number": "3",
+      "type": "circuit",
+      "title": "Control circuit",
+      "function": "A1",
+      "location": "C1",
+      "strip": "",
+      "fields": {},
+      "symbols": [
+        {
+          "id": "s53",
+          "symbol": "link",
+          "x": 60.0,
+          "y": 25.0,
+          "rot": 180,
+          "name": "24V"
+        },
+        {
+          "id": "s54",
+          "symbol": "contact_no",
+          "x": 60.0,
+          "y": 50.0,
+          "rot": 0,
+          "device": "d1"
+        },
+        {
+          "id": "s55",
+          "symbol": "pushbutton_nc",
+          "x": 60.0,
+          "y": 80.0,
+          "rot": 0,
+          "device": "d7"
+        },
+        {
+          "id": "s56",
+          "symbol": "junction",
+          "x": 60.0,
+          "y": 100.0,
+          "rot": 0
+        },
+        {
+          "id": "s57",
+          "symbol": "pushbutton_no",
+          "x": 60.0,
+          "y": 120.0,
+          "rot": 0,
+          "device": "d8"
+        },
+        {
+          "id": "s58",
+          "symbol": "junction",
+          "x": 60.0,
+          "y": 140.0,
+          "rot": 0
+        },
+        {
+          "id": "s59",
+          "symbol": "contact_no",
+          "x": 80.0,
+          "y": 120.0,
+          "rot": 0,
+          "device": "d2"
+        },
+        {
+          "id": "s60",
+          "symbol": "coil",
+          "x": 60.0,
+          "y": 170.0,
+          "rot": 0,
+          "device": "d2"
+        },
+        {
+          "id": "s61",
+          "symbol": "link",
+          "x": 60.0,
+          "y": 205.0,
+          "rot": 0,
+          "name": "0V"
+        },
+        {
+          "id": "s62",
+          "symbol": "link",
+          "x": 140.0,
+          "y": 25.0,
+          "rot": 180,
+          "name": "24V"
+        },
+        {
+          "id": "s63",
+          "symbol": "contact_nc",
+          "x": 140.0,
+          "y": 60.0,
+          "rot": 0,
+          "device": "d2"
+        },
+        {
+          "id": "s64",
+          "symbol": "lamp",
+          "x": 140.0,
+          "y": 110.0,
+          "rot": 0,
+          "device": "d9"
+        },
+        {
+          "id": "s65",
+          "symbol": "link",
+          "x": 140.0,
+          "y": 205.0,
+          "rot": 0,
+          "name": "0V"
+        }
+      ],
+      "wires": [
+        {
+          "id": "w66",
+          "a": {
+            "sym": "s53",
+            "pin": "P"
+          },
+          "b": {
+            "sym": "s54",
+            "pin": "13"
+          },
+          "number": "8",
+          "cross_section": "0.75",
+          "colour": "DBU"
+        },
+        {
+          "id": "w67",
+          "a": {
+            "sym": "s54",
+            "pin": "14"
+          },
+          "b": {
+            "sym": "s55",
+            "pin": "11"
+          },
+          "number": "10",
+          "cross_section": "0.75",
+          "colour": "DBU"
+        },
+        {
+          "id": "w68",
+          "a": {
+            "sym": "s55",
+            "pin": "12"
+          },
+          "b": {
+            "sym": "s56",
+            "pin": "J"
+          },
+          "number": "11",
+          "cross_section": "0.75",
+          "colour": "DBU"
+        },
+        {
+          "id": "w69",
+          "a": {
+            "sym": "s56",
+            "pin": "J"
+          },
+          "b": {
+            "sym": "s57",
+            "pin": "13"
+          },
+          "number": "11",
+          "cross_section": "0.75",
+          "colour": "DBU"
+        },
+        {
+          "id": "w70",
+          "a": {
+            "sym": "s57",
+            "pin": "14"
+          },
+          "b": {
+            "sym": "s58",
+            "pin": "J"
+          },
+          "number": "12",
+          "cross_section": "0.75",
+          "colour": "DBU"
+        },
+        {
+          "id": "w71",
+          "a": {
+            "sym": "s56",
+            "pin": "J"
+          },
+          "b": {
+            "sym": "s59",
+            "pin": "13"
+          },
+          "number": "11",
+          "cross_section": "0.75",
+          "colour": "DBU",
+          "bend_h": true
+        },
+        {
+          "id": "w72",
+          "a": {
+            "sym": "s58",
+            "pin": "J"
+          },
+          "b": {
+            "sym": "s59",
+            "pin": "14"
+          },
+          "number": "12",
+          "cross_section": "0.75",
+          "colour": "DBU",
+          "bend_h": true
+        },
+        {
+          "id": "w73",
+          "a": {
+            "sym": "s58",
+            "pin": "J"
+          },
+          "b": {
+            "sym": "s60",
+            "pin": "A1"
+          },
+          "number": "12",
+          "cross_section": "0.75",
+          "colour": "DBU"
+        },
+        {
+          "id": "w74",
+          "a": {
+            "sym": "s60",
+            "pin": "A2"
+          },
+          "b": {
+            "sym": "s61",
+            "pin": "P"
+          },
+          "number": "9",
+          "cross_section": "0.75",
+          "colour": "DBU"
+        },
+        {
+          "id": "w75",
+          "a": {
+            "sym": "s62",
+            "pin": "P"
+          },
+          "b": {
+            "sym": "s63",
+            "pin": "21"
+          },
+          "number": "8",
+          "cross_section": "0.75",
+          "colour": "DBU"
+        },
+        {
+          "id": "w76",
+          "a": {
+            "sym": "s63",
+            "pin": "22"
+          },
+          "b": {
+            "sym": "s64",
+            "pin": "X1"
+          },
+          "number": "13",
+          "cross_section": "0.75",
+          "colour": "DBU"
+        },
+        {
+          "id": "w77",
+          "a": {
+            "sym": "s64",
+            "pin": "X2"
+          },
+          "b": {
+            "sym": "s65",
+            "pin": "P"
+          },
+          "number": "9",
+          "cross_section": "0.75",
+          "colour": "DBU"
+        }
+      ]
+    },
+    {
+      "id": "p78",
+      "number": "4",
+      "type": "terminal",
+      "title": "Terminal diagram -X1",
+      "function": "A1",
+      "location": "C1",
+      "strip": "d4",
+      "fields": {},
+      "symbols": [],
+      "wires": []
+    },
+    {
+      "id": "p79",
+      "number": "5",
+      "type": "principle",
+      "title": "Principle: motor control",
+      "function": "A1",
+      "location": "C1",
+      "strip": "",
+      "fields": {},
+      "symbols": [
+        {
+          "id": "s80",
+          "symbol": "box",
+          "x": 80.0,
+          "y": 60.0,
+          "rot": 0,
+          "name": "Supply 400 V"
+        },
+        {
+          "id": "s81",
+          "symbol": "box",
+          "x": 80.0,
+          "y": 100.0,
+          "rot": 0,
+          "device": "d1"
+        },
+        {
+          "id": "s82",
+          "symbol": "box",
+          "x": 80.0,
+          "y": 140.0,
+          "rot": 0,
+          "device": "d2"
+        },
+        {
+          "id": "s83",
+          "symbol": "ov_motor",
+          "x": 80.0,
+          "y": 180.0,
+          "rot": 0,
+          "device": "d3"
+        }
+      ],
+      "wires": [
+        {
+          "id": "w84",
+          "a": {
+            "sym": "s80",
+            "pin": "2"
+          },
+          "b": {
+            "sym": "s81",
+            "pin": "1"
+          }
+        },
+        {
+          "id": "w85",
+          "a": {
+            "sym": "s81",
+            "pin": "2"
+          },
+          "b": {
+            "sym": "s82",
+            "pin": "1"
+          }
+        },
+        {
+          "id": "w86",
+          "a": {
+            "sym": "s82",
+            "pin": "2"
+          },
+          "b": {
+            "sym": "s83",
+            "pin": "1"
+          }
+        }
+      ]
+    }
+  ],
+  "seq": 86
+}

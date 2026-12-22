@@ -27,7 +27,9 @@ export function Field({ label, children, hint }: { label: string; children: Reac
   );
 }
 
-export type PathKind = 'open' | 'save' | 'pdf' | 'dxf' | 'csv';
+export type PathKind = 'open' | 'save' | 'pdf' | 'dxf' | 'csv' | 'changes' | 'state' | 'block_import' | 'block_export';
+const PICK: Partial<Record<PathKind, string>> = { open: 'project', save: 'project', changes: 'pdf', state: 'pdf', block_import: 'block', block_export: 'block' };
+const READS: PathKind[] = ['open', 'block_import'];
 
 export function PathDialog({ t, kind, initial, onClose, onSubmit, csvKinds, pageScope }: {
   t: Tr; kind: PathKind; initial: string; onClose: () => void;
@@ -42,7 +44,7 @@ export function PathDialog({ t, kind, initial, onClose, onSubmit, csvKinds, page
   const folder = kind === 'dxf';
   const browse = async () => {
     try {
-      const p = folder ? await api.pickFolder() : await api.pickFile(kind === 'open' || kind === 'save' ? 'project' : kind, kind !== 'open');
+      const p = folder ? await api.pickFolder() : await api.pickFile(PICK[kind] ?? kind, !READS.includes(kind));
       if (p) setPath(p);
     } catch (e) { setErr(parseError(e).message); }
   };

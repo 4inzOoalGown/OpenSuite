@@ -3,8 +3,8 @@ use crate::geom::{
     self, rotate, COLUMNS, FRAME_X0, FRAME_X1, FRAME_Y0, FRAME_Y1, RULER_H, TITLE_H,
 };
 use crate::library::{Role, SymbolDef};
-use crate::model::{Page, PageType, Sym};
-use crate::reports;
+use crate::model::{Graphic, Page, PageType, Sym};
+use crate::{reports, revisions};
 use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Hash, PartialOrd, Ord)]
@@ -17,10 +17,14 @@ pub enum Layer {
     Text,
     Xref,
     Cables,
+    Graphics,
+    MarkAdded,
+    MarkRemoved,
+    MarkChanged,
 }
 
 impl Layer {
-    pub const ALL: [Layer; 7] = [
+    pub const ALL: [Layer; 8] = [
         Layer::Frame,
         Layer::Title,
         Layer::Symbols,
@@ -28,6 +32,7 @@ impl Layer {
         Layer::Text,
         Layer::Xref,
         Layer::Cables,
+        Layer::Graphics,
     ];
     pub fn name(self) -> &'static str {
         match self {
@@ -38,6 +43,10 @@ impl Layer {
             Layer::Text => "TEXT",
             Layer::Xref => "XREF",
             Layer::Cables => "CABLES",
+            Layer::Graphics => "GRAPHICS",
+            Layer::MarkAdded => "ADDED",
+            Layer::MarkRemoved => "REMOVED",
+            Layer::MarkChanged => "CHANGED",
         }
     }
     pub fn colour(self) -> i32 {
@@ -48,6 +57,10 @@ impl Layer {
             Layer::Text => 7,
             Layer::Xref => 3,
             Layer::Cables => 6,
+            Layer::Graphics => 4,
+            Layer::MarkAdded => 3,
+            Layer::MarkRemoved => 1,
+            Layer::MarkChanged => 30,
         }
     }
 }
@@ -92,13 +105,19 @@ pub enum Item {
         s: String,
         al: Align,
         layer: Layer,
+        #[serde(skip_serializing_if = "is_zero")]
+        rot: i32,
     },
+}
+
+fn is_zero(v: &i32) -> bool {
+    *v == 0
 }
 
 pub struct Out(pub Vec<Item>);
 
 impl Out {
-    fn line(&mut self, x1: f64, y1: f64, x2: f64, y2: f64, layer: Layer) {
+    pub(crate) fn line(&mut self, x1: f64, y1: f64, x2: f64, y2: f64, layer: Layer) {
         self.0.push(Item::Line {
             x1,
             y1,
@@ -108,13 +127,21 @@ impl Out {
             w: 0.25,
         });
     }
-    fn rect(&mut self, x: f64, y: f64, w: f64, h: f64, layer: Layer) {
+    pub(crate) fn rect(&mut self, x: f64, y: f64, w: f64, h: f64, layer: Layer) {
         self.line(x, y, x + w, y, layer);
         self.line(x + w, y, x + w, y + h, layer);
         self.line(x + w, y + h, x, y + h, layer);
         self.line(x, y + h, x, y, layer);
     }
-    fn text(&mut self, x: f64, y: f64, h: f64, s: impl Into<String>, al: Align, layer: Layer) {
+    pub(crate) fn text(
+        &mut self,
+        x: f64,
+        y: f64,
+        h: f64,
+        s: impl Into<String>,
+        al: Align,
+        layer: Layer,
+    ) {
         let s = s.into();
         if !s.is_empty() {
             self.0.push(Item::Text {
@@ -124,6 +151,7 @@ impl Out {
                 s,
                 al,
                 layer,
+                rot: 0,
             });
         }
     }
@@ -149,6 +177,86 @@ fn dashes(o: &mut Out, a: (f64, f64), b: (f64, f64), layer: Layer) {
         t += 3.5;
     }
 }
+
+pub const MAX_TEXT_LINES: usize = 200;
+
+fn mm(v: f64) -> f64 {
+    v.clamp(-geom::PAGE_W, 2.0 * geom::PAGE_W)
+}
+
+pub fn text_size(v: f64) -> f64 {
+    v.clamp(1.0, 50.0)
+}
+
+pub fn graphic_items(o: &mut Out, g: &Graphic) {
+    match g {
+        Graphic::Text {
+            x,
+            y,
+            text,
+            size,
+            rot,
+            ..
+        } => {
+            let h = text_size(*size);
+            let rot = geom::norm_rot(*rot);
+            for (i, line) in text.lines().take(MAX_TEXT_LINES).enumerate() {
+                if line.trim().is_empty() {
+                    continue;
+                }
+                let (dx, dy) = rotate(0.0, i as f64 * h * LINE_STEP, rot);
+                o.0.push(Item::Text {
+                    x: geom::round(mm(*x) + dx),
+                    y: geom::round(mm(*y) + dy),
+                    h,
+                    s: line.replace('\t', "    "),
+                    al: Align::L,
+                    layer: Layer::Graphics,
+                    rot,
+                });
+            }
+        }
+        Graphic::Line {
+            x,
+            y,
+            x2,
+            y2,
+            dashed,
+            ..
+        } => {
+            let (a, b) = ((mm(*x), mm(*y)), (mm(*x2), mm(*y2)));
+            if *dashed {
+                dashes(o, a, b, Layer::Graphics);
+            } else {
+                o.line(a.0, a.1, b.0, b.1, Layer::Graphics);
+            }
+        }
+        Graphic::Frame {
+            x, y, w, h, title, ..
+        } => {
+            let (x0, y0, x1, y1) = (mm(*x), mm(*y), mm(*x + *w), mm(*y + *h));
+            for (a, b) in [
+                ((x0, y0), (x1, y0)),
+                ((x1, y0), (x1, y1)),
+                ((x1, y1), (x0, y1)),
+                ((x0, y1), (x0, y0)),
+            ] {
+                dashes(o, a, b, Layer::Graphics);
+            }
+            let title = title.lines().next().unwrap_or("");
+            o.text(
+                x0.min(x1) + 1.0,
+                y0.min(y1) - 1.2,
+                2.5,
+                title,
+                Align::L,
+                Layer::Graphics,
+            );
+        }
+    }
+}
+
+pub const LINE_STEP: f64 = 1.7;
 
 pub fn symbol_items(o: &mut Out, s: &Sym, d: &SymbolDef) {
     let pt = |x: f64, y: f64| geom::place(s, x, y);
@@ -351,6 +459,7 @@ pub fn page_kind_label(k: PageType, lang: &str) -> &'static str {
         PageType::Distribution => tr(lang, "Distribution diagram", "Verteilerplan"),
         PageType::Principle => tr(lang, "Principle diagram", "Prinzipschaltbild"),
         PageType::Terminal => tr(lang, "Terminal diagram", "Klemmenplan"),
+        PageType::Revisions => tr(lang, "Revision table", "Änderungstabelle"),
     }
 }
 
@@ -511,6 +620,15 @@ pub fn page_items_opt(ctx: &Ctx, pi: usize, lang: &str, full: bool) -> Vec<Item>
     let page = &ctx.p.pages[pi];
     frame(&mut o);
     title_block(&mut o, ctx, pi, lang);
+    if full {
+        for g in &page.graphics {
+            graphic_items(&mut o, g);
+        }
+    }
+    if page.kind == PageType::Revisions {
+        revisions::table_items(&mut o, &ctx.p.revisions, lang);
+        return o.0;
+    }
     if page.kind == PageType::Terminal {
         terminal_table(&mut o, ctx, pi, lang);
         return o.0;

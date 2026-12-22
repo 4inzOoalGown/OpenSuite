@@ -1,5 +1,6 @@
 use openschema_core::service;
 use serde_json::Value;
+use tauri::Manager;
 
 #[tauri::command]
 async fn call(cmd: String, args: Option<Value>) -> Result<Value, String> {
@@ -21,6 +22,7 @@ async fn pick_file<R: tauri::Runtime>(
         "project" => d.add_filter("OpenSchema", &["oschema"]),
         "pdf" => d.add_filter("PDF", &["pdf"]),
         "csv" => d.add_filter("CSV", &["csv"]),
+        "block" => d.add_filter("OpenSchema", &["osblock"]),
         _ => d,
     };
     let d = d.add_filter("All files", &["*"]);
@@ -54,6 +56,9 @@ pub fn run() {
     with_commands(tauri::Builder::default())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            if let Ok(dir) = app.path().app_local_data_dir() {
+                openschema_core::blocks::set_data_dir(dir);
+            }
             main_window(app)?;
             Ok(())
         })

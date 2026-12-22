@@ -8,23 +8,40 @@ It makes no claim of conformance with IEC, EN, NIN or any other standard. Check 
 
 ## What it does
 
-- **Multi-page projects.** Five page types:
+- **Multi-page projects.** Six page types:
   - circuit diagram;
   - single-line diagram;
   - distribution diagram;
   - principle diagram;
-  - terminal diagram.
+  - terminal diagram;
+  - revision table.
 
   Every page is A3 landscape with a frame, 10 columns of 40 mm and a title block. The title block has seven editable fields at project level; a page can override values in the project file.
 - **Editor.**
   - SVG canvas with a 5 mm grid and snapping.
   - Place, wire, move, rotate (90° steps) and delete, with undo/redo.
   - Zoom and pan with the wheel, middle button, Space+drag or Home (fit).
-  - Pages list with a context menu; devices and cables lists; symbol library with search; inspector for symbols, wires and pages.
+  - Shift+click and Shift+drag select several objects, Ctrl+A the whole page. A selection can be moved, deleted, copied, cut and pasted, also into another project opened in the same window.
+  - Find (Ctrl+F) looks through devices, cables, wire numbers, names, texts, frame titles and page titles and jumps to the place. It lists at most 500 hits.
+  - Pages list with a context menu; devices and cables lists; library with symbols and blocks; inspector for symbols, wires, texts, frames and pages.
   - Checks panel and report tabs. Every row jumps to its place on the page.
   - Status bar showing page, cursor position (mm and column), counts, check summary, numbering state and analysis time.
-  - Keyboard shortcuts: Ctrl+N/O/S/Shift+S/P, Ctrl+Z/Y, V, W, R, Del, PgUp/PgDn, Home, +/−, F9, Esc.
+  - Keyboard shortcuts: Ctrl+N/O/S/Shift+S/P, Ctrl+Z/Y, Ctrl+A/C/X/V, Ctrl+F, V, W, T, L, F, R, Del, PgUp/PgDn, Home, +/−, F9, Esc.
   - English (en-GB) and German (de-CH formats, e.g. `1’234.50`, `03.12.2026`); light, dark or follow the system.
+- **Building blocks.** A selection of symbols, wires, texts and frames can be saved under a name in a library on this computer and inserted on any drawing page of any project.
+  - Each device and cable gets the next number that is free in the whole project (letters are kept). The function and location of the page are used where the original had those of its own page. Wire numbers and locks are not copied; the inserted wires are numbered with the numbering settings of the project, existing numbers stay.
+  - Names of potentials (L1, 24V …) and page connectors are kept, so a block connects to them by name. The preview lists the new designations and these names before insertion.
+  - A contact saved without its coil becomes a device of its own; the checks report it after insertion.
+  - Blocks are `.osblock` files (JSON, one per block, at most 4 MiB, 500 blocks) in the `blocks` folder of the app data folder, or below `OPENSCHEMA_DATA` if set. They can be exported and imported. Replacing and deleting ask first. Files that cannot be read are reported and left alone.
+  - Four built-in examples: direct-on-line starter, star-delta starter, reversing starter, light with switch. They use only the symbols and generic components of the library, are marked as examples and are not dimensioned. The tests insert each one twice in both languages and require no errors, no warnings and no duplicate designations. In the star-delta example the second winding ends are terminals, because the motor symbol has three connections, and a relay symbol with a note stands for the time relay. In the light example a pushbutton symbol stands for the switch.
+- **Texts and frames.** Free text (several lines, 1–50 mm, 90° steps), solid or dashed lines and dashed frames with a title, on a 2.5 mm grid. They are part of undo, copy, blocks, find, PDF and DXF (layer GRAPHICS), and have no effect on potentials, checks or numbering. There is no direct printing: print the exported PDF.
+- **Revisions.** Project > Revisions freezes the whole project with index, date, name and note.
+  - Any state can be compared with the current project. The list shows added, removed and changed devices, wires, cables, symbols, pages, texts and project data with old and new values; every row jumps to its place. Changed places are marked on the page with `+`, `–` and `~`; the marks can be switched off.
+  - Objects are matched by their id, otherwise by designation, connection points or position. A device that was deleted and drawn again elsewhere with another designation appears as removed and added.
+  - The comparison is exported as PDF (list, then the marked pages). A frozen state can be exported as PDF as well.
+  - Freezing writes the index into the title block field `revision`. The page type "Revision table" lists all states.
+  - The app has no function to change or delete a frozen state, and undo does not remove one. Each state has a checksum; if a file was changed outside the app, opening it shows a warning. The checksum finds accidental changes. It is not a signature and does not protect against someone who recalculates it.
+  - Every state is a full copy in the project file, so the file grows with each one (at most 200).
 - **Connectivity model (Rust core).** Union-find over:
   - symbol connection points and free wire ends;
   - wires;
@@ -64,12 +81,12 @@ It makes no claim of conformance with IEC, EN, NIN or any other standard. Check 
   - Cells starting with `=`, `+`, `-`, `@`, tab or CR get a leading apostrophe so spreadsheets do not run them as formulas. `--raw` on the command line disables this.
 - **PDF export.** Written by its own writer (PDF 1.4) as a multi-page vector document using the standard Helvetica font (WinAnsi), with one A3 page per drawing page. The built-in reader re-parses the file in the tests: it checks the xref offsets and the page count and extracts the text.
 - **DXF export.** One ASCII DXF R12 (AC1009) file per page, with:
-  - layers FRAME, TITLEBLOCK, SYMBOLS, WIRES, TEXT, XREF and CABLES;
+  - layers FRAME, TITLEBLOCK, SYMBOLS, WIRES, TEXT, XREF, CABLES and GRAPHICS;
   - entities LINE, CIRCLE, ARC and TEXT;
   - text encoded as cp1252, with `\U+XXXX` for other characters.
 
   The tests re-parse the files with the built-in reader and, when available, with ezdxf (see Verification).
-- **Project files.** `.oschema` files contain versioned JSON (`"format": "openschema-project", "version": 1`). Saving works like this:
+- **Project files.** `.oschema` files contain versioned JSON (`"format": "openschema-project", "version": 1 or 2`). Version 2 is written only if the project contains texts, frames, frozen states or a revision table; other projects are written exactly as before. Programs from before this change refuse version 2 instead of dropping the new data. Saving works like this:
   1. The file is written to a temporary file in the same folder, created exclusively, and synced.
   2. The previous version is copied to `<file>.bak`.
   3. The temporary file is renamed over the target.
@@ -81,7 +98,9 @@ It makes no claim of conformance with IEC, EN, NIN or any other standard. Check 
 
 - No conformance with IEC 60617, IEC 81346, EN 61082, NIN or any other standard is claimed or checked. The 24 symbols were drawn for this project *in the style of* IEC 60617; they were not copied from any library.
 - The component database is a generic sample catalogue of 17 entries with part numbers `GENERIC-*`. It contains no manufacturer data, and its contact counts and cable cores are invented.
-- There is no PLC I/O, no black boxes or macros, no revision management or change tracking, no free graphics or text on pages, and no symbol editor.
+- There is no PLC I/O, no black boxes, no parameters or variants in blocks, no pictures, and no symbol editor.
+- Frozen states are not signed, and there is no approval workflow. States cannot be restored as the current project; only compared and exported.
+- The block library is local to one computer and is not synchronised.
 - There is no import of DXF, DWG or any other CAD format. Exports have not been opened in AutoCAD or any other CAD program.
 - No electrical calculations: no voltage drop, short-circuit current, selectivity or cable sizing.
 
@@ -104,7 +123,7 @@ openschema bench [--pages 200] [--wires-per-page 100] [--out DIR] [--keep]
 
 ## Verification
 
-All results below come from runs on 2026-12-10 in a cloud VM shared with other jobs. The environment was:
+The test results in the table come from runs on 2026-12-22, everything else (Windows type check, measurements) from 2026-12-10, in a cloud VM shared with other jobs. The environment was:
 
 - Linux 6.18, 4 vCPU (Intel Xeon 2.10 GHz), 15 GB RAM;
 - rustc 1.97.0, Node 22.23.5, Playwright 1.63.0 with Chromium;
@@ -116,11 +135,12 @@ All test data is synthetic: the built-in sample "Motor starter (sample)", the ge
 |---|---|---|
 | Core model tests: library, tags, geometry, potentials, short circuits, cross-references, every check with its location, numbering stability/locks/schemes, generated project | `cargo test -p openschema-core --test model` | 12 passed |
 | Core export tests: PDF round trip and escaping, pdftotext, DXF R12 round trip and arcs, ezdxf, CSV guard, reports, atomic save and backup, load rejections, service commands | `cargo test -p openschema-core --test exports` | 11 passed |
+| Blocks, texts and frames, revisions: files of the previous version, example blocks, designations, damaged block files, library, drawing without effect on connections, freeze, checksum, comparison, table, PDF | `cargo test -p openschema-core --test extras` | 13 passed |
 | CLI integration | `cargo test -p openschema-cli` | 4 passed |
 | Tauri commands with the Tauri mock runtime (not a GUI test) | `cargo test -p openschema-app` | 4 passed |
-| Frontend unit tests | `npm test` (vitest) | 19 passed |
-| Browser end-to-end (Vite + Chromium, real CLI through the dev bridge) | `node e2e/ui.e2e.mjs` | 15 passed, 0 failed |
-| Native GUI (built debug app, WebKitGTK, Xvfb) | `xvfb-run -a -s "-screen 0 1280x800x24" node e2e/native.e2e.mjs` | 6 passed, 0 failed |
+| Frontend unit tests | `npm test` (vitest) | 25 passed |
+| Browser end-to-end (Vite + Chromium, real CLI through the dev bridge) | `node e2e/ui.e2e.mjs` | 21 passed, 0 failed |
+| Native GUI (built debug app, WebKitGTK, Xvfb) | `xvfb-run -a -s "-screen 0 1280x800x24" node e2e/native.e2e.mjs` | 7 passed, 0 failed |
 | Lint | `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`, `npm run typecheck` | clean |
 | Windows type check | `cargo check --target x86_64-pc-windows-msvc -p openschema-core -p openschema-cli --all-targets` | clean |
 
@@ -146,9 +166,14 @@ The browser test runs these steps against the real CLI:
 11. Exports CSV.
 12. Opens the saved file, including the rejection of a relative path.
 13. Switches to German and back.
-14. Fails on any console error.
+14. Draws, edits, moves, resizes and undoes texts, lines and frames; copies an area, pastes it and finds it.
+15. Inserts an example block twice and checks names, numbers and checks.
+16. Saves, replaces, exports, deletes and imports a block.
+17. Freezes a state, compares, switches the marks, exports the comparison, undoes and saves.
+18. Checks at 960 px in German that toolbar, status bar, tabs and dialogs fit.
+19. Fails on any console error.
 
-The native test does the same core steps through Tauri IPC in the built app: sample, clear and renumber, save as, save again (.bak), open, PDF and DXF export, and the jump from a check row.
+The native test does the same core steps through Tauri IPC in the built app: sample, clear and renumber, save as, save again (.bak), open, PDF and DXF export, the jump from a check row, and saving and deleting a block and freezing a state.
 
 ### Measured
 

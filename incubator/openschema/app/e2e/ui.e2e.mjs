@@ -18,6 +18,7 @@ if (shots) mkdirSync(shots, { recursive: true });
 const dir = mkdtempSync(join(tmpdir(), 'openschema-e2e-'));
 process.env.OPENSCHEMA_BIN = bin;
 process.env.OPENSCHEMA_BRIDGE = '1';
+process.env.OPENSCHEMA_DATA = join(dir, 'data');
 const port = Number(process.env.PORT ?? 5230);
 const server = await createServer({ root: app, configFile: join(app, 'vite.config.ts'), server: { port, strictPort: true }, logLevel: 'error' });
 await server.listen();
@@ -69,6 +70,37 @@ const pathDialog = async (kind, p) => {
   await dialog(`path-${kind}`).locator('[data-testid="path-input"]').fill(p);
   await dialog(`path-${kind}`).locator('button[type="submit"]').click();
 };
+const rows = (css) => page.$$eval(css, (l) => l.map((x) => x.innerText.replace(/\s+/g, ' ').trim()));
+const drag = async (x0, y0, x1, y1, shift) => {
+  const [a, b] = await mm(x0, y0);
+  const [c, d] = await mm(x1, y1);
+  if (shift) await page.keyboard.down('Shift');
+  await page.mouse.move(a, b);
+  await page.mouse.down();
+  await page.mouse.move((a + c) / 2, (b + d) / 2, { steps: 3 });
+  await page.mouse.move(c, d, { steps: 3 });
+  await page.mouse.up();
+  if (shift) await page.keyboard.up('Shift');
+};
+const newProject = async () => {
+  await menu('file', 'New project');
+  const c = confirmBtn('Discard');
+  await page.waitForTimeout(100);
+  if (await c.isVisible()) await c.click();
+  await sbHas('counts', '0 symbols · 0 wires');
+};
+const outside = () => page.evaluate(() => {
+  const bad = [];
+  const w = innerWidth;
+  for (const e of document.querySelectorAll('.os-toolbar > button, .os-status > span:not(.ou-grow), .os-bottom .ou-tabs > *, .os-lib .ou-tabs > *, .os-blockbtns > *, .os-multibtns > *')) {
+    const r = e.getBoundingClientRect();
+    const box = e.parentElement.getBoundingClientRect();
+    if (r.width < 1 && !e.matches('.ou-grow') && e.textContent) bad.push(`empty ${e.textContent}`);
+    if (r.right > w + 0.5 || r.right > box.right + 0.5 || r.left < box.left - 0.5) bad.push(`${e.className} ${e.textContent} ${Math.round(r.left)}-${Math.round(r.right)} in ${Math.round(box.right)}`);
+  }
+  if (document.documentElement.scrollWidth > w) bad.push('page scrolls sideways');
+  return bad;
+});
 const checkCodes = () => page.$$eval('[data-testid="checks"] tbody tr[data-code]', (r) => r.map((x) => x.getAttribute('data-code')));
 
 await check('starts with an empty circuit page and a clean status bar', async () => {
@@ -272,6 +304,204 @@ await check('switches to German with de-CH formats and back', async () => {
   await sbHas('counts', '36 symbols');
 });
 
+await check('texts, lines and frames are drawn, edited, moved and undone without changing connections', async () => {
+  await newProject();
+  await page.locator('[data-tool="frame"]').click();
+  await drag(60, 40, 160, 120);
+  await page.locator('[data-testid="gfx-title"]').fill('Panel A');
+  await page.locator('[data-tool="text"]').click();
+  await clickMm(200, 60);
+  await page.locator('[data-testid="gfx-text"]').fill('Door left\nsecond line');
+  await page.locator('[data-tool="line"]').click();
+  await drag(200, 80, 250, 80);
+  await page.keyboard.press('Escape');
+  await eventually(async () => (await page.locator('.os-gfxs [data-gfx]').count()) === 3, 'three graphics');
+  await page.waitForFunction(() => document.querySelector('.os-gfxs [data-kind="text"]')?.textContent.includes('second line'));
+  await sbHas('counts', '0 symbols · 0 wires · 0 potentials');
+  await sbHas('checks', '0 errors · 0 warnings');
+  await clickMm(203, 59);
+  await page.locator('[data-testid="gfx-text"]').waitFor();
+  await page.keyboard.press('r');
+  await eventually(async () => (await page.getByLabel('Rotation').inputValue()) === '90', 'text rotated');
+  await page.keyboard.press('Control+z');
+  await eventually(async () => (await page.locator('.os-gfxs [data-kind="text"] g').getAttribute('transform')) === null, 'rotation undone');
+  await drag(100, 40, 110, 50);
+  const frame = page.locator('.os-gfxs [data-kind="frame"] rect').last();
+  await eventually(async () => (await frame.getAttribute('x')) === '70' && (await frame.getAttribute('y')) === '50', async () => `frame at ${await frame.getAttribute('x')}`);
+  await drag(170, 130, 180, 150);
+  await eventually(async () => (await frame.getAttribute('width')) === '110' && (await frame.getAttribute('height')) === '100', async () => `frame ${await frame.getAttribute('width')} x ${await frame.getAttribute('height')}`);
+});
+
+await check('a selected area is copied, pasted and found by the search', async () => {
+  await clickMm(300, 200);
+  await page.locator('[data-testid="inspector-page"]').waitFor();
+  await drag(195, 50, 260, 90, true);
+  await page.locator('[data-testid="inspector-multi"]').waitFor();
+  assert((await page.locator('[data-testid="inspector-multi"]').innerText()).includes('2 objects selected'), 'two selected');
+  await page.keyboard.press('Control+c');
+  await eventually(async () => { await page.keyboard.press('Control+v'); return page.locator('[data-testid="inspector-multi"]').isVisible() && (await page.locator('.os-toolbar .os-hint').count()) === 1; }, 'paste mode');
+  await clickMm(200, 150);
+  await eventually(async () => (await page.locator('.os-gfxs [data-gfx]').count()) === 5, 'pasted');
+  await page.keyboard.press('Control+f');
+  await page.locator('.os-find').fill('door');
+  await eventually(async () => (await page.locator('[data-testid="hits"] tr[data-kind="text"]').count()) === 2, 'two hits');
+  await page.locator('.os-find').fill('panel a');
+  await eventually(async () => (await page.locator('[data-testid="hits"] tr[data-kind="frame"]').count()) === 1, 'frame found');
+  await page.locator('[data-testid="hits"] tr[data-kind="frame"]').click();
+  await page.locator('[data-testid="gfx-title"]').waitFor();
+  assert(await page.locator('[data-testid="gfx-title"]').inputValue() === 'Panel A', 'jumped to the frame');
+  const pdf = join(dir, 'texts.pdf');
+  await page.locator('[data-action="pdf"]').click();
+  await pathDialog('pdf', pdf);
+  await toastHas('PDF with 1 page written');
+  const s = readFileSync(pdf).toString('latin1');
+  assert(s.includes('Panel A') && s.includes('Door left') && s.includes('second line'), 'texts in the PDF');
+});
+
+await check('example blocks are inserted twice with new names and numbers and no problems', async () => {
+  await newProject();
+  await page.locator('[data-lib="blocks"]').click();
+  await eventually(async () => (await page.locator('[data-block^="builtin-"]').count()) === 4, 'four examples');
+  for (const [x, y] of [[15, 25], [170, 25]]) {
+    await page.locator('[data-block="builtin-direct"]').click();
+    await dialog('block').locator('[data-testid="block-renamed"]').waitFor();
+    if (x > 100) assert((await dialog('block').locator('[data-testid="block-renamed"]').innerText()).includes('-K1 → =A1+C1-K2'), await dialog('block').locator('[data-testid="block-renamed"]').innerText());
+    await dialog('block').locator('button[type="submit"]').click();
+    await page.locator('.os-tool-block').waitFor();
+    await clickMm(x, y);
+    await page.locator('[data-testid="inspector-multi"]').waitFor();
+    await page.locator('.os-tool-select').waitFor();
+  }
+  await sbHas('checks', '0 errors · 0 warnings');
+  await page.locator('[data-tab="wires"]').click();
+  await page.locator('[data-testid="report-wires"]').waitFor();
+  await page.locator('[role="tab"]', { hasText: 'Devices' }).click();
+  await eventually(async () => { const l = await rows('.os-devices tbody tr td:first-child'); return l.length === 10 && new Set(l).size === 10 && l.some((x) => x.endsWith('-M2')); }, async () => (await rows('.os-devices tbody tr td:first-child')).join());
+  await page.locator('[role="tab"]', { hasText: 'Pages' }).click();
+  await statusHas('wires numbered');
+  const n = (await page.locator('.os-status').innerText()).match(/(\d+) of (\d+) wires numbered/);
+  assert(n && n[1] === n[2] && Number(n[1]) > 20, String(n));
+});
+
+await check('a selection is saved as a block, replaced after asking, exported, deleted and imported', async () => {
+  const save = async () => {
+    await page.locator('[data-action="block-save"]').click();
+    await dialog('block-save').getByLabel('Name').fill('My starter');
+    await dialog('block-save').locator('button[type="submit"]').click();
+  };
+  await page.locator('.os-canvas').click({ position: { x: 3, y: 3 } });
+  await drag(10, 16, 165, 170, true);
+  await page.locator('[data-testid="inspector-multi"]').waitFor();
+  await save();
+  await toastHas('Block saved');
+  const own = page.locator('.os-block', { hasText: 'My starter' });
+  await eventually(async () => (await own.count()) === 1, 'listed');
+  await save();
+  await confirmBtn('Replace').click();
+  await eventually(async () => (await page.locator('dialog[open]').count()) === 0 && (await own.count()) === 1, 'replaced');
+  const out = join(dir, 'my.osblock');
+  await own.click();
+  await dialog('block').locator('[data-action="block-export"]').click();
+  await pathDialog('block_export', out);
+  await toastHas('Block exported');
+  const b = JSON.parse(readFileSync(out, 'utf8'));
+  assert(b.format === 'openschema-block' && b.name === 'My starter' && b.wires.every((w) => !w.number), 'block file');
+  await own.click();
+  await dialog('block').locator('[data-action="block-delete"]').click();
+  await confirmBtn('Delete').last().click();
+  await eventually(async () => (await own.count()) === 0, 'deleted');
+  await page.locator('[data-action="block-import"]').click();
+  await pathDialog('block_import', file);
+  await dialog('path-block_import').locator('[role="alert"]', { hasText: 'not an OpenSchema block' }).waitFor();
+  await dialog('path-block_import').locator('[data-testid="path-input"]').fill(out);
+  await dialog('path-block_import').locator('button[type="submit"]').click();
+  await toastHas('Block imported');
+  await eventually(async () => (await own.count()) === 1, 'imported');
+});
+
+await check('states are frozen, compared, marked and exported; frozen states survive undo and saving', async () => {
+  await newProject();
+  await menu('file', 'Open sample project');
+  await sbHas('counts', '36 symbols');
+  await menu('project', 'Revisions…');
+  const d = dialog('revisions');
+  await d.waitFor();
+  assert(await d.getByLabel('Index').inputValue() === 'A', 'suggested index');
+  await d.getByLabel('Name').fill('A. Example');
+  await d.getByLabel('Note').fill('First issue');
+  await d.locator('[data-action="freeze"]').click();
+  await d.locator('[data-revision="A"]').waitFor();
+  await eventually(async () => (await d.getByLabel('Index').inputValue()) === 'B', 'next index');
+  await d.locator('footer button').click();
+  await page.locator('.os-pages [data-page]').nth(2).click();
+  await page.locator('.os-symbols [data-symbol="lamp"]').first().click();
+  await page.locator('[data-testid="inspector-symbol"]').waitFor();
+  await page.keyboard.press('Delete');
+  await page.locator('[data-lib="symbols"]').click();
+  await page.locator('[data-symbol="coil"].os-libitem').click();
+  await clickMm(300, 100);
+  await page.keyboard.press('Escape');
+  await page.locator('[data-tab="changes"]').click();
+  const table = page.locator('[data-testid="changes"]');
+  await eventually(async () => (await table.locator('tr[data-change="added"][data-kind="symbol"]').count()) === 1 && (await table.locator('tr[data-change="changed"][data-kind="device"]').count()) === 1, async () => (await rows('[data-testid="changes"] tbody tr')).join(' | '));
+  await eventually(async () => (await page.locator('.os-mark[data-mark="added"]').count()) >= 1 && (await page.locator('.os-mark[data-mark="removed"]').count()) >= 1, 'marks on the page');
+  await page.locator('.os-pages [data-page]').nth(0).click();
+  await table.locator('tr[data-change="added"][data-kind="symbol"]').click();
+  await sbHas('page', 'Page 3 (3/5)');
+  await page.locator('[data-testid="inspector-symbol"]').waitFor();
+  await page.locator('[data-testid="show-marks"]').uncheck();
+  await eventually(async () => (await page.locator('.os-mark').count()) === 0, 'marks hidden');
+  await page.locator('[data-testid="show-marks"]').check();
+  const pdf = join(dir, 'changes.pdf');
+  await page.locator('[data-action="changes-pdf"]').click();
+  await pathDialog('changes', pdf);
+  await eventually(() => existsSync(pdf), 'PDF written');
+  assert(readFileSync(pdf).toString('latin1').includes('First') === false && readFileSync(pdf).toString('latin1').includes('State A'), 'title of the comparison');
+  await page.locator('.os-doc').click();
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Control+z');
+  await sbHas('counts', '36 symbols');
+  await eventually(async () => (await rows('[data-testid="changes"] tbody tr')).join().includes('No differences') || (await table.locator('tr[data-kind="project"]').count()) === 1, async () => (await rows('[data-testid="changes"] tbody tr')).join(' | '));
+  const f2 = join(dir, 'rev.oschema');
+  await menu('page', 'Revision table');
+  await page.waitForFunction(() => [...document.querySelectorAll('.os-decor text')].some((t) => t.textContent === 'First issue'));
+  await menu('file', 'Save as');
+  await pathDialog('save', f2);
+  await eventually(() => existsSync(f2), 'saved');
+  const j = JSON.parse(readFileSync(f2, 'utf8'));
+  assert(j.version === 2 && j.revisions.length === 1 && j.revisions[0].state.pages.length === 5 && !j.revisions[0].stripped, 'state in the file');
+});
+
+await check('German at 960 px: toolbar, status bar, tabs and new panels fit', async () => {
+  await menu('file', 'Settings');
+  await dialog('settings').getByLabel('Language').selectOption('de');
+  await dialog('settings').locator('footer button').click();
+  await page.setViewportSize({ width: 960, height: 640 });
+  await page.locator('[data-lib="blocks"]').click();
+  await page.locator('[data-block="builtin-light"]').waitFor();
+  for (const tab of ['checks', 'wires', 'find', 'changes']) {
+    await page.locator(`[data-tab="${tab}"]`).click();
+    let bad;
+    await eventually(async () => { bad = await outside(); return !bad.length; }, () => `${tab}: ${bad.join(' | ')}`, 3000);
+  }
+  await page.locator('.os-pages [data-page]').nth(2).click();
+  await page.keyboard.press('Control+a');
+  await page.locator('[data-testid="inspector-multi"]').waitFor();
+  assert(!(await outside()).length, (await outside()).join(' | '));
+  if (shots) await page.screenshot({ path: join(shots, 'openschema-de-960.png') });
+  for (const open of [() => page.locator('[data-block="builtin-star-delta"]').click(), () => menu('project', 'Änderungsstände')]) {
+    await open();
+    const box = page.locator('dialog[open]');
+    await box.waitFor();
+    const over = await box.evaluate((e) => [e.scrollWidth - e.clientWidth, e.querySelector('.ou-dialog-body').scrollWidth - e.querySelector('.ou-dialog-body').clientWidth]);
+    assert(over.every((x) => x <= 0), over.join());
+    await page.keyboard.press('Escape');
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await menu('file', 'Einstellungen');
+  await dialog('settings').getByLabel('Sprache').selectOption('en');
+  await dialog('settings').locator('footer button').click();
+});
+
 await check('no console errors', async () => {
   assert(errors.length === 0, errors.join('\n'));
 });
@@ -290,6 +520,27 @@ if (shots) {
   await page.evaluate(() => { localStorage.clear(); localStorage.setItem('openschema.theme', 'light'); });
   await prep();
   await page.screenshot({ path: join(shots, 'openschema-light-1280.png') });
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem('openschema.theme', 'dark'); localStorage.setItem('openschema.lang', 'de'); });
+  await page.reload();
+  await page.locator('[data-lib="blocks"]').click();
+  await page.locator('[data-block="builtin-reversing"]').click();
+  await dialog('block').locator('[data-testid="block-renamed"]').waitFor();
+  await page.screenshot({ path: join(shots, 'openschema-de-dark-block.png') });
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+o');
+  await pathDialog('open', join(dir, 'rev.oschema'));
+  await sbHas('counts', '36 Symbole');
+  await page.locator('.os-pages [data-page]').nth(2).click();
+  await page.locator('.os-symbols [data-symbol="lamp"]').first().click();
+  await page.keyboard.press('Delete');
+  await page.locator('[data-tool="frame"]').click();
+  await drag(180, 40, 260, 120);
+  await page.locator('[data-testid="gfx-title"]').fill('Feld 1');
+  await page.locator('[data-tab="changes"]').click();
+  await page.locator('.os-mark[data-mark="added"]').first().waitFor({ state: 'attached' });
+  await page.screenshot({ path: join(shots, 'openschema-de-dark-changes.png') });
+  await menu('project', 'Änderungsstände');
+  await page.screenshot({ path: join(shots, 'openschema-de-dark-revisions.png') });
   await page.evaluate(() => { localStorage.clear(); localStorage.setItem('openschema.theme', 'dark'); });
   for (const [w, h] of [[1280, 720], [1920, 1080], [2560, 1440], [3440, 1440], [3840, 2160]]) {
     await page.setViewportSize({ width: w, height: h });

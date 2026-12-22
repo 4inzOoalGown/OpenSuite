@@ -1,4 +1,4 @@
-use crate::geom::{PAGE_H, PAGE_W};
+use crate::geom::{rotate, PAGE_H, PAGE_W};
 use crate::render::{Align, Item, Layer};
 use crate::text::{cp1252, text_width, EM_PER_CAP};
 use std::fmt::Write as _;
@@ -68,6 +68,9 @@ fn grey(l: Layer) -> &'static str {
         Layer::Xref => "0.05 0.35 0.1",
         Layer::Cables => "0.45 0.1 0.45",
         Layer::Wires => "0.05 0.15 0.45",
+        Layer::MarkAdded => "0.05 0.5 0.15",
+        Layer::MarkRemoved => "0.8 0.1 0.1",
+        Layer::MarkChanged => "0.8 0.4 0",
         _ => "0 0 0",
     }
 }
@@ -137,6 +140,7 @@ pub fn content(items: &[Item]) -> String {
                 s,
                 al,
                 layer,
+                rot,
             } => {
                 set(&mut c, *layer, 0.25);
                 let size = h * EM_PER_CAP;
@@ -145,12 +149,18 @@ pub fn content(items: &[Item]) -> String {
                     Align::C => -text_width(s, *h) / 2.0,
                     Align::R => -text_width(s, *h),
                 };
+                let (ux, uy) = rotate(1.0, 0.0, *rot);
+                let (vx, vy) = rotate(0.0, -1.0, *rot);
                 let _ = writeln!(
                     c,
-                    "BT /F1 {} Tf 1 0 0 -1 {} {} Tm {} Tj ET",
+                    "BT /F1 {} Tf {} {} {} {} {} {} Tm {} Tj ET",
                     f(size),
-                    f(x + dx),
-                    f(*y),
+                    f(ux),
+                    f(uy),
+                    f(vx),
+                    f(vy),
+                    f(x + dx * ux),
+                    f(y + dx * uy),
                     pdf_string(s)
                 );
             }

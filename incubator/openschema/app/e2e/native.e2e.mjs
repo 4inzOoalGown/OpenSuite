@@ -13,6 +13,7 @@ const os = process.platform === 'win32' ? 'windows' : process.platform === 'darw
 
 const dir = mkdtempSync(join(tmpdir(), 'openschema-native-'));
 const file = join(dir, 'native.oschema');
+process.env.OPENSCHEMA_DATA = join(dir, 'data');
 const driver = await startDriver({ port: 4560 });
 const s = await openSession(driver, appBin);
 const waitFor = async (script, timeout = 30000) => {
@@ -118,6 +119,39 @@ await check('a check row jumps to the faulty symbol', async () => {
   await waitFor(`return !!document.querySelector('[data-testid="inspector-symbol"]') && !!document.querySelector('.os-flash')`);
   await s.exec(`document.querySelector('[aria-label="Undo"]').click(); return null`);
   await statusHas('0 errors · 0 warnings');
+});
+
+await check('blocks are listed, saved and deleted, and a state is frozen through the native core', async () => {
+  const click = (css) => s.exec(`const e = document.querySelector(${JSON.stringify(css)}); e.scrollIntoView({ block: 'center' }); e.click(); return true`);
+  await click('[data-lib="blocks"]');
+  await waitFor(`return document.querySelectorAll('[data-block^="builtin-"]').length === 4`);
+  await click('[data-block="builtin-star-delta"]');
+  await waitFor(`return (document.querySelector('[data-testid="block-renamed"]')?.innerText ?? '').includes('-K2')`);
+  await click('dialog[open] footer button:not([data-action]):not([type="submit"])');
+  await waitFor(`return !document.querySelector('dialog[open]')`);
+  await click('.os-pages [data-page]');
+  await menu('edit', 'Select all');
+  await waitFor(`return !!document.querySelector('[data-testid="inspector-multi"]')`);
+  await click('[data-action="block-save"]');
+  await waitFor(`return !!document.querySelector('dialog[open][data-dialog="block-save"]')`);
+  await setValue('dialog[open] input', 'Native block');
+  await waitFor(`return !document.querySelector('dialog[open] button[type="submit"]').disabled`);
+  await click('dialog[open] button[type="submit"]');
+  await waitFor(`return [...document.querySelectorAll('.os-blockname')].some((e) => e.innerText.trim() === 'Native block')`);
+  assert(readdirSync(join(dir, 'data', 'blocks')).length === 1, 'one block file');
+  await click('[data-block^="block-"]');
+  await waitFor(`return !!document.querySelector('dialog[open] [data-action="block-delete"]')`);
+  await click('[data-action="block-delete"]');
+  await waitFor(`return !!document.querySelector('dialog[open]:not([data-dialog]) .ou-danger')`);
+  await click('dialog[open]:not([data-dialog]) .ou-danger');
+  await waitFor(`return !document.querySelector('[data-block^="block-"]')`);
+  assert(readdirSync(join(dir, 'data', 'blocks')).length === 0, 'block file removed');
+  await menu('project', 'Revisions');
+  await waitFor(`return !!document.querySelector('dialog[open] [data-action="freeze"]')`);
+  await click('[data-action="freeze"]');
+  await waitFor(`return !!document.querySelector('[data-revision="A"]')`);
+  await click('dialog[open] footer button');
+  await waitFor(`return !document.querySelector('dialog[open]')`);
 });
 
 await s.exec("document.querySelectorAll('.ou-toast button').forEach((b) => b.click()); return null");

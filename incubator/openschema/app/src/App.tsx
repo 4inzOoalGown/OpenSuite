@@ -1,22 +1,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, isDesktop, PAGE_TYPES, parseError, type Analysis, type End, type Info, type Issue, type Library, type Numbering, type Page, type PageType, type Project, type Sym, type SymbolDef, type Table } from './api';
+import { api, isDesktop, PAGE_TYPES, parseError, type Analysis, type Block, type BlockList as BlockListData, type Change, type Comparison, type End, type Info, type Issue, type Library, type Numbering, type Page, type PageType, type Project, type Revision, type Selection, type Sym, type SymbolDef, type Table } from './api';
 import { Canvas, SymbolGraphic, type CanvasApi, type Sel, type Tool } from './Canvas';
 import { CableDialog, DeviceDialog, NumberDialog, PathDialog, SettingsDialog, type PathKind } from './dialogs';
+import { BlockDialog, BlockList, BlockSaveDialog, ChangesTable, dateText, GraphicProps, HitsTable, RevisionsDialog } from './extras';
 import { checkText, initialLang, translate, translateError, type Key, type Lang, type Tr } from './i18n';
 import {
-  addCable, addDevice, addPage, addSymbol, addWire, baseName, columnOf, deleteCable, deleteDevice, deletePage, deleteSymbol, deleteWire, fmtBytes, fmtNumber,
-  History, LETTER, movePage, moveSymbol, nextProduct, rotateSymbol, symbolBox, tagFull, updateCable, updateDevice, updatePage, updateSymbol, updateWire, wirePoints, type Locale, type Pt,
+  addCable, addDevice, addGraphic, addPage, addRevision, addSymbol, addWire, allOf, type Box, deleteItems, existing, graphicBox, type Hit, moveItems, restore, searchProject, selection, stateOf, toSel, updateGraphic, baseName, columnOf, deleteCable, deleteDevice, deletePage, fmtBytes, fmtNumber,
+  History, LETTER, movePage, nextProduct, rotateSymbol, symbolBox, tagFull, updateCable, updateDevice, updatePage, updateSymbol, updateWire, wirePoints, type Locale, type Pt,
 } from './model';
 import { Confirm, Icon, Toasts, useSplitter, type ConfirmSpec, type Toast } from './ui';
 
 type Dlg =
-  | { k: 'path'; kind: PathKind }
+  | { k: 'path'; kind: PathKind; block?: Block; rev?: Revision }
+  | { k: 'block'; block: Block } | { k: 'blockSave' } | { k: 'revisions' }
   | { k: 'number' } | { k: 'settings' }
   | { k: 'device'; id: string | null; assignTo?: string }
   | { k: 'cable'; id: string | null }
   | null;
-type BottomTab = 'checks' | 'wires' | 'terminals' | 'cables' | 'bom' | 'nets';
-const BOTTOM: BottomTab[] = ['checks', 'wires', 'terminals', 'cables', 'bom', 'nets'];
+type ReportTab = 'wires' | 'terminals' | 'cables' | 'bom' | 'nets';
+type BottomTab = 'checks' | ReportTab | 'find' | 'changes';
+const REPORTS: ReportTab[] = ['wires', 'terminals', 'cables', 'bom', 'nets'];
+const BOTTOM: BottomTab[] = ['checks', ...REPORTS, 'find', 'changes'];
+const isReport = (k: BottomTab): k is ReportTab => (REPORTS as string[]).includes(k);
+const GENERATED: PageType[] = ['terminal', 'revisions'];
 type LeftTab = 'pages' | 'devices' | 'cables';
 type MenuItem = { label: string; kbd?: string; run: () => void; disabled?: boolean; testid?: string } | 'sep';
 
@@ -75,11 +81,24 @@ export function App() {
   const [bottomTab, setBottomTab] = useState<BottomTab>('checks');
   const [report, setReport] = useState<Table | null>(null);
   const [libQ, setLibQ] = useState('');
+  const [libTab, setLibTab] = useState<'symbols' | 'blocks'>('symbols');
+  const [blocks, setBlocks] = useState<BlockListData>({ blocks: [], skipped: [] });
+  const [findQ, setFindQ] = useState('');
+  const [altered, setAltered] = useState<string[]>([]);
+  const [cmpId, setCmpId] = useState<string | null>(null);
+  const [cmp, setCmp] = useState<Comparison | null>(null);
+  const [showMarks, setShowMarks] = useState(true);
+  const [fresh, setFresh] = useState<string | null>(null);
+  const clip = useRef<Block | null>(null);
+  const findRef = useRef<HTMLInputElement>(null);
   const [sevFilter, setSevFilter] = useState<'all' | 'error' | 'warning' | 'info'>('all');
   const [leftW, leftHandle] = useSplitter(220, 160, 420, 'before', 'openschema.leftWidth');
   const [rightW, rightHandle] = useSplitter(300, 240, 560, 'after', 'openschema.rightWidth');
   const [bottomH, setBottomH] = useState(() => Number(localStorage.getItem('openschema.bottomHeight')) || Math.min(280, Math.max(130, Math.round(window.innerHeight * 0.22))));
   const canvas = useRef<CanvasApi | null>(null);
+  const projRef = useRef<Project | null>(null);
+  projRef.current = project;
+  const lastEdit = useRef<{ k: string; t: number } | null>(null);
   const seq = useRef(0);
 
   const toast = useCallback((kind: Toast['kind'], title: string, text?: string) => {
@@ -93,8 +112,12 @@ export function App() {
   useEffect(() => { document.documentElement.lang = lang === 'de' ? 'de-CH' : 'en-GB'; localStorage.setItem('openschema.lang', lang); }, [lang]);
   useEffect(() => { localStorage.setItem('openschema.bottomHeight', String(bottomH)); }, [bottomH]);
 
-  const loadProject = useCallback((p: Project, file: string | null) => {
+  const loadProject = useCallback((p: Project, file: string | null, bad: string[] = []) => {
     hist.current.clear();
+    lastEdit.current = null;
+    setAltered(bad);
+    setCmpId(null);
+    setCmp(null);
     setProject(p);
     setPath(file);
     setDirty(false);
@@ -123,15 +146,12 @@ export function App() {
   }, [project, pageId, lang]);
 
   useEffect(() => {
-    if (!project || bottomTab === 'checks' || !analysis) { setReport(null); return; }
+    if (!project || !isReport(bottomTab) || !analysis) { setReport(null); return; }
     let live = true;
     api.report(project, bottomTab, lang).then((r) => { if (live) setReport(r); }, fail);
     return () => { live = false; };
   }, [analysis, bottomTab]);
 
-  const projRef = useRef<Project | null>(null);
-  projRef.current = project;
-  const lastEdit = useRef<{ k: string; t: number } | null>(null);
   const edit = useCallback((f: (p: Project) => Project, key?: string) => {
     const p = projRef.current;
     if (!p) return;
@@ -147,8 +167,24 @@ export function App() {
     setHv((v) => v + 1);
   }, []);
 
-  const undo = () => { if (!project) return; const p = hist.current.undo(project); if (p) { setProject(p); setDirty(true); setSel(null); setHv((v) => v + 1); if (!p.pages.some((x) => x.id === pageId)) setPageId(p.pages[0]?.id ?? null); } };
-  const redo = () => { if (!project) return; const p = hist.current.redo(project); if (p) { setProject(p); setDirty(true); setSel(null); setHv((v) => v + 1); } };
+  const loadBlocks = useCallback(() => api.blocks(lang).then(setBlocks, fail), [lang, fail]);
+  useEffect(() => { if (libTab === 'blocks') void loadBlocks(); }, [libTab, lang]);
+
+  const revisions = project?.revisions ?? [];
+  const cmpRev = revisions.find((r) => r.id === cmpId) ?? null;
+  useEffect(() => { if (bottomTab === 'changes' && !cmpRev && revisions.length) setCmpId(revisions[revisions.length - 1].id); }, [bottomTab, cmpRev, revisions]);
+  const comparing = !!cmpRev?.state && (bottomTab === 'changes' || showMarks);
+  useEffect(() => {
+    if (!project || !cmpRev?.state || !comparing) { setCmp(null); return; }
+    let live = true;
+    const st = cmpRev.state;
+    const h = setTimeout(() => { api.compare(project, st, lang).then((c) => { if (live) setCmp(c); }, (e) => { if (live) fail(e); }); }, 150);
+    return () => { live = false; clearTimeout(h); };
+  }, [project, cmpRev, comparing, lang]);
+  const marks = useMemo(() => (showMarks && cmp ? cmp.changes.flatMap((c) => c.marks).filter((m) => m.page === pageId) : []), [cmp, showMarks, pageId]);
+
+  const undo = () => { if (!project) return; const h = hist.current.undo(project); if (h) { const p = restore(h, project); lastEdit.current = null; setProject(p); setDirty(true); setSel(null); setHv((v) => v + 1); if (!p.pages.some((x) => x.id === pageId)) setPageId(p.pages[0]?.id ?? null); } };
+  const redo = () => { if (!project) return; const h = hist.current.redo(project); if (h) { const p = restore(h, project); lastEdit.current = null; setProject(p); setDirty(true); setSel(null); setHv((v) => v + 1); if (!p.pages.some((x) => x.id === pageId)) setPageId(p.pages[0]?.id ?? null); } };
 
   const guard = (run: () => void) => {
     if (!dirty) { run(); return; }
@@ -179,7 +215,10 @@ export function App() {
     } else if (target === 'wire') {
       const w = p.wires.find((q) => q.id === id);
       if (w) { setSel({ k: 'wire', id }); const pts = wirePoints(p, w, defs); if (!pt && pts) pt = pts[0]; }
-    }
+    } else if (target === 'gfx') {
+      const g = p.graphics?.find((q) => q.id === id);
+      if (g) { setSel({ k: 'gfx', id }); const b = graphicBox(g); pt = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]; }
+    } else if (target === 'page') setSel(null);
     if (pt) {
       const [cx, cy] = pt;
       setTimeout(() => canvas.current?.center(cx, cy), 30);
@@ -190,15 +229,91 @@ export function App() {
   const selSym = sel?.k === 'sym' ? page?.symbols.find((s) => s.id === sel.id) ?? null : null;
   const selWire = sel?.k === 'wire' ? page?.wires.find((w) => w.id === sel.id) ?? null : null;
 
+  const selGfx = sel?.k === 'gfx' ? page?.graphics?.find((g) => g.id === sel.id) ?? null : null;
+  const picked: Selection = page ? existing(page, selection(sel)) : selection(null);
+  const pickedN = picked.symbols.length + picked.wires.length + picked.graphics.length;
+
   const del = () => {
-    if (!page) return;
-    if (selSym) { edit((p) => deleteSymbol(p, page.id, selSym.id, defs)); setSel(null); }
-    else if (selWire) { edit((p) => deleteWire(p, page.id, selWire.id)); setSel(null); }
+    if (!page || !pickedN) return;
+    edit((p) => deleteItems(p, page.id, picked, defs));
+    setSel(null);
   };
+  const canRotate = !!selSym || selGfx?.t === 'text' || tool.k === 'place';
   const rotate = () => {
     if (tool.k === 'place') { setTool({ ...tool, rot: (tool.rot + 90) % 360 }); return; }
     if (page && selSym) edit((p) => rotateSymbol(p, page.id, selSym.id));
+    else if (page && selGfx?.t === 'text') edit((p) => updateGraphic(p, page.id, selGfx.id, { rot: (selGfx.rot + 90) % 360 }));
   };
+  const selectAll = () => { if (page) { setTool({ k: 'select' }); setSel(toSel(allOf(page))); } };
+  const copy = async (cut: boolean) => {
+    if (!project || !page || !pickedN) return;
+    try {
+      clip.current = await api.blockMake(project, page.id, picked);
+      if (cut && projRef.current === project) del();
+    } catch (e) { fail(e); }
+  };
+  const placeBlock = (b: Block) => {
+    if (page && GENERATED.includes(page.type)) { toast('warn', t('failed'), t('err.generated_page')); return; }
+    setTool({ k: 'block', block: b });
+  };
+  const paste = () => { if (clip.current) placeBlock(clip.current); };
+  const insertBlock = async (b: Block, x: number, y: number) => {
+    const pg = page?.id;
+    if (!pg) return;
+    setTool({ k: 'select' });
+    try {
+      for (;;) {
+        const from = projRef.current;
+        if (!from) return;
+        const r = await api.blockInsert(from, pg, b, x, y);
+        if (projRef.current !== from) continue;
+        edit(() => r.project);
+        setSel(toSel(r.inserted));
+        return;
+      }
+    } catch (e) { fail(e); }
+  };
+  const saveBlock = async (b: Block, overwrite = false): Promise<string | null> => {
+    try {
+      const r = await api.blockSave(b, overwrite);
+      setDlg(null);
+      setLibTab('blocks');
+      void loadBlocks();
+      toast('ok', t('blockSaved'), r.name);
+      return null;
+    } catch (e) {
+      const err = parseError(e);
+      if (err.code !== 'block_exists' || overwrite) return tErr(err);
+      setConfirm({ title: t('blockReplaceTitle'), body: t('blockReplaceBody', { name: b.name }), action: t('overwrite'), danger: true, run: () => { void saveBlock(b, true).then((x) => x && toast('error', t('failed'), x)); } });
+      return null;
+    }
+  };
+  const importBlock = async (file: string, overwrite = false): Promise<string | null> => {
+    try {
+      const r = await api.blockImport(file, overwrite);
+      setDlg(null);
+      setLibTab('blocks');
+      void loadBlocks();
+      toast('ok', t('blockImported'), r.name);
+      return null;
+    } catch (e) {
+      const err = parseError(e);
+      if (err.code !== 'block_exists' || overwrite) return tErr(err);
+      setConfirm({ title: t('blockReplaceTitle'), body: t('blockReplaceBody', { name: String(err.params.name ?? '') }), action: t('overwrite'), danger: true, run: () => { void importBlock(file, true).then((x) => x && toast('error', t('failed'), x)); } });
+      return null;
+    }
+  };
+  const freeze = async (r: Pick<Revision, 'index' | 'date' | 'name' | 'note'>): Promise<string | null> => {
+    if (!project) return null;
+    try {
+      const { revision } = await api.freeze(project, r);
+      edit((p) => addRevision(p, revision));
+      toast('ok', t('frozen', { i: revision.index }), t('frozenHint'));
+      return null;
+    } catch (e) { return tErr(e); }
+  };
+  const openFind = () => { setBottomTab('find'); setTimeout(() => { findRef.current?.focus(); findRef.current?.select(); }, 0); };
+  const hits = useMemo(() => (project && bottomTab === 'find' ? searchProject(project, findQ) : []), [project, findQ, bottomTab]);
   const gotoPage = (by: number) => {
     if (!project || !page) return;
     const i = project.pages.findIndex((p) => p.id === page.id) + by;
@@ -227,19 +342,27 @@ export function App() {
     } catch (e) { fail(e); }
   };
 
-  const exportTo = async (kind: PathKind, target: string, opts: { csv: string; scope: 'all' | 'page' }, overwrite = false): Promise<string | null> => {
+  const exportTo = async (kind: PathKind, target: string, opts: { csv: string; scope: 'all' | 'page' }, overwrite = false, extra: { block?: Block; rev?: Revision } = {}): Promise<string | null> => {
     if (!project) return null;
     const pages = opts.scope === 'page' && pageId ? [pageId] : undefined;
     try {
       if (kind === 'pdf') { const r = await api.exportPdf(project, target, lang, overwrite, pages); toast('ok', t('exportedPdf', { n: r.pages }), `${r.path} · ${fmtBytes(r.bytes, locale)}`); }
       else if (kind === 'dxf') { const r = await api.exportDxf(project, target, lang, overwrite, pages); toast('ok', t('exportedDxf', { n: r.files.length }), target); }
+      else if (kind === 'block_export') { if (!extra.block) return null; const r = await api.blockExport(extra.block, target, overwrite); toast('ok', t('blockExported'), r.path); }
+      else if (kind === 'state' || kind === 'changes') {
+        const rev = extra.rev;
+        const state = rev && stateOf(project, rev);
+        if (!rev || !state) return t('err.not_found', { key: rev?.index ?? '' });
+        const r = kind === 'state' ? await api.exportPdf(state, target, lang, overwrite) : await api.exportChanges(project, state, rev, target, lang, overwrite, showMarks);
+        toast('ok', t('exportedPdf', { n: r.pages }), `${r.path} · ${fmtBytes(r.bytes, locale)}`);
+      }
       else { const r = await api.exportCsv(project, opts.csv, target, lang, overwrite); toast('ok', t('exportedCsv', { n: r.rows }), r.path); }
       setDlg(null);
       return null;
     } catch (e) {
       const err = parseError(e);
       if (err.code === 'exists' && !overwrite) {
-        setConfirm({ title: t('overwriteTitle'), body: t('overwriteBody', { p: String(err.params.path ?? target) }), action: t('overwrite'), danger: true, run: () => { void exportTo(kind, target, opts, true); } });
+        setConfirm({ title: t('overwriteTitle'), body: t('overwriteBody', { p: String(err.params.path ?? target) }), action: t('overwrite'), danger: true, run: () => { void exportTo(kind, target, opts, true, extra); } });
         return null;
       }
       return tErr(err);
@@ -249,8 +372,9 @@ export function App() {
   const openFile = async (target: string): Promise<string | null> => {
     try {
       const r = await api.open(target);
-      loadProject(r.project, r.path);
+      loadProject(r.project, r.path, r.altered_revisions);
       setDlg(null);
+      if (r.altered_revisions.length) toast('warn', t('altered'), t('alteredList', { l: r.altered_revisions.join(', ') }));
       toast('ok', t('opened'), baseName(r.path));
       return null;
     } catch (e) { return tErr(e); }
@@ -275,11 +399,22 @@ export function App() {
       { label: t('undo'), kbd: 'Ctrl+Z', run: undo, disabled: !hist.current.canUndo },
       { label: t('redo'), kbd: 'Ctrl+Y', run: redo, disabled: !hist.current.canRedo },
       'sep',
-      { label: t('rotate'), kbd: 'R', run: rotate, disabled: !selSym && tool.k !== 'place' },
-      { label: t('delete'), kbd: 'Del', run: del, disabled: !sel },
+      { label: t('rotate'), kbd: 'R', run: rotate, disabled: !canRotate },
+      { label: t('delete'), kbd: 'Del', run: del, disabled: !pickedN },
+      'sep',
+      { label: t('cut'), kbd: 'Ctrl+X', run: () => void copy(true), disabled: !pickedN },
+      { label: t('copy'), kbd: 'Ctrl+C', run: () => void copy(false), disabled: !pickedN },
+      { label: t('paste'), kbd: 'Ctrl+V', run: paste, disabled: !clip.current },
+      { label: t('selectAll'), kbd: 'Ctrl+A', run: selectAll },
+      { label: t('m.find'), kbd: 'Ctrl+F', run: openFind },
+      'sep',
+      { label: `${t('blockSaveTitle')}…`, run: () => setDlg({ k: 'blockSave' }), disabled: !pickedN },
       'sep',
       { label: t('tool.select'), kbd: 'Esc', run: () => setTool({ k: 'select' }) },
       { label: t('tool.wire'), kbd: 'W', run: () => setTool({ k: 'wire' }) },
+      { label: t('tool.text'), kbd: 'T', run: () => setTool({ k: 'text' }) },
+      { label: t('tool.line'), kbd: 'L', run: () => setTool({ k: 'line' }) },
+      { label: t('tool.frame'), kbd: 'F', run: () => setTool({ k: 'frame' }) },
     ],
     page: [
       ...PAGE_TYPES.map((k) => ({ label: t('newPageOf', { t: t(`pt.${k}`) }), run: () => newPage(k) })),
@@ -295,6 +430,9 @@ export function App() {
       { label: t('m.number'), kbd: 'F9', run: () => setDlg({ k: 'number' }) },
       { label: t('m.clearNumbers'), run: () => project && api.clearNumbers(project).then((r) => { edit(() => r.project); toast('ok', t('cleared', { n: r.cleared })); }, fail) },
       'sep',
+      { label: t('m.revisions'), run: () => setDlg({ k: 'revisions' }) },
+      { label: t('m.changes'), run: () => setBottomTab('changes') },
+      'sep',
       { label: t('newDevice'), run: () => setDlg({ k: 'device', id: null }) },
       { label: t('newCable'), run: () => setDlg({ k: 'cable', id: null }) },
       { label: t('titleBlock'), run: () => { setSel(null); setTool({ k: 'select' }); } },
@@ -303,39 +441,51 @@ export function App() {
       { label: t('fit'), kbd: 'Home', run: () => canvas.current?.fit() },
       { label: t('zoomIn'), kbd: '+', run: () => canvas.current?.zoomBy(1.25) },
       { label: t('zoomOut'), kbd: '-', run: () => canvas.current?.zoomBy(0.8) },
+      'sep',
+      { label: `${showMarks ? '✓ ' : ''}${t('showMarks')}`, run: () => setShowMarks(!showMarks), disabled: !revisions.length },
     ],
   };
 
+  const onKey = (e: KeyboardEvent) => {
+    const tg = e.target as HTMLElement;
+    const typing = tg instanceof HTMLInputElement || tg instanceof HTMLTextAreaElement || tg instanceof HTMLSelectElement;
+    if (document.querySelector('dialog[open]')) return;
+    const ctrl = e.ctrlKey || e.metaKey;
+    const k = e.key.toLowerCase();
+    if (ctrl && k === 's') { e.preventDefault(); if (e.shiftKey) setDlg({ k: 'path', kind: 'save' }); else void save(path).then((x) => x && toast('error', t('failed'), x)); return; }
+    if (ctrl && k === 'o') { e.preventDefault(); guard(() => setDlg({ k: 'path', kind: 'open' })); return; }
+    if (ctrl && k === 'n') { e.preventDefault(); guard(() => api.newProject('').then((p) => loadProject(p, null), fail)); return; }
+    if (ctrl && k === 'p') { e.preventDefault(); setDlg({ k: 'path', kind: 'pdf' }); return; }
+    if (ctrl && k === 'f') { e.preventDefault(); openFind(); return; }
+    if (typing) return;
+    if (ctrl && k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); return; }
+    if (ctrl && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); redo(); return; }
+    if (ctrl && k === 'a') { e.preventDefault(); selectAll(); return; }
+    if (ctrl && (k === 'c' || k === 'x') && pickedN && !window.getSelection()?.toString()) { e.preventDefault(); void copy(k === 'x'); return; }
+    if (ctrl && k === 'v') { e.preventDefault(); paste(); return; }
+    if (ctrl) return;
+    if (e.key === 'Escape') { setTool({ k: 'select' }); setMenu(null); }
+    else if (k === 'w') setTool({ k: 'wire' });
+    else if (k === 'v') setTool({ k: 'select' });
+    else if (k === 't') setTool({ k: 'text' });
+    else if (k === 'l') setTool({ k: 'line' });
+    else if (k === 'f') setTool({ k: 'frame' });
+    else if (k === 'r') rotate();
+    else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); del(); }
+    else if (e.key === 'PageUp') { e.preventDefault(); gotoPage(-1); }
+    else if (e.key === 'PageDown') { e.preventDefault(); gotoPage(1); }
+    else if (e.key === 'Home') canvas.current?.fit();
+    else if (e.key === '+' || e.key === '=') canvas.current?.zoomBy(1.25);
+    else if (e.key === '-') canvas.current?.zoomBy(0.8);
+    else if (e.key === 'F9') { e.preventDefault(); setDlg({ k: 'number' }); }
+  };
+  const keyRef = useRef(onKey);
+  keyRef.current = onKey;
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const tg = e.target as HTMLElement;
-      const typing = tg instanceof HTMLInputElement || tg instanceof HTMLTextAreaElement || tg instanceof HTMLSelectElement;
-      if (document.querySelector('dialog[open]')) return;
-      const ctrl = e.ctrlKey || e.metaKey;
-      const k = e.key.toLowerCase();
-      if (ctrl && k === 's') { e.preventDefault(); if (e.shiftKey) setDlg({ k: 'path', kind: 'save' }); else void save(path).then((x) => x && toast('error', t('failed'), x)); return; }
-      if (ctrl && k === 'o') { e.preventDefault(); guard(() => setDlg({ k: 'path', kind: 'open' })); return; }
-      if (ctrl && k === 'n') { e.preventDefault(); guard(() => api.newProject('').then((p) => loadProject(p, null), fail)); return; }
-      if (ctrl && k === 'p') { e.preventDefault(); setDlg({ k: 'path', kind: 'pdf' }); return; }
-      if (typing) return;
-      if (ctrl && k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); return; }
-      if (ctrl && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); redo(); return; }
-      if (ctrl) return;
-      if (e.key === 'Escape') { setTool({ k: 'select' }); setMenu(null); }
-      else if (k === 'w') setTool({ k: 'wire' });
-      else if (k === 'v') setTool({ k: 'select' });
-      else if (k === 'r') rotate();
-      else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); del(); }
-      else if (e.key === 'PageUp') { e.preventDefault(); gotoPage(-1); }
-      else if (e.key === 'PageDown') { e.preventDefault(); gotoPage(1); }
-      else if (e.key === 'Home') canvas.current?.fit();
-      else if (e.key === '+' || e.key === '=') canvas.current?.zoomBy(1.25);
-      else if (e.key === '-') canvas.current?.zoomBy(0.8);
-      else if (e.key === 'F9') { e.preventDefault(); setDlg({ k: 'number' }); }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  });
+    const h = (e: KeyboardEvent) => keyRef.current(e);
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, []);
 
   useEffect(() => {
     if (!menu) return;
@@ -368,6 +518,19 @@ export function App() {
     let id = '';
     edit((p) => { const [q, i] = addSymbol(p, page.id, d, x, y, rot); id = i; return q; });
     setTimeout(() => setSel({ k: 'sym', id }), 0);
+  };
+
+  const onDraw = (k: 'text' | 'line' | 'frame', b: Box) => {
+    if (!page) return;
+    let id = '';
+    edit((p) => {
+      const [q, i] = addGraphic(p, page.id, k === 'text' ? { t: 'text', x: b[0], y: b[1], text: t('gfx.text'), size: 3.5, rot: 0 }
+        : k === 'line' ? { t: 'line', x: b[0], y: b[1], x2: b[2], y2: b[3] }
+          : { t: 'frame', x: Math.min(b[0], b[2]), y: Math.min(b[1], b[3]), w: Math.abs(b[2] - b[0]), h: Math.abs(b[3] - b[1]), title: '' });
+      id = i;
+      return q;
+    });
+    setTimeout(() => { setFresh(id); setSel({ k: 'gfx', id }); if (k !== 'line') setTool({ k: 'select' }); }, 0);
   };
 
   const issuesHere = useMemo(() => (analysis?.checks ?? []).filter((i) => i.page === pageId && i.severity !== 'info' && (i.x || i.y)), [analysis, pageId]);
@@ -496,6 +659,20 @@ export function App() {
         </div>
       );
     }
+    if (selGfx) return <GraphicProps t={t} g={selGfx} fresh={fresh === selGfx.id} up={(patch, key) => edit((p) => updateGraphic(p, page.id, selGfx.id, patch), key && `${selGfx.id}.${key}`)} />;
+    if (sel?.k === 'multi' && pickedN) return (
+      <div className="ou-props" data-testid="inspector-multi">
+        <div className="ou-group">{t('selected', { n: pickedN })}</div>
+        <span className="ou-key">{t('multi.symbols')}</span><span className="ou-val">{picked.symbols.length}</span>
+        <span className="ou-key">{t('tab.wires')}</span><span className="ou-val">{picked.wires.length}</span>
+        <span className="ou-key">{t('multi.graphics')}</span><span className="ou-val">{picked.graphics.length}</span>
+        <div className="os-span os-multibtns">
+          <button className="ou-btn" type="button" onClick={() => setDlg({ k: 'blockSave' })}><Icon name="plus" />{t('blockSave')}</button>
+          <button className="ou-btn" type="button" onClick={() => void copy(false)}><Icon name="copy" />{t('copy')}</button>
+        </div>
+        <p className="os-note os-span">{t('multiNote')}</p>
+      </div>
+    );
     const upPage = (patch: Partial<Page>) => edit((p) => updatePage(p, page.id, patch), `${page.id}.${Object.keys(patch).join()}`);
     const strips = project.devices.filter((d) => lib?.components.find((c) => c.id === d.component)?.kind === 'terminal' || [...deviceUse.keys()].includes(d.id));
     return (
@@ -549,6 +726,8 @@ export function App() {
         </table>
       );
     }
+    if (bottomTab === 'find') return <HitsTable t={t} hits={hits} query={findQ} at={hitAt} onJump={(h) => jump(h.page, h.target, h.id, h.x, h.y)} />;
+    if (bottomTab === 'changes') return <ChangesTable t={t} data={cmp} empty={revisions.length ? null : t('noRevisions')} onJump={(c: Change) => (c.change === 'removed' ? jump(c.page, '', '', c.x, c.y) : jump(c.page, c.target, c.id, c.x, c.y))} />;
     if (!report || report.kind !== bottomTab) return <div className="ou-empty"><span className="ou-spinner" /></div>;
     return (
       <table className="ou-table ou-dense os-report" data-testid={`report-${bottomTab}`}>
@@ -566,6 +745,15 @@ export function App() {
         </tbody>
       </table>
     );
+  };
+
+  const hitAt = (h: Hit) => {
+    const pg = project?.pages.find((p) => p.id === h.page);
+    if (!pg) return '–';
+    const s = h.target === 'sym' ? pg.symbols.find((x) => x.id === h.id) : h.target === 'gfx' ? pg.graphics?.find((x) => x.id === h.id) : undefined;
+    const w = h.target === 'wire' ? pg.wires.find((x) => x.id === h.id) : undefined;
+    const x = s?.x ?? (w && wirePoints(pg, w, defs)?.[0][0]);
+    return x === undefined ? `/${pg.number}` : `/${pg.number}.${columnOf(x)}`;
   };
 
   const startResizeBottom = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -602,8 +790,13 @@ export function App() {
         <span className="ou-sep" />
         <button className="ou-btn ou-ghost" type="button" aria-pressed={tool.k === 'select'} data-tool="select" title={`${t('tool.select')} (V, Esc)`} onClick={() => setTool({ k: 'select' })}><svg viewBox="0 0 16 16"><path d="M4 2.5v10l3-3 2 4.5 1.6-.7-2-4.4H13z" /></svg>{t('tool.select')}</button>
         <button className="ou-btn ou-ghost" type="button" aria-pressed={tool.k === 'wire'} data-tool="wire" title={`${t('tool.wire')} (W)`} onClick={() => setTool({ k: 'wire' })}><svg viewBox="0 0 16 16"><path d="M2.5 13.5v-6h11v-5" /><circle cx="2.5" cy="13.5" r="1" /><circle cx="13.5" cy="2.5" r="1" /></svg>{t('tool.wire')}</button>
-        <button className="ou-icon-btn" type="button" title={`${t('rotate')} (R)`} aria-label={t('rotate')} disabled={!selSym && tool.k !== 'place'} onClick={rotate}><Icon name="refresh" /></button>
-        <button className="ou-icon-btn" type="button" title={`${t('delete')} (Del)`} aria-label={t('delete')} disabled={!sel} onClick={del}><Icon name="trash" /></button>
+        {(['text', 'line', 'frame'] as const).map((k) => (
+          <button key={k} className="ou-icon-btn os-tool" type="button" aria-pressed={tool.k === k} data-tool={k} title={`${t(`tool.${k}`)} (${k[0].toUpperCase()})`} aria-label={t(`tool.${k}`)} onClick={() => setTool({ k })}>
+            <svg viewBox="0 0 16 16">{k === 'text' ? <path d="M3 4.5v-2h10v2M8 2.5v11M6 13.5h4" /> : k === 'line' ? <path d="M2.5 13.5l11-11" /> : <><path d="M5 2h3" /><rect x="2" y="5" width="12" height="9" strokeDasharray="2.4 1.6" /></>}</svg>
+          </button>
+        ))}
+        <button className="ou-icon-btn" type="button" title={`${t('rotate')} (R)`} aria-label={t('rotate')} disabled={!canRotate} onClick={rotate}><Icon name="refresh" /></button>
+        <button className="ou-icon-btn" type="button" title={`${t('delete')} (Del)`} aria-label={t('delete')} disabled={!pickedN} onClick={del}><Icon name="trash" /></button>
         <span className="ou-sep" />
         <button className="ou-btn" type="button" data-action="number" title={`${t('m.number')} (F9)`} onClick={() => setDlg({ k: 'number' })}><svg viewBox="0 0 16 16"><path d="M3 5.5h10M3 10.5h10M6.5 2.5l-1 11M10.5 2.5l-1 11" /></svg>{t('numberShort')}</button>
         <button className="ou-btn" type="button" data-action="pdf" title={`${t('m.pdf')} (Ctrl+P)`} onClick={() => setDlg({ k: 'path', kind: 'pdf' })}><Icon name="file" />PDF</button>
@@ -611,6 +804,9 @@ export function App() {
         <span className="ou-grow" />
         {tool.k === 'place' && <span className="os-hint">{t('placeHint', { s: defs.has(tool.symbol) ? name(defs.get(tool.symbol)!) : tool.symbol })}</span>}
         {tool.k === 'wire' && <span className="os-hint">{t('wireHint')}</span>}
+        {tool.k === 'text' && <span className="os-hint">{t('textHint')}</span>}
+        {(tool.k === 'line' || tool.k === 'frame') && <span className="os-hint">{t('drawHint')}</span>}
+        {tool.k === 'block' && <span className="os-hint">{t('blockHint', { s: tool.block.name || t('copied') })}</span>}
         <button className="ou-icon-btn" type="button" title={t('settings')} aria-label={t('settings')} onClick={() => setDlg({ k: 'settings' })}><Icon name="gear" /></button>
       </div>
       <div className="ou-workspace os-work">
@@ -688,12 +884,14 @@ export function App() {
             <b>{page ? `${t('page')} ${page.number}` : ''}</b>
             <span className="ou-trunc">{page?.title}</span>
             {page && <span className={`os-pt os-pt-${page.type}`}>{t(`pt.${page.type}`)}</span>}
-            {page && page.type !== 'circuit' && page.type !== 'terminal' && <span className="ou-muted os-small">{t('overviewNote')}</span>}
+            {page && page.type !== 'circuit' && !GENERATED.includes(page.type) && <span className="ou-muted os-small">{t('overviewNote')}</span>}
+            {page?.type === 'revisions' && <span className="ou-muted os-small">{t('revisionsNote')}</span>}
             {page?.type === 'terminal' && <span className="ou-muted os-small">{t('terminalNote')}</span>}
           </div>
           {page && lib ? (
-            <Canvas page={page} defs={defs} analysis={analysis} sel={sel} tool={tool} flash={flash} issues={issuesHere} labels={{ pin: pinLabel }} ariaLabel={t('canvas')}
-              onSelect={setSel} onMove={(id, x, y) => edit((p) => moveSymbol(p, page.id, id, x, y))} onPlace={onPlace} onWire={onWire}
+            <Canvas page={page} defs={defs} analysis={analysis} sel={sel} tool={tool} flash={flash} issues={issuesHere} marks={marks} labels={{ pin: pinLabel }} ariaLabel={t('canvas')}
+              onSelect={setSel} onMove={(s, dx, dy) => edit((p) => moveItems(p, page.id, s, dx, dy))} onResize={(id, patch) => edit((p) => updateGraphic(p, page.id, id, patch))} onDraw={onDraw}
+              onBlock={(x, y) => { if (tool.k === 'block') void insertBlock(tool.block, x, y); }} onPlace={onPlace} onWire={onWire}
               onCursor={setCursor} onZoom={setZoom} apiRef={(a) => { canvas.current = a; }} />
           ) : <div className="ou-empty"><span className="ou-spinner" /></div>}
           <div className="ou-splitter ou-horizontal" role="separator" aria-orientation="horizontal" aria-label={t('resizeBottom')} tabIndex={0} onPointerDown={startResizeBottom}
@@ -712,7 +910,15 @@ export function App() {
                   <option value="all">{t('sev.all')}</option><option value="error">{t('sev.error')}</option><option value="warning">{t('sev.warning')}</option><option value="info">{t('sev.info')}</option>
                 </select>
               )}
-              {bottomTab !== 'checks' && <button className="ou-btn ou-ghost os-small" type="button" onClick={() => setDlg({ k: 'path', kind: 'csv' })}>{t('exportCsv')}</button>}
+              {bottomTab === 'find' && <input ref={findRef} className="ou-input os-find" type="search" aria-label={t('findLabel')} placeholder={t('findLabel')} value={findQ} onChange={(e) => setFindQ(e.target.value)} />}
+              {bottomTab === 'changes' && revisions.length > 0 && <>
+                <label className="ou-check os-small"><input type="checkbox" data-testid="show-marks" checked={showMarks} onChange={(e) => setShowMarks(e.target.checked)} />{t('showMarks')}</label>
+                <select className="ou-select os-sevfilter os-cmpsel" aria-label={t('compareWith')} title={t('compareWith')} value={cmpId ?? ''} onChange={(e) => { setCmp(null); setCmpId(e.target.value); }}>
+                  {[...revisions].reverse().map((r) => <option key={r.id} value={r.id}>{t('stateName', { i: r.index, d: dateText(r.date, locale) })}</option>)}
+                </select>
+                <button className="ou-btn ou-ghost os-small" type="button" data-action="changes-pdf" disabled={!cmpRev} onClick={() => cmpRev && setDlg({ k: 'path', kind: 'changes', rev: cmpRev })}>PDF…</button>
+              </>}
+              {isReport(bottomTab) && <button className="ou-btn ou-ghost os-small" type="button" onClick={() => setDlg({ k: 'path', kind: 'csv' })}>{t('exportCsv')}</button>}
             </div>
             <div className="ou-panel-body">{bottom()}</div>
           </section>
@@ -721,9 +927,12 @@ export function App() {
         <div {...rightHandle} aria-label={t('resizeRight')} />
         <aside className="ou-panel os-right" style={{ flex: `0 0 ${rightW}px` }}>
           <section className="os-lib" aria-label={t('library')}>
-            <div className="ou-panel-head">{t('library')}</div>
-            <div className="os-libsearch ou-search"><Icon name="search" /><input className="ou-input" type="search" aria-label={t('searchSymbols')} placeholder={t('searchSymbols')} value={libQ} onChange={(e) => setLibQ(e.target.value)} /></div>
-            <div className="ou-panel-body os-libbody">
+            <div className="ou-tabs" role="tablist" aria-label={t('library')}>
+              {(['symbols', 'blocks'] as const).map((k) => <button key={k} role="tab" type="button" data-lib={k} aria-selected={libTab === k} onClick={() => setLibTab(k)}>{t(`lib.${k}`)}</button>)}
+            </div>
+            <div className="os-libsearch ou-search"><Icon name="search" /><input className="ou-input" type="search" aria-label={t(libTab === 'symbols' ? 'searchSymbols' : 'searchBlocks')} placeholder={t(libTab === 'symbols' ? 'searchSymbols' : 'searchBlocks')} value={libQ} onChange={(e) => setLibQ(e.target.value)} /></div>
+            {libTab === 'blocks' ? <BlockList t={t} defs={defs} blocks={blocks.blocks} skipped={blocks.skipped} query={libQ} canSave={pickedN > 0} onSave={() => setDlg({ k: 'blockSave' })}
+              onImport={() => setDlg({ k: 'path', kind: 'block_import' })} onOpen={(b) => setDlg({ k: 'block', block: b })} /> : <div className="ou-panel-body os-libbody">
               {libGroups.map(([cat, list]) => (
                 <div key={cat} className="os-libgroup">
                   <h4>{t(`cat.${cat}` as Key)}</h4>
@@ -736,7 +945,7 @@ export function App() {
                 </div>
               ))}
               <p className="os-note">{t('libNote')}</p>
-            </div>
+            </div>}
           </section>
           <section className="os-inspector" aria-label={t('properties')}>
             <div className="ou-panel-head">{t('properties')}</div>
@@ -763,14 +972,23 @@ export function App() {
         </div>
       )}
       {dlg?.k === 'path' && (
-        <PathDialog t={t} kind={dlg.kind} pageScope={dlg.kind === 'pdf' || dlg.kind === 'dxf'} csvKinds={BOTTOM.filter((k) => k !== 'checks')}
+        <PathDialog t={t} kind={dlg.kind} pageScope={dlg.kind === 'pdf' || dlg.kind === 'dxf'} csvKinds={REPORTS}
           initial={dlg.kind === 'open' || dlg.kind === 'save' ? path ?? '' : ''} onClose={() => setDlg(null)}
           onSubmit={async (target, opts) => {
             if (dlg.kind === 'open') return openFile(target);
             if (dlg.kind === 'save') { const r = await save(target); if (!r) setDlg(null); return r; }
-            return exportTo(dlg.kind, target, opts);
+            if (dlg.kind === 'block_import') return importBlock(target);
+            return exportTo(dlg.kind, target, opts, false, { block: dlg.block, rev: dlg.rev });
           }} />
       )}
+      {dlg?.k === 'block' && project && page && <BlockDialog t={t} block={dlg.block} defs={defs} onClose={() => setDlg(null)}
+        load={(b) => api.blockPreview(project, page.id, b).then((r) => r.inserted, tErr)}
+        onInsert={() => { setDlg(null); placeBlock(dlg.block); }} onExport={() => setDlg({ k: 'path', kind: 'block_export', block: dlg.block })}
+        onDelete={() => setConfirm({ title: t('blockDeleteTitle', { name: dlg.block.name }), body: t('blockDeleteBody'), action: t('delete'), danger: true, run: () => { api.blockDelete(dlg.block.id).then(() => { setDlg(null); void loadBlocks(); }, fail); } })} />}
+      {dlg?.k === 'blockSave' && project && page && <BlockSaveDialog t={t} onClose={() => setDlg(null)}
+        onSave={async (name, description) => { try { return await saveBlock({ ...await api.blockMake(project, page.id, picked), name, description }); } catch (e) { return tErr(e); } }} />}
+      {dlg?.k === 'revisions' && project && <RevisionsDialog t={t} project={project} altered={altered} locale={locale} onClose={() => setDlg(null)} onFreeze={freeze}
+        onCompare={(id) => { setDlg(null); setCmp(null); setCmpId(id); setBottomTab('changes'); }} onPdf={(r) => setDlg({ k: 'path', kind: 'state', rev: r })} />}
       {dlg?.k === 'number' && project && <NumberDialog t={t} numbering={project.numbering} onClose={() => setDlg(null)} onRun={runNumbering} />}
       {dlg?.k === 'settings' && <SettingsDialog t={t} lang={lang} setLang={setLang} theme={theme} setTheme={setTheme} version={info?.version ?? '–'} onClose={() => setDlg(null)} />}
       {dlg?.k === 'device' && project && lib && (() => {
