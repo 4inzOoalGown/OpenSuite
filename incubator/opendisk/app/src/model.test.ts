@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Avail, Device, Health, Partition, SmartAttribute, Snapshot } from './api';
-import { attention, criticalWarnings, deviceKey, matches, sensorRows, formatBytes, formatTime, linePath, mediaKind, range, reportName, segments, series, smartState, unallocated, val } from './model';
+import type { Avail, Device, Health, Partition, SmartAttribute } from './api';
+import { assessed, criticalWarnings, deviceKey, matches, sensorRows, formatBytes, formatTime, mediaKind, reportName, segments, smartState, unallocated, val } from './model';
 
 const na = <T,>(reason = 'x', code?: string): Avail<T> => ({ state: 'unavailable', reason, code });
 const ok = <T,>(value: T): Avail<T> => ({ state: 'available', value });
@@ -66,21 +66,6 @@ describe('health helpers', () => {
   });
 });
 
-describe('history series', () => {
-  const h: Snapshot[] = [10, 20, 30].map((at, i) => ({
-    at, source: 's', devices: [{ key: 'k', name: 'n', temperature_c: i === 1 ? null : 30 + i, power_on_hours: 100 + i, power_cycles: null, percentage_used: null, available_spare: null, media_errors: null, data_written_bytes: null, data_read_bytes: null }],
-  }));
-  it('keeps gaps where a value was unavailable', () => {
-    const t = series(h, 'k', (d) => d.temperature_c);
-    expect(t.map((p) => p.value)).toEqual([30, null, 32]);
-    expect(linePath(t, 100, 10, 30, 32)).toBe('M0.0,10.0 M100.0,0.0');
-    expect(series(h, 'other', (d) => d.power_on_hours).every((p) => p.value === null)).toBe(true);
-    expect(range(t)).toEqual([30, 32]);
-    expect(range([{ at: 0, value: 5 }])).toEqual([4, 6]);
-    expect(range([])).toBeNull();
-  });
-});
-
 describe('formatting', () => {
   it('uses decimal units and Swiss grouping', () => {
     expect(formatBytes(512, 'en-GB')).toBe('512 B');
@@ -101,19 +86,9 @@ describe('formatting', () => {
 });
 
 describe('health overview helpers', () => {
-  it('flags only what the device or OS reported', () => {
-    expect(attention(health())).toBe('unknown');
-    expect(attention(health({ reported_status: ok({ status: 'passed', origin: 'smartctl' }) }))).toBe('ok');
-    expect(attention(health({ reported_status: ok({ status: 'warning', origin: 'wmi_physical_disk' }) }))).toBe('warn');
-    expect(attention(health({ reported_status: ok({ status: 'failed', origin: 'smartctl' }) }))).toBe('bad');
-    const h = health();
-    h.nvme.critical_warning = ok(4);
-    expect(attention(h)).toBe('bad');
-    const e = health({ reported_status: ok({ status: 'healthy', origin: 'wmi_physical_disk' }) });
-    e.errors.read_uncorrected = ok(2);
-    expect(attention(e)).toBe('warn');
-    const s = health({ smart: ok([{ id: 5, name: 'x', flags: 0, prefailure: true, current: 9, worst: 9, threshold: ok(10), raw: 0 }]) });
-    expect(attention(s)).toBe('bad');
+  it('takes the level from the core and never assumes good', () => {
+    expect(assessed(dev())).toBe('not_assessable');
+    expect(assessed(dev({ assessment: { level: 'act', findings: [], actions: [], unread: [] } }))).toBe('act');
   });
 
   it('lists every sensor with its drive and marks the primary one', () => {

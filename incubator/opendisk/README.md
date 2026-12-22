@@ -17,15 +17,17 @@ OpenDisk only reads. It does not create, change, format or wipe partitions, does
 - **Drive health diagnostics** (details in "Health: what is read from where" below): Linux sysfs, `/sys/class/nvme`, hwmon temperature sensors, `smartctl --json` when it is installed; Windows storage IOCTLs plus WMI `MSFT_PhysicalDisk` and `MSFT_StorageReliabilityCounter`. Every value carries the source it was read from (`origins`), and every drive lists the sources that were tried and what each returned (`sources`).
 - **Health values as the device reports them**: temperature, warning/critical limit, power-on hours, power cycles; NVMe critical warning (decoded bits), available spare, spare threshold, percentage used, media errors, data read/written, unsafe shutdowns, error log entries; ATA SMART attribute table (id, name, current, worst, threshold, raw). There is **no computed health percentage or score**. Each value is either `available` or `unavailable` with a reason and a reason code (`needs_root`, `needs_admin`, `not_nvme`, `write_handle`, …) that the app translates.
 - **Raw parsers are platform independent** (`crates/opendisk-core/src/parse.rs`): `STORAGE_DEVICE_DESCRIPTOR`, `DISK_GEOMETRY_EX`, seek penalty and temperature descriptors, the protocol-specific query and its response envelope, the 512-byte NVMe health log, the 512-byte ATA SMART data and threshold pages (with checksum check), `DRIVE_LAYOUT_INFORMATION_EX`, `VOLUME_DISK_EXTENTS`. The Windows module only performs the IOCTLs. Its compile-time assertions check every offset the parsers use against the `windows` crate struct definitions (`offset_of!`/`size_of`), so a layout mismatch fails `cargo check --target x86_64-pc-windows-msvc`.
-- **Diagnostic history**: every refresh in the app (service command `get_inventory`) appends one line per snapshot (time, source, per drive: temperature, power-on hours, power cycles, percentage used, spare, media errors, data read/written) to `history.jsonl` in the app data folder; the last 500 are kept. `history` returns them, filtered by source so fixture data never mixes with this computer's data.
+- **Assessment** ("Einschätzung"): one line per drive with a level (Good / Watch / Act now / Not assessable), the reasons in plain words and what to do. The rules are listed under "Assessment: rules and sources". It is shown in the drive list, the Overview and Health tabs, the health overview, all reports and the command line.
+- **History** ("Verlauf"): charts per drive for temperature, percentage used, spare, media errors, reallocated / pending / offline uncorrectable sectors, uncorrected errors, power-on hours and data written per day, for 7 days, 30 days, 1 year or all, with a switch to a table and "data written per day on average". Details under "History file".
 - **Reports**: JSON, CSV, plain text or printable HTML (English).
   - CSV: one row per value (`source,collected_utc,device,model,serial,section,item,value,unit,state,reason_code,reason,origin,current,worst,threshold`); unavailable values are rows with `state=unavailable` and the reason. For `section=source` the `origin` column holds the location that was read. Text cells that start with `=`, `+`, `-` or `@` get a leading `'` so spreadsheet programs do not run them as formulas. RFC 4180 quoting, CRLF line ends, UTF-8 without BOM.
+  - The assessment is in every format. CSV: `section=assessment` with the rows `level`, one row per rule that applies (level in `value`, sentence in `reason`), `action`, and one unavailable row per value that was not checked. JSON: `assessment` on each drive.
   - HTML: summary table for all drives, then one section per drive (device, health values with "read from", temperature sensors, SMART table, partitions, sources read), volumes. `@media print` / `@page A4` styles: each drive starts on a new page, table headers repeat. Fixture reports carry a visible "Fixture data" note. Desktop app: save dialog. Browser bridge: download. CLI: `--report <file>` (format from the extension). Report paths must end with the format's extension, must not be device paths (`/dev/…`, `\\.\…`, `\\?\…`) and must not be an existing non-file.
 - **Source label**: every inventory says where it came from: `this computer` or `fixture: <path>`. The app shows it in the status bar.
 
 ## Health: what is read from where
 
-No value is computed or estimated. A value is either read from the device or operating system, or shown as unavailable with a reason code. There is no health score. The only derived thing is the "attention" badge in the app: it reports a problem only when the drive or the OS reported one (self-assessment failed, Windows health status Warning/Unhealthy, NVMe critical warning bit set, a SMART attribute at or below its threshold, media errors or uncorrected errors above 0). Without such a report it shows nothing more than the reported status.
+No value is computed or estimated. A value is either read from the device or operating system, or shown as unavailable with a reason code. There is no health score. The only derived thing is the assessment, which compares these values with the rules listed under "Assessment: rules and sources".
 
 ### Linux (no root needed for any of it)
 
@@ -76,10 +78,65 @@ All fixture files are synthetic, written to the smartctl 7.x JSON layout and the
 
 Fixture trees may carry `raw/<dev>/smartctl.json`; it is fed to the same parser. In fixture mode smartctl is never started. The browser and native tests build their tree with `app/e2e/fixture.mjs`, which copies two of these files.
 
+## Assessment: rules and sources
+
+The table `RULES` in `crates/opendisk-core/src/assess.rs` is the only place that decides a level; the app, the reports and the command line all show its result. A test compares this README table and the app texts with the code.
+
+| Rule | Level | When | Source |
+|---|---|---|---|
+| `nvme_spare` | Act now | NVMe critical warning bit 0 is set | NVM Express Base Specification, SMART / Health Information log (02h), Critical Warning |
+| `nvme_temperature` | Watch | NVMe critical warning bit 1 is set | NVM Express Base Specification, SMART / Health Information log (02h), Critical Warning |
+| `nvme_reliability` | Act now | NVMe critical warning bit 2 is set | NVM Express Base Specification, SMART / Health Information log (02h), Critical Warning |
+| `nvme_read_only` | Act now | NVMe critical warning bit 3 is set | NVM Express Base Specification, SMART / Health Information log (02h), Critical Warning |
+| `nvme_backup` | Act now | NVMe critical warning bit 4 is set | NVM Express Base Specification, SMART / Health Information log (02h), Critical Warning |
+| `nvme_pmr` | Watch | NVMe critical warning bit 5 is set | NVM Express Base Specification, SMART / Health Information log (02h), Critical Warning |
+| `nvme_other` | Watch | NVMe critical warning bit 6 or 7 is set (reserved in the specification) | NVM Express Base Specification, SMART / Health Information log (02h), Critical Warning |
+| `spare_below` | Act now | available spare is below the drive's own threshold | NVM Express Base Specification, SMART / Health Information log (02h), Available Spare and Available Spare Threshold |
+| `wear_90` | Watch | percentage used is 90 or more and below 100 | Early notice chosen by OpenDisk; the value is the drive's own Percentage Used |
+| `wear_100` | Act now | percentage used is 100 or more | NVM Express Base Specification, SMART / Health Information log (02h), Percentage Used |
+| `media_errors` | Watch | media errors above 0, not risen | NVM Express Base Specification, SMART / Health Information log (02h), Media and Data Integrity Errors |
+| `media_errors_rising` | Act now | media errors above 0 and risen | NVM Express Base Specification, SMART / Health Information log (02h), Media and Data Integrity Errors |
+| `status_failed` | Act now | SMART overall self-assessment failed (left out when smartctl only repeats a known NVMe warning bit) | ATA/ATAPI Command Set, SMART RETURN STATUS; SCSI informational exceptions; read through smartctl |
+| `windows_warning` | Watch | Windows health status is Warning | Microsoft, MSFT_PhysicalDisk, HealthStatus |
+| `windows_unhealthy` | Act now | Windows health status is Unhealthy | Microsoft, MSFT_PhysicalDisk, HealthStatus |
+| `reallocated` | Watch | SMART 5 raw value above 0, not risen | Pinheiro, Weber, Barroso: Failure Trends in a Large Disk Drive Population, USENIX FAST 2007 |
+| `reallocated_rising` | Act now | SMART 5 raw value above 0 and risen | Pinheiro, Weber, Barroso: Failure Trends in a Large Disk Drive Population, USENIX FAST 2007 |
+| `pending` | Watch | SMART 197 raw value above 0, not risen | Pinheiro, Weber, Barroso: Failure Trends in a Large Disk Drive Population, USENIX FAST 2007 |
+| `pending_rising` | Act now | SMART 197 raw value above 0 and risen | Pinheiro, Weber, Barroso: Failure Trends in a Large Disk Drive Population, USENIX FAST 2007 |
+| `offline` | Watch | SMART 198 raw value above 0, not risen | Pinheiro, Weber, Barroso: Failure Trends in a Large Disk Drive Population, USENIX FAST 2007 |
+| `offline_rising` | Act now | SMART 198 raw value above 0 and risen | Pinheiro, Weber, Barroso: Failure Trends in a Large Disk Drive Population, USENIX FAST 2007 |
+| `uncorrected` | Watch | uncorrected read and write errors above 0, not risen | SCSI Primary Commands, error counter log pages; Microsoft, MSFT_StorageReliabilityCounter |
+| `uncorrected_rising` | Act now | uncorrected read and write errors above 0 and risen | SCSI Primary Commands, error counter log pages; Microsoft, MSFT_StorageReliabilityCounter |
+| `attribute_prefail` | Act now | a pre-failure SMART attribute is at or below its threshold (threshold 0 never triggers) | SFF-8035i, attribute value and threshold, pre-failure and advisory attributes |
+| `attribute_old_age` | Watch | another SMART attribute is at or below its threshold (threshold 0 never triggers) | SFF-8035i, attribute value and threshold, pre-failure and advisory attributes |
+| `temperature_warning` | Watch | temperature at or above the drive's warning limit and below its critical limit | Limit reported by the drive (NVMe WCTEMP / CCTEMP, ATA SCT, Windows storage temperature property) |
+| `temperature_critical` | Act now | temperature at or above the drive's critical limit | Limit reported by the drive (NVMe WCTEMP / CCTEMP, ATA SCT, Windows storage temperature property) |
+
+- The worst rule that applies sets the level. Without any match the level is Good, but only if the needed values were read. Otherwise it is **Not assessable** with the reason, never Good.
+- Needed values: NVMe drives need critical warning, spare, spare threshold, percentage used and media errors. Drives with a SMART table need at least one threshold above 0 or a passed overall status. All other drives (SAS, or Windows storage counters only) need a passed or healthy status and both uncorrected error counters. "Healthy" from Windows alone is not enough.
+- Values that were not checked are listed ("Not checked: …"), also when the level is Good. A drive whose SMART table has no attribute 5, 197 or 198 can be Good; the missing ones are listed.
+- **Rising**: the current value is above the oldest stored reading of the last 30 days, or above the newest older one if there is none in that time. Without earlier readings the reason says that OpenDisk cannot tell whether the value is rising. The 30 days are OpenDisk's choice, not a published limit. The study cited for the sector counters found that drives with such errors fail more often; it gives no limit value.
+- SMART raw values are used as the drive reports them. Some manufacturers pack several numbers into one raw value; such a value can be shown as very large and lead to Watch.
+- smartctl reports an NVMe drive as failed as soon as any warning bit is set. When a known bit is set, only the rule of that bit counts, so a drive that is just too warm is not called defective.
+- There is no health percentage, no score and no predicted end of life. Good is no guarantee: drives also fail without warning.
+
+## History file
+
+- Every refresh in the app appends one line to `history.jsonl` in the app data folder: time, source and per drive its key (device name and serial number), temperature, power-on hours, power cycles, percentage used, spare, media errors, data read and written, and new: reallocated, pending and offline uncorrectable sectors and uncorrected errors. Lines from earlier versions still load; the new values are then empty.
+- **Thinning**: all lines of the last 7 days are kept. Older ones are reduced to the last line per UTC day, source and set of drives, and are removed after two years (730 days). This replaces the earlier limit of 500 lines.
+- **Damaged lines** (invalid UTF-8, broken JSON, longer than 1 MiB) are skipped, counted and shown in the History tab. Thinning copies them unchanged and never removes them. If the last line was cut off, the next one starts on a new line. Only the newest 64 MiB of the file are read.
+- **Gaps**: the line is interrupted and the area shaded where a value is missing or two readings are more than 2 days apart (more than 1/25 of the period for long periods, about 15 days for 1 year).
+- **Data written per day** comes from the NVMe counter "data written": the difference between two readings at least 0.8 days apart, divided by the time between them. The average covers the whole measured time in the period, including gaps; a counter that goes backwards starts anew. SATA drives have no such value here, because the unit of SMART attribute 241 depends on the manufacturer.
+- **Which drive is which**: the key is device name plus serial number, so a replaced drive starts a new history. Limits: if Linux gives a drive another name (`sda` becomes `sdb`), it also counts as a new drive. Without a readable serial number only the name counts, and a replacement under the same name continues the old history; "rising" can then be wrong.
+- The command line reads the history for its reports but does not add to it. It uses `OPENDISK_DATA` or its own default folder, which can differ from the folder of the desktop app; without a history the rising rules say so.
+
 ## What it does not do
 
 - No ATA SMART on Windows: `SMART_RCV_DRIVE_DATA` and `IOCTL_ATA_PASS_THROUGH` require a disk handle opened with write access. OpenDisk never requests write access, so the SMART table is reported unavailable with that reason (`write_handle`).
 - No own SMART/NVMe ioctls on Linux: sysfs does not expose those logs and the ioctls need root. With `smartctl` installed and run with enough rights the values are read through it; otherwise they are unavailable (`needs_root`, `needs_admin`).
+- No health score, no failure prediction and no end-of-life date.
+- On Windows, SATA drives are usually "Not assessable", because their SMART table is not read and the Windows counters usually need administrator rights.
+- No background recording: the history grows only when the app is started or refreshed.
 - No SMART self-tests, no firmware commands, no partitioning, no writes. smartctl is started only with `--json=c --all --nocheck=standby`.
 - No macOS drive details (volumes only).
 - No partition operations, benchmarks, surface scans or firmware actions.
@@ -98,7 +155,7 @@ cargo run -p opendisk-cli -- --report disk.html    # report (.json, .csv, .txt o
 cd app && npm ci && npm run tauri dev              # desktop app (Vite port 5178)
 ```
 
-Desktop app views: physical drives (tabs Overview, Health, Device information, History), Diagnostics → Health overview (all drives, reported status, temperature, hours, wear, spare, media and uncorrected errors, and the sources read for the selected drive; arrow keys move, Enter or double-click opens the drive's Health tab), Temperatures (drive temperature with limits and every sensor with location), All partitions (read-only list with type, type ID tooltip, file system, offset, size, mount, used, free; filter box), Volumes.
+Desktop app views: physical drives (tabs Overview, Health, Device information, History), Diagnostics → Health overview (all drives, assessment, reported status, temperature, hours, wear, spare, media and uncorrected errors, and the sources read for the selected drive; arrow keys move, Enter or double-click opens the drive's Health tab), Temperatures (drive temperature with limits and every sensor with location), All partitions (read-only list with type, type ID tooltip, file system, offset, size, mount, used, free; filter box), Volumes.
 
 Keyboard: F5 refreshes, Ctrl+E exports the report in the selected format. Settings: German (de-CH formats) / English, light/dark/system, interface size.
 
@@ -129,6 +186,21 @@ Results on 2026-12-09 in the cloud VM (Linux 6.18, rustc 1.97.0, Node 22, Playwr
 
 Changes to existing tests: the fixture tree now has five drives (new: `nvme1n1` with the synthetic smartctl NVMe output, `sdc` with the synthetic smartctl permission-denied output) and hwmon limits on `nvme0n1`, so the drive count (3 → 5), the "Warning limit" expectation (unavailable → 82.0 °C) and the native drive count were updated. The text report now has a "Read from" column between label and value. The Tauri mock test also exports CSV.
 
+Results on 2026-12-22 (Linux cloud VM), after the assessment and history work:
+
+| Command | Result |
+|---|---|
+| `cargo test --locked --workspace` | core: assess 17, diagnostics 9, health 12, history 7, parse 12, sysfs 5; CLI 5; Tauri mock runtime 2 (69 in total): all passed |
+| `cargo clippy --locked --workspace --all-targets -- -D warnings`, `cargo fmt --all --check` | clean |
+| `cargo check --target x86_64-pc-windows-gnu -p opendisk-core -p opendisk-cli` | passed (type check only, nothing run on Windows) |
+| `npx tsc --noEmit`, `npx vitest run` | passed; vitest 27 tests |
+| `node e2e/ui.e2e.mjs` | 31 passed, 0 failed |
+| `node e2e/native.e2e.mjs` | not run (tauri-driver was not installed) |
+
+Every value in these tests comes from synthetic fixtures; the assessment has not been checked against a real failing drive.
+
+Changes to existing tests: the history test that expected at most 10 of 12 lines now checks that all recent lines are kept, because the fixed limit was replaced by thinning. The tests of the former "attention" badge and of the former chart helpers moved to `tests/assess.rs` and `history.test.ts`. The browser test now expects the assessment texts and five charts instead of two, and opens the table through the new switch.
+
 ## What has been verified where
 
 - **Fixtures (Linux, this VM)**: sysfs, `/sys/class/nvme`, hwmon, udev, raw NVMe log and SMART pages, smartctl JSON, WMI property sets, volume linking, history, reports, the service commands, the Tauri commands on the mock runtime, and the whole UI through the CLI bridge in Chromium.
@@ -158,10 +230,10 @@ The virtio disks report `rotational 1` and no model; OpenDisk shows that as the 
 ## Screenshots
 
 `docs/screenshots/` holds browser screenshots (Chromium, CLI bridge) of the desktop UI **with fixture data** (the drive names start with "Fixture"), produced by `SHOTS=../docs/screenshots node e2e/ui.e2e.mjs`:
-- `opendisk-light-1280.png` (drive overview, English), `opendisk-health-light-1280.png` (health overview), `opendisk-drive-health-light-1280.png` (Health tab with "Read from"), `opendisk-temperatures-light-1280.png`;
-- `opendisk-dark-{1280,1920,2560,3440,3840}.png` (drive overview, German) and `opendisk-health-dark-{1280,1920,3840}.png` (health overview, German).
+- `opendisk-light-1280.png` (drive overview, English), `opendisk-health-light-1280.png` (health overview), `opendisk-drive-health-light-1280.png` (Health tab with "Read from"), `opendisk-temperatures-light-1280.png`, `opendisk-history-light-1280.png`;
+- `opendisk-dark-{1280,1920,2560,3440,3840}.png` (drive overview, German) and `opendisk-health-dark-{1280,1920,3840}.png` (health overview, German), `opendisk-history-dark-{1280,1920,3840}.png` and `opendisk-assessment-dark-{1280,1920,3840}.png` (German).
 
-Native GUI screenshots (Tauri + WebKitGTK, Xvfb), produced by `SHOTS=../docs/screenshots node e2e/native.e2e.mjs`: `opendisk-native-linux-webdriver.png`, `opendisk-native-linux-xvfb.png` (fixture), `opendisk-native-linux-system.png` and `opendisk-native-linux-health.png` (this VM's real virtio disks).
+Native GUI screenshots, taken before the assessment and history work (Tauri + WebKitGTK, Xvfb), produced by `SHOTS=../docs/screenshots node e2e/native.e2e.mjs`: `opendisk-native-linux-webdriver.png`, `opendisk-native-linux-xvfb.png` (fixture), `opendisk-native-linux-system.png` and `opendisk-native-linux-health.png` (this VM's real virtio disks).
 
 ## CI verification
 

@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { api, isDesktop, type Avail, type Device, type Health, type Inventory, type ReportedStatus, type ReportFormat, type Snapshot, type SourceRead } from './api';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { api, isDesktop, type Assessment, type Avail, type Device, type Finding, type Health, type Inventory, type Level, type ReportedStatus, type ReportFormat, type Snapshot, type SourceRead } from './api';
 import { has, initialLang, smartNamesDe, translate, type Key, type Lang } from './i18n';
 import {
-  attention, matches, sensorRows, type Attention,
-  criticalWarnings, deviceKey, deviceTitle, formatBytes, formatCount, formatTemp, formatTime, linePath, mediaKind, MIME, percent, range, reportName,
-  segments, series, smartState, unallocated, val, type Point,
+  assessed, matches, sensorRows,
+  criticalWarnings, deviceKey, deviceTitle, formatBytes, formatCount, formatTemp, formatTime, mediaKind, MIME, percent, reportName,
+  segments, smartState, unallocated, val,
 } from './model';
+import { History } from './HistoryView';
 import { Icon, Toasts, useSplitter, type Toast } from './ui';
 
 type Tr = (k: Key, v?: Record<string, string | number>) => string;
@@ -48,9 +49,38 @@ function statusText(r: ReportedStatus, t: Tr): string {
   return r.detail ? `${base} · ${r.detail}` : base;
 }
 
-function AttBadge({ a, t }: { a: Attention; t: Tr }) {
-  const cls = a === 'bad' ? 'ou-error' : a === 'warn' ? 'ou-warn' : a === 'ok' ? 'ou-ok' : '';
-  return <span className={`ou-badge od-att ${cls}`}>{t(`att.${a}` as Key)}</span>;
+function LevelBadge({ level, t }: { level: Level; t: Tr }) {
+  const cls = level === 'act' ? 'ou-error' : level === 'watch' ? 'ou-warn' : level === 'good' ? 'ou-ok' : '';
+  return <span className={`ou-badge od-level ${cls}`}>{t(`level.${level}`)}</span>;
+}
+
+function findingText(f: Finding, t: Tr, locale: string, smartName: (id: number, name: string) => string): string {
+  const k = `rule.${f.rule}`;
+  if (!has(k)) return f.text;
+  const n = (v: number | null) => (v === null ? '–' : v.toLocaleString(locale, { maximumFractionDigits: 1 }));
+  const since = f.since === null ? '–' : new Date(f.since * 1000).toLocaleDateString(locale, { day: '2-digit', month: '2-digit', year: 'numeric' });
+  const text = t(k, { value: n(f.value), limit: n(f.limit), from: n(f.from), since, attribute: f.attribute ? smartName(f.attribute.id, f.attribute.name) : '' });
+  return f.trend === 'steady' || f.trend === 'no_history' ? `${text} ${t(`trend.${f.trend}`, { since })}` : text;
+}
+
+function AssessmentCard({ a, t, locale, smartName }: { a: Assessment | undefined; t: Tr; locale: string; smartName: (id: number, name: string) => string }) {
+  if (!a) return null;
+  const subject = (id: string) => (has(`subject.${id}`) ? t(`subject.${id}` as Key) : id);
+  const why = a.unread.find((u) => u.needed);
+  const reasons = a.findings.map((f) => findingText(f, t, locale, smartName));
+  if (a.level === 'not_assessable' && why) reasons.push(`${subject(why.subject)}: ${reasonText(why, t)}`);
+  return (
+    <section className={`od-section od-assess od-assess-${a.level}`} aria-label={t('assessment')}>
+      <h3>{t('assessment')}</h3>
+      <div className="od-assess-box">
+        <p className="od-assess-line"><LevelBadge level={a.level} t={t} /><b>{t(`line.${a.level}`)}</b></p>
+        {reasons.length > 0 && <ul className="od-reasons" aria-label={t('reasons')}>{reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>}
+        {a.actions.length > 0 && <p className="od-do"><b>{t('whatToDo')}:</b> {a.actions.map((x) => t(`do.${x}`)).join(' ')}</p>}
+        {a.unread.length > 0 && <p className="od-unread od-dim">{t('notChecked')}: {a.unread.map((u, i) => <span key={u.subject} title={`${reasonText(u, t)} (${u.reason})`}>{i ? ', ' : ''}{subject(u.subject)}</span>)}</p>}
+        <p className="od-dim od-assess-note">{t('assessmentNote')}</p>
+      </div>
+    </section>
+  );
 }
 
 function resultText(v: string, t: Tr): string {
@@ -116,27 +146,6 @@ function TempGauge({ h, t, locale }: { h: Health; t: Tr; locale: string }) {
       </div>
       <div className="od-gauge-scale"><span>0 °C</span><span>{formatTemp(top, locale)}</span></div>
     </div>
-  );
-}
-
-function MiniChart({ title, points, fmt, t }: { title: string; points: Point[]; fmt: (v: number) => string; t: Tr }) {
-  const r = range(points);
-  const W = 400;
-  const H = 72;
-  const last = [...points].reverse().find((p) => p.value !== null);
-  return (
-    <section className="od-chart" aria-label={title}>
-      <div className="od-chart-head"><b>{title}</b><span className="ou-grow" />{last && <span className="od-chart-val">{fmt(last.value!)}</span>}</div>
-      {!r ? <div className="od-chart-empty"><span className="od-na">{t('unavailable')}</span></div> : (
-        <div className="od-chart-plot">
-          <div className="od-chart-axis"><span>{fmt(r[1])}</span><span>{fmt(r[0])}</span></div>
-          <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={title}>
-            <line x1="0" x2={W} y1={H / 2} y2={H / 2} className="od-grid" />
-            <path d={linePath(points, W, H - 4, r[0], r[1])} transform="translate(0 2)" className="od-line" vectorEffect="non-scaling-stroke" />
-          </svg>
-        </div>
-      )}
-    </section>
   );
 }
 
@@ -222,7 +231,6 @@ export function App() {
 
   const devices = inv?.devices.state === 'available' ? inv.devices.value : [];
   const dev = view?.kind === 'drive' ? devices.find((d) => d.name === view.name) ?? null : null;
-  const devHist = useMemo(() => (dev ? hist.filter((h) => h.devices.some((x) => x.key === deviceKey(dev))) : []), [dev, hist]);
 
   const exportReport = async () => {
     try {
@@ -255,10 +263,13 @@ export function App() {
   const hours = (n: number) => t('hours', { n: formatCount(n, locale) });
   const pct = (n: number) => `${formatCount(n, locale)} %`;
 
+  const assessment = (d: Device) => <AssessmentCard a={d.assessment} t={t} locale={locale} smartName={smartName} />;
+
   const overview = (d: Device) => {
     const segs = segments(d);
     return (
       <>
+        {assessment(d)}
         <div className="od-cols">
           <section className="od-section" aria-label={t('summary')}>
             <h3>{t('summary')}</h3>
@@ -339,6 +350,7 @@ export function App() {
     const mins = (v: number) => t('minutes', { n: formatCount(v, locale) });
     return (
       <>
+        {assessment(d)}
         <div className="od-cols">
           <section className="od-section" aria-label={t('temperature')}>
             <h3>{t('temperature')}</h3>
@@ -347,7 +359,7 @@ export function App() {
           <section className="od-section">
             <h3>{t('basicHealth')}</h3>
             <p className="od-note">{t('basicHealthNote')}</p>
-            <p className="od-note od-status-line">{t('reportedStatus')}: <V a={h.reported_status} t={t} f={(r) => <b>{statusText(r, t)}</b>} /> <AttBadge a={attention(h)} t={t} /></p>
+            <p className="od-note od-status-line">{t('reportedStatus')}: <V a={h.reported_status} t={t} f={(r) => <b>{statusText(r, t)}</b>} /></p>
           </section>
         </div>
         <section className="od-section">
@@ -461,44 +473,7 @@ export function App() {
     </section>
   );
 
-  const history = (d: Device) => {
-    const key = deviceKey(d);
-    if (!devHist.length) return <div className="ou-empty"><Icon name="clock" /><b>{t('noHistory')}</b><span>{t('noHistoryHint')}</span></div>;
-    const temp = series(devHist, key, (x) => x.temperature_c);
-    const poh = series(devHist, key, (x) => x.power_on_hours);
-    const cell = (v: number | null, f: (n: number) => string) => (v === null ? <span className="od-dim">–</span> : f(v));
-    return (
-      <>
-        <div className="od-cols">
-          <MiniChart title={t('tempTrend')} points={temp} fmt={(v) => formatTemp(v, locale)} t={t} />
-          <MiniChart title={t('pohTrend')} points={poh} fmt={hours} t={t} />
-        </div>
-        <section className="od-section">
-          <h3>{t('tab.history')}<span className="od-sub">{t('snapshots', { n: formatCount(devHist.length, locale) })}</span></h3>
-          <div className="od-tablewrap">
-            <table className="ou-table ou-dense od-history" aria-label={t('tab.history')}>
-              <thead><tr><th>{t('when')}</th><th className="ou-num">{t('temperature')}</th><th className="ou-num">{t('powerOnHours')}</th><th className="ou-num">{t('powerCycles')}</th><th className="ou-num">{t('percentageUsedShort')}</th><th className="ou-num">{t('dataWritten')}</th></tr></thead>
-              <tbody>
-                {[...devHist].reverse().map((h, i) => {
-                  const x = h.devices.find((y) => y.key === key)!;
-                  return (
-                    <tr key={i}>
-                      <td>{formatTime(h.at, locale, true)}</td>
-                      <td className="ou-num">{cell(x.temperature_c, (v) => formatTemp(v, locale))}</td>
-                      <td className="ou-num">{cell(x.power_on_hours, hours)}</td>
-                      <td className="ou-num">{cell(x.power_cycles, (v) => formatCount(v, locale))}</td>
-                      <td className="ou-num">{cell(x.percentage_used, pct)}</td>
-                      <td className="ou-num">{cell(x.data_written_bytes, (v) => formatBytes(v, locale))}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      </>
-    );
-  };
+  const history = (d: Device) => <History key={deviceKey(d)} hist={hist} driveKey={deviceKey(d)} now={inv.collected} skipped={inv.history_skipped ?? 0} truncated={inv.history_truncated ?? false} t={t} locale={locale} />;
 
   const volumes = () => (
     <>
@@ -565,8 +540,8 @@ export function App() {
           <section className="od-section">
             <div className="od-tablewrap" tabIndex={0} onKeyDown={move} aria-label={t('view.health')}>
               <table className="ou-table ou-dense od-overview" aria-label={t('view.health')}>
-                <colgroup><col /><col className="od-c-status" /><col className="od-c-n" /><col className="od-c-n" /><col className="od-c-s" /><col className="od-c-s" /><col className="od-c-s" /><col className="od-c-s" /></colgroup>
-                <thead><tr><th>{t('drive')}</th><th>{t('reportedStatus')}</th><th className="ou-num" title={t('temperature')}>{t('col.temp')}</th><th className="ou-num" title={t('powerOnHours')}>{t('col.poh')}</th><th className="ou-num" title={t('wear')}>{t('col.wear')}</th><th className="ou-num" title={t('availableSpare')}>{t('col.spare')}</th><th className="ou-num" title={t('mediaErrors')}>{t('col.media')}</th><th className="ou-num" title={t('uncorrected')}>{t('col.unc')}</th></tr></thead>
+                <colgroup><col /><col className="od-c-level" /><col className="od-c-status" /><col className="od-c-n" /><col className="od-c-n" /><col className="od-c-s" /><col className="od-c-s" /><col className="od-c-s" /><col className="od-c-s" /></colgroup>
+                <thead><tr><th>{t('drive')}</th><th>{t('assessment')}</th><th>{t('reportedStatus')}</th><th className="ou-num" title={t('temperature')}>{t('col.temp')}</th><th className="ou-num" title={t('powerOnHours')}>{t('col.poh')}</th><th className="ou-num" title={t('wear')}>{t('col.wear')}</th><th className="ou-num" title={t('availableSpare')}>{t('col.spare')}</th><th className="ou-num" title={t('mediaErrors')}>{t('col.media')}</th><th className="ou-num" title={t('uncorrected')}>{t('col.unc')}</th></tr></thead>
                 <tbody>
                   {list.map((d) => {
                     const h = d.health;
@@ -574,7 +549,8 @@ export function App() {
                     return (
                       <tr key={d.name} aria-selected={sel?.name === d.name} onClick={() => setSelHealth(d.name)} onDoubleClick={() => openHealth(d.name)}>
                         <td title={`${d.name} · ${deviceTitle(d)}`}><b>{deviceTitle(d)}</b>{val(d.model) !== null && <span className="od-dim"> {d.name}</span>}</td>
-                        <td className="od-status-cell" title={val(h.reported_status) ? statusText(val(h.reported_status)!, t) : undefined}>{attention(h) !== 'unknown' && <AttBadge a={attention(h)} t={t} />}<V a={h.reported_status} t={t} f={(r) => statusText(r, t)} short /></td>
+                        <td><LevelBadge level={assessed(d)} t={t} /></td>
+                        <td className="od-status-cell" title={val(h.reported_status) ? statusText(val(h.reported_status)!, t) : undefined}><V a={h.reported_status} t={t} f={(r) => statusText(r, t)} short /></td>
                         <td className="ou-num"><V a={h.temperature_c} t={t} f={(v) => formatTemp(v, locale)} tiny /></td>
                         <td className="ou-num"><V a={h.power_on_hours} t={t} f={hours} tiny /></td>
                         <td className="ou-num"><V a={h.wear_percent} t={t} f={pct} tiny /></td>
@@ -584,11 +560,12 @@ export function App() {
                       </tr>
                     );
                   })}
-                  {!list.length && <tr><td colSpan={8}>{devices.length ? t('noMatch') : t('noDrives')}</td></tr>}
+                  {!list.length && <tr><td colSpan={9}>{devices.length ? t('noMatch') : t('noDrives')}</td></tr>}
                 </tbody>
               </table>
             </div>
           </section>
+          {sel && assessment(sel)}
           {sel && (
             <section className="od-section od-detail" aria-label={t('sourcesTitle')}>
               <h3>{t('sourcesTitle')}<span className="od-sub">{deviceTitle(sel)} · {sel.name}</span><span className="ou-grow" /><button className="ou-btn" onClick={() => openHealth(sel.name)}>{t('openHealth')}</button></h3>
@@ -688,7 +665,6 @@ export function App() {
   };
 
   const drive = (d: Device) => {
-    const cw = val(d.health.nvme.critical_warning);
     const bus = val(d.transport);
     return (
       <>
@@ -700,7 +676,7 @@ export function App() {
           <div className="od-badges">
             {d.removable && <span className="ou-badge">{t('removable')}</span>}
             {d.read_only && <span className="ou-badge">{t('readOnly')}</span>}
-            {cw !== null && cw > 0 && <span className="ou-badge ou-error">{t('criticalWarning')}</span>}
+            <LevelBadge level={assessed(d)} t={t} />
           </div>
         </div>
         <div className="ou-tabs" role="tablist" aria-label={deviceTitle(d)}>
@@ -735,7 +711,7 @@ export function App() {
                 <button key={d.name} className="od-drive" aria-current={view?.kind === 'drive' && view.name === d.name ? 'page' : undefined} title={`${d.name} · ${deviceTitle(d)}`}
                   onClick={() => { setView({ kind: 'drive', name: d.name }); setSelPart(null); }}>
                   <DiskIcon />
-                  <span className="od-drive-text"><b>{deviceTitle(d)}</b><span>{d.name} · {formatBytes(d.size, locale)}</span></span>
+                  <span className="od-drive-text"><b>{deviceTitle(d)}</b><span><i className={`od-lv od-lv-${assessed(d)}`}>{t(`level.${assessed(d)}`)}</i> · {d.name} · {formatBytes(d.size, locale)}</span></span>
                 </button>
               ))}
               <h4>{t('diagnostics')}</h4>

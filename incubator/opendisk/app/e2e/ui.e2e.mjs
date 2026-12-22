@@ -1,5 +1,5 @@
 import { createServer } from 'vite';
-import { mkdtempSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, existsSync, mkdirSync, readFileSync, appendFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -152,12 +152,16 @@ await check('device information grid', async () => {
 await check('refresh with F5 records history', async () => {
   await drive('Fixture NVMe SSD 1TB');
   await tab('History');
-  assert(await page.locator('.od-history tbody tr').count() === 1, 'one snapshot after start');
+  await eventually(async () => await page.locator('.od-chart path.od-dot').count() === 5, 'one reading is a dot in five charts');
+  await page.locator('.od-histbar button:text-is("Table")').click();
+  await eventually(async () => await page.locator('.od-history tbody tr').count() === 1, 'one snapshot after start');
   await page.keyboard.press('F5');
   await page.locator('.od-history tbody tr:nth-child(2)').waitFor({ timeout: 10000 });
-  const rows = await page.locator('.od-history tbody tr').allInnerTexts();
+  let rows;
+  await eventually(async () => { rows = await page.locator('.od-history tbody tr').allInnerTexts(); return rows.length === 2; }, () => rows.join(' | '));
   assert(rows.length === 2 && rows[0].includes('41.9 °C') && rows[0].includes('6,321 h'), rows.join(' | '));
-  assert(await page.locator('.od-chart path.od-line').count() === 2, 'two charts');
+  await page.locator('.od-histbar button:text-is("Charts")').click();
+  await eventually(async () => await page.locator('.od-chart path.od-line').count() === 5, 'temperature, wear, spare, media errors and hours');
   const lines = readFileSync(join(data, 'history.jsonl'), 'utf8').trim().split('\n');
   assert(lines.length === 2 && JSON.parse(lines[1]).source === `fixture: ${sys}`, lines.length);
 });
@@ -167,9 +171,10 @@ await check('health overview lists every drive with reported values only', async
   const rows = page.locator('.od-overview tbody tr');
   assert(await rows.count() === 5, `rows ${await rows.count()}`);
   const r = await rows.allInnerTexts();
-  assert(r[1].includes('Fixture NVMe 2TB') && r[1].includes('Problem reported') && r[1].includes('Failed (drive self-assessment)') && r[1].includes('23 %') && r[1].includes('18,766 h'), r[1]);
+  assert(r[1].includes('Fixture NVMe 2TB') && r[1].includes('Act now') && r[1].includes('Failed (drive self-assessment)') && r[1].includes('23 %') && r[1].includes('18,766 h'), r[1]);
   assert(r[0].includes('Unavailable') && r[0].includes('41.9 °C') && r[0].includes('4 %'), r[0]);
   assert(r[3].includes('Fixture USB Flash') && r[3].includes('Unavailable'), r[3]);
+  assert(r[0].includes('Good') && r[2].includes('Good') && r[3].includes('Not assessable') && r[4].includes('Not assessable'), r.join(' | '));
   assert(!/score|health %/i.test(await page.locator('.od-overview').innerText()), 'no score');
   await rows.nth(4).click();
   let src;
@@ -257,6 +262,87 @@ await check('CSV health report through Ctrl+E', async () => {
   await page.selectOption('select[aria-label="Report format"]', 'html');
 });
 
+const card = () => page.locator('.od-assess').innerText();
+const DAY = 86_400;
+await check('assessment gives a level, reasons and what to do for every drive', async () => {
+  await drive('Fixture NVMe SSD 1TB');
+  await tab('Overview');
+  let c;
+  await eventually(async () => { c = await card(); return c.includes('Good') && c.includes('The values the drive reports show no problem.'); }, () => c);
+  await drive('Fixture NVMe 2TB');
+  await eventually(async () => { c = await card(); return c.includes('Act now') && c.includes('no longer reliable') && c.includes('Data errors counted by the drive: 3.') && c.includes('Back up your data soon and plan to replace the drive.'); }, () => c);
+  assert(!c.includes('overall check'), `status repeated: ${c}`);
+  await drive('Fixture USB Flash');
+  await eventually(async () => { c = await card(); return c.includes('Not assessable') && c.includes('SMART data: Not readable on Linux without root rights'); }, () => c);
+  await drive('Fixture SATA SSD 500GB');
+  await eventually(async () => { c = await card(); return c.includes('Not assessable') && c.includes('needs administrator rights'); }, () => c);
+  const side = await page.locator('.od-drive').allInnerTexts();
+  assert(side[0].includes('Good') && side[1].includes('Act now') && side[3].includes('Not assessable'), side.join(' | '));
+  assert(firstReport.includes('Assessment: Act now.') && firstReport.includes('What to do: Back up your data soon'), 'assessment in the report');
+});
+
+await check('history shows periods, gaps, daily writes and damaged lines', async () => {
+  const lines = readFileSync(join(data, 'history.jsonl'), 'utf8').trim().split('\n');
+  const last = JSON.parse(lines[lines.length - 1]);
+  const old = [];
+  for (let d = 400; d >= 1; d--) {
+    if (d >= 12 && d <= 17) continue;
+    const s = structuredClone(last);
+    s.at = last.at - d * DAY;
+    for (const x of s.devices) {
+      for (const k of ['reallocated_sectors', 'pending_sectors', 'offline_uncorrectable', 'uncorrected_errors']) delete x[k];
+      if (x.temperature_c !== null) x.temperature_c += Math.round(6 * Math.sin(d / 5));
+      if (x.power_on_hours !== null) x.power_on_hours -= d * 9;
+      if (x.data_written_bytes !== null) x.data_written_bytes -= d * 25_000_000_000 + (d % 3) * 6_000_000_000;
+      if (x.percentage_used !== null) x.percentage_used = Math.max(0, x.percentage_used - Math.floor(d / 120));
+      if (x.media_errors !== null) x.media_errors = Math.max(0, x.media_errors - (d > 9 ? 2 : 0));
+    }
+    old.push(JSON.stringify(s));
+  }
+  appendFileSync(join(data, 'history.jsonl'), Buffer.concat([Buffer.from(`${old.join('\n')}\n`), Buffer.from([0xff, 0xfe, 0x0a]), Buffer.from('{"at":5\n')]));
+  await page.keyboard.press('F5');
+  await drive('Fixture NVMe SSD 1TB');
+  await tab('History');
+  const count = async () => Number((await page.locator('.od-histbar .od-sub').innerText()).replace(/\D/g, ''));
+  const period = (p) => page.locator(`.od-histbar button:text-is("${p}")`).click();
+  await eventually(async () => await page.locator('.od-skipped').count() === 1 && (await page.locator('.od-skipped').innerText()).endsWith(': 2'), 'damaged lines counted');
+  let n30;
+  await eventually(async () => { n30 = await count(); return n30 >= 25 && n30 <= 32; }, () => `30 days: ${n30}`);
+  await eventually(async () => await page.locator('.od-chart[aria-label="Temperature"] .od-gap').count() === 1 && await page.locator('.od-chart[aria-label="Temperature"] path.od-line').count() === 2, 'gap splits the line');
+  await eventually(async () => await page.locator('.od-chart[aria-label="Data written per day"] rect.od-bar').count() >= 20, 'daily bars');
+  let avg;
+  await eventually(async () => { avg = await page.locator('.od-average').innerText(); return /2[45]\.\d GB/.test(avg) && avg.includes('measured over'); }, () => avg);
+  let head;
+  const temp = page.locator('.od-chart[aria-label="Temperature"]');
+  await temp.locator('svg').hover();
+  await eventually(async () => { head = await temp.locator('.od-chart-val').innerText(); return /\d{2}\/\d{2}\/2\d{3}.* · .*°C/.test(head); }, () => head);
+  await period('7 days');
+  let n7;
+  await eventually(async () => { n7 = await count(); return n7 >= 7 && n7 < n30; }, () => `7 days: ${n7}`);
+  await period('1 year');
+  let ny;
+  await eventually(async () => { ny = await count(); return ny > 340 && ny < 372; }, () => `1 year: ${ny}`);
+  await period('All');
+  await eventually(async () => await count() > ny, 'all');
+  await page.locator('.od-histbar button:text-is("Table")').click();
+  await eventually(async () => await page.locator('.od-history tbody tr').count() > 370, 'table rows');
+  await page.locator('.od-histbar button:text-is("Charts")').click();
+  const kept = readFileSync(join(data, 'history.jsonl'));
+  assert(kept.includes(Buffer.from([0xff, 0xfe, 0x0a])), 'damaged line is still in the file');
+  await drive('Fixture NVMe 2TB');
+  await tab('Overview');
+  let c;
+  await eventually(async () => { c = await card(); return /increasing: 1 on \d{2}\/\d{2}\/\d{4}, now 3/.test(c); }, () => c);
+  await page.selectOption('select[aria-label="Report format"]', 'text');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Export report")')]);
+  const report = readFileSync(await dl.path(), 'utf8');
+  assert(/Data errors on the drive are increasing: 1 on \d{4}-\d\d-\d\d, now 3\./.test(report), 'rising in the report');
+  await page.selectOption('select[aria-label="Report format"]', 'html');
+  await drive('Fixture USB Flash');
+  await tab('History');
+  await eventually(async () => (await page.locator('.od-missing').innerText()).includes('Not recorded for this drive: Temperature'), 'nothing recorded');
+});
+
 const inspect = process.env.INSPECT;
 if (inspect) {
   mkdirSync(inspect, { recursive: true });
@@ -279,6 +365,9 @@ if (shots) {
   await drive('Fixture NVMe 2TB');
   await tab('Health');
   await page.screenshot({ path: join(shots, 'opendisk-drive-health-light-1280.png') });
+  await drive('Fixture NVMe SSD 1TB');
+  await tab('History');
+  await page.screenshot({ path: join(shots, 'opendisk-history-light-1280.png') });
   await page.locator('.od-nav button:has-text("Temperatures")').click();
   await page.screenshot({ path: join(shots, 'opendisk-temperatures-light-1280.png') });
 }
@@ -302,7 +391,7 @@ await check('settings: German, dark theme, Swiss numbers', async () => {
   assert((await page.locator('.od-smart tbody').innerText()).includes('Neu zugewiesene Sektoren'), 'German SMART names');
   await page.locator('.od-nav button:has-text("Zustandsübersicht")').click();
   const r = await page.locator('.od-overview tbody tr').nth(1).innerText();
-  assert(r.includes('Problem gemeldet') && r.includes('Nicht bestanden') && /18['’]766 h/.test(r), r);
+  assert(r.includes('Handeln') && r.includes('Nicht bestanden') && /18['’]766 h/.test(r), r);
   await drive('Fixture SATA SSD 500GB');
   await tab('Zustand');
   assert((await healthRow('Betriebsstunden').innerText()) === 'Nicht verfügbar — Zugriff verweigert; Administratorrechte nötig', 'German needs admin');
@@ -336,6 +425,30 @@ for (const [w, h] of [[1280, 720], [1920, 1080], [3840, 2160]]) {
       assert(o.s <= o.c, `${sel} overflows: ${JSON.stringify(o)}`);
     }
     if (shots) await page.screenshot({ path: join(shots, `opendisk-health-dark-${w}.png`) });
+  });
+}
+
+for (const [w, h] of [[1280, 720], [1920, 1080], [3840, 2160]]) {
+  await check(`history and assessment fit at ${w}x${h}`, async () => {
+    await page.setViewportSize({ width: w, height: h });
+    await drive('Fixture NVMe 2TB');
+    await tab('Verlauf');
+    await page.locator('.od-charts').waitFor();
+    await page.waitForTimeout(150);
+    for (const sel of ['.od-charts', '.od-histbar', '.od-side', '.od-body']) {
+      const o = await page.locator(sel).first().evaluate((e) => ({ s: e.scrollWidth, c: e.clientWidth }));
+      assert(o.s <= o.c, `${sel} overflows: ${JSON.stringify(o)}`);
+    }
+    if (shots) await page.screenshot({ path: join(shots, `opendisk-history-dark-${w}.png`) });
+    await page.locator('.od-histbar button:text-is("Tabelle")').click();
+    await page.locator('.od-history').waitFor();
+    const o = await page.locator('.od-tablewrap').first().evaluate((e) => ({ s: e.scrollWidth, c: e.clientWidth }));
+    assert(o.s <= o.c, `table overflows: ${JSON.stringify(o)}`);
+    if (inspect) await page.screenshot({ path: join(inspect, `history-table-dark-${w}.png`) });
+    await tab('Übersicht');
+    const c = await card();
+    assert(c.includes('Handeln') && c.includes('Die Datenfehler nehmen zu: 1 am ') && c.includes('Sichern Sie Ihre Daten bald'), c);
+    if (shots) await page.screenshot({ path: join(shots, `opendisk-assessment-dark-${w}.png`) });
   });
 }
 

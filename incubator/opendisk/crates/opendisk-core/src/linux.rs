@@ -525,6 +525,7 @@ fn read_devices(sys: &Path, udev_dir: &Path, mode: &Mode) -> Vec<Device> {
             state,
             health,
             sources,
+            assessment: None,
             name,
         });
     }

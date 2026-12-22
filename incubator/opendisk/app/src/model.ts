@@ -1,4 +1,4 @@
-import type { Avail, Device, DeviceSnapshot, Health, Partition, SmartAttribute, Snapshot } from './api';
+import type { Avail, Device, Level, Partition, SmartAttribute } from './api';
 
 export function val<T>(a: Avail<T> | undefined): T | null {
   return a && a.state === 'available' ? a.value : null;
@@ -94,37 +94,6 @@ export function deviceKey(d: Device): string {
 
 export interface Point { at: number; value: number | null }
 
-export function series(history: Snapshot[], key: string, pick: (d: DeviceSnapshot) => number | null): Point[] {
-  return history.map((h) => {
-    const d = h.devices.find((x) => x.key === key);
-    return { at: h.at, value: d ? pick(d) : null };
-  });
-}
-
-export function linePath(points: Point[], w: number, h: number, min: number, max: number): string {
-  if (!points.length) return '';
-  const span = max - min || 1;
-  const dx = points.length > 1 ? w / (points.length - 1) : 0;
-  let d = '';
-  let pen = false;
-  points.forEach((p, i) => {
-    if (p.value === null) { pen = false; return; }
-    const x = points.length > 1 ? i * dx : w / 2;
-    const y = h - ((p.value - min) / span) * h;
-    d += `${pen ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)} `;
-    pen = true;
-  });
-  return d.trim();
-}
-
-export function range(points: Point[]): [number, number] | null {
-  const v = points.map((p) => p.value).filter((x): x is number => x !== null);
-  if (!v.length) return null;
-  const lo = Math.min(...v);
-  const hi = Math.max(...v);
-  return lo === hi ? [lo - 1, hi + 1] : [lo, hi];
-}
-
 export function reportName(format: 'json' | 'csv' | 'text' | 'html', at: Date = new Date()): string {
   const stamp = at.toISOString().slice(0, 19).replace(/[:T]/g, '-');
   return `opendisk-report-${stamp}.${format === 'text' ? 'txt' : format}`;
@@ -132,18 +101,8 @@ export function reportName(format: 'json' | 'csv' | 'text' | 'html', at: Date = 
 
 export const MIME = { json: 'application/json', csv: 'text/csv', text: 'text/plain', html: 'text/html' } as const;
 
-export type Attention = 'bad' | 'warn' | 'ok' | 'unknown';
-
-export function attention(h: Health): Attention {
-  const st = val(h.reported_status)?.status;
-  const cw = val(h.nvme.critical_warning);
-  const media = val(h.nvme.media_errors);
-  const unc = [val(h.errors.read_uncorrected), val(h.errors.write_uncorrected)].filter((x): x is number => x !== null);
-  const failing = (val(h.smart) ?? []).some((a) => smartState(a) === 'failing');
-  if (st === 'failed' || st === 'unhealthy' || (cw !== null && cw > 0) || failing) return 'bad';
-  if (st === 'warning' || (media !== null && media > 0) || unc.some((x) => x > 0)) return 'warn';
-  if (st === 'passed' || st === 'healthy') return 'ok';
-  return 'unknown';
+export function assessed(d: Device): Level {
+  return d.assessment?.level ?? 'not_assessable';
 }
 
 export interface SensorRow { device: Device; label: string; current: number; origin: string; location: string; primary: boolean }

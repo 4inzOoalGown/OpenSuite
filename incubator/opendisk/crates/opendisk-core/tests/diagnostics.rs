@@ -183,7 +183,7 @@ fn volumes_are_linked_to_partitions_and_whole_disks() {
 }
 
 #[test]
-fn history_appends_and_keeps_the_last_entries() {
+fn history_appends_and_keeps_recent_entries() {
     let dir = tempfile::tempdir().unwrap();
     let t = fixture();
     let inv = inventory(Some(t.path()));
@@ -191,14 +191,14 @@ fn history_appends_and_keeps_the_last_entries() {
     assert_eq!(s.devices[0].key, "nvme0n1#FX-NVME-1");
     assert_eq!(s.devices[0].power_on_hours, Some(5_678));
     assert_eq!(s.devices[2].power_on_hours, None);
-    for i in 0..12 {
+    for i in 0..600 {
         s.at = 1_000 + i;
-        history::append(dir.path(), &s, 10).unwrap();
+        history::append(dir.path(), &s).unwrap();
     }
     let all: Vec<Snapshot> = history::read(dir.path()).unwrap();
-    assert_eq!(all.len(), 10);
-    assert_eq!(all[0].at, 1_002);
-    assert_eq!(all[9].at, 1_011);
+    assert_eq!(all.len(), 600);
+    assert_eq!(all[0].at, 1_000);
+    assert_eq!(all[599].at, 1_599);
     fs::write(
         dir.path().join(history::FILE),
         format!("{}\nnot json\n", serde_json::to_string(&s).unwrap()),
@@ -302,6 +302,33 @@ fn service_dispatch_records_history_and_exports_reports() {
             .unwrap_err()
             .contains("unknown report format")
     );
+}
+
+#[test]
+fn reports_use_the_stored_history() {
+    let t = fixture();
+    let data = tempfile::tempdir().unwrap();
+    let args = json!({ "fixture": t.path(), "format": "text" });
+    let inv = service::dispatch(data.path(), "get_inventory", &args).unwrap();
+    assert_eq!(inv["history_skipped"], 0);
+    let sda = |v: &serde_json::Value| v["devices"]["value"][1]["assessment"].clone();
+    assert_eq!(sda(&inv)["findings"][0]["trend"], "no_history");
+    let file = data.path().join(history::FILE);
+    let line = fs::read_to_string(&file).unwrap();
+    assert!(line.contains("\"reallocated_sectors\":8"), "{line}");
+    let mut old: Snapshot = serde_json::from_str(&line).unwrap();
+    old.at -= 3 * 86_400;
+    old.devices[1].reallocated_sectors = Some(3);
+    fs::write(
+        &file,
+        format!("{}\nbroken\n", serde_json::to_string(&old).unwrap()),
+    )
+    .unwrap();
+    let txt = service::dispatch(data.path(), "report", &args).unwrap();
+    assert!(txt.as_str().unwrap().contains("increasing: 3 on "), "{txt}");
+    let inv = service::dispatch(data.path(), "get_inventory", &args).unwrap();
+    assert_eq!(sda(&inv)["findings"][0]["rule"], "reallocated_rising");
+    assert_eq!(inv["history_skipped"], 1);
 }
 
 #[test]

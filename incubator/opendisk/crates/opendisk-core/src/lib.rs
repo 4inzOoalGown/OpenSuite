@@ -1,3 +1,4 @@
+pub mod assess;
 pub mod history;
 pub mod linux;
 pub mod parse;
@@ -353,6 +354,8 @@ pub struct Device {
     pub health: Health,
     #[serde(default)]
     pub sources: Vec<SourceRead>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assessment: Option<assess::Assessment>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -440,6 +443,12 @@ pub fn fixture_volumes(root: &Path) -> Vec<Volume> {
 }
 
 pub fn inventory(fixture: Option<&Path>) -> Inventory {
+    let mut inv = collect(fixture);
+    assess::apply(&mut inv, &[]);
+    inv
+}
+
+fn collect(fixture: Option<&Path>) -> Inventory {
     let collected = now();
     if let Some(root) = fixture {
         let volumes = fixture_volumes(root);

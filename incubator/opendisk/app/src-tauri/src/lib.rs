@@ -1,6 +1,6 @@
 use opendisk_core::history::Snapshot;
 use opendisk_core::report::Format;
-use opendisk_core::{inventory, service};
+use opendisk_core::service;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager, Runtime, State};
@@ -67,7 +67,8 @@ async fn export_report<R: Runtime>(
     if path.extension().is_none() {
         path.set_extension(ext);
     }
-    service::export_report(&inventory(ctx.fixture.as_deref()), &path, f)?;
+    let inv = service::assessed_inventory(&ctx.data, ctx.fixture.as_deref());
+    service::export_report(&inv, &path, f)?;
     Ok(Some(path.display().to_string()))
 }
 

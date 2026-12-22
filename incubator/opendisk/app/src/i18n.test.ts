@@ -41,3 +41,15 @@ describe('origins', () => {
     for (const s of ['passed', 'failed', 'healthy', 'warning', 'unhealthy', 'unknown']) expect(Object.keys(dicts.de)).toContain(`status.${s}`);
   });
 });
+
+describe('assessment', () => {
+  it('translates every level, action, trend and subject the core emits', () => {
+    const want = [
+      ...['good', 'watch', 'act', 'not_assessable'].flatMap((x) => [`level.${x}`, `line.${x}`]),
+      ...['replace', 'cool', 'observe', 'keep_backup'].map((x) => `do.${x}`),
+      ...['steady', 'no_history'].map((x) => `trend.${x}`),
+      ...['warning_bits', 'spare', 'spare_threshold', 'percentage_used', 'media_errors', 'thresholds', 'reallocated', 'pending', 'offline', 'self_assessment', 'smart', 'temperature', 'temperature_limits'].map((x) => `subject.${x}`),
+    ];
+    for (const k of want) expect(Object.keys(dicts.de)).toContain(k);
+  });
+});

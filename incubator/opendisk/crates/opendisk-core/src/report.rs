@@ -1,3 +1,4 @@
+use crate::assess::{subject_label, Assessment, Level, Unread};
 use crate::{Avail, Device, Health, Inventory};
 use std::fmt::{Display, Write};
 
@@ -470,6 +471,42 @@ pub fn health_items(h: &Health) -> Vec<Item> {
     ]
 }
 
+fn needed(a: &Assessment) -> Option<&Unread> {
+    a.unread.iter().find(|u| u.needed)
+}
+
+fn reasons(a: &Assessment) -> Vec<String> {
+    let mut out: Vec<String> = a.findings.iter().map(|f| f.text.clone()).collect();
+    if a.level == Level::NotAssessable {
+        out.extend(
+            needed(a).map(|u| format!("{} unavailable: {}.", subject_label(&u.subject), u.reason)),
+        );
+    }
+    out
+}
+
+fn actions(a: &Assessment) -> String {
+    let all: Vec<&str> = a.actions.iter().map(|x| x.text()).collect();
+    all.join(" ")
+}
+
+fn not_checked(a: &Assessment) -> String {
+    let all: Vec<String> = a
+        .unread
+        .iter()
+        .map(|u| format!("{} ({})", subject_label(&u.subject), u.reason))
+        .collect();
+    all.join("; ")
+}
+
+pub fn assessment_line(a: &Assessment) -> String {
+    let mut parts = vec![format!("{}: {}", a.level.label(), a.level.summary())];
+    parts.extend(reasons(a));
+    parts.push(actions(a));
+    parts.retain(|p| !p.is_empty());
+    parts.join(" ")
+}
+
 fn esc(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -517,6 +554,23 @@ fn text(inv: &Inventory) -> String {
         Avail::Available { value } => {
             for d in value {
                 let _ = writeln!(o, "\n{}", d.name);
+                if let Some(a) = &d.assessment {
+                    let _ = writeln!(
+                        o,
+                        "  Assessment: {}. {}",
+                        a.level.label(),
+                        a.level.summary()
+                    );
+                    for r in reasons(a) {
+                        let _ = writeln!(o, "    - {r}");
+                    }
+                    if !a.actions.is_empty() {
+                        let _ = writeln!(o, "    What to do: {}", actions(a));
+                    }
+                    if !a.unread.is_empty() {
+                        let _ = writeln!(o, "    Not checked: {}", not_checked(a));
+                    }
+                }
                 for (k, v) in device_rows(d) {
                     let _ = writeln!(o, "  {k:<32} {v}");
                 }
@@ -596,7 +650,7 @@ fn text(inv: &Inventory) -> String {
     o
 }
 
-const CSS: &str = "body{font:13px system-ui,sans-serif;margin:24px;color:#1b1f23}h1{font-size:18px;margin:0 0 4px}h2{font-size:15px;margin:28px 0 6px;border-bottom:1px solid #d3d7db;padding-bottom:3px}h3{font-size:13px;margin:14px 0 4px}table{border-collapse:collapse;margin:4px 0 10px;width:100%}td,th{border:1px solid #d3d7db;padding:2px 6px;text-align:left;vertical-align:top}th{background:#f5f6f7;font-weight:600}td.n{text-align:right;font-variant-numeric:tabular-nums}.u{color:#8a5a00}.o{color:#57606a}.meta{color:#57606a;margin:0 0 12px}.fixture{border:1px solid #c69026;background:#fff8e5;padding:6px 8px;margin:8px 0}.kv th{width:32%}@page{size:A4;margin:14mm}@media print{body{margin:0;font-size:9pt}h2{break-before:page}section.first h2{break-before:auto}tr,h3{break-inside:avoid;break-after:avoid}thead{display:table-header-group}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}";
+const CSS: &str = "body{font:13px system-ui,sans-serif;margin:24px;color:#1b1f23}h1{font-size:18px;margin:0 0 4px}h2{font-size:15px;margin:28px 0 6px;border-bottom:1px solid #d3d7db;padding-bottom:3px}h3{font-size:13px;margin:14px 0 4px}table{border-collapse:collapse;margin:4px 0 10px;width:100%}td,th{border:1px solid #d3d7db;padding:2px 6px;text-align:left;vertical-align:top}th{background:#f5f6f7;font-weight:600}td.n{text-align:right;font-variant-numeric:tabular-nums}.u{color:#8a5a00}.o{color:#57606a}.meta{color:#57606a;margin:0 0 12px}.fixture{border:1px solid #c69026;background:#fff8e5;padding:6px 8px;margin:8px 0}.kv th{width:32%}.level{border-left:4px solid #57606a;padding:3px 8px;margin:4px 0}.level.good{border-color:#1c7a3b}.level.watch{border-color:#8a5a00}.level.act{border-color:#b3261e}ul{margin:4px 0;padding-left:20px}@page{size:A4;margin:14mm}@media print{body{margin:0;font-size:9pt}h2{break-before:page}section.first h2{break-before:auto}tr,h3{break-inside:avoid;break-after:avoid}thead{display:table-header-group}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}";
 
 fn summary_cell(a: String) -> String {
     if a.starts_with("unavailable") {
@@ -637,16 +691,17 @@ fn html(inv: &Inventory) -> String {
             );
         }
         Avail::Available { value } => {
-            let _ = write!(o, "<section class=\"first\"><h2>Summary</h2><table><thead><tr><th>Drive</th><th>Model</th><th>Serial number</th><th>Capacity</th><th>Reported status</th><th>Temperature</th><th>Power-on hours</th><th>Wear</th><th>Media errors</th></tr></thead><tbody>");
+            let _ = write!(o, "<section class=\"first\"><h2>Summary</h2><table><thead><tr><th>Drive</th><th>Model</th><th>Serial number</th><th>Capacity</th><th>Assessment</th><th>Reported status</th><th>Temperature</th><th>Power-on hours</th><th>Wear</th><th>Media errors</th></tr></thead><tbody>");
             for d in value {
                 let h = &d.health;
                 let _ = write!(
                     o,
-                    "<tr><td>{}</td>{}{}<td>{}</td>{}{}{}{}{}</tr>",
+                    "<tr><td>{}</td>{}{}<td>{}</td><td>{}</td>{}{}{}{}{}</tr>",
                     esc(&d.name),
                     summary_cell(av(&d.model)),
                     summary_cell(av(&d.serial)),
                     bytes(d.size),
+                    d.assessment.as_ref().map_or("", |a| a.level.label()),
                     summary_cell(av_with(&h.reported_status, |r| r.status.clone())),
                     summary_cell(av_with(&h.temperature_c, |t| format!("{t:.1} °C"))),
                     summary_cell(av(&h.power_on_hours)),
@@ -656,11 +711,35 @@ fn html(inv: &Inventory) -> String {
             }
             let _ = writeln!(o, "</tbody></table></section>");
             for d in value {
-                let _ = write!(
-                    o,
-                    "<section><h2>{}</h2><h3>Device</h3><table class=\"kv\">",
-                    esc(&d.name)
-                );
+                let _ = write!(o, "<section><h2>{}</h2>", esc(&d.name));
+                if let Some(a) = &d.assessment {
+                    let _ = write!(
+                        o,
+                        "<h3>Assessment</h3><p class=\"level {}\"><b>{}</b> {}</p>",
+                        a.level.id(),
+                        a.level.label(),
+                        a.level.summary()
+                    );
+                    let list = reasons(a);
+                    if !list.is_empty() {
+                        let _ = write!(o, "<ul>");
+                        for r in &list {
+                            let _ = write!(o, "<li>{}</li>", esc(r));
+                        }
+                        let _ = write!(o, "</ul>");
+                    }
+                    if !a.actions.is_empty() {
+                        let _ = write!(o, "<p><b>What to do:</b> {}</p>", esc(&actions(a)));
+                    }
+                    if !a.unread.is_empty() {
+                        let _ = write!(
+                            o,
+                            "<p class=\"o\">Not checked: {}</p>",
+                            esc(&not_checked(a))
+                        );
+                    }
+                }
+                let _ = write!(o, "<h3>Device</h3><table class=\"kv\">");
                 for (k, v) in device_rows(d) {
                     let _ = write!(o, "<tr><th>{}</th>{}</tr>", esc(k), cell(v));
                 }
@@ -826,6 +905,44 @@ impl Csv<'_> {
         self.out.push_str(&line.join(","));
         self.out.push_str("\r\n");
     }
+    fn assessment(&mut self, d: &Device, a: &Assessment) {
+        let mut put = |item: &str, value: &str, code: &str, reason: &str| {
+            let state = if value.is_empty() {
+                "unavailable"
+            } else {
+                "available"
+            };
+            self.row(
+                Some(d),
+                [
+                    "assessment",
+                    item,
+                    value,
+                    "",
+                    state,
+                    code,
+                    reason,
+                    "",
+                    "",
+                    "",
+                    "",
+                ],
+            );
+        };
+        let (code, reason) = needed(a)
+            .filter(|_| a.level == Level::NotAssessable)
+            .map_or(("", ""), |u| (u.code.as_str(), u.reason.as_str()));
+        put("level", a.level.id(), code, reason);
+        for f in &a.findings {
+            put(&f.rule, f.level.id(), "", &f.text);
+        }
+        for x in &a.actions {
+            put("action", x.id(), "", x.text());
+        }
+        for u in &a.unread {
+            put(&u.subject, "", &u.code, &u.reason);
+        }
+    }
     fn avail<T: Display>(
         &mut self,
         d: &Device,
@@ -904,6 +1021,9 @@ fn csv(inv: &Inventory) -> String {
     }
     for d in inv.devices.value().map(Vec::as_slice).unwrap_or_default() {
         let size = d.size.to_string();
+        if let Some(a) = &d.assessment {
+            c.assessment(d, a);
+        }
         c.avail(d, "device", "model", &d.model, "", "");
         c.avail(d, "device", "vendor", &d.vendor, "", "");
         c.avail(d, "device", "serial", &d.serial, "", "");

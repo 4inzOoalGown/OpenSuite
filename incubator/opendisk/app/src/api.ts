@@ -115,6 +115,36 @@ export interface Device {
   state: Avail<string>;
   health: Health;
   sources: SourceRead[];
+  assessment?: Assessment;
+}
+
+export type Level = 'good' | 'watch' | 'act' | 'not_assessable';
+export type Action = 'replace' | 'cool' | 'observe' | 'keep_backup';
+
+export interface Finding {
+  rule: string;
+  level: Level;
+  value: number | null;
+  limit: number | null;
+  from: number | null;
+  since: number | null;
+  trend: 'rising' | 'steady' | 'no_history' | null;
+  attribute: { id: number; name: string } | null;
+  text: string;
+}
+
+export interface Unread {
+  subject: string;
+  needed: boolean;
+  code: string;
+  reason: string;
+}
+
+export interface Assessment {
+  level: Level;
+  findings: Finding[];
+  actions: Action[];
+  unread: Unread[];
 }
 
 export interface Inventory {
@@ -125,6 +155,8 @@ export interface Inventory {
   volumes: Volume[];
   devices: Avail<Device[]>;
   history_error?: string;
+  history_skipped?: number;
+  history_truncated?: boolean;
 }
 
 export interface DeviceSnapshot {
@@ -138,6 +170,10 @@ export interface DeviceSnapshot {
   media_errors: number | null;
   data_written_bytes: number | null;
   data_read_bytes: number | null;
+  reallocated_sectors?: number | null;
+  pending_sectors?: number | null;
+  offline_uncorrectable?: number | null;
+  uncorrected_errors?: number | null;
 }
 
 export interface Snapshot {

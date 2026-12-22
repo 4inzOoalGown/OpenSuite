@@ -1,6 +1,6 @@
-use crate::history::{self, Snapshot};
+use crate::history::{self, Loaded, Snapshot};
 use crate::report::{self, Format};
-use crate::{inventory, Inventory};
+use crate::{assess, inventory, Inventory};
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -16,10 +16,39 @@ fn arg<T: DeserializeOwned>(args: &Value, key: &str) -> Result<Option<T>> {
     }
 }
 
-pub fn refresh(dir: &Path, fixture: Option<&Path>) -> (Inventory, Option<String>) {
-    let inv = inventory(fixture);
-    let err = history::append(dir, &history::snapshot(&inv), history::KEEP).err();
-    (inv, err)
+pub struct Refreshed {
+    pub inventory: Inventory,
+    pub skipped: usize,
+    pub truncated: bool,
+    pub error: Option<String>,
+}
+
+fn assessed(dir: &Path, fixture: Option<&Path>) -> (Inventory, Result<Loaded>) {
+    let mut inv = inventory(fixture);
+    let past = history::load(dir);
+    if let Ok(p) = &past {
+        assess::apply(&mut inv, &p.snapshots);
+    }
+    (inv, past)
+}
+
+pub fn assessed_inventory(dir: &Path, fixture: Option<&Path>) -> Inventory {
+    assessed(dir, fixture).0
+}
+
+pub fn refresh(dir: &Path, fixture: Option<&Path>) -> Refreshed {
+    let (inventory, past) = assessed(dir, fixture);
+    let saved = history::append(dir, &history::snapshot(&inventory)).err();
+    let (skipped, truncated, unread) = match past {
+        Ok(p) => (p.skipped, p.truncated, None),
+        Err(e) => (0, false, Some(e)),
+    };
+    Refreshed {
+        inventory,
+        skipped,
+        truncated,
+        error: saved.or(unread),
+    }
 }
 
 pub fn history(dir: &Path, source: Option<&str>) -> Result<Vec<Snapshot>> {
@@ -77,9 +106,11 @@ pub fn dispatch(dir: &Path, cmd: &str, args: &Value) -> Result<Value> {
     let fixture = fixture.as_deref();
     Ok(match cmd {
         "get_inventory" => {
-            let (inv, err) = refresh(dir, fixture);
-            let mut v = json!(inv);
-            if let Some(e) = err {
+            let r = refresh(dir, fixture);
+            let mut v = json!(r.inventory);
+            v["history_skipped"] = json!(r.skipped);
+            v["history_truncated"] = json!(r.truncated);
+            if let Some(e) = r.error {
                 v["history_error"] = json!(e);
             }
             v
@@ -90,7 +121,7 @@ pub fn dispatch(dir: &Path, cmd: &str, args: &Value) -> Result<Value> {
         }
         "report" => {
             let f = Format::parse(&arg::<String>(args, "format")?.unwrap_or("text".into()))?;
-            json!(report::render(&inventory(fixture), f))
+            json!(report::render(&assessed_inventory(dir, fixture), f))
         }
         "export_report" => {
             let path: PathBuf = arg(args, "path")?.ok_or("path: missing")?;
@@ -98,7 +129,7 @@ pub fn dispatch(dir: &Path, cmd: &str, args: &Value) -> Result<Value> {
                 Some(f) => Format::parse(&f)?,
                 None => Format::from_path(&path),
             };
-            let n = export_report(&inventory(fixture), &path, f)?;
+            let n = export_report(&assessed_inventory(dir, fixture), &path, f)?;
             json!({ "path": path.display().to_string(), "bytes": n })
         }
         other => return Err(format!("unknown command {other}")),

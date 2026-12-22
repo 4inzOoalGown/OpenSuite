@@ -1,7 +1,7 @@
 use anyhow::Context;
 use clap::{Parser, Subcommand};
 use opendisk_core::report::{self, Format};
-use opendisk_core::{inventory, service, Avail};
+use opendisk_core::{service, Avail};
 use std::path::PathBuf;
 
 /// Read-only inventory and diagnostics of volumes and physical disks
@@ -52,13 +52,13 @@ fn show<T: std::fmt::Display>(a: &Avail<T>) -> String {
 
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
+    let data = cli.data.unwrap_or_else(default_data);
     if let Some(Cmd::Ipc { cmd, args }) = cli.cmd {
         let mut args: serde_json::Value =
             serde_json::from_str(&args).context("ipc arguments must be JSON")?;
         if let (Some(root), Some(o)) = (&cli.sysfs, args.as_object_mut()) {
             o.insert("fixture".into(), serde_json::json!(root));
         }
-        let data = cli.data.unwrap_or_else(default_data);
         let out = match service::dispatch(&data, &cmd, &args) {
             Ok(v) => serde_json::json!({ "ok": v }),
             Err(e) => serde_json::json!({ "err": e }),
@@ -66,7 +66,7 @@ fn main() -> anyhow::Result<()> {
         println!("{out}");
         return Ok(());
     }
-    let inv = inventory(cli.sysfs.as_deref());
+    let inv = service::assessed_inventory(&data, cli.sysfs.as_deref());
     if let Some(path) = &cli.report {
         let n = service::export_report(&inv, path, Format::from_path(path))
             .map_err(anyhow::Error::msg)?;
@@ -118,6 +118,9 @@ fn main() -> anyhow::Result<()> {
                     },
                     d.partitions.len()
                 );
+                if let Some(a) = &d.assessment {
+                    println!("             assessment: {}", report::assessment_line(a));
+                }
                 let mut parts = vec![];
                 if let Avail::Available { value } = &h.reported_status {
                     parts.push(format!(

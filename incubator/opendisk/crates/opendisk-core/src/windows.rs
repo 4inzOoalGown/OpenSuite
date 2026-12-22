@@ -316,6 +316,7 @@ fn device(n: u32, h: &Handle, path: &str) -> Device {
             smart,
         }),
         sources,
+        assessment: None,
     }
 }
 
