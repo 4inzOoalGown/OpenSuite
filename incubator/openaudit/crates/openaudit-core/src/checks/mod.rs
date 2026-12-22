@@ -60,3 +60,14 @@ pub fn collect(p: &dyn Probe, progress: &dyn Fn(&str)) -> Collected {
     }
     c
 }
+
+pub fn collect_for(p: &dyn Probe, check: &str) -> Vec<Observation> {
+    let mut c = Collected::default();
+    match p.os() {
+        Os::Linux => linux::collect_for(p, &mut c, check),
+        Os::Windows => windows::collect_for(p, &mut c, check),
+        _ => {}
+    }
+    c.observations.retain(|o| o.id == check);
+    c.observations
+}

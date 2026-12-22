@@ -24,7 +24,7 @@ $r | ConvertTo-Json -Depth 5 -Compress
 
 const PS_SRC: &str = "PowerShell (read-only cmdlets: Get-CimInstance, Get-NetFirewallProfile, Get-MpComputerStatus, Get-SmbServerConfiguration, Get-LocalUser, Get-NetTCPConnection, Get-ItemProperty)";
 
-fn ps_cmd() -> Cmd<'static> {
+fn ps_cmd(script: &str) -> Cmd<'static> {
     Cmd {
         id: "powershell-audit",
         program: "powershell.exe",
@@ -34,7 +34,7 @@ fn ps_cmd() -> Cmd<'static> {
             "-ExecutionPolicy".into(),
             "RemoteSigned".into(),
             "-EncodedCommand".into(),
-            w::base64_utf16le(PS_SCRIPT),
+            w::base64_utf16le(script),
         ],
     }
 }
@@ -159,33 +159,79 @@ fn raw_json(v: &Value) -> String {
     serde_json::to_string_pretty(v).unwrap_or_default()
 }
 
+#[allow(clippy::result_large_err)]
+fn powershell(pr: &dyn Probe, script: &str, admin: Option<bool>) -> Ps {
+    let k = ps_cmd(script);
+    match pr.run(&k) {
+        Ok(o) => {
+            match serde_json::from_str::<Value>(o.stdout.trim().trim_start_matches('\u{feff}')) {
+                Ok(Value::Object(m)) => Ok((m, o.stdout)),
+                _ => Err(Observation::unknown(
+                    "",
+                    "command_failed",
+                    format!(
+                        "PowerShell output not understood (exit code {:?}): {}",
+                        o.code,
+                        crate::excerpt(o.stderr.trim(), 300)
+                    ),
+                    PS_SRC,
+                )),
+            }
+        }
+        Err(e) => Err(Observation::from_err("", &e, PS_SRC, admin)),
+    }
+}
+
+fn script_for(sections: &[&str]) -> String {
+    PS_SCRIPT
+        .lines()
+        .filter(|l| match l.strip_prefix("sec '") {
+            Some(r) => sections.contains(&r.split('\'').next().unwrap_or("")),
+            None => true,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+pub fn collect_for(pr: &dyn Probe, c: &mut Collected, check: &str) {
+    let admin = pr.is_admin();
+    let part = check.split('.').nth(1).unwrap_or("");
+    let sections: &[&str] = match part {
+        "os" => &["os"],
+        "updates" if check.ends_with(".last_install") => &["hotfix"],
+        "firewall" => &["firewall"],
+        "defender" => &["defender"],
+        "bitlocker" => &["systemdrive", "bitlocker"],
+        "accounts" => &["users"],
+        "smb1" => &["smb"],
+        "net" => &["listen"],
+        "software" => &["software"],
+        _ => &[],
+    };
+    let ps: Ps = if sections.is_empty() {
+        Err(Observation::unknown("", "no_data", "not run", PS_SRC))
+    } else {
+        powershell(pr, &script_for(sections), admin)
+    };
+    match part {
+        "os" => system(pr, c, &ps, admin),
+        "updates" => updates(pr, c, &ps, admin),
+        "firewall" => firewall(pr, c, &ps, admin),
+        "defender" | "bitlocker" | "uac" | "boot" | "autorun" | "autoplay" => {
+            protection(pr, c, &ps, admin)
+        }
+        "accounts" | "policy" => accounts(pr, c, &ps, admin),
+        "smb1" | "rdp" | "net" => remote(pr, c, &ps, admin),
+        "software" => software(c, &ps),
+        _ => {}
+    }
+}
+
 pub fn collect(pr: &dyn Probe, c: &mut Collected, progress: &dyn Fn(&str)) {
     let admin = pr.is_admin();
     progress("powershell");
-    let mut ps: Result<(Map<String, Value>, String), Observation> =
-        Err(Observation::unknown("", "no_data", "not run", PS_SRC));
-    c.timed("powershell", |_| {
-        let k = ps_cmd();
-        ps = match pr.run(&k) {
-            Ok(o) => {
-                match serde_json::from_str::<Value>(o.stdout.trim().trim_start_matches('\u{feff}'))
-                {
-                    Ok(Value::Object(m)) => Ok((m, o.stdout)),
-                    _ => Err(Observation::unknown(
-                        "",
-                        "command_failed",
-                        format!(
-                            "PowerShell output not understood (exit code {:?}): {}",
-                            o.code,
-                            crate::excerpt(o.stderr.trim(), 300)
-                        ),
-                        PS_SRC,
-                    )),
-                }
-            }
-            Err(e) => Err(Observation::from_err("", &e, PS_SRC, admin)),
-        };
-    });
+    let mut ps: Ps = Err(Observation::unknown("", "no_data", "not run", PS_SRC));
+    c.timed("powershell", |_| ps = powershell(pr, PS_SCRIPT, admin));
     progress("system");
     c.timed("system", |c| system(pr, c, &ps, admin));
     progress("updates");
@@ -826,5 +872,30 @@ fn software(c: &mut Collected, ps: &Ps) {
             c.software = items;
         }
         Err(o) => c.push(with_id(o, id)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn script_keeps_only_the_needed_sections() {
+        let s = script_for(&["firewall"]);
+        assert!(s.contains("Get-NetFirewallProfile") && s.contains("ConvertTo-Json"));
+        assert_eq!(s.lines().filter(|l| l.starts_with("sec '")).count(), 1);
+        for n in [
+            "os",
+            "hotfix",
+            "firewall",
+            "defender",
+            "bitlocker",
+            "systemdrive",
+            "smb",
+            "users",
+            "listen",
+            "software",
+        ] {
+            assert!(script_for(&[n]).contains(&format!("sec '{n}'")), "{n}");
+        }
     }
 }

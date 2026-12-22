@@ -1,8 +1,10 @@
+use crate::accept;
 use crate::audit::{self, Run};
 use crate::baseline::{self, Baseline};
 use crate::compare;
 use crate::deps::{self, advisories};
 use crate::obs::CATALOG;
+use crate::pages;
 use crate::probe::{FixtureProbe, Probe, SystemProbe};
 use crate::report::{self, Format, Options};
 use crate::store::{Settings, Store};
@@ -119,6 +121,7 @@ impl Host {
                 "hostname": self.probe.hostname(),
                 "admin": self.probe.is_admin(),
                 "fixture": self.probe.fixture().map(|p| p.display().to_string()),
+                "can_open_settings": pages::CAN_OPEN,
             })),
             "catalog" => to_value(&CATALOG),
             "settings" => to_value(&st.settings()?),
@@ -179,10 +182,67 @@ impl Host {
                 let db = st.advisories()?;
                 let r = audit::run(self.probe.as_ref(), &b, &s.projects, db.as_ref(), progress);
                 st.save_run(&r, s.keep_runs)?;
+                if let Ok(mut a) = st.acceptances() {
+                    if accept::settle(&mut a.items, &r, now_ms()) {
+                        st.save_acceptances(&a)?;
+                    }
+                }
                 to_value(&r)
             }
             "runs" => to_value(&st.runs()?),
             "run" => to_value(&st.run(&need::<String>(args, "id")?)?),
+            "recheck" => {
+                let r = st.run(&need::<String>(args, "id")?)?;
+                let f = audit::recheck(self.probe.as_ref(), &r, &need::<String>(args, "rule")?)?;
+                Ok(json!({ "finding": f, "checked_at": now_ms() }))
+            }
+            "open_settings_page" => {
+                pages::open(&need::<String>(args, "page")?)?;
+                Ok(Value::Null)
+            }
+            "acceptances" => {
+                let r = st.run(&need::<String>(args, "id")?)?;
+                to_value(&accept::view(&st.acceptances()?.items, &r, now_ms()))
+            }
+            "accept" => {
+                let _g = self.guard();
+                let r = st.run(&need::<String>(args, "id")?)?;
+                let a = accept::create(
+                    &r,
+                    &need::<String>(args, "rule")?,
+                    &need::<String>(args, "reason")?,
+                    &need::<String>(args, "until")?,
+                    arg(args, "utc_offset_min")?.unwrap_or(0),
+                    now_ms(),
+                )?;
+                let mut f = st.acceptances()?;
+                f.items
+                    .retain(|x| !(x.host == a.host && x.rule == a.rule && x.check == a.check));
+                if f.items.len() >= accept::ITEMS_MAX {
+                    return Err(
+                        Error::new("too_many_accepted", "too many accepted findings")
+                            .with("max", accept::ITEMS_MAX),
+                    );
+                }
+                f.items.push(a);
+                st.save_acceptances(&f)?;
+                to_value(&accept::view(&f.items, &r, now_ms()))
+            }
+            "revoke_acceptance" => {
+                let _g = self.guard();
+                let r = st.run(&need::<String>(args, "id")?)?;
+                let rule: String = need(args, "rule")?;
+                let check: String = need(args, "check")?;
+                let mut f = st.acceptances()?;
+                let n = f.items.len();
+                f.items
+                    .retain(|x| !(x.host == r.host.name && x.rule == rule && x.check == check));
+                if f.items.len() == n {
+                    return Err(Error::not_found("acceptance", &rule));
+                }
+                st.save_acceptances(&f)?;
+                to_value(&accept::view(&f.items, &r, now_ms()))
+            }
             "delete_run" => {
                 let _g = self.guard();
                 st.delete_run(&need::<String>(args, "id")?)?;
@@ -327,7 +387,12 @@ impl Host {
                     lang: arg(args, "lang")?.unwrap_or_else(|| "en".into()),
                     inventory: arg(args, "inventory")?.unwrap_or(false),
                 };
-                let text = report::render(&r, fmt, &o)?;
+                let text = report::render(
+                    &r,
+                    &accept::view(&st.acceptances()?.items, &r, now_ms()),
+                    fmt,
+                    &o,
+                )?;
                 let p = abs_path(args, "path")?;
                 let p = if p.is_dir() {
                     let host = if o.hide_host {
@@ -359,7 +424,12 @@ impl Host {
                     lang: arg(args, "lang")?.unwrap_or_else(|| "en".into()),
                     inventory: arg(args, "inventory")?.unwrap_or(false),
                 };
-                Ok(Value::String(report::render(&r, fmt, &o)?))
+                Ok(Value::String(report::render(
+                    &r,
+                    &accept::view(&st.acceptances()?.items, &r, now_ms()),
+                    fmt,
+                    &o,
+                )?))
             }
             _ => Err(
                 Error::new("unknown_command", format!("unknown command {cmd}")).with("cmd", cmd),

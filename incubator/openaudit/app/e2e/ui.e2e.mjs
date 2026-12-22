@@ -81,6 +81,80 @@ await check('run audit shows score, counts, top priorities and what was not chec
   if (shots) await page.screenshot({ path: join(shots, 'openaudit-browser-overview-light-1280.png') });
 });
 
+const todo = (rule) => page.locator(`[data-todo="${rule}"]`);
+const eventually = async (l, want) => {
+  let got = '';
+  for (let i = 0; i < 100; i++) {
+    got = await l.count() ? await text(l.first()) : '';
+    if (want(got)) return got;
+    await page.waitForTimeout(100);
+  }
+  throw new Error(`not reached: ${got.slice(0, 300)}`);
+};
+const sshdConfig = join(host, 'files/etc/ssh/sshd_config');
+const sshdBefore = readFileSync(sshdConfig, 'utf8');
+
+await check('to do: five findings in plain words, unchecked ones named, no settings button on Linux', async () => {
+  const s = await eventually(tid('todo'), (x) => x.includes('To do'));
+  assert(await page.locator('[data-todo]').count() === 5, 'five cards');
+  assert(s.includes('How to fix it') && s.includes('can sign in over the network') && s.includes('3 checks could not be done and do not count as fine'), s);
+  assert(await tid('open-page').count() === 0, 'no settings button');
+  assert(await page.evaluate(() => !!(document.querySelector('[data-testid="todo"]').compareDocumentPosition(document.querySelector('[data-testid="score"]')) & Node.DOCUMENT_POSITION_FOLLOWING)), 'to do comes first');
+  assert(await tid('since').count() === 0, 'no comparison on the first run');
+});
+
+await check('check again reads one finding and says whether it is fixed', async () => {
+  await todo('OA-L-012').getByTestId('recheck').click();
+  await eventually(todo('OA-L-012').getByTestId('recheck-result'), (x) => x.includes('Not fixed yet.') && x.includes('yes'));
+  writeFileSync(sshdConfig, sshdBefore.replace(/PermitRootLogin yes/i, 'PermitRootLogin no'));
+  await todo('OA-L-012').getByTestId('recheck').click();
+  await eventually(todo('OA-L-012').getByTestId('recheck-result'), (x) => x.includes('Fixed.'));
+  assert(await tid('score').innerText() === '32', 'stored run unchanged');
+  writeFileSync(sshdConfig, sshdBefore);
+  await todo('OA-L-012').getByTestId('recheck').click();
+  await eventually(todo('OA-L-012').getByTestId('recheck-result'), (x) => x.includes('Not fixed yet.'));
+});
+
+await check('accept needs a reason and a date, leaves the to-do list, shows both scores and returns when the value changes', async () => {
+  await todo('OA-L-012').getByTestId('accept').click();
+  const ok = page.locator('dialog[open] footer .ou-primary');
+  assert(await ok.isDisabled(), 'reason required');
+  await page.fill('[data-testid="accept-reason"]', 'Only reachable at home');
+  await page.fill('[data-testid="accept-until"]', '');
+  assert(await ok.isDisabled(), 'date required');
+  await page.fill('[data-testid="accept-until"]', '2099-01-01');
+  await ok.click();
+  await eventually(page.locator('dialog[open] [role="alert"]'), (x) => x.includes('one year'));
+  const day = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+  await page.fill('[data-testid="accept-until"]', day);
+  await ok.click();
+  await todo('OA-L-012').waitFor({ state: 'detached' });
+  assert(await page.locator('[data-todo]').count() === 5, 'next finding moves up');
+  const list = await eventually(tid('accepted'), (x) => x.includes('Only reachable at home'));
+  assert(list.includes(day.split('-').reverse().join('/')) && list.includes('Accepted'), list);
+  const alt = Number((await text(tid('score-without'))).match(/(\d+) \/ 100/)[1]);
+  assert(await tid('score').innerText() === '32' && alt > 32, `scores ${alt}`);
+  await dismiss();
+  if (shots) await page.screenshot({ path: join(shots, 'openaudit-browser-todo-light-1280.png') });
+
+  writeFileSync(sshdConfig, sshdBefore.replace(/PermitRootLogin yes/i, 'PermitRootLogin maybe'));
+  await tid('run-audit').click();
+  await eventually(todo('OA-L-012'), (x) => x.includes('the value has changed'));
+  await eventually(tid('since'), (x) => x.includes('Nothing fixed and nothing new since'));
+  assert(await tid('score-without').count() === 0, 'one score again');
+  writeFileSync(sshdConfig, sshdBefore);
+  await tid('revoke').click();
+  await page.locator('dialog[open] footer .ou-danger').click();
+  await tid('accepted').waitFor({ state: 'detached' });
+  await nav('history').click();
+  await page.locator('[data-testid="runs-table"] tbody tr').first().getByRole('button', { name: 'Delete run' }).click();
+  await page.locator('dialog[open] footer .ou-danger').click();
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="runs-table"] tbody tr').length === 1);
+  await nav('overview').click();
+  await eventually(tid('todo'), (x) => x.includes('To do'));
+  await dismiss();
+});
+
 await check('finding detail shows source, raw value, priority reason and remediation without running it', async () => {
   await page.locator('[data-testid="top-findings"] tr[data-key="OA-L-012"]').click();
   await tid('finding-detail').waitFor();
@@ -182,6 +256,8 @@ await check('history: second run after a fix, comparison shows fixed findings', 
   writeFileSync(join(host, 'files/etc/passwd'), 'root:x:0:0:root:/root:/bin/bash\nalice:x:1000:1000::/home/alice:/bin/bash\nnobody:x:65534:65534::/:/usr/sbin/nologin\n');
   await tid('run-audit').click();
   await toastHas('Audit finished');
+  const line = await eventually(tid('since'), (x) => / fixed, 0 new since /.test(x));
+  assert(Number(line.match(/(\d+) fixed/)[1]) >= 2 && line.includes('other baseline'), line);
   await nav('history').click();
   await tid('runs-table').waitFor();
   assert(await page.locator('[data-testid="runs-table"] tbody tr').count() === 2, 'two runs');
@@ -221,9 +297,52 @@ await check('German with Swiss formats', async () => {
   assert(/\d\d\.\d\d\.\d{4}/.test(sb) && sb.includes('FIXTURE-MODUS'), sb);
   assert((await text(tid('status-counts'))).includes('Nicht geprüft (Administrator nötig)'), 'de status');
   if (shots) await page.screenshot({ path: join(shots, 'openaudit-browser-de-light-1280.png') });
+  await eventually(tid('todo'), (x) => x.includes('Zu tun') && x.includes('So beheben Sie es'));
+  const first = page.locator('[data-todo]').first();
+  await first.getByTestId('accept').click();
+  await page.fill('[data-testid="accept-reason"]', 'Testgerät ohne wichtige Daten');
+  if (shots) await page.screenshot({ path: join(shots, 'openaudit-browser-accept-de-light-1280.png') });
+  await page.locator('dialog[open] footer .ou-primary').click();
+  await eventually(tid('accepted'), (x) => x.includes('Testgerät') && x.includes('Akzeptiert'));
+  await eventually(tid('since'), (x) => x.includes(' behoben, 0 neu seit '));
+  await dismiss();
+  if (shots) {
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+    await page.evaluate(() => { document.querySelector('[data-testid="overview"]').scrollTop = 0; });
+    await page.screenshot({ path: join(shots, 'openaudit-browser-todo-de-dark-1280.png') });
+    await tid('accepted').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: join(shots, 'openaudit-browser-accepted-de-dark-1280.png') });
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
+  }
   await tid('settings').click();
   await page.selectOption('dialog[open] select[aria-label="Sprache"]', 'en');
   await page.locator('dialog[open] footer button', { hasText: 'Close' }).click();
+});
+
+await check('Windows: the settings button sends a name from the fixed list, never an address', async () => {
+  const asked = [];
+  const winData = join(dir, 'data-win');
+  process.env.OPENAUDIT_FIXTURE = join(fixtures, 'hosts', 'windows-basic');
+  process.env.OPENAUDIT_BRIDGE_DATA = winData;
+  await page.route('**/__bridge/call', async (route) => {
+    const b = JSON.parse(route.request().postData());
+    if (b.cmd === 'open_settings_page') { asked.push(b.args.page); return route.fulfill({ json: { ok: null } }); }
+    const res = await route.fetch();
+    const j = await res.json();
+    if (b.cmd === 'info') j.ok.can_open_settings = true;
+    return route.fulfill({ response: res, json: j });
+  });
+  await page.reload();
+  await tid('run-audit').click();
+  await eventually(tid('todo'), (x) => x.includes('The Windows firewall is switched off for public networks'));
+  await todo('OA-W-006').getByTestId('open-page').click();
+  for (let i = 0; i < 50 && !asked.length; i++) await page.waitForTimeout(100);
+  assert(asked.join() === 'firewall', `asked ${asked}`);
+  await dismiss();
+  if (shots) await page.screenshot({ path: join(shots, 'openaudit-browser-todo-windows-light-1280.png') });
+  await page.unroute('**/__bridge/call');
+  process.env.OPENAUDIT_FIXTURE = host;
+  process.env.OPENAUDIT_BRIDGE_DATA = data;
 });
 
 await check('advisory sources were not modified and no console errors', async () => {

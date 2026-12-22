@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   CATEGORIES, EXPOSURES, OPS, SEVERITIES, STATUSES,
-  type AdvisoryInfo, type Baseline, type BaselineMeta, type CatalogEntry, type Category, type Comparison, type DepFinding, type DepReport, type Finding, type Op, type Rule,
+  type AcceptItem, type AcceptView, type AdvisoryInfo, type Baseline, type BaselineMeta, type CatalogEntry, type Category, type Comparison, type DepFinding, type DepReport, type Finding, type Op, type Rule,
   type Run, type RunMeta, type Severity, type Status, type Summary,
 } from './api';
 import type { Key, Lang, Tr } from './i18n';
 import {
-  categoryCounts, expectedText, filterFindings, filterSoftware, fmtCount, fmtDate, fmtMs, fmtScore, formatExpected, nextSort, parseExpected, sortDeps, sortFindings, txt, valueText,
+  categoryCounts, expectedText, fmtIsoDay, isAccepted, filterFindings, filterSoftware, fmtCount, fmtDate, fmtMs, fmtScore, formatExpected, nextSort, parseExpected, sortDeps, sortFindings, txt, valueText,
   type FindingFilter, type Locale, type Sort, type SortKey, type SwSortKey,
 } from './model';
+import { AcceptedSection, SinceLine, TodoSection, type Recheck, type TodoActions } from './todo';
 import { Icon } from './ui';
 
 export interface Ctx { t: Tr; lang: Lang; locale: Locale }
@@ -65,8 +66,8 @@ export function SummaryLine({ s, c }: { s: Summary; c: Ctx }) {
   return <>{t('summaryLine', { f: fmtCount(s.fail, locale), p: fmtCount(s.pass, locale), u: fmtCount(s.unknown, locale), a: fmtCount(s.needs_admin, locale) })}</>;
 }
 
-export function Overview({ c, run, open, openStatus, runAudit, busy }: {
-  c: Ctx; run: Run | null; open: (rule: string) => void; openStatus: (s: Status | 'open', cat?: Category) => void; runAudit: () => void; busy: boolean;
+export function Overview({ c, run, acc, since, builtin, canOpen, rechecks, act, open, openStatus, runAudit, busy }: {
+  c: Ctx; acc: { id: string; view: AcceptView | null } | null; since: Comparison | null; builtin: Rule[]; canOpen: boolean; rechecks: Record<string, Recheck>; act: TodoActions; run: Run | null; open: (rule: string) => void; openStatus: (s: Status | 'open', cat?: Category) => void; runAudit: () => void; busy: boolean;
 }) {
   const { t, lang, locale } = c;
   if (!run) {
@@ -80,17 +81,21 @@ export function Overview({ c, run, open, openStatus, runAudit, busy }: {
   }
   const s = run.summary;
   const fails = run.findings.filter((f) => f.status === 'fail');
-  const top = fails.slice(0, 8);
+  const view = acc?.id === run.id ? acc.view : null;
+  const top = fails.filter((f) => !isAccepted(f, view)).slice(0, 8);
   const notChecked = run.findings.filter((f) => f.status === 'unknown' || f.status === 'needs_admin');
   const cats = categoryCounts(run.findings);
   const deps = run.dependencies;
   return (
     <div className="ou-panel-body oa-overview" data-testid="overview">
+      <SinceLine c={c} run={run} cmp={since} />
+      {acc?.id === run.id && <TodoSection c={c} run={run} acc={view} builtin={builtin} canOpen={canOpen} rechecks={rechecks} act={act} />}
       <section className="oa-ov-top">
         <div className="oa-score" aria-label={t('score')}>
           <span className="oa-score-n" data-testid="score">{s.score ?? '–'}</span>
           <span className="oa-score-of">/ 100</span>
           <div className="oa-score-bar" aria-hidden="true"><span style={{ width: `${s.score ?? 0}%` }} /></div>
+          {!!view?.active && <span className="oa-score-alt" data-testid="score-without">{t('scoreWithout', { s: view.score_without ?? '–' })}</span>}
           <span className="oa-muted">{t('scoreHelp')}</span>
         </div>
         <div className="ou-props oa-props oa-ov-host">
@@ -168,6 +173,7 @@ export function Overview({ c, run, open, openStatus, runAudit, busy }: {
         ) : <p className="oa-side-note">{t('noFails')}</p>}
         {fails.length > top.length && <button className="ou-btn oa-more" onClick={() => openStatus('fail')}>{t('showAllFails', { n: fails.length })}</button>}
       </section>
+      <AcceptedSection c={c} acc={view} act={act} />
       <section>
         <h4>{t('notCheckedTitle', { n: notChecked.length })}</h4>
         {notChecked.length ? (
@@ -190,7 +196,7 @@ export function Overview({ c, run, open, openStatus, runAudit, busy }: {
   );
 }
 
-export function FindingDetail({ c, f, copy, toBaseline }: { c: Ctx; f: Finding; copy: (s: string) => void; toBaseline?: (rule: string) => void }) {
+export function FindingDetail({ c, f, item, onAccept, onRevoke, copy, toBaseline }: { c: Ctx; f: Finding; item: AcceptItem | null; onAccept: (f: Finding) => void; onRevoke: (i: AcceptItem) => void; copy: (s: string) => void; toBaseline?: (rule: string) => void }) {
   const { t, lang, locale } = c;
   const r = f.risk;
   const exp = expectedText(f.op, f.expected, locale);
@@ -203,6 +209,7 @@ export function FindingDetail({ c, f, copy, toBaseline }: { c: Ctx; f: Finding; 
           <b>{f.status === 'needs_admin' ? t('status.needs_admin') : f.status === 'unknown' ? t('unknownWhy') : t('status.not_applicable')}</b>: {reasonText(f, t)}
         </div>
       )}
+      {item && <div className="ou-inline-msg ou-info" data-testid="accepted-note"><span><b>{t('acceptedUntil', { d: fmtIsoDay(item.until, locale) })}</b> {item.reason}</span></div>}
       <div className="ou-props oa-props">
         {r && <><span className="ou-key">{t('col.priority')}</span><span className="ou-val" data-testid="priority"><span className={`oa-band oa-band-${r.band}`}>{fmtScore(r.score, locale)} {t(`band.${r.band}` as Key)}</span><span className="oa-muted oa-calc">{t('prioCalc', { w: r.weight, s: t(`sev.${f.severity}` as Key), x: fmtScore(r.factor, locale), b: t(`basis.${r.basis}` as Key) })}{r.detail ? ` (${r.detail})` : ''}</span></span></>}
         <span className="ou-key">{t('field.valueRead')}</span><span className="ou-val ou-mono" data-testid="value">{valueText(f.value, f.op, locale)}</span>
@@ -233,13 +240,13 @@ export function FindingDetail({ c, f, copy, toBaseline }: { c: Ctx; f: Finding; 
       {f.references.length > 0 && (<><h4>{t('references')}</h4><ul className="oa-refs">{f.references.map((x) => <li key={x}>{x}</li>)}</ul></>)}
       <h4>{t('rawValue')}</h4>
       <pre className="oa-raw" data-testid="raw">{f.raw || t('rawEmpty')}</pre>
-      {toBaseline && <div className="oa-actions"><button className="ou-btn" onClick={() => toBaseline(f.rule)}><Icon name="pencil" />{t('editRule')}</button></div>}
+      {toBaseline && <div className="oa-actions">{item ? <button className="ou-btn" onClick={() => onRevoke(item)}>{t('revoke')}</button> : f.status === 'fail' && <button className="ou-btn" onClick={() => onAccept(f)} data-testid="detail-accept">{t('acceptDots')}</button>}<button className="ou-btn" onClick={() => toBaseline(f.rule)}><Icon name="pencil" />{t('editRule')}</button></div>}
     </div>
   );
 }
 
-export function FindingsTable({ c, list, sel, setSel, sort, setSort, onMenu, keys }: {
-  c: Ctx; list: Finding[]; sel: string | null; setSel: (r: string) => void; sort: Sort; setSort: (s: Sort) => void;
+export function FindingsTable({ c, acc, list, sel, setSel, sort, setSort, onMenu, keys }: {
+  c: Ctx; acc: AcceptView | null; list: Finding[]; sel: string | null; setSel: (r: string) => void; sort: Sort; setSort: (s: Sort) => void;
   onMenu: (e: React.MouseEvent, f: Finding) => void; keys: ReturnType<typeof useRowKeys<Finding>>;
 }) {
   const { t, lang, locale } = c;
@@ -264,7 +271,7 @@ export function FindingsTable({ c, list, sel, setSel, sort, setSort, onMenu, key
                 <td><Sev s={f.severity} t={t} /></td>
                 <td><StatusBadge s={f.status} t={t} /></td>
                 <td className="ou-mono">{f.rule}</td>
-                <td className="oa-trunc" title={txt(f.title, lang)}>{txt(f.title, lang)}</td>
+                <td className="oa-trunc" title={txt(f.title, lang)}>{isAccepted(f, acc) && <span className="ou-badge oa-accbadge">{t('accState.active')}</span>}{txt(f.title, lang)}</td>
                 <td className={`oa-trunc ou-mono${f.status === 'fail' ? '' : ' oa-muted'}`} title={v}>{v}</td>
               </tr>
             );

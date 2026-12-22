@@ -1,3 +1,4 @@
+use crate::accept;
 use crate::audit::{Run, RunSummary};
 use crate::baseline::{self, Baseline};
 use crate::deps::advisories::Index;
@@ -202,6 +203,23 @@ impl Store {
     pub fn save_advisories(&self, i: &Index) -> Result<()> {
         let b = serde_json::to_vec(i).map_err(|e| Error::new("io", e.to_string()))?;
         write_atomic(&self.dir.join("advisories.json"), &b)
+    }
+    pub fn acceptances(&self) -> Result<accept::File> {
+        let p = self.dir.join("acceptances.json");
+        if std::fs::metadata(&p).is_ok_and(|m| m.len() > 32 * 1024 * 1024) {
+            return Err(Error::new("too_large", "file too large").with("max", 32));
+        }
+        let f: accept::File = read_json(&p)?.unwrap_or_default();
+        if f.format != accept::FORMAT || f.version > 1 {
+            return Err(Error::new(
+                "newer_format",
+                "The list of accepted findings was written by a newer OpenAudit",
+            ));
+        }
+        Ok(f)
+    }
+    pub fn save_acceptances(&self, f: &accept::File) -> Result<()> {
+        write_json(&self.dir.join("acceptances.json"), f)
     }
     pub fn clear_advisories(&self) -> Result<()> {
         let p = self.dir.join("advisories.json");

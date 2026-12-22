@@ -71,6 +71,23 @@ pub fn collect(pr: &dyn Probe, c: &mut Collected, progress: &dyn Fn(&str)) {
     c.timed("software", |c| software(pr, c, admin));
 }
 
+pub fn collect_for(pr: &dyn Probe, c: &mut Collected, check: &str) {
+    let admin = pr.is_admin();
+    match check.split('.').nth(1).unwrap_or("") {
+        "os" => system(pr, c),
+        "updates" => updates(pr, c, admin),
+        "firewall" => firewall(pr, c, admin),
+        "encryption" => encryption(pr, c, admin),
+        "ssh" => ssh(pr, c, admin),
+        "net" => listeners(pr, c, admin),
+        "accounts" | "sudo" | "policy" => accounts(pr, c, admin),
+        "perm" => permissions(pr, c, admin),
+        "kernel" | "mac" | "boot" => kernel(pr, c, admin),
+        "software" => software(pr, c, admin),
+        _ => {}
+    }
+}
+
 fn system(pr: &dyn Probe, c: &mut Collected) {
     let id = "linux.os.release";
     let mut src = OS_RELEASE;

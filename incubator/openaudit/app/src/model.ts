@@ -1,4 +1,4 @@
-import type { Category, DepFinding, Finding, Op, Severity, Software, Status, Text } from './api';
+import type { AcceptView, Category, Comparison, DepFinding, Finding, Op, Severity, Software, Status, Text } from './api';
 
 export type Locale = 'de-CH' | 'en-GB';
 export type View = 'overview' | 'findings' | 'software' | 'dependencies' | 'baselines' | 'history';
@@ -29,6 +29,39 @@ export function fmtDate(ms: number, locale: Locale) {
 
 export function fmtDay(ms: number, locale: Locale) {
   return new Intl.DateTimeFormat(locale, { day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(ms));
+}
+
+export function fmtIsoDay(day: string, locale: Locale) {
+  const [y, m, d] = day.split('-');
+  return locale === 'de-CH' ? `${d}.${m}.${y}` : `${d}/${m}/${y}`;
+}
+
+const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+export function untilLimits(now: Date) {
+  const max = new Date(now.getFullYear() + 1, now.getMonth(), now.getDate());
+  if (max.getMonth() !== now.getMonth()) max.setDate(0);
+  return { min: isoDay(now), max: isoDay(max), initial: isoDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 90)) };
+}
+
+export const TODO_MAX = 5;
+
+export const isAccepted = (f: Finding, acc: AcceptView | null) => f.status === 'fail' && !!acc?.items.some((i) => i.state === 'active' && i.rule === f.rule && i.check === f.check);
+
+export function todoList(findings: Finding[], acc: AcceptView | null) {
+  const fails = findings.filter((f) => f.status === 'fail' && !isAccepted(f, acc));
+  const open = findings.filter((f) => f.status === 'unknown' || f.status === 'needs_admin');
+  const items = [...fails, ...open.filter((f) => f.op !== 'info')].slice(0, TODO_MAX);
+  return { items, moreFails: Math.max(0, fails.length - TODO_MAX), notChecked: open.length };
+}
+
+export function sinceCounts(cmp: Comparison) {
+  const own = cmp.changes.filter((x) => !x.key.startsWith('dep:'));
+  return {
+    fixed: own.filter((x) => x.kind === 'fixed').length,
+    new: own.filter((x) => x.kind === 'new').length,
+    lost: own.filter((x) => x.before === 'fail' && (x.after === 'unknown' || x.after === 'needs_admin')).length,
+  };
 }
 
 export function fmtMs(ms: number, locale: Locale) {

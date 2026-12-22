@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
-import { api, isDesktop, type CatalogEntry, type Info, type ReportFormat, type RunMeta, type Settings } from './api';
+import { api, isDesktop, type AcceptView, type CatalogEntry, type Finding, type Info, type ReportFormat, type RunMeta, type Settings } from './api';
 import type { Key, Lang, Tr } from './i18n';
-import { fmtDate, type Locale } from './model';
+import { fmtDate, txt, untilLimits, type Locale } from './model';
 import { Icon } from './ui';
 
 export type Notify = (kind: 'ok' | 'warn' | 'error' | 'info', title: string, text?: string) => void;
@@ -134,6 +134,33 @@ export function NameDialog({ id, t, title, label, initial, action, onClose, run 
     <Modal id={id} title={title} onClose={onClose} onSubmit={() => void go()}
       footer={<><button type="button" className="ou-btn" onClick={onClose}>{t('cancel')}</button><button type="submit" className="ou-btn ou-primary" disabled={!name.trim()}>{action}</button></>}>
       <Field label={label} error={err || undefined}><input className="ou-input" aria-label={label} value={name} maxLength={120} onChange={(e) => setName(e.target.value)} autoFocus data-testid={`${id}-name`} /></Field>
+    </Modal>
+  );
+}
+
+export function AcceptDialog({ t, tErr, lang, runId, f, onClose, onDone }: { t: Tr; tErr: TErr; lang: Lang; runId: string; f: Finding; onClose: () => void; onDone: (v: AcceptView) => void }) {
+  const [limits] = useState(() => untilLimits(new Date()));
+  const [reason, setReason] = useState('');
+  const [until, setUntil] = useState(limits.initial);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const ready = !!reason.trim() && !!until && !busy;
+  const go = async () => {
+    if (!ready) return;
+    setBusy(true); setErr('');
+    try {
+      const off = -new Date(`${until}T12:00:00`).getTimezoneOffset();
+      onDone(await api.accept({ id: runId, rule: f.rule, reason: reason.trim(), until, utc_offset_min: Number.isFinite(off) ? off : 0 }));
+    } catch (e) { setErr(tErr(e)); } finally { setBusy(false); }
+  };
+  return (
+    <Modal id="accept" title={t('acceptTitle')} onClose={onClose} onSubmit={() => void go()}
+      footer={<><button type="button" className="ou-btn" onClick={onClose}>{t('cancel')}</button><button type="submit" className="ou-btn ou-primary" disabled={!ready}>{t('accept')}</button></>}>
+      <p className="oa-dlg-text"><b>{txt(f.title, lang)}</b></p>
+      <p className="oa-dlg-text">{t('acceptHelp')}</p>
+      {err && <div className="ou-inline-msg ou-error" role="alert">{err}</div>}
+      <Field label={t('field.reason')} hint={t('acceptReasonHint')}><textarea className="ou-textarea" rows={3} maxLength={500} aria-label={t('field.reason')} value={reason} onChange={(e) => setReason(e.target.value)} autoFocus data-testid="accept-reason" /></Field>
+      <Field label={t('field.until')} hint={t('acceptUntilHint')}><input className="ou-input" type="date" min={limits.min} max={limits.max} aria-label={t('field.until')} value={until} onChange={(e) => setUntil(e.target.value)} data-testid="accept-until" /></Field>
     </Modal>
   );
 }

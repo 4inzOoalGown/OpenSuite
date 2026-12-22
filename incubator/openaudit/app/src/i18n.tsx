@@ -104,6 +104,18 @@ const en = {
   'err.too_many_projects': 'At most {max} project folders', 'err.too_many_rules': 'At most {max} rules', 'err.unknown_command': 'Unknown command', 'err.wrong_format': 'This is not an OpenAudit baseline',
   'err.unreachable': 'The OpenAudit service is not reachable', 'err.desktop_only': 'Only available in the desktop app',
   'field.name': 'Name', 'field.projects': 'Project folders', 'field.path': 'Path', 'field.keep_runs': 'Runs to keep', 'field.id': 'ID', 'field.format': 'Format', 'field.baseline_id': 'Baseline',
+  todo: 'To do', todoHow: 'How to fix it', todoNone: 'Nothing to do. Every check that applies passed.', todoMore: 'Show {n} more findings', 'todoMore.one': 'Show 1 more finding',
+  todoUnchecked: '{n} checks could not be done and do not count as fine', 'todoUnchecked.one': '1 check could not be done and does not count as fine', todoNotChecked: 'This could not be checked, so it may or may not be fine.', todoReturned: 'You had accepted this. It is back because:',
+  openPage: 'Open this setting', recheck: 'Check again', recheckNext: 'The score is updated with the next audit.', recheckValue: 'Value read now: {v}.', recheckAt: '(read {d})',
+  'recheck.fixed': 'Fixed.', 'recheck.open': 'Not fixed yet.', 'recheck.failed': 'Could not be checked.', 'recheck.gone': 'Does not apply any more.',
+  accept: 'Accept', acceptDots: 'Accept…', acceptTitle: 'Accept this finding', acceptHelp: 'The setting stays as it is. The finding leaves the to-do list until the end date, or until the value changes. It stays in the list of accepted findings and in every report.',
+  acceptReasonHint: 'Why is this fine for you? The reason is shown in reports.', acceptUntilHint: 'At most one year from today. After that the finding returns.', acceptDone: 'Finding accepted', acceptDoneHint: 'You can revoke this at any time in the overview.',
+  acceptedTitle: 'Accepted findings ({n})', acceptedHelp: 'Known and accepted for a limited time. The settings themselves have not changed.', acceptedUntil: 'Accepted until {d}.',
+  revoke: 'Revoke', revokeTitle: 'Revoke this acceptance?', revokeBody: 'The finding counts as open again. The reason and the date are deleted.', revoked: 'Entry removed', removeEntry: 'Remove', removeEntryTitle: 'Remove this entry?', removeEntryBody: 'The acceptance has no effect in this run. The reason and the date are deleted.',
+  'accState.active': 'Accepted', 'accState.expired': 'the end date has passed', 'accState.changed': 'the value has changed', 'accState.fixed': 'it was fixed in the meantime', 'accState.not_checked': 'could not be checked in this run', 'accState.not_in_run': 'not part of this run',
+  scoreWithout: 'Without the accepted findings: {s} / 100', since: '{f} fixed, {w} new since {d}', sinceNone: 'Nothing fixed and nothing new since {d}', sinceLost: '{n} can no longer be checked', sinceBaseline: 'other baseline than last time',
+  'field.reason': 'Reason', 'field.until': 'End date', 'field.rule': 'Rule', 'field.check': 'Check', 'field.page': 'Settings page',
+  'err.until_range': 'The end date must be between today and one year from today', 'err.not_failed': 'Only a failed finding can be accepted', 'err.too_many_accepted': 'At most {max} accepted findings', 'err.other_host': 'This run is from another computer, so it cannot be checked here', 'err.windows_only': 'Settings pages can only be opened on Windows',
 };
 
 export type Key = keyof typeof en;
@@ -211,6 +223,18 @@ const de: Record<Key, string> = {
   'err.too_many_projects': 'Höchstens {max} Projektordner', 'err.too_many_rules': 'Höchstens {max} Regeln', 'err.unknown_command': 'Unbekannter Befehl', 'err.wrong_format': 'Das ist keine OpenAudit-Baseline',
   'err.unreachable': 'Der OpenAudit-Dienst ist nicht erreichbar', 'err.desktop_only': 'Nur in der Desktop-App verfügbar',
   'field.name': 'Name', 'field.projects': 'Projektordner', 'field.path': 'Pfad', 'field.keep_runs': 'Aufbewahrte Prüfungen', 'field.id': 'ID', 'field.format': 'Format', 'field.baseline_id': 'Baseline',
+  todo: 'Zu tun', todoHow: 'So beheben Sie es', todoNone: 'Nichts zu tun. Alle zutreffenden Prüfungen sind bestanden.', todoMore: '{n} weitere Befunde anzeigen', 'todoMore.one': '1 weiteren Befund anzeigen',
+  todoUnchecked: '{n} Prüfungen waren nicht möglich und gelten nicht als in Ordnung', 'todoUnchecked.one': '1 Prüfung war nicht möglich und gilt nicht als in Ordnung', todoNotChecked: 'Das konnte nicht geprüft werden. Ob es in Ordnung ist, ist offen.', todoReturned: 'Sie hatten das akzeptiert. Es ist wieder da, denn:',
+  openPage: 'Diese Einstellung öffnen', recheck: 'Erneut prüfen', recheckNext: 'Der Wert oben ändert sich mit der nächsten Prüfung.', recheckValue: 'Jetzt gelesener Wert: {v}.', recheckAt: '(gelesen {d})',
+  'recheck.fixed': 'Behoben.', 'recheck.open': 'Noch nicht behoben.', 'recheck.failed': 'Konnte nicht geprüft werden.', 'recheck.gone': 'Trifft nicht mehr zu.',
+  accept: 'Akzeptieren', acceptDots: 'Akzeptieren…', acceptTitle: 'Diesen Befund akzeptieren', acceptHelp: 'Die Einstellung bleibt, wie sie ist. Der Befund verschwindet aus «Zu tun», bis das Enddatum vorbei ist oder sich der Wert ändert. Er bleibt in der Liste der akzeptierten Befunde und in jedem Bericht.',
+  acceptReasonHint: 'Warum ist das für Sie in Ordnung? Der Grund steht in den Berichten.', acceptUntilHint: 'Höchstens ein Jahr ab heute. Danach kommt der Befund zurück.', acceptDone: 'Befund akzeptiert', acceptDoneHint: 'Sie können das jederzeit in der Übersicht widerrufen.',
+  acceptedTitle: 'Akzeptierte Befunde ({n})', acceptedHelp: 'Bekannt und für begrenzte Zeit akzeptiert. Die Einstellungen selbst sind unverändert.', acceptedUntil: 'Akzeptiert bis {d}.',
+  revoke: 'Widerrufen', revokeTitle: 'Akzeptieren widerrufen?', revokeBody: 'Der Befund gilt wieder als offen. Grund und Datum werden gelöscht.', revoked: 'Eintrag entfernt', removeEntry: 'Entfernen', removeEntryTitle: 'Diesen Eintrag entfernen?', removeEntryBody: 'Der Eintrag hat in diesem Lauf keine Wirkung. Grund und Datum werden gelöscht.',
+  'accState.active': 'Akzeptiert', 'accState.expired': 'das Enddatum ist vorbei', 'accState.changed': 'der Wert hat sich geändert', 'accState.fixed': 'es war zwischendurch behoben', 'accState.not_checked': 'in diesem Lauf nicht prüfbar', 'accState.not_in_run': 'nicht Teil dieses Laufs',
+  scoreWithout: 'Ohne die akzeptierten Befunde: {s} / 100', since: '{f} behoben, {w} neu seit {d}', sinceNone: 'Nichts behoben und nichts neu seit {d}', sinceLost: '{n} nicht mehr prüfbar', sinceBaseline: 'andere Baseline als beim letzten Mal',
+  'field.reason': 'Grund', 'field.until': 'Enddatum', 'field.rule': 'Regel', 'field.check': 'Prüfung', 'field.page': 'Einstellungsseite',
+  'err.until_range': 'Das Enddatum muss zwischen heute und einem Jahr ab heute liegen', 'err.not_failed': 'Nur ein nicht bestandener Befund kann akzeptiert werden', 'err.too_many_accepted': 'Höchstens {max} akzeptierte Befunde', 'err.other_host': 'Dieser Lauf stammt von einem anderen Computer und kann hier nicht geprüft werden', 'err.windows_only': 'Einstellungsseiten lassen sich nur unter Windows öffnen',
 };
 
 export const dicts = { en, de };

@@ -1,3 +1,4 @@
+use crate::accept;
 use crate::audit::Run;
 use crate::baseline::{Finding, Status};
 use crate::{Error, Result};
@@ -66,6 +67,13 @@ fn l(lang: &str, k: &str) -> &'static str {
         "fixture" => "FIXTURE MODE: synthetic data from a test folder, not a real computer", "FIXTURE-MODUS: synthetische Daten aus einem Testordner, kein echter Computer";
         "summary" => "Summary", "Übersicht";
         "score" => "Configuration score (weighted share of passed rules)", "Konfigurationswert (gewichteter Anteil bestandener Regeln)";
+        "scorewithout" => "Configuration score without the accepted findings", "Konfigurationswert ohne die akzeptierten Befunde";
+        "acceptedn" => "Failed, but accepted", "Nicht bestanden, aber akzeptiert";
+        "accepted" => "Accepted findings", "Akzeptierte Befunde";
+        "acceptednote" => "Known and accepted for a limited time. These settings are still not as expected.", "Bekannt und für begrenzte Zeit akzeptiert. Diese Einstellungen sind weiterhin nicht wie erwartet.";
+        "acceptedshort" => "accepted", "akzeptiert";
+        "acceptedon" => "Accepted on", "Akzeptiert am";
+        "until" => "Until", "Bis";
         "coverage" => "Coverage (rules that could be evaluated)", "Abdeckung (auswertbare Regeln)";
         "pass" => "Passed", "Bestanden";
         "fail" => "Failed", "Nicht bestanden";
@@ -286,7 +294,7 @@ fn sev(lang: &str, s: crate::baseline::Severity) -> &'static str {
     }
 }
 
-pub fn render(run: &Run, f: Format, o: &Options) -> Result<String> {
+pub fn render(run: &Run, acc: &accept::View, f: Format, o: &Options) -> Result<String> {
     let lang = if o.lang == "de" { "de" } else { "en" };
     let host = if o.hide_host {
         l(lang, "hidden").to_string()
@@ -300,13 +308,29 @@ pub fn render(run: &Run, f: Format, o: &Options) -> Result<String> {
                 v["software"] = Value::Array(vec![]);
                 v["software_omitted"] = Value::from(run.software.len());
             }
+            v["score_without_accepted"] = Value::from(acc.score_without);
+            v["accepted"] = accepted_rows(run, acc)
+                .iter()
+                .map(|(f, a)| {
+                    serde_json::json!({
+                        "rule": f.rule,
+                        "check": f.check,
+                        "title": f.title,
+                        "severity": f.severity,
+                        "value": f.value,
+                        "reason": scrub(a.reason.clone(), &run.host.name, o.hide_host),
+                        "accepted_at": crate::iso(a.created),
+                        "until": a.until,
+                    })
+                })
+                .collect();
             v["report"] = serde_json::json!({ "generated": crate::iso(crate::now_ms()), "tool_version": crate::VERSION, "host_hidden": o.hide_host, "disclaimer": l("en", "disclaimer") });
             if o.hide_host {
                 v["host"]["name"] = Value::from("[hidden]");
             }
             serde_json::to_string_pretty(&v).map_err(|e| Error::new("io", e.to_string()))?
         }
-        Format::Csv => csv(run, lang),
+        Format::Csv => csv(run, acc, lang),
         Format::InventoryCsv => {
             let mut s = String::from("name,version,publisher,architecture,source,installed\n");
             for i in &run.software {
@@ -323,8 +347,8 @@ pub fn render(run: &Run, f: Format, o: &Options) -> Result<String> {
             }
             s
         }
-        Format::Markdown => markdown(run, lang, &host, o),
-        Format::Html => html(run, lang, &host, o),
+        Format::Markdown => markdown(run, acc, lang, &host, o),
+        Format::Html => html(run, acc, lang, &host, o),
     };
     Ok(if f == Format::Json {
         out
@@ -333,13 +357,14 @@ pub fn render(run: &Run, f: Format, o: &Options) -> Result<String> {
     })
 }
 
-fn csv(run: &Run, lang: &str) -> String {
-    let mut s = String::from("kind,priority,band,severity,status,rule,title,category,value,expected,source,reason,remediation,command\n");
+fn csv(run: &Run, acc: &accept::View, lang: &str) -> String {
+    let mut s = String::from("kind,priority,band,severity,status,rule,title,category,value,expected,source,reason,remediation,command,accepted,accepted_until,accepted_reason\n");
     for f in &run.findings {
         let r = f.risk.as_ref();
+        let a = acc.accepted(f);
         let _ = writeln!(
             s,
-            "check,{},{},{},{},{},{},{},{},{},{},{},{},{}",
+            "check,{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
             r.map(|x| x.score.to_string()).unwrap_or_default(),
             r.map(|x| x.band.clone()).unwrap_or_default(),
             f.severity.as_str(),
@@ -352,13 +377,16 @@ fn csv(run: &Run, lang: &str) -> String {
             csv_cell(&f.source),
             csv_cell(f.reason.as_deref().unwrap_or("")),
             csv_cell(f.remediation.text.get(lang)),
-            csv_cell(f.remediation.command.as_deref().unwrap_or(""))
+            csv_cell(f.remediation.command.as_deref().unwrap_or("")),
+            if a.is_some() { "yes" } else { "" },
+            a.map(|a| a.until.as_str()).unwrap_or(""),
+            csv_cell(a.map(|a| a.reason.as_str()).unwrap_or(""))
         );
     }
     for d in &run.dependencies.findings {
         let _ = writeln!(
             s,
-            "dependency,{},{},{},fail,{},{},dependencies,{},{},{},,{},",
+            "dependency,{},{},{},fail,{},{},dependencies,{},{},{},,{},,,,",
             d.risk.score,
             d.risk.band,
             d.severity.as_str(),
@@ -393,7 +421,7 @@ fn header_rows(run: &Run, lang: &str, host: &str) -> Vec<(&'static str, String)>
     ]
 }
 
-fn summary_rows(run: &Run, lang: &str) -> Vec<(String, String)> {
+fn summary_rows(run: &Run, acc: &accept::View, lang: &str) -> Vec<(String, String)> {
     let s = &run.summary;
     let mut v = vec![
         (
@@ -421,6 +449,21 @@ fn summary_rows(run: &Run, lang: &str) -> Vec<(String, String)> {
             s.not_applicable.to_string(),
         ),
     ];
+    if acc.active > 0 {
+        v.insert(
+            1,
+            (
+                l(lang, "scorewithout").to_string(),
+                acc.score_without
+                    .map(|x| format!("{x} / 100"))
+                    .unwrap_or_else(|| "–".into()),
+            ),
+        );
+        v.insert(
+            4,
+            (l(lang, "acceptedn").to_string(), acc.active.to_string()),
+        );
+    }
     for sv in crate::baseline::Severity::ALL {
         if let Some(n) = s.fail_by_severity.get(sv.as_str()) {
             v.push((
@@ -432,7 +475,26 @@ fn summary_rows(run: &Run, lang: &str) -> Vec<(String, String)> {
     v
 }
 
-fn markdown(run: &Run, lang: &str, host: &str, o: &Options) -> String {
+fn accepted_rows<'a>(
+    run: &'a Run,
+    acc: &'a accept::View,
+) -> Vec<(&'a Finding, &'a accept::Acceptance)> {
+    run.findings
+        .iter()
+        .filter_map(|f| acc.accepted(f).map(|a| (f, a)))
+        .collect()
+}
+
+fn status_text(lang: &str, f: &Finding, acc: &accept::View) -> String {
+    let s = status_label(lang, f.status);
+    if acc.accepted(f).is_some() {
+        format!("{s} ({})", l(lang, "acceptedshort"))
+    } else {
+        s.to_string()
+    }
+}
+
+fn markdown(run: &Run, acc: &accept::View, lang: &str, host: &str, o: &Options) -> String {
     let mut s = String::new();
     let _ = writeln!(s, "# {}\n", l(lang, "title"));
     if run.host.fixture.is_some() {
@@ -444,13 +506,13 @@ fn markdown(run: &Run, lang: &str, host: &str, o: &Options) -> String {
         let _ = writeln!(s, "| {k} | {} |", md(&v));
     }
     let _ = writeln!(s, "\n## {}\n\n| | |\n|---|---|", l(lang, "summary"));
-    for (k, v) in summary_rows(run, lang) {
+    for (k, v) in summary_rows(run, acc, lang) {
         let _ = writeln!(s, "| {} | {v} |", md(&k));
     }
     let fails: Vec<&Finding> = run
         .findings
         .iter()
-        .filter(|f| f.status == Status::Fail)
+        .filter(|f| f.status == Status::Fail && acc.accepted(f).is_none())
         .collect();
     let _ = writeln!(s, "\n## {}\n", l(lang, "prio"));
     if fails.is_empty() {
@@ -524,6 +586,34 @@ fn markdown(run: &Run, lang: &str, host: &str, o: &Options) -> String {
                     crate::excerpt(&f.raw, 1500).replace("```", "'''")
                 );
             }
+        }
+    }
+    let ar = accepted_rows(run, acc);
+    if !ar.is_empty() {
+        let _ = writeln!(
+            s,
+            "\n## {}\n\n{}\n\n| {} | {} | {} | {} | {} | {} |\n|---|---|---|---|---|---|",
+            l(lang, "accepted"),
+            l(lang, "acceptednote"),
+            l(lang, "check"),
+            l(lang, "severity"),
+            l(lang, "value"),
+            l(lang, "reason"),
+            l(lang, "acceptedon"),
+            l(lang, "until")
+        );
+        for (f, a) in ar {
+            let _ = writeln!(
+                s,
+                "| {} ({}) | {} | {} | {} | {} | {} |",
+                md(f.title.get(lang)),
+                f.rule,
+                sev(lang, f.severity),
+                md(&value_shown(f)),
+                md(&a.reason),
+                crate::iso(a.created),
+                a.until
+            );
         }
     }
     let nd: Vec<&Finding> = run
@@ -627,7 +717,7 @@ fn markdown(run: &Run, lang: &str, host: &str, o: &Options) -> String {
             "| {} ({}) | {} | {} | {} |",
             md(f.title.get(lang)),
             f.rule,
-            status_label(lang, f.status),
+            status_text(lang, f, acc),
             md(&value_shown(f)),
             md(&f.source)
         );
@@ -662,7 +752,7 @@ fn markdown(run: &Run, lang: &str, host: &str, o: &Options) -> String {
 
 const CSS: &str = "body{font:13px/1.45 system-ui,-apple-system,'Segoe UI',sans-serif;color:#1d2228;background:#fff;margin:24px;max-width:1200px}h1{font-size:20px;margin:0 0 8px}h2{font-size:16px;margin:24px 0 8px;border-bottom:1px solid #d5d9de;padding-bottom:4px}h3{font-size:14px;margin:16px 0 4px}table{border-collapse:collapse;width:100%;margin:6px 0}th,td{border:1px solid #d5d9de;padding:3px 6px;text-align:left;vertical-align:top}th{background:#f1f3f5;font-weight:600}td.n{text-align:right;font-variant-numeric:tabular-nums}pre{background:#f6f7f8;border:1px solid #d5d9de;padding:6px;white-space:pre-wrap;word-break:break-all;font-size:12px}code{font-size:12px}.note{border:1px solid #c9a227;background:#fff8e1;padding:6px 10px}.fx{border:1px solid #b42318;background:#fdecea;padding:6px 10px;font-weight:600}.s-critical{color:#a4161a;font-weight:600}.s-high{color:#b54708;font-weight:600}.s-medium{color:#8a6100}.s-low{color:#3b5b8c}dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;margin:4px 0}dt{font-weight:600}dd{margin:0}@media print{body{margin:0}}";
 
-fn html(run: &Run, lang: &str, host: &str, o: &Options) -> String {
+fn html(run: &Run, acc: &accept::View, lang: &str, host: &str, o: &Options) -> String {
     let mut s = String::new();
     let _ = write!(s, "<!DOCTYPE html>\n<html lang=\"{lang}\"><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\"><title>{}</title><style>{CSS}</style></head><body>\n", esc(l(lang, "title")));
     let _ = writeln!(s, "<h1>{}</h1>", esc(l(lang, "title")));
@@ -678,7 +768,7 @@ fn html(run: &Run, lang: &str, host: &str, o: &Options) -> String {
         let _ = writeln!(s, "<tr><th>{}</th><td>{}</td></tr>", esc(k), esc(&v));
     }
     let _ = writeln!(s, "</table>\n<h2>{}</h2><table>", esc(l(lang, "summary")));
-    for (k, v) in summary_rows(run, lang) {
+    for (k, v) in summary_rows(run, acc, lang) {
         let _ = writeln!(
             s,
             "<tr><th>{}</th><td class=\"n\">{}</td></tr>",
@@ -690,7 +780,7 @@ fn html(run: &Run, lang: &str, host: &str, o: &Options) -> String {
     let fails: Vec<&Finding> = run
         .findings
         .iter()
-        .filter(|f| f.status == Status::Fail)
+        .filter(|f| f.status == Status::Fail && acc.accepted(f).is_none())
         .collect();
     if fails.is_empty() {
         let _ = writeln!(s, "<p>{}</p>", esc(l(lang, "none")));
@@ -755,6 +845,36 @@ fn html(run: &Run, lang: &str, host: &str, o: &Options) -> String {
                 );
             }
         }
+    }
+    let ar = accepted_rows(run, acc);
+    if !ar.is_empty() {
+        let _ = writeln!(
+            s,
+            "<h2>{}</h2><p>{}</p><table><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr>",
+            esc(l(lang, "accepted")),
+            esc(l(lang, "acceptednote")),
+            esc(l(lang, "check")),
+            esc(l(lang, "severity")),
+            esc(l(lang, "value")),
+            esc(l(lang, "reason")),
+            esc(l(lang, "acceptedon")),
+            esc(l(lang, "until"))
+        );
+        for (f, a) in ar {
+            let _ = writeln!(
+                s,
+                "<tr><td>{} ({})</td><td class=\"s-{}\">{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+                esc(f.title.get(lang)),
+                esc(&f.rule),
+                f.severity.as_str(),
+                esc(sev(lang, f.severity)),
+                esc(&value_shown(f)),
+                esc(&a.reason),
+                esc(&crate::iso(a.created)),
+                esc(&a.until)
+            );
+        }
+        let _ = writeln!(s, "</table>");
     }
     let _ = writeln!(s, "<h2>{}</h2>", esc(l(lang, "notdone")));
     let nd: Vec<&Finding> = run
@@ -856,7 +976,7 @@ fn html(run: &Run, lang: &str, host: &str, o: &Options) -> String {
             "<tr><td>{} ({})</td><td>{}</td><td>{}</td><td>{}</td></tr>",
             esc(f.title.get(lang)),
             esc(&f.rule),
-            esc(status_label(lang, f.status)),
+            esc(&status_text(lang, f, acc)),
             esc(&value_shown(f)),
             esc(&f.source)
         );

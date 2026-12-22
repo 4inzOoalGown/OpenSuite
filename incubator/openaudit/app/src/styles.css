@@ -221,3 +221,28 @@ body { background: var(--ou-bg); }
   .oa-deps td:last-child, .oa-deps th:last-child { padding: 0; }
 }
 .oa-rules th:first-child, .oa-rules td:first-child { padding: 0 0 0 10px; text-overflow: clip; }
+.oa-since { margin: 0; display: flex; align-items: center; gap: 8px; font-size: var(--ou-fs-title); font-weight: 600; }
+.oa-since .ou-icon { flex: none; color: var(--ou-text-3); }
+.oa-since .oa-muted { font-weight: 400; font-size: var(--ou-fs-sm); }
+.oa-todos { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; max-width: 900px; }
+.oa-todo { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; padding: 12px 14px; border: 1px solid var(--ou-line); border-radius: var(--ou-radius-sm); background: var(--ou-surface-2); }
+.oa-todo-n { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--ou-surface-3); color: var(--ou-text-2); font-weight: 600; font-variant-numeric: tabular-nums; }
+.oa-todo-done { border-color: var(--ou-ok); }
+.oa-todo-body { display: grid; gap: 8px; min-width: 0; }
+.oa-todo-body p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.oa-todo-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-height: 24px; }
+.oa-todo-head b { font-size: var(--ou-fs-title); font-weight: 600; min-width: 0; }
+.oa-todo-label { color: var(--ou-text-2); font-size: var(--ou-fs-sm); font-weight: 600; }
+.oa-todo-body ol { margin: -4px 0 0; padding-left: 20px; display: grid; gap: 3px; line-height: 1.5; overflow-wrap: anywhere; }
+.oa-todo-body .ou-inline-msg { margin: 0; }
+.oa-todo-foot { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.oa-score-alt { grid-column: 1 / -1; margin-bottom: 4px; font-weight: 600; }
+.oa-accepted { table-layout: fixed; margin-top: 6px; }
+.oa-accepted td { vertical-align: top; }
+.oa-accepted .oa-wrap { white-space: normal; overflow-wrap: anywhere; height: auto; line-height: 1.45; padding-top: 4px; padding-bottom: 4px; }
+.oa-c-until { width: 100px; }
+.oa-c-accstate { width: 170px; }
+.oa-accbadge { margin-right: 6px; background: var(--ou-surface-3); color: var(--ou-text-2); }
+.oa-accepted td.oa-accstate::first-letter { text-transform: uppercase; }
+.oa-c-accsev { width: 116px; }
+.oa-c-revoke { width: 124px; }

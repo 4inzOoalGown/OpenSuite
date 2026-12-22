@@ -8,12 +8,15 @@ Incubating inside OpenSuite (registry id D09); not released. Command line plus a
 
 ## What it does
 
-- **Reads, never changes.** Every check opens files for reading, reads registry values with `reg query`, or runs a read-only query command (list below). There is no code path that writes a system setting. Recommendations are shown as text with the exact command or settings path and the risk of the change; OpenAudit never runs them.
+- **Reads, never changes.** Every check opens files for reading, reads registry values with `reg query`, or runs a read-only query command (list below). There is no code path that writes a system setting; the settings button only opens a page. Recommendations are shown as text with the exact command or settings path and the risk of the change; OpenAudit never runs them.
 - **No elevation.** It runs with the rights it is started with. A check that is denied access is shown as **"Not checked (needs administrator)"** with the reason. If access is denied although it runs as administrator (containers, security policies), the result is "Unknown" with that reason.
 - **States where each value comes from.** Every result carries its source (file, command with arguments, registry key, PowerShell cmdlet) and the raw text that was read (shortened to 1,500 characters). A value that could not be read is "Unknown" with a reason code and message, never a guess.
 - **Operating system configuration review** (Linux and Windows): OS release, kernel, pending updates, last installation, reboot required, automatic updates, firewall state and inbound policy, root or system drive encryption, SSH server settings, Remote Desktop and NLA, SMB1, UAC, Defender state and signature age, local accounts, password and lockout policy, sudo rules, critical file permissions, world-writable files and SUID programs in system folders, kernel hardening sysctls, AppArmor/SELinux, Secure Boot, AutoRun/AutoPlay, listening TCP ports of this computer.
 - **Software inventory** from dpkg or rpm (Linux) or the uninstall registry keys (Windows), with name, version, publisher, architecture and source. Exportable as CSV.
 - **Baselines.** A built-in baseline (75 rules, read-only) and your own baselines: duplicate, edit (enabled, operator, expected value, severity, exposure, port, rationale, recommendation, command, settings path, risk, references), add and delete rules, import and export as JSON, choose the active baseline, and compare a stored run with another baseline without running the checks again.
+- **To do.** After a run the overview starts with at most five findings from the risk order, in everyday words: what is wrong, why it matters and how to fix it step by step (texts for all 62 built-in rules that can fail, English and German; a rule without such a text, or with a changed expected value or check, shows its recommendation). Fewer than five failed findings are followed by checks that could not be done; these are marked "not checked" and never count as fine. On Windows a button opens the matching page of Windows Settings or Windows Security. "Check again" reads only the area of that finding again and says whether it is fixed now; the stored run and its score do not change until the next audit.
+- **Accept a finding.** A failed finding can be accepted with a reason (up to 500 characters) and an end date (at most one year). It leaves the to-do list but stays in its own list and in the HTML, Markdown, JSON and CSV reports with reason and date. The score is shown with and without accepted findings. The finding returns when the date has passed or an audit reads another value, also when the old value comes back later; a value that cannot be read is shown as not checked, not as accepted. An acceptance can be revoked at any time. It applies to one rule on one host name.
+- **Since the last run.** One line at the top of the overview counts fixed and new findings compared with the previous stored run of the same computer, for example "2 fixed, 1 new since 12.12.2026", and names findings that can no longer be checked. Dependency advisories are not counted there.
 - **Risk prioritisation** with a documented formula and the reason shown for every score (below).
 - **Dependency advisories.** Lock files in project folders you choose are compared with an advisory database you import yourself from disk (OSV JSON files or a RustSec `advisory-db` folder). OpenAudit never downloads anything.
 - **Reports** in HTML (one file, no scripts, a Content-Security-Policy that blocks everything except inline styles), Markdown, JSON, CSV (findings and advisories) and CSV (software inventory), in English or German. They contain the date, host name (or "[host]" when hidden), tool version, baseline, the checks that ran with their result, source and raw value, and a list of what could not be checked and why.
@@ -27,6 +30,7 @@ Incubating inside OpenSuite (registry id D09); not released. Command line plus a
 - No attempt to bypass access controls, no elevation, no driver, no service installation.
 - It never disables or weakens antivirus, firewall, updates or other protections and never recommends doing so.
 - No automatic download of advisories, no telemetry, no update check.
+- The to-do list does not contain dependency advisories, and accepting is only possible in the app, not with a command. `openaudit run --fail-on` still counts accepted findings.
 - No macOS checks: on macOS a run contains one "not implemented" result.
 
 ## Risk score
@@ -110,7 +114,7 @@ The full list with titles is printed by `openaudit checks`; the rules are in `cr
 
 ## Data
 
-Settings, runs (`runs/<id>.json` plus a summary file), own baselines and the imported advisory index are stored in the app data folder (`%LOCALAPPDATA%\org.openecosystem.openaudit`, `$XDG_DATA_HOME` or `~/.local/share/org.openecosystem.openaudit`; the desktop app uses Tauri's app-local-data folder; `--data` or `OPENAUDIT_DATA` overrides it). Files are written atomically. Runs contain host name, software list and raw values: treat them like the reports.
+Settings, runs (`runs/<id>.json` plus a summary file), accepted findings (`acceptances.json`; if it is damaged, nothing counts as accepted and the file is left as it is), own baselines and the imported advisory index are stored in the app data folder (`%LOCALAPPDATA%\org.openecosystem.openaudit`, `$XDG_DATA_HOME` or `~/.local/share/org.openecosystem.openaudit`; the desktop app uses Tauri's app-local-data folder; `--data` or `OPENAUDIT_DATA` overrides it). Files are written atomically. Runs contain host name, software list and raw values: treat them like the reports.
 
 ## Command line
 
@@ -130,22 +134,22 @@ openaudit deps [--json] | inventory | checks
 
 ## Verification
 
-All results below were measured on 2026-12-10 in a cloud container (Ubuntu 24.04.5, Linux 6.18, 4 vCPU Intel Xeon 2.10 GHz, 16 GB RAM, running as root, rustc 1.97.0, Node 22.23, Playwright 1.63.0 with Chromium, WebKitGTK through tauri-driver under Xvfb). Test data is synthetic (`crates/openaudit-core/tests/fixtures`, see its README.txt: invented hosts, packages, advisories and projects) and is copied to temporary folders.
+The test counts are from 2026-12-22 (Linux container; the native GUI test was not repeated then). The other results below were measured on 2026-12-10 in a cloud container (Ubuntu 24.04.5, Linux 6.18, 4 vCPU Intel Xeon 2.10 GHz, 16 GB RAM, running as root, rustc 1.97.0, Node 22.23, Playwright 1.63.0 with Chromium, WebKitGTK through tauri-driver under Xvfb). Test data is synthetic (`crates/openaudit-core/tests/fixtures`, see its README.txt: invented hosts, packages, advisories and projects) and is copied to temporary folders.
 
 | Suite | Command | Result |
 |---|---|---|
-| Core unit tests (dates, CVSS, version comparison, operators, built-in baseline, risk, report escaping) | `cargo test -p openaudit-core --lib` | 20 passed |
+| Core unit tests (dates, CVSS, version comparison, operators, built-in baseline, risk, report escaping, end dates, settings page list, PowerShell sections) | `cargo test -p openaudit-core --lib` | 24 passed |
 | Parser tests with fixture inputs for every parser | `cargo test -p openaudit-core --test parsers` | 11 passed |
-| Fixture hosts (Linux, Windows), real read-only audit of this computer | `cargo test -p openaudit-core --test hosts` | 5 passed |
+| Fixture hosts (Linux, Windows), real read-only audit of this computer, single check equals full run | `cargo test -p openaudit-core --test hosts` | 6 passed |
 | Lock files and advisory matching | `cargo test -p openaudit-core --test deps` | 2 passed |
-| Service: history, compare, baselines, reports in all formats, advisories | `cargo test -p openaudit-core --test service` | 4 passed |
+| Service: history, compare, baselines, reports in all formats, advisories, accepting (limits, expiry, changed value, damaged file, reports), check again | `cargo test -p openaudit-core --test service` | 11 passed |
 | CLI integration | `cargo test -p openaudit-cli` | 2 passed |
 | Tauri commands with the Tauri mock runtime (not a GUI test) | `cargo test -p openaudit-app` | 2 passed |
-| Frontend unit tests | `npm test` (vitest) | 14 passed |
-| Browser end-to-end (Vite + Chromium, real CLI through the dev bridge; 11 checks in fixture mode and 1 real run on this container) | `node e2e/ui.e2e.mjs` | 12 passed, 0 failed |
+| Frontend unit tests (also: every built-in rule has a plain-language text in both languages, settings page names match the fixed list) | `npm test` (vitest) | 21 passed |
+| Browser end-to-end (Vite + Chromium, real CLI through the dev bridge; 15 checks in fixture mode, including to do, check again, accept and the settings button with a Windows fixture, and 1 real run on this container) | `node e2e/ui.e2e.mjs` | 16 passed, 0 failed |
 | Native GUI (debug app, WebKitGTK, Xvfb, fixture host) | `xvfb-run -a -s "-screen 0 1280x800x24" node e2e/native.e2e.mjs` | 4 passed, 0 failed |
 | Lint | `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`, `npm run typecheck` | clean |
-| Cross-check | `cargo clippy --target x86_64-pc-windows-msvc -p openaudit-core -p openaudit-cli --all-targets -- -D warnings` (same for `x86_64-apple-darwin`) | clean |
+| Cross-check | `cargo clippy --target x86_64-pc-windows-msvc -p openaudit-core -p openaudit-cli --all-targets -- -D warnings` (same for `x86_64-apple-darwin`; on 2026-12-22 only for `x86_64-pc-windows-gnu`) | clean |
 
 ### Measured
 
@@ -155,6 +159,7 @@ Result of the real run on this container (built-in baseline, not a fixture): sco
 
 ## Not verified
 
+- The settings button was not tried on a real Windows PC: the browser test only checks that the app sends a name from the fixed list, and the plain-language steps follow the labels of Windows 11 from memory.
 - No run on a real Windows PC; Windows checks were written against Microsoft's documented cmdlets and `reg`/`net`/`netsh` output and tested only with synthetic fixture output. `net accounts` and `netsh` output is parsed by English labels with a positional fallback; other display languages are not verified. The Windows CI job runs the Rust tests (including the real-system test) and the native GUI test with a fixture host; until that has run, treat all Windows results as unverified.
 - macOS checks are not implemented.
 - The checks were run on one Linux system (this container, as root). Behaviour as a standard user on Linux is covered only by fixture tests (denied files → "not checked (needs administrator)").
@@ -168,6 +173,8 @@ Result of the real run on this container (built-in baseline, not a fixture): sco
 - SSH `Match` blocks are not evaluated; this is noted on the affected findings.
 - The firewall checks report whether a firewall is active and the inbound default policy; individual rules are not analysed.
 - World-writable and SUID walks are limited to system folders and to a number of entries; the raw value says when a limit was reached.
+- "Check again" repeats the reads of one area (for example all firewall reads), because several values come from the same command.
+- The end date of an accepted finding ends with that day in the time zone in which it was accepted.
 - The score depends on the baseline and on what could be read; compare runs only with the same baseline (the comparison warns otherwise).
 - Advisory matching only covers advisories you imported and lock files listed above.
 - CSV exports contain no host name column.
@@ -175,6 +182,7 @@ Result of the real run on this container (built-in baseline, not a fixture): sco
 ## Security considerations
 
 - All commands are started without a shell, with fixed arguments, `LC_ALL=C` and a timeout; file reads have size limits.
+- The settings button sends only a name; the address (`ms-settings:` or `windowsdefender:`) comes from a fixed list in `pages.rs` and is started with `explorer.exe`. Addresses from baselines, imported files or fixtures are never opened.
 - Imported baselines and advisories are parsed as data; nothing from them is executed. Remediation commands from a baseline are only displayed.
 - HTML reports have no scripts and a restrictive CSP; Markdown and HTML escape all values; CSV cells that start with `=`, `+`, `-` or `@` are prefixed to prevent formula injection.
 - Reports, runs and exports contain host details and installed software. "Hide the host name" replaces the host name with "[host]" in the content and in the file name, but other values (paths, user names in sudo rules) can still identify a computer.

@@ -1,4 +1,4 @@
-use crate::baseline::{self, Baseline, Finding};
+use crate::baseline::{self, Baseline, Finding, Rule};
 use crate::checks::{self, GroupTiming, SoftwareItem};
 use crate::deps::{self, advisories::Index, DepReport};
 use crate::obs::{ObsState, Observation};
@@ -136,4 +136,60 @@ pub fn run(
         dependencies: deps,
         timings,
     }
+}
+
+pub fn recheck(probe: &dyn Probe, run: &Run, rule: &str) -> crate::Result<Finding> {
+    let old = run
+        .findings
+        .iter()
+        .find(|f| f.rule == rule)
+        .ok_or_else(|| crate::Error::not_found("rule", rule))?;
+    if run.host.name != probe.hostname() || run.host.fixture.is_some() != probe.fixture().is_some()
+    {
+        return Err(crate::Error::new(
+            "other_host",
+            "the stored run is from another computer",
+        ));
+    }
+    let mut obs = checks::collect_for(probe, &old.check);
+    if obs.is_empty() {
+        obs.push(Observation::unknown(
+            &old.check,
+            "no_data",
+            "The check returned no result",
+            old.source.clone(),
+        ));
+    }
+    let b = Baseline {
+        format: baseline::FORMAT.into(),
+        version: 1,
+        id: String::new(),
+        name: String::new(),
+        description: Default::default(),
+        builtin: false,
+        updated: 0,
+        rules: vec![Rule {
+            id: old.rule.clone(),
+            check: old.check.clone(),
+            enabled: true,
+            op: old.op,
+            expected: old.expected.clone(),
+            severity: old.severity,
+            exposure: old.exposure,
+            port: None,
+            title: old.title.clone(),
+            rationale: old.rationale.clone(),
+            remediation: old.remediation.clone(),
+            references: old.references.clone(),
+        }],
+    };
+    let now = probe.clock().unwrap_or_else(crate::now_ms);
+    let mut f = baseline::evaluate(&b, &obs, now)
+        .into_iter()
+        .next()
+        .ok_or_else(|| crate::Error::not_found("rule", rule))?;
+    if f.risk.is_some() && old.risk.is_some() {
+        f.risk = old.risk.clone();
+    }
+    Ok(f)
 }

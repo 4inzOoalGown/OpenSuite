@@ -54,7 +54,10 @@ export interface Baseline { format: string; version: number; id: string; name: s
 export interface BaselineMeta { id: string; name: string; builtin: boolean; rules: number; enabled: number; updated: number; description: Text }
 export interface CatalogEntry { id: string; os: Os | 'any'; category: Category; kind: string; en: string; de: string }
 export interface Settings { active_baseline: string; projects: string[]; hide_host: boolean; keep_runs: number }
-export interface Info { version: string; data: string; hostname: string; os: Os; admin: boolean | null; fixture: string | null }
+export type AcceptState = 'active' | 'expired' | 'changed' | 'fixed' | 'not_checked' | 'not_in_run';
+export interface AcceptItem { rule: string; check: string; title: Text; severity: Severity; value: unknown; reason: string; created: number; until: string; state: AcceptState }
+export interface AcceptView { score: number | null; score_without: number | null; active: number; items: AcceptItem[] }
+export interface Info { can_open_settings: boolean; version: string; data: string; hostname: string; os: Os; admin: boolean | null; fixture: string | null }
 export interface AdvisoryInfo { source: string; advisories: number; files: number; withdrawn: number; by_ecosystem: Record<string, number>; problems: string[]; problem_count: number; imported_at: number }
 export type ReportFormat = 'html' | 'md' | 'json' | 'csv' | 'inventory-csv';
 
@@ -121,6 +124,11 @@ export const api = {
   deleteRun: (id: string) => call<null>('delete_run', { id }),
   evaluate: (id: string, baseline: string) => call<{ findings: Finding[]; summary: Summary; baseline: { id: string; name: string } }>('evaluate', { id, baseline }),
   compare: (a: string, b: string) => call<Comparison>('compare', { a, b }),
+  recheck: (id: string, rule: string) => call<{ finding: Finding; checked_at: number }>('recheck', { id, rule }),
+  openSettingsPage: (page: string) => call<null>('open_settings_page', { page }),
+  acceptances: (id: string) => call<AcceptView>('acceptances', { id }),
+  accept: (a: { id: string; rule: string; reason: string; until: string; utc_offset_min: number }) => call<AcceptView>('accept', a),
+  revokeAcceptance: (id: string, rule: string, check: string) => call<AcceptView>('revoke_acceptance', { id, rule, check }),
   baselines: () => call<BaselineMeta[]>('baselines'),
   baseline: (id: string) => call<Baseline>('baseline', { id }),
   saveBaseline: (baseline: Baseline) => call<{ baseline: Baseline; unknown_checks: string[] }>('save_baseline', { baseline }),

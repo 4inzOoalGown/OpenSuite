@@ -243,3 +243,16 @@ fn real_system_audit_is_read_only_and_complete() {
         r.summary
     );
 }
+
+#[test]
+fn a_single_check_reads_the_same_as_the_full_run() {
+    for name in ["linux-weak", "windows-basic"] {
+        let p = FixtureProbe::open(&fixtures().join("hosts").join(name)).unwrap();
+        let all = openaudit_core::checks::collect(&p, &|_| {}).observations;
+        assert!(all.len() > 25);
+        for o in &all {
+            let one = openaudit_core::checks::collect_for(&p, &o.id);
+            assert_eq!(one, vec![o.clone()], "{name} {}", o.id);
+        }
+    }
+}

@@ -1,9 +1,11 @@
+pub mod accept;
 pub mod audit;
 pub mod baseline;
 pub mod checks;
 pub mod compare;
 pub mod deps;
 pub mod obs;
+pub mod pages;
 pub mod parse;
 pub mod probe;
 pub mod report;

@@ -325,3 +325,267 @@ fn advisories_and_projects_through_service() {
     let cat = call(&t, "catalog", json!({}));
     assert!(cat.as_array().unwrap().len() > 70);
 }
+
+fn day(offset: i64) -> String {
+    openaudit_core::iso(openaudit_core::now_ms() + offset * 86_400_000)[..10].to_string()
+}
+
+fn state_of(v: &Value, rule: &str) -> Option<String> {
+    v["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["rule"] == rule)
+        .map(|i| i["state"].as_str().unwrap().to_string())
+}
+
+fn write_sshd(t: &T, text: &str) {
+    std::fs::write(t.dir.path().join("host/files/etc/ssh/sshd_config"), text).unwrap();
+}
+
+fn accept(t: &T, run: &Value, rule: &str) -> Value {
+    call(
+        t,
+        "accept",
+        json!({ "id": run["id"], "rule": rule, "reason": "Only <reachable> at home", "until": day(30) }),
+    )
+}
+
+#[test]
+fn accepting_needs_a_failed_finding_a_reason_and_an_end_date_within_a_year() {
+    let t = host_with("linux-weak");
+    let r = call(&t, "run_audit", json!({}));
+    let id = &r["id"];
+    let with = |rule: &str, reason: &str, until: &str| json!({ "id": id, "rule": rule, "reason": reason, "until": until });
+    let code = |a: Value| err(&t, "accept", a);
+    assert_eq!(code(with("OA-L-012", "  ", &day(3))), "required");
+    assert_eq!(code(with("OA-L-012", "x", "")), "required");
+    assert_eq!(
+        code(json!({ "id": id, "rule": "OA-L-012", "until": day(3) })),
+        "required"
+    );
+    assert_eq!(code(with("OA-L-012", "x", "soon")), "invalid");
+    assert_eq!(code(with("OA-L-012", "x", &day(-1))), "until_range");
+    assert_eq!(code(with("OA-L-012", "x", &day(367))), "until_range");
+    assert_eq!(
+        code(with("OA-L-012", &"x".repeat(501), &day(3))),
+        "too_long"
+    );
+    assert_eq!(code(with("OA-L-999", "x", &day(3))), "not_found");
+    for status in ["pass", "needs_admin", "info"] {
+        let f = r["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["status"] == status)
+            .unwrap();
+        assert_eq!(
+            code(with(f["rule"].as_str().unwrap(), "x", &day(3))),
+            "not_failed"
+        );
+    }
+    assert_eq!(
+        call(&t, "acceptances", json!({ "id": id }))["items"],
+        json!([])
+    );
+}
+
+#[test]
+fn accepted_findings_leave_the_score_and_come_back_when_the_value_changes() {
+    let t = host_with("linux-weak");
+    let r = call(&t, "run_audit", json!({}));
+    let v = accept(&t, &r, "OA-L-012");
+    assert_eq!(state_of(&v, "OA-L-012").as_deref(), Some("active"));
+    assert_eq!(v["score"], r["summary"]["score"]);
+    assert!(v["score_without"].as_u64() > v["score"].as_u64());
+    accept(&t, &r, "OA-L-012");
+    let r2 = call(&t, "run_audit", json!({}));
+    let v = call(&t, "acceptances", json!({ "id": r2["id"] }));
+    assert_eq!(v["items"].as_array().unwrap().len(), 1);
+    assert_eq!(v["active"], 1);
+
+    let original =
+        std::fs::read_to_string(t.dir.path().join("host/files/etc/ssh/sshd_config")).unwrap();
+    write_sshd(
+        &t,
+        &original.replace("PermitRootLogin yes", "PermitRootLogin maybe"),
+    );
+    let r3 = call(&t, "run_audit", json!({}));
+    let f = r3["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["rule"] == "OA-L-012")
+        .unwrap();
+    assert_eq!(f["status"], "fail");
+    let v = call(&t, "acceptances", json!({ "id": r3["id"] }));
+    assert_eq!(state_of(&v, "OA-L-012").as_deref(), Some("changed"));
+    assert_eq!(v["score_without"], v["score"]);
+
+    write_sshd(&t, &original);
+    let r4 = call(&t, "run_audit", json!({}));
+    let v = call(&t, "acceptances", json!({ "id": r4["id"] }));
+    assert_eq!(state_of(&v, "OA-L-012").as_deref(), Some("changed"));
+
+    accept(&t, &r4, "OA-L-012");
+    let args =
+        json!({ "id": r4["id"], "rule": "OA-L-012", "check": "linux.ssh.permit_root_login" });
+    let v = call(&t, "revoke_acceptance", args.clone());
+    assert_eq!(v["active"], 0);
+    assert_eq!(err(&t, "revoke_acceptance", args), "not_found");
+}
+
+#[test]
+fn acceptance_ends_with_its_date_and_a_damaged_list_accepts_nothing() {
+    let t = host_with("linux-weak");
+    let r = call(&t, "run_audit", json!({}));
+    accept(&t, &r, "OA-L-012");
+    let p = t.dir.path().join("data/acceptances.json");
+    let text = std::fs::read_to_string(&p).unwrap();
+    std::fs::write(&p, text.replace(&day(30), &day(-2))).unwrap();
+    let v = call(&t, "acceptances", json!({ "id": r["id"] }));
+    assert_eq!(state_of(&v, "OA-L-012").as_deref(), Some("expired"));
+    assert_eq!(v["active"], 0);
+    let md = call(
+        &t,
+        "render_report",
+        json!({ "id": r["id"], "format": "md" }),
+    );
+    assert!(!md.as_str().unwrap().contains("Accepted findings"));
+
+    std::fs::write(&p, "{ broken").unwrap();
+    let r = call(&t, "run_audit", json!({}));
+    assert_eq!(
+        err(&t, "acceptances", json!({ "id": r["id"] })),
+        "corrupt_file"
+    );
+    assert_eq!(std::fs::read_to_string(&p).unwrap(), "{ broken");
+    std::fs::write(
+        &p,
+        r#"{"format":"openaudit-acceptances","version":2,"items":[]}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        err(&t, "acceptances", json!({ "id": r["id"] })),
+        "newer_format"
+    );
+}
+
+#[test]
+fn unreadable_value_keeps_the_acceptance_but_is_not_accepted() {
+    let t = host_with("linux-weak");
+    let r = call(&t, "run_audit", json!({}));
+    accept(&t, &r, "OA-L-012");
+    let p = t
+        .dir
+        .path()
+        .join(format!("data/runs/{}.json", r["id"].as_str().unwrap()));
+    let mut stored: Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
+    for f in stored["findings"].as_array_mut().unwrap() {
+        if f["rule"] == "OA-L-012" {
+            f["status"] = json!("needs_admin");
+        }
+    }
+    std::fs::write(&p, stored.to_string()).unwrap();
+    let v = call(&t, "acceptances", json!({ "id": r["id"] }));
+    assert_eq!(state_of(&v, "OA-L-012").as_deref(), Some("not_checked"));
+    assert_eq!(v["active"], 0);
+}
+
+#[test]
+fn reports_list_accepted_findings_with_reason_and_date() {
+    let t = host_with("linux-weak");
+    let r = call(&t, "run_audit", json!({}));
+    call(
+        &t,
+        "accept",
+        json!({ "id": r["id"], "rule": "OA-L-012", "reason": "Only <reachable> on fixture-linux-01", "until": day(30) }),
+    );
+    let render = |fmt: &str, lang: &str| {
+        call(
+            &t,
+            "render_report",
+            json!({ "id": r["id"], "format": fmt, "lang": lang, "hide_host": true }),
+        )
+        .as_str()
+        .unwrap()
+        .to_string()
+    };
+    for (fmt, lang, title) in [
+        ("md", "en", "Accepted findings"),
+        ("html", "de", "Akzeptierte Befunde"),
+    ] {
+        let s = render(fmt, lang);
+        assert!(s.contains(title) && s.contains(&day(30)), "{fmt}");
+        assert!(
+            s.contains("Only &lt;reachable&gt; on [host]")
+                || s.contains("Only &lt;reachable> on [host]"),
+            "{fmt}"
+        );
+        assert!(!s.contains("fixture-linux-01"), "{fmt}");
+        assert!(!s.contains("### OA-L-012") && !s.contains("<h3 id=\"OA-L-012\">"));
+    }
+    let v: Value = serde_json::from_str(&render("json", "en")).unwrap();
+    assert_eq!(v["accepted"][0]["rule"], "OA-L-012");
+    assert_eq!(v["accepted"][0]["reason"], "Only <reachable> on [host]");
+    assert_eq!(v["accepted"][0]["until"], json!(day(30)));
+    assert!(v["score_without_accepted"].as_u64() > v["summary"]["score"].as_u64());
+    let csv = render("csv", "en");
+    let width = csv.lines().next().unwrap().split(',').count();
+    assert_eq!(width, 17);
+    let row = csv.lines().find(|l| l.contains(",fail,OA-L-012,")).unwrap();
+    assert!(row.ends_with(&format!(",yes,{},Only <reachable> on [host]", day(30))));
+}
+
+#[test]
+fn recheck_reads_one_finding_again_and_leaves_the_run_alone() {
+    let t = host_with("linux-weak");
+    let r = call(&t, "run_audit", json!({}));
+    let again = |rule: &str| call(&t, "recheck", json!({ "id": r["id"], "rule": rule }));
+    let a = again("OA-L-012");
+    assert_eq!(a["finding"]["status"], "fail");
+    assert_eq!(
+        a["finding"]["risk"],
+        r["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["rule"] == "OA-L-012")
+            .unwrap()["risk"]
+    );
+    write_sshd(&t, "PermitRootLogin no\n");
+    let a = again("OA-L-012");
+    assert_eq!(a["finding"]["status"], "pass");
+    assert!(a["checked_at"].is_i64());
+    assert_eq!(call(&t, "run", json!({ "id": r["id"] })), r);
+    assert_eq!(
+        err(&t, "recheck", json!({ "id": r["id"], "rule": "nope" })),
+        "not_found"
+    );
+    std::fs::remove_file(t.dir.path().join("host/files/etc/ssh/sshd_config")).unwrap();
+    assert_ne!(again("OA-L-012")["finding"]["status"], "pass");
+}
+
+#[test]
+fn settings_pages_come_from_the_fixed_list() {
+    let t = host_with("windows-basic");
+    assert_eq!(
+        call(&t, "info", json!({}))["can_open_settings"],
+        cfg!(windows)
+    );
+    for bad in [
+        "ms-settings:windowsupdate",
+        "calc.exe",
+        "https://example.org",
+    ] {
+        assert_eq!(
+            err(&t, "open_settings_page", json!({ "page": bad })),
+            "not_found"
+        );
+    }
+    #[cfg(not(windows))]
+    assert_eq!(
+        err(&t, "open_settings_page", json!({ "page": "firewall" })),
+        "windows_only"
+    );
+}

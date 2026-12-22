@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   api, onProgress, parseError,
-  type AdvisoryInfo, type Baseline, type BaselineMeta, type CatalogEntry, type Category, type Comparison, type DepReport, type Finding, type Info, type Run, type RunMeta, type Settings, type Status, type Summary,
+  type AcceptItem, type AcceptView, type AdvisoryInfo, type Baseline, type BaselineMeta, type CatalogEntry, type Category, type Comparison, type DepReport, type Finding, type Info, type Rule, type Run, type RunMeta, type Settings, type Status, type Summary,
 } from './api';
-import { AddRuleDialog, ExportDialog, NameDialog, PathDialog, SettingsDialog, type Notify } from './dialogs';
+import { AcceptDialog, AddRuleDialog, ExportDialog, NameDialog, PathDialog, SettingsDialog, type Notify } from './dialogs';
 import { initialLang, translate, translateError, type Key, type Lang, type Tr } from './i18n';
-import { fmtCount, fmtDate, isEditable, VIEWS, type FindingFilter, type Locale, type Sort, type View } from './model';
+import { fmtCount, fmtDate, isAccepted, isEditable, VIEWS, type FindingFilter, type Locale, type Sort, type View } from './model';
+import type { Recheck, TodoActions } from './todo';
 import { Confirm, Icon, Toasts, useSplitter, type ConfirmSpec, type Toast } from './ui';
 import {
   BaselinesView, DepDetail, DepsOverview, DepsSide, DepsTable, depKey, FindingDetail, FindingsHead, FindingsTable, HistoryView, Overview, RuleEditor, SoftwareView, useFindings, useRowKeys,
@@ -15,7 +16,7 @@ import {
 type Menu = { x: number; y: number; f: Finding } | null;
 type Dlg =
   | { k: 'export' } | { k: 'settings' } | { k: 'importBaseline' } | { k: 'exportBaseline' } | { k: 'duplicate' } | { k: 'addRule' }
-  | { k: 'advisories' } | { k: 'project' }
+  | { k: 'advisories' } | { k: 'project' } | { k: 'accept'; f: Finding }
   | null;
 
 function applyTheme(theme: string) {
@@ -71,6 +72,10 @@ export function App() {
   const [cmpA, setCmpA] = useState('');
   const [cmpB, setCmpB] = useState('');
   const [cmp, setCmp] = useState<Comparison | null>(null);
+  const [acc, setAcc] = useState<{ id: string; view: AcceptView | null } | null>(null);
+  const [since, setSince] = useState<Comparison | null>(null);
+  const [builtin, setBuiltin] = useState<Rule[]>([]);
+  const [rechecks, setRechecks] = useState<Record<string, Recheck>>({});
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [confirm, setConfirm] = useState<ConfirmSpec | null>(null);
   const [menu, setMenu] = useState<Menu>(null);
@@ -101,6 +106,7 @@ export function App() {
         const r = await loadRuns();
         if (r.length) setRun(await api.run(r[0].id));
         await loadBaselines();
+        setBuiltin((await api.baseline('builtin-default')).rules);
         setAdv(await api.advisoryInfo());
       } catch (e) { fail(e); } finally { setLoaded(true); }
     })();
@@ -109,13 +115,32 @@ export function App() {
   useEffect(() => { document.documentElement.lang = lang === 'de' ? 'de-CH' : 'en-GB'; localStorage.setItem('openaudit.lang', lang); }, [lang]);
   useEffect(() => { if (runs.length) { setCmpB(runs[0].id); setCmpA(runs[Math.min(1, runs.length - 1)].id); } }, [runs.length, runs[0]?.id]);
 
+  const runId = run?.id ?? null;
+  const shownRun = useRef(runId);
+  shownRun.current = runId;
+  const prevId = run ? runs.find((r) => r.started < run.started && r.host.name === run.host.name && !r.host.fixture === !run.host.fixture)?.id ?? null : null;
+  useEffect(() => {
+    setRechecks({});
+    if (!runId) return;
+    let live = true;
+    api.acceptances(runId).then((v) => { if (live) setAcc({ id: runId, view: v }); }, (e) => { if (live) { setAcc({ id: runId, view: null }); fail(e); } });
+    return () => { live = false; };
+  }, [runId]);
+  useEffect(() => {
+    setSince(null);
+    if (!runId || !prevId) return;
+    let live = true;
+    api.compare(prevId, runId).then((x) => { if (live) setSince(x); }, (e) => { if (live) fail(e); });
+    return () => { live = false; };
+  }, [runId, prevId]);
+
   const runAudit = useCallback(async () => {
     if (busy) return;
     setBusy(true); setStep('');
     const off = await onProgress(setStep);
     try {
       const r = await api.runAudit();
-      setRun(r); setScan(null); setSel(null); setEvalRes(null);
+      setRun(r); setScan(null); setSel(null); setEvalRes(null); setView('overview');
       await loadRuns();
       toast(r.summary.fail ? 'warn' : 'ok', t('auditDone', { s: r.summary.score ?? '–' }), t('summaryLine', { f: r.summary.fail, p: r.summary.pass, u: r.summary.unknown, a: r.summary.needs_admin }));
     } catch (e) { fail(e); } finally { off(); setBusy(false); setStep(''); }
@@ -211,6 +236,26 @@ export function App() {
     try { setCmp(await api.compare(cmpA, cmpB)); } catch (e) { fail(e); }
   };
 
+  const accView = acc && acc.id === runId ? acc.view : null;
+  const act: TodoActions = {
+    openPage: (p) => void api.openSettingsPage(p).catch(fail),
+    recheck: (rule) => {
+      if (!runId) return;
+      setRechecks((m) => ({ ...m, [rule]: { busy: true } }));
+      api.recheck(runId, rule).then(
+        (r) => { if (shownRun.current === runId) setRechecks((m) => ({ ...m, [rule]: { busy: false, ...r } })); },
+        (e) => { if (shownRun.current === runId) setRechecks(({ [rule]: _, ...m }) => m); fail(e); },
+      );
+    },
+    accept: (f) => setDlg({ k: 'accept', f }),
+    revoke: (i: AcceptItem) => runId && setConfirm({
+      title: t(i.state === 'active' ? 'revokeTitle' : 'removeEntryTitle'), body: t(i.state === 'active' ? 'revokeBody' : 'removeEntryBody'), action: t(i.state === 'active' ? 'revoke' : 'removeEntry'), danger: true,
+      run: () => void api.revokeAcceptance(runId, i.rule, i.check).then((v) => { setAcc({ id: runId, view: v }); toast('ok', t('revoked')); }, fail),
+    }),
+    details: openRule,
+    showFails: () => openStatus('fail'),
+  };
+
   const runMeta = runs.find((r) => r.id === run?.id) ?? null;
 
   useEffect(() => {
@@ -256,17 +301,17 @@ export function App() {
   let main: React.ReactNode;
   let details: React.ReactNode = null;
   if (view === 'overview') {
-    main = <Overview c={c} run={run} open={openRule} openStatus={openStatus} runAudit={() => void runAudit()} busy={busy} />;
+    main = <Overview c={c} run={run} acc={acc} since={since} builtin={builtin} canOpen={!!info?.can_open_settings} rechecks={rechecks} act={act} open={openRule} openStatus={openStatus} runAudit={() => void runAudit()} busy={busy} />;
   } else if (view === 'findings') {
     main = (
       <>
         <FindingsHead c={c} filter={{ ...filter, q, lang }} setFilter={(f) => setFilter({ status: f.status, severity: f.severity, category: f.category })} shown={findings.length} total={run?.findings.length ?? 0} />
         {!run ? <div className="ou-panel-body"><div className="ou-empty"><Icon name="shield" /><b>{t('noRunYet')}</b></div></div>
           : !findings.length ? <div className="ou-panel-body"><div className="ou-empty"><Icon name="filter" /><b>{t('noMatch')}</b></div></div>
-          : <FindingsTable c={c} list={findings} sel={sel} setSel={setSel} sort={sort} setSort={setSort} keys={keys} onMenu={(e, f) => setMenu({ x: e.clientX, y: e.clientY, f })} />}
+          : <FindingsTable c={c} acc={accView} list={findings} sel={sel} setSel={setSel} sort={sort} setSort={setSort} keys={keys} onMenu={(e, f) => setMenu({ x: e.clientX, y: e.clientY, f })} />}
       </>
     );
-    details = finding ? <FindingDetail c={c} f={finding} copy={(s) => void copy(s)} toBaseline={toBaseline} /> : <p className="oa-side-note oa-pad">{t('selectFinding')}</p>;
+    details = finding ? <FindingDetail c={c} f={finding} item={isAccepted(finding, accView) ? accView!.items.find((i) => i.rule === finding.rule && i.check === finding.check) ?? null : null} onAccept={act.accept} onRevoke={act.revoke} copy={(s) => void copy(s)} toBaseline={toBaseline} /> : <p className="oa-side-note oa-pad">{t('selectFinding')}</p>;
   } else if (view === 'software') {
     main = <SoftwareView c={c} run={run} q={q} />;
   } else if (view === 'dependencies') {
@@ -370,6 +415,9 @@ export function App() {
       )}
       {dlg?.k === 'export' && runMeta && (
         <ExportDialog t={t} tErr={tErr} run={runMeta} lang={lang} hideDefault={settings?.hide_host ?? false} locale={locale} onClose={() => setDlg(null)} onDone={(p) => { setDlg(null); toast('ok', t('exported'), p); }} />
+      )}
+      {dlg?.k === 'accept' && runId && (
+        <AcceptDialog t={t} tErr={tErr} lang={lang} runId={runId} f={dlg.f} onClose={() => setDlg(null)} onDone={(v) => { setAcc({ id: runId, view: v }); setDlg(null); toast('ok', t('acceptDone'), t('acceptDoneHint')); }} />
       )}
       {dlg?.k === 'settings' && (
         <SettingsDialog t={t} tErr={tErr} lang={lang} setLang={setLang} theme={theme} setTheme={setTheme} info={info} settings={settings} onClose={() => setDlg(null)} onSaved={(s) => { setSettings(s); setDlg(null); toast('ok', t('settingsSaved')); }} />
