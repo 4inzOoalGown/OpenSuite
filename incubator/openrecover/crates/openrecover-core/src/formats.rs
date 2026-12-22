@@ -932,7 +932,7 @@ const OTHER: &[&[u8; 4]] = &[
 fn brand_tag(b: &[u8]) -> Option<Tag> {
     let list = |l: &[&[u8; 4]], x: &[u8]| l.iter().any(|y| *y == x);
     let major = &b[..4];
-    let mut compat = b[8..].chunks_exact(4);
+    let mut compat = b[8..].as_chunks::<4>().0.iter();
     if list(OTHER, major) {
         return None;
     }
