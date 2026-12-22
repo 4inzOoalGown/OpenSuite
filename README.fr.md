@@ -64,6 +64,7 @@ Ou sans rien télécharger : ouvrir l'**[application web](https://4inzooalgown.
 
 ## Nouveau dans la 0.10
 
+- **0.10.2, défauts BMW de tous les calculateurs (OpenOBD) :** lit aussi l'airbag, l'ABS, la boîte de vitesses, l'éclairage et tous les autres calculateurs qui répondent. Pour la série E de BMW avec CAN, comme la X5 E70. Lecture seule, rien n'est effacé, et les codes n'ont pas de description. Testé jusqu'ici avec le simulateur, pas sur une voiture.
 - **0.10.1, lire les valeurs de codage (OpenOBD) :** lit les valeurs de codage des calculateurs, les enregistre avec la date et compare deux lectures. Pour la BMW X5 E70 et, avec des limites, la Peugeot 206. Lecture seule. Testé jusqu'ici avec le simulateur, pas sur une voiture.
 - **32 applications Open intégrées :** OpenDisk, OpenVault, OpenBackup, OpenMonitor, OpenPhoto et les autres se lancent directement depuis la bibliothèque. Au lieu de plus de 30 programmes séparés, il n’y a plus qu’OpenSuite.
 - **Design sombre :** repensé, aussi pour les applications Open. On change avec le bouton en haut à droite.

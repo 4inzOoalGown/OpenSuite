@@ -2,6 +2,9 @@ Portable Version: ZIP entpacken, Ordner `OpenSuite` auf den USB-Stick kopieren, 
 
 **Web-App (Handy, Browser, offline):** https://4inzooalgown.github.io/OpenSuite/
 
+**Neu in 0.10.2**
+- **BMW-Fehler aus allen Steuergeräten (OpenOBD):** liest auch Airbag, ABS, Getriebe, Licht und alle anderen Steuergeräte, die antworten. Für die BMW E-Reihe mit CAN wie den X5 E70. Es wird nur gelesen, nichts gelöscht, und zu den Codes gibt es keine Beschreibungen. Bisher nur mit dem Simulator getestet, noch nicht am Auto.
+
 **Neu in 0.10.1**
 - **Codierwerte auslesen (OpenOBD):** liest die Codierwerte der Steuergeräte, speichert sie mit Datum und vergleicht zwei Auslesungen. Für den BMW X5 E70 und, eingeschränkt, den Peugeot 206. Es wird nur gelesen. Bisher nur mit dem Simulator getestet, noch nicht am Auto.
 
