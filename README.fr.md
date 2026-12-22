@@ -62,6 +62,10 @@ La version portable se trouve dans les **[Releases](https://github.com/4inzOoalG
 
 Ou sans rien télécharger : ouvrir l'**[application web](https://4inzooalgown.github.io/OpenSuite/)**.
 
+## Nouveau dans la 0.11
+
+- **30 applications Open étendues :** recherche dans les documents, e-mails et livres numériques, listes de quantités et comparaison de modèles (OpenBIM), blocs réutilisables et révisions (OpenSchema), tourets et étiquettes (OpenCable), traduction d’Excel et PowerPoint (OpenTranslate), découpe de grands modèles 3D (OpenMesh3D) et bien plus.
+
 ## Nouveau dans la 0.10
 
 - **0.10.3, liaison avec le garage (OpenOBD et OpenGarage) :** codes défaut, défauts BMW, valeurs de codage et kilométrage communiqué vont d'eux-mêmes à la voiture ayant le même VIN après la lecture. Si la voiture est inconnue ou ne donne pas de VIN, OpenGarage demande laquelle c'était. Les valeurs du simulateur ne sont jamais transmises. Pas encore testé avec un vrai adaptateur.

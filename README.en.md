@@ -62,6 +62,10 @@ OpenSuite works like a game launcher: open the library, pick a program, hit **St
 
 Or skip the download and open the **[web app](https://4inzooalgown.github.io/OpenSuite/)**.
 
+## New in 0.11
+
+- **30 Open apps extended:** search inside documents, e-mails and e-books, quantity lists and model comparison (OpenBIM), reusable blocks and revisions (OpenSchema), drums and labels (OpenCable), translating Excel and PowerPoint (OpenTranslate), splitting large 3D models (OpenMesh3D) and much more.
+
 ## New in 0.10
 
 - **0.10.3, garage link (OpenOBD and OpenGarage):** fault codes, BMW faults, coding values and a reported odometer reading go to the car with the same VIN by themselves after reading. If the car is unknown or reports no VIN, OpenGarage asks which one it was. Simulator readings are never passed on. Not yet tested with a real adapter.

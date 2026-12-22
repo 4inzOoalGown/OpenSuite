@@ -62,6 +62,10 @@ En **[Releases](https://github.com/4inzOoalGown/OpenSuite/releases/latest)** est
 
 O sin descargar nada: abre la **[aplicación web](https://4inzooalgown.github.io/OpenSuite/)**.
 
+## Novedades de la 0.11
+
+- **30 aplicaciones Open ampliadas:** búsqueda dentro de documentos, correos y libros electrónicos, listas de cantidades y comparación de modelos (OpenBIM), bloques reutilizables y revisiones (OpenSchema), bobinas y etiquetas (OpenCable), traducción de Excel y PowerPoint (OpenTranslate), división de modelos 3D grandes (OpenMesh3D) y mucho más.
+
 ## Novedades de la 0.10
 
 - **0.10.3, enlace con el garaje (OpenOBD y OpenGarage):** los códigos de avería, las averías BMW, los valores de codificación y el kilometraje comunicado pasan solos al coche con el mismo VIN después de la lectura. Si el coche es desconocido o no comunica su VIN, OpenGarage pregunta cuál era. Los valores del simulador nunca se transmiten. Aún no se ha probado con un adaptador real.

@@ -4480,7 +4480,7 @@ dependencies = [
 
 [[package]]
 name = "openapps"
-version = "0.10.3"
+version = "0.11.0"
 dependencies = [
  "openasset-app",
  "openaudit-app",

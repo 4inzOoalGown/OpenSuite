@@ -62,6 +62,10 @@ Unter **[Releases](https://github.com/4inzOoalGown/OpenSuite/releases/latest)** 
 
 Oder ohne Download: die **[Web-App](https://4inzooalgown.github.io/OpenSuite/)** öffnen.
 
+## Neu in 0.11
+
+- **30 Open-Apps erweitert:** Suche im Inhalt von Dokumenten, E-Mails und E-Books, Mengenlisten und Modellvergleich (OpenBIM), Bausteine und Änderungsstände (OpenSchema), Trommeln und Etiketten (OpenCable), Excel und PowerPoint übersetzen (OpenTranslate), grosse 3D-Modelle teilen (OpenMesh3D) und vieles mehr.
+
 ## Neu in 0.10
 
 - **0.10.3, Garage-Verknüpfung (OpenOBD und OpenGarage):** Fehlercodes, BMW-Fehler, Codierwerte und ein gemeldeter Kilometerstand landen nach dem Auslesen von selbst beim Auto mit derselben VIN. Ist das Auto unbekannt oder meldet es keine VIN, fragt OpenGarage, welches es war. Werte vom Simulator werden nie übergeben. Mit einem echten Adapter ist das noch nicht getestet.
