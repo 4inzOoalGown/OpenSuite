@@ -38,8 +38,8 @@ export function App() {
   const t = useCallback<Tr>((k, v) => translate(lang, k, v), [lang]);
   const locale: Locale = lang === 'de' ? 'de-CH' : 'en-GB';
   const tErr = useCallback((e: unknown) => translateError(lang, parseError(e), locale), [lang, locale]);
-  const words: CiteWords = useMemo(() => ({ page: t('cite.page'), sheet: t('cite.sheet'), slide: t('cite.slide'), line: t('cite.line'), row: t('cite.row'), paragraph: t('cite.paragraph'), whole: t('cite.whole') }), [t]);
-  const capWords: CiteWords = useMemo(() => ({ ...words, page: t('citeCap.page'), sheet: t('citeCap.sheet'), slide: t('citeCap.slide'), line: t('citeCap.line'), row: t('citeCap.row') }), [t, words]);
+  const words: CiteWords = useMemo(() => ({ page: t('cite.page'), sheet: t('cite.sheet'), slide: t('cite.slide'), line: t('cite.line'), row: t('cite.row'), paragraph: t('cite.paragraph'), whole: t('cite.whole'), chapter: t('cite.chapter'), notes: t('cite.notes'), attachment: t('cite.attachment') }), [t]);
+  const capWords: CiteWords = useMemo(() => ({ ...words, page: t('citeCap.page'), sheet: t('citeCap.sheet'), slide: t('citeCap.slide'), line: t('citeCap.line'), row: t('citeCap.row'), chapter: t('citeCap.chapter'), notes: t('citeCap.notes'), attachment: t('citeCap.attachment') }), [t, words]);
 
   const [view, setView] = useState<View>('search');
   const [info, setInfo] = useState<Info | null>(null);
@@ -72,6 +72,7 @@ export function App() {
   const askRef = useRef<HTMLInputElement>(null);
   const markRef = useRef<HTMLElement>(null);
   const wasRunning = useRef(false);
+  const lastRun = useRef<number | null>(null);
 
   const toast = useCallback<Notify>((kind, title, text) => {
     const id = Date.now() + Math.random();
@@ -88,7 +89,7 @@ export function App() {
   }, [fail]);
 
   const searchSeq = useRef(0);
-  const runSearch = useCallback(async (text = q, m = mode, f = filters) => {
+  const runSearch = useCallback(async (text = q, m = mode, f = filters, keep?: number) => {
     const seq = ++searchSeq.current;
     if (!text.trim()) { setResults(null); return; }
     setSearching(true);
@@ -96,6 +97,7 @@ export function App() {
       const r = await api.search(text, m, f);
       if (seq !== searchSeq.current) return;
       setResults(r);
+      if (keep !== undefined) { setSelIdx(Math.max(0, r.results.findIndex((x) => x.doc.id === keep))); return; }
       setSelIdx(0);
       const first = r.results[0];
       setTarget(first ? { doc: first.doc.id, chunk: first.passages[0]?.chunk } : null);
@@ -104,16 +106,22 @@ export function App() {
 
   const onStatus = useCallback((p: Progress) => {
     setStatus(p);
-    if (wasRunning.current && !p.running) {
+    const autoDone = p.auto && !p.running && p.run !== null && p.run !== lastRun.current;
+    if (!p.running) lastRun.current = p.run;
+    if (autoDone) {
+      if (p.state === 'failed') toast('error', t('indexFailed'), p.error ?? '');
+      void refresh();
+      if (results && q.trim() === results.query.trim()) void runSearch(q, mode, filters, results.results[selIdx]?.doc.id ?? -1);
+    } else if (wasRunning.current && !p.running) {
       if (p.state === 'failed') toast('error', t('indexFailed'), p.error ?? '');
       else toast('ok', t('indexFinished'), `${t('count.added')}: ${p.added} · ${t('count.updated')}: ${p.updated} · ${t('count.removed')}: ${p.removed}`);
       void refresh();
       if (q.trim()) void runSearch();
     }
     wasRunning.current = p.running;
-  }, [refresh, runSearch, q, t, toast]);
+  }, [refresh, runSearch, q, mode, filters, results, selIdx, t, toast]);
 
-  useEffect(() => { void refresh(); api.status().then((p) => { wasRunning.current = p.running; setStatus(p); }, fail); }, []);
+  useEffect(() => { void refresh(); api.status().then((p) => { wasRunning.current = p.running; if (!p.running) lastRun.current = p.run; setStatus(p); }, fail); }, []);
   useEffect(() => { applyTheme(theme); localStorage.setItem('openindex.theme', theme); }, [theme]);
   useEffect(() => { document.documentElement.lang = lang; localStorage.setItem('openindex.lang', lang); }, [lang]);
   useEffect(() => { localStorage.setItem('openindex.mode', mode); }, [mode]);
@@ -122,6 +130,12 @@ export function App() {
     const h = setInterval(() => { api.status().then(onStatus, () => undefined); }, 400);
     return () => clearInterval(h);
   }, [status?.running, onStatus]);
+  const watched = folders.some((f) => f.watch);
+  useEffect(() => {
+    if (!watched || status?.running) return;
+    const h = setInterval(() => { api.status().then(onStatus, () => undefined); }, 3000);
+    return () => clearInterval(h);
+  }, [watched, status?.running, onStatus]);
 
   useEffect(() => {
     if (!target) { setPreview(null); return; }
@@ -131,11 +145,12 @@ export function App() {
   }, [target]);
   useEffect(() => { markRef.current?.scrollIntoView({ block: 'center' }); }, [preview]);
 
+  const folderKey = JSON.stringify(folders.filter((x) => x.id === selFolder).map((x) => [x.include, x.exclude, x.max_mb, x.hidden, x.watch]));
   useEffect(() => {
     const f = folders.find((x) => x.id === selFolder);
     setFolderErr(null);
-    setFolderForm(f ? { include: f.include.join('\n'), exclude: f.exclude.join('\n'), max_mb: String(f.max_mb), hidden: f.hidden } : null);
-  }, [selFolder, folders]);
+    setFolderForm(f ? { include: f.include.join('\n'), exclude: f.exclude.join('\n'), max_mb: String(f.max_mb), hidden: f.hidden, watch: f.watch } : null);
+  }, [selFolder, folderKey]);
 
   const startIndex = useCallback(async (folder?: number) => {
     try {
@@ -184,8 +199,9 @@ export function App() {
     try {
       await api.updateFolder({ id: selFolder, ...folderInput(folderForm) });
       setFolderErr(null);
-      toast('ok', t('folderSaved'));
+      toast('ok', t(folderForm.watch ? 'folderSavedWatch' : 'folderSaved'));
       await refresh();
+      setTimeout(() => void refresh(), 1500);
     } catch (e) { setFolderErr(parseError(e)); }
   };
 
@@ -225,6 +241,7 @@ export function App() {
   const running = status?.running ?? false;
   const groupName = (g: string) => t(`group.${g}` as Key);
   const statusName = (s: string) => t(`status.${s}` as Key);
+  const watchFail = (f: Folder) => (f.watch && (f.watch_state === 'limit' || f.watch_state === 'failed') ? f.watch_state : null);
   const empty = info != null && info.counts.docs === 0 && folders.length === 0;
 
   const head = (title: string, sub?: string, extra?: React.ReactNode) => (
@@ -336,7 +353,7 @@ export function App() {
                   <td className="ou-num">{f.counts.problems ? <button className="oi-link" onClick={() => go('problems')}>{fmtNumber(f.counts.problems, locale)}</button> : 0}</td>
                   <td className="ou-num">{fmtBytes(f.counts.bytes, locale)}</td>
                   <td>{f.indexed_at ? fmtDate(f.indexed_at, locale) : <span className="oi-muted">{t('never')}</span>}</td>
-                  <td>{f.available ? <span className="ou-badge ou-ok">{t('available')}</span> : <span className="ou-badge ou-warn">{t('unavailable')}</span>}</td>
+                  <td>{watchFail(f) ? null : f.available ? <span className="ou-badge ou-ok">{t('available')}</span> : <span className="ou-badge ou-warn">{t('unavailable')}</span>}{watchFail(f) && <span className="ou-badge ou-warn" title={t(`watch.${watchFail(f)}` as Key)}>{t('watchFailed')}</span>}</td>
                 </tr>
               ))}</tbody>
             </table>
@@ -376,6 +393,7 @@ export function App() {
             <div className="oi-progress-block" data-state={p.state}>
               <div className="oi-row">
                 <b className="oi-state">{t(`state.${p.state}` as Key)}</b>
+                {p.auto && <span className="oi-muted" data-testid="auto-run">{t('autoRun')}</span>}
                 {p.total > 0 && <span className="oi-muted">{t('progressOf', { d: fmtNumber(p.done, locale), t: fmtNumber(p.total, locale) })}</span>}
                 <span className="ou-grow" />
                 {p.running && p.state !== 'paused' && <button className="ou-btn" onClick={() => void control(api.pause)}><Icon name="stop" />{t('pause')}</button>}
@@ -418,6 +436,7 @@ export function App() {
           <button className="ou-btn" disabled={running} onClick={() => void startIndex(f.id)}><Icon name="refresh" />{t('indexFolder')}</button>
           <button className="ou-btn ou-danger" onClick={() => removeFolder(f)}><Icon name="trash" />{t('removeFolder')}</button>
         </div>
+        {watchFail(f) && <p className="ou-inline-msg ou-warn oi-watch-msg" role="status" title={f.watch_error ?? undefined} data-testid="watch-fail">{t(`watch.${watchFail(f)}` as Key)}</p>}
         <form className="oi-form" onSubmit={(e) => { e.preventDefault(); void saveFolder(); }}>
           <FolderFields f={folderForm} set={setFolderForm} err={folderErr} tErr={tErr} t={t} />
           {folderErr && !['include', 'exclude', 'max_mb'].includes(String(folderErr.params.field ?? '')) && <p className="ou-inline-msg ou-error oi-wide">{tErr(folderErr)}</p>}
@@ -428,6 +447,7 @@ export function App() {
           <span className="ou-key">{t('col.problems')}</span><span className="ou-val">{fmtNumber(f.counts.problems, locale)}</span>
           <span className="ou-key">{t('col.size')}</span><span className="ou-val">{fmtBytes(f.counts.bytes, locale)}</span>
           <span className="ou-key">{t('col.lastIndexed')}</span><span className="ou-val">{f.indexed_at ? fmtDate(f.indexed_at, locale) : t('never')}</span>
+          <span className="ou-key">{t('watch')}</span><span className="ou-val" data-testid="watch-state">{!f.watch ? t('watchOff') : watchFail(f) ? t('watchFailed') : f.watch_state === 'active' ? t('watchActive') : t('watchWaiting')}</span>
         </div>
       </div>
     ) : <p className="oi-side-note oi-pad">{t('selectFolder')}</p>;

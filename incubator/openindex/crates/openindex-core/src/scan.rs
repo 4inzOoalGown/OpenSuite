@@ -50,6 +50,21 @@ impl Rules {
     pub fn included(&self, rel: &str) -> bool {
         !self.has_include || self.include.is_match(rel)
     }
+    pub fn ignores(&self, rel: &str) -> bool {
+        let mut end = 0;
+        for name in rel.split('/') {
+            if !self.hidden && name.starts_with('.') {
+                return true;
+            }
+            end += name.len();
+            let at = &rel[..end];
+            if self.excluded(at) || self.excluded(&format!("{at}/.")) {
+                return true;
+            }
+            end += 1;
+        }
+        false
+    }
 }
 
 #[derive(Debug, Clone)]

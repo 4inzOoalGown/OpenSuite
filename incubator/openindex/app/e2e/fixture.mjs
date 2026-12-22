@@ -104,3 +104,28 @@ export function makeCorpus(root) {
   w('node_modules/pkg/readme.txt', 'compressor maintenance in a dependency folder that must be excluded');
   return { indexed: 6, problems: 1 };
 }
+
+export function makeMore(root) {
+  const w = (rel, data) => { const p = join(root, rel); mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, data); utimesSync(p, DAY, DAY); };
+  const b64 = Buffer.from('Artikel: Wolfram-Dichtung\nMenge: 12').toString('base64');
+  w('mail/offerte.eml', ['From: "Anna Muster" <anna@example.org>', 'To: ben@example.org', 'Subject: =?utf-8?Q?Offerte_f=C3=BCr_die_W=C3=A4rmepumpe?=', 'Date: Thu, 12 Mar 2026 10:15:00 +0100', 'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="b"', '',
+    '--b', 'Content-Type: text/html; charset=utf-8', '', '<p>Die Lieferfrist beträgt sechs Wochen.</p><img src="http://127.0.0.1:9/pixel.png"><script>document.title="pwned"</script>',
+    '--b', 'Content-Type: text/plain; name="liste.txt"', 'Content-Disposition: attachment; filename="liste.txt"', 'Content-Transfer-Encoding: base64', '', b64, '--b--', ''].join('\r\n'));
+  w('briefe/kuendigung.rtf', '{\\rtf1\\ansi\\ansicpg1252{\\fonttbl{\\f0 Arial;}}{\\info{\\title Abo beenden}}Hiermit k\\\'fcndige ich das Zeitungsabonnement.\\par}');
+  w('buecher/garten.epub', zip([
+    ['META-INF/container.xml', '<container><rootfiles><rootfile full-path="c.opf"/></rootfiles></container>'],
+    ['c.opf', '<package><metadata><dc:title xmlns:dc="d">Gartenbuch</dc:title></metadata><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/><item id="b" href="b.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>'],
+    ['a.xhtml', '<html><head><title/></head><body><p>Vorwort</p></body></html>'],
+    ['b.xhtml', '<html><body><h1>Kompost</h1><p>Eierschalen gehören zerkleinert auf den Komposthaufen.</p></body></html>'],
+  ]));
+  const rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const slide = (t) => `<p:sld xmlns:p="p" xmlns:a="a"><p:sp><a:p><a:r><a:t>${t}</a:t></a:r></a:p></p:sp></p:sld>`;
+  w('folien/start.pptx', zip([
+    ['ppt/presentation.xml', '<p:presentation xmlns:p="p" xmlns:r="r"><p:sldId r:id="r1"/></p:presentation>'],
+    ['ppt/_rels/presentation.xml.rels', '<Relationships><Relationship Id="r1" Target="slides/slide1.xml"/></Relationships>'],
+    ['ppt/slides/slide1.xml', slide('Projektstart')],
+    ['ppt/slides/_rels/slide1.xml.rels', `<Relationships><Relationship Id="r1" Type="${rel}/notesSlide" Target="../notesSlides/n1.xml"/></Relationships>`],
+    ['ppt/notesSlides/n1.xml', slide('Sponsoren namentlich verdanken')],
+  ]));
+  return 4;
+}

@@ -131,6 +131,10 @@ pub fn xlsx(path: &Path, sheets: &[(&str, Rows)]) {
 }
 
 pub fn pptx(path: &Path, slides: &[&[&str]]) {
+    pptx_notes(path, slides, &[]);
+}
+
+pub fn pptx_notes(path: &Path, slides: &[&[&str]], notes: &[(usize, &str)]) {
     let mut pres = String::from(
         r#"<?xml version="1.0"?><p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst>"#,
     );
@@ -154,6 +158,16 @@ pub fn pptx(path: &Path, slides: &[&[&str]]) {
         }
         x.push_str("</p:txBody></p:sp></p:spTree></p:cSld></p:sld>");
         parts.push((format!("ppt/slides/slide{file}.xml"), x));
+        if let Some((_, t)) = notes.iter().find(|(s, _)| *s == n) {
+            parts.push((
+                format!("ppt/slides/_rels/slide{file}.xml.rels"),
+                format!(r#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/notesSlide{n}.xml"/></Relationships>"#),
+            ));
+            parts.push((
+                format!("ppt/notesSlides/notesSlide{n}.xml"),
+                format!(r#"<p:notes xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>{}</a:t></a:r></a:p></p:txBody></p:sp><p:sp><p:nvSpPr><p:nvPr><p:ph type="sldNum"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:fld><a:t>4711</a:t></a:fld></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:notes>"#, esc(t)),
+            ));
+        }
     }
     pres.push_str("</p:sldIdLst></p:presentation>");
     rels.push_str("</Relationships>");
@@ -319,4 +333,71 @@ pub fn write(path: &Path, text: &str) {
         std::fs::create_dir_all(d).unwrap();
     }
     std::fs::write(path, text).unwrap();
+}
+
+pub fn epub(path: &Path, title: &str, chapters: &[&str], encryption: Option<&str>) {
+    let mut items = String::new();
+    let mut spine = String::new();
+    let mut parts: Vec<(String, String)> = Vec::new();
+    for (i, c) in chapters.iter().enumerate() {
+        let n = i + 1;
+        items.push_str(&format!(
+            r#"<item id="c{n}" href="text/ch%20{n}.xhtml" media-type="application/xhtml+xml"/>"#
+        ));
+        spine.push_str(&format!(r#"<itemref idref="c{n}"/>"#));
+        parts.push((
+            format!("OEBPS/text/ch {n}.xhtml"),
+            format!("<html><head><title/><script>alert(1)</script></head><body>{c}</body></html>"),
+        ));
+    }
+    parts.push((
+        "OEBPS/content.opf".into(),
+        format!(
+            r#"<package><metadata><dc:title xmlns:dc="d">{}</dc:title></metadata><manifest><item id="css" href="a.css" media-type="text/css"/>{items}</manifest><spine><itemref idref="css"/>{spine}</spine></package>"#,
+            esc(title)
+        ),
+    ));
+    parts.push((
+        "META-INF/container.xml".into(),
+        r#"<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"#
+            .into(),
+    ));
+    if let Some(uri) = encryption {
+        parts.push((
+            "META-INF/encryption.xml".into(),
+            format!(r#"<encryption><EncryptedData><CipherData><CipherReference URI="{uri}"/></CipherData></EncryptedData></encryption>"#),
+        ));
+    }
+    let all: Vec<(&str, String)> = parts.iter().map(|(n, b)| (n.as_str(), b.clone())).collect();
+    zip_file(path, &all);
+}
+
+pub fn base64(b: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for (i, c) in b.chunks(3).enumerate() {
+        if i > 0 && i % 19 == 0 {
+            out.push_str("\r\n");
+        }
+        let v = u32::from(c[0]) << 16
+            | u32::from(*c.get(1).unwrap_or(&0)) << 8
+            | u32::from(*c.get(2).unwrap_or(&0));
+        for k in 0..4 {
+            out.push(if k <= c.len() {
+                T[(v >> (18 - 6 * k)) as usize & 63] as char
+            } else {
+                '='
+            });
+        }
+    }
+    out
+}
+
+pub fn eml(subject: &str, body: &str, files: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut s = format!("From: \"Anna Muster\" <anna@example.org>\r\nTo: Ben <ben@example.org>, info@example.org\r\nCc: Cleo <cleo@example.org>\r\nSubject: {subject}\r\nDate: Thu, 12 Mar 2026 10:15:00 +0100\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"b0\"\r\n\r\n--b0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n{body}\r\n");
+    for (name, data) in files {
+        s.push_str(&format!("--b0\r\nContent-Type: application/octet-stream; name=\"{name}\"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=\"{name}\"\r\n\r\n{}\r\n", base64(data)));
+    }
+    s.push_str("--b0--\r\n");
+    s.into_bytes()
 }

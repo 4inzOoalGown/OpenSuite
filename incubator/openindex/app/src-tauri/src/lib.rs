@@ -73,7 +73,9 @@ pub fn run() {
             let data = std::env::var_os("OPENINDEX_DATA")
                 .map(PathBuf::from)
                 .unwrap_or(app.path().app_local_data_dir()?);
-            app.manage(Ctx::new(Host::system(data, Wait::Background)));
+            let host = Host::system(data, Wait::Background);
+            host.start_watching();
+            app.manage(Ctx::new(host));
             main_window(app)?;
             Ok(())
         })

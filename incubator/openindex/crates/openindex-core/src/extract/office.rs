@@ -5,7 +5,7 @@ use std::io::{Cursor, Read};
 
 type Zip<'a> = zip::ZipArchive<Cursor<&'a [u8]>>;
 
-fn open(bytes: &[u8]) -> Result<Zip<'_>, Problem> {
+pub(super) fn open(bytes: &[u8]) -> Result<Zip<'_>, Problem> {
     zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| {
         if bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]) {
             Problem::new(
@@ -19,36 +19,47 @@ fn open(bytes: &[u8]) -> Result<Zip<'_>, Problem> {
 }
 
 fn part(z: &mut Zip<'_>, name: &str) -> Result<Option<String>, Problem> {
+    let mut left = u64::MAX;
+    part_within(z, name, &mut left)
+}
+
+pub(super) fn part_within(
+    z: &mut Zip<'_>,
+    name: &str,
+    left: &mut u64,
+) -> Result<Option<String>, Problem> {
+    let max = MAX_PART.min(*left);
     let f = match z.by_name(name) {
         Ok(f) => f,
         Err(zip::result::ZipError::FileNotFound) => return Ok(None),
         Err(e) => return Err(Problem::error(format!("{name}: {e}"))),
     };
-    if f.size() > MAX_PART {
+    if f.size() > max {
         return Err(Problem::new(
             "too_large",
-            format!("{name} is larger than {} MiB when unpacked", MAX_PART >> 20),
+            format!("{name} is larger than {} MiB when unpacked", max >> 20),
         ));
     }
     let mut buf = Vec::with_capacity(f.size() as usize);
-    f.take(MAX_PART + 1)
+    f.take(max + 1)
         .read_to_end(&mut buf)
         .map_err(|e| Problem::error(format!("{name}: {e}")))?;
-    if buf.len() as u64 > MAX_PART {
+    if buf.len() as u64 > max {
         return Err(Problem::new("too_large", format!("{name} is too large")));
     }
+    *left -= buf.len() as u64;
     Ok(Some(String::from_utf8_lossy(&buf).into_owned()))
 }
 
-fn need(z: &mut Zip<'_>, name: &str) -> Result<String, Problem> {
+pub(super) fn need(z: &mut Zip<'_>, name: &str) -> Result<String, Problem> {
     part(z, name)?.ok_or_else(|| Problem::error(format!("{name} is missing")))
 }
 
-fn xml_err(name: &str) -> impl Fn(String) -> Problem + '_ {
+pub(super) fn xml_err(name: &str) -> impl Fn(String) -> Problem + '_ {
     move |e| Problem::error(format!("{name}: {e}"))
 }
 
-fn title_from(xml: Option<String>) -> Option<String> {
+pub(super) fn title_from(xml: Option<String>) -> Option<String> {
     let xml = xml?;
     let mut inside = false;
     let mut t = String::new();
@@ -82,7 +93,7 @@ fn rels(z: &mut Zip<'_>, name: &str, base: &str) -> Result<HashMap<String, Strin
     Ok(map)
 }
 
-struct Pages {
+pub(super) struct Pages {
     segs: Vec<Segment>,
     lines: Vec<String>,
     base: u32,
@@ -91,7 +102,7 @@ struct Pages {
 }
 
 impl Pages {
-    fn new() -> Pages {
+    pub(super) fn new() -> Pages {
         Pages {
             segs: Vec::new(),
             lines: Vec::new(),
@@ -100,7 +111,7 @@ impl Pages {
             breaks: false,
         }
     }
-    fn line(&mut self, s: &str, continued: bool) {
+    pub(super) fn line(&mut self, s: &str, continued: bool) {
         let s = s.trim();
         if s.is_empty() {
             return;
@@ -113,7 +124,7 @@ impl Pages {
         }
         self.lines.push(s.to_string());
     }
-    fn page_break(&mut self) {
+    pub(super) fn page_break(&mut self) {
         self.breaks = true;
         let n = self.segs.len() as u32 + 1;
         self.segs.push(Segment {
@@ -127,7 +138,7 @@ impl Pages {
         self.lines.clear();
         self.base = self.para + 1;
     }
-    fn finish(mut self, title: Option<String>) -> Extracted {
+    pub(super) fn finish(mut self, title: Option<String>) -> Extracted {
         if self.breaks {
             self.page_break();
             while self.segs.len() > 1 && self.segs.last().is_some_and(|s| s.text.is_empty()) {
@@ -150,6 +161,7 @@ impl Pages {
             segments: self.segs,
             pages,
             empty_pages,
+            note: None,
         }
     }
 }
@@ -248,6 +260,7 @@ impl Sheets {
             segments: self.segs,
             pages: sheets,
             empty_pages: 0,
+            note: None,
         }
     }
 }
@@ -357,6 +370,8 @@ pub fn pptx(bytes: &[u8]) -> Outcome {
     })
     .map_err(xml_err("ppt/presentation.xml"))?;
     let mut segs = Vec::new();
+    let mut notes: Vec<(u32, String)> = Vec::new();
+    let mut left = MAX_NOTES;
     for (i, target) in order.iter().enumerate() {
         let n = i as u32 + 1;
         let text = match part(&mut z, target)? {
@@ -371,15 +386,79 @@ pub fn pptx(bytes: &[u8]) -> Outcome {
             unit: None,
             base: 1,
         });
+        if let Some(t) = slide_notes(&mut z, target, &mut left) {
+            notes.push((n, t));
+        }
     }
     let pages = segs.len() as u32;
     let empty_pages = segs.iter().filter(|s| s.text.is_empty()).count() as u32;
+    for (slide, text) in notes {
+        segs.push(Segment {
+            kind: SegKind::Notes,
+            n: segs.len() as u32 + 1,
+            label: slide.to_string(),
+            text,
+            unit: None,
+            base: 1,
+        });
+    }
     Ok(Extracted {
         title,
         segments: segs,
         pages,
         empty_pages,
+        note: None,
     })
+}
+
+const MAX_NOTES: u64 = 256 * 1024 * 1024;
+
+fn slide_notes(z: &mut Zip<'_>, slide: &str, left: &mut u64) -> Option<String> {
+    let (dir, file) = slide.rsplit_once('/')?;
+    let x = part_within(z, &format!("{dir}/_rels/{file}.rels"), left).ok()??;
+    let mut target = None;
+    walk(&x, |e| {
+        if let X::Open("Relationship", a) = e {
+            if a.exact("Type").is_some_and(|t| t.ends_with("/notesSlide")) {
+                target = a.exact("Target").map(|t| super::epub::resolve(slide, t));
+            }
+        }
+    })
+    .ok()?;
+    let x = part_within(z, &target?, left).ok()??;
+    let t = notes_text(&x).ok()?;
+    (!t.is_empty()).then_some(t)
+}
+
+fn notes_text(x: &str) -> Result<String, String> {
+    let mut lines = Vec::new();
+    let mut cur = String::new();
+    let mut in_t = false;
+    let mut skip = false;
+    walk(x, |e| match e {
+        X::Open("sp", _) => skip = false,
+        X::Close("sp") => skip = false,
+        X::Open("ph", a) => {
+            skip = matches!(
+                a.exact("type"),
+                Some("sldNum" | "hdr" | "ftr" | "dt" | "sldImg")
+            )
+        }
+        X::Open("p", _) => cur.clear(),
+        X::Close("p") => {
+            let l = cur.trim();
+            if !l.is_empty() && !skip {
+                lines.push(l.to_string());
+            }
+            cur.clear();
+        }
+        X::Open("t", _) => in_t = true,
+        X::Close("t") => in_t = false,
+        X::Open("br", _) => cur.push(' '),
+        X::Text(s) if in_t => cur.push_str(s),
+        _ => {}
+    })?;
+    Ok(lines.join("\n"))
 }
 
 fn drawing_text(x: &str) -> Result<String, String> {
@@ -577,6 +656,7 @@ pub fn odf(format: Format, bytes: &[u8]) -> Outcome {
                 segments: segs,
                 pages,
                 empty_pages,
+                note: None,
             })
         }
     }

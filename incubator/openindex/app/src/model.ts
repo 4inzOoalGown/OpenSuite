@@ -46,10 +46,11 @@ export function dayEnd(iso: string): number | null {
   return s == null ? null : s + 86_400_000;
 }
 
-export type CiteWords = { page: string; sheet: string; slide: string; line: string; row: string; paragraph: string; whole: string };
+export type CiteWords = { page: string; sheet: string; slide: string; line: string; row: string; paragraph: string; whole: string; chapter: string; notes: string; attachment: string };
 
 export function citeText(c: Cite, w: CiteWords): string {
-  const place = c.kind === 'page' ? `${w.page} ${c.label}` : c.kind === 'slide' ? `${w.slide} ${c.label}` : c.kind === 'sheet' && c.label ? `${w.sheet} ‘${c.label}’` : '';
+  const place = c.kind === 'page' ? `${w.page} ${c.label}` : c.kind === 'slide' ? `${w.slide} ${c.label}` : c.kind === 'sheet' && c.label ? `${w.sheet} ‘${c.label}’`
+    : c.kind === 'chapter' ? `${w.chapter} ${c.label}` : c.kind === 'notes' ? `${w.notes} ${c.label}` : c.kind === 'attachment' ? `${w.attachment} ‘${c.label}’` : '';
   const unit = c.unit && c.line != null ? `${w[c.unit as 'line' | 'row' | 'paragraph'] ?? c.unit} ${c.line}` : '';
   if (place && unit) return `${place}, ${unit}`;
   return place || unit || w.whole;
@@ -59,6 +60,9 @@ export function segLabel(kind: string, label: string, n: number, base: number, w
   if (kind === 'page') return `${w.page} ${label}`;
   if (kind === 'slide') return `${w.slide} ${label}`;
   if (kind === 'sheet') return label ? `${w.sheet} ‘${label}’${base > 1 ? ` (${w.row} ${base})` : ''}` : `${w.row} ${base}`;
+  if (kind === 'chapter') return `${w.chapter} ${label}`;
+  if (kind === 'notes') return `${w.notes} ${label}`;
+  if (kind === 'attachment') return `${w.attachment} ‘${label}’`;
   return label ? `${w.line} ${label}` : `${n}`;
 }
 

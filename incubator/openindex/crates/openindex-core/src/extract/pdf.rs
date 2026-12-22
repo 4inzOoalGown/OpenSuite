@@ -228,6 +228,7 @@ pub fn extract(bytes: &[u8]) -> Outcome {
         title: title(&doc),
         pages: pages.len() as u32,
         empty_pages: empty,
+        note: None,
         segments,
     })
 }

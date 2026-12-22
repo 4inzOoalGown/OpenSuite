@@ -1,11 +1,12 @@
 import { createServer } from 'vite';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, utimesSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { createServer as httpServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { makeCorpus, MARKER } from './fixture.mjs';
+import { makeCorpus, makeMore, MARKER } from './fixture.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -359,6 +360,94 @@ await check('removing the folder deletes its documents from the index', async ()
   await waitText('.oi-main .ou-empty', 'The index is empty');
   await search('compressor');
   assert((await results().count()) === 0, 'results after removal');
+});
+
+await check('e-mail, RTF, EPUB and speaker notes are found with their place', async () => {
+  const more = join(dir, 'more');
+  const n = makeMore(more);
+  await page.getByRole('toolbar').getByRole('button', { name: 'Add folder' }).click();
+  await dialog('add-folder').getByTestId('folder-path').fill(more);
+  assert(!(await dialog('add-folder').getByTestId('folder-watch').isChecked()), 'keep up to date must be off by default');
+  await dialog('add-folder').getByRole('button', { name: 'Add and index' }).click();
+  await indexed(n);
+  for (const [q, file, cite] of [
+    ['Lieferfrist', 'Offerte für die Wärmepumpe', 'line 1'],
+    ['Wolfram', 'Offerte für die Wärmepumpe', 'attachment ‘liste.txt’, line 1'],
+    ['Zeitungsabonnement', 'Abo beenden', 'paragraph 1'],
+    ['Eierschalen', 'Gartenbuch', 'chapter 2'],
+    ['Sponsoren', 'start.pptx', 'notes for slide 1'],
+  ]) {
+    await search(q, 1);
+    let r;
+    await eventually(async () => { r = await results().first().innerText(); return r.includes(file) && r.includes(cite); }, () => `${q}: ${r}`);
+  }
+  await page.locator('.oi-filters label', { hasText: 'E-mails' }).click();
+  await search('Lieferfrist', 1);
+  await eventually(async () => (await results().count()) === 1 && (await results().first().locator('.oi-fmt').innerText()) === 'EML', 'only the mail');
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  assert(!(await page.title()).includes('pwned'), 'script ran');
+  assert((await page.locator('.oi-preview img').count()) === 0, 'image rendered');
+});
+
+const reopen = async () => { await page.reload(); await page.waitForFunction(() => /\d (documents|Dokumente)/.test(document.querySelector('.ou-statusbar')?.innerText ?? '')); };
+const patch = async (cmd, fn) => page.route('**/__bridge/call', async (route) => {
+  if (JSON.parse(route.request().postData()).cmd !== cmd) return route.fallback();
+  const r = await route.fetch();
+  const j = await r.json();
+  fn(j.ok);
+  await route.fulfill({ json: j });
+});
+
+await check('keep up to date is switched per folder and says when a folder cannot be watched', async () => {
+  let state = 'active';
+  await patch('folders', (l) => { for (const f of l) { f.watch_state = f.watch ? state : null; f.watch_error = state === 'limit' ? 'OS file watch limit reached' : null; } });
+  await page.keyboard.press('Control+3');
+  await page.locator('.oi-folders tbody tr').first().click();
+  const side = page.locator('.oi-details-body');
+  const said = (s) => eventually(async () => (await side.getByTestId('watch-state').innerText()) === s, async () => side.getByTestId('watch-state').innerText());
+  await said('off');
+  await side.getByTestId('folder-watch').check();
+  await side.getByRole('button', { name: 'Save' }).click();
+  await toastHas('indexed automatically');
+  await said('on, folder is watched');
+  assert((await side.getByTestId('watch-fail').count()) === 0, 'no warning');
+  state = 'limit';
+  await reopen();
+  await page.keyboard.press('Control+3');
+  await page.locator('.oi-folders tbody tr').first().click();
+  await said('not watched');
+  await eventually(async () => (await side.getByTestId('watch-fail').innerText()).includes('system limit for watched folders is reached'), 'reason');
+  await eventually(async () => (await page.locator('.oi-folders tbody tr').first().innerText()).includes('not watched'), 'badge');
+  if (shots) {
+    await page.evaluate(() => { localStorage.setItem('openindex.theme', 'dark'); localStorage.setItem('openindex.lang', 'de'); });
+    await reopen();
+    await page.keyboard.press('Control+3');
+    await page.locator('.oi-folders tbody tr').first().click();
+    await side.getByTestId('watch-fail').waitFor();
+    await page.screenshot({ path: join(shots, 'openindex-watch-de-dark-1280.png') });
+    await page.keyboard.press('Control+1');
+    await search('Wolfram', 1, 'Suchen', 'Dokument');
+    await results().first().locator('.oi-passage').first().click();
+    await page.locator('[data-testid="preview-text"] mark').waitFor();
+    await page.screenshot({ path: join(shots, 'openindex-mail-de-dark-1280.png') });
+    await page.evaluate(() => { localStorage.setItem('openindex.theme', 'system'); localStorage.setItem('openindex.lang', 'en'); });
+    await reopen();
+  }
+  await page.unroute('**/__bridge/call');
+});
+
+await check('an automatic run refreshes the counts and the open search without a message', async () => {
+  await page.keyboard.press('Control+1');
+  await search('Lieferfrist', 1);
+  await eventually(async () => (await results().count()) === 1, 'one result');
+  writeFileSync(join(dir, 'more/neu.txt'), 'Die Lieferfrist wurde verlängert.');
+  const run = spawnSync(bin, ['--data', data, 'index', '-q']);
+  assert(run.status === 0, String(run.stderr));
+  await patch('index_status', (p) => { p.auto = true; });
+  await eventually(async () => (await results().count()) === 2, async () => `results ${await results().count()}`);
+  await indexed(5);
+  assert((await page.locator('.ou-toast', { hasText: 'Indexing finished' }).count()) === 0, 'no message');
+  await page.unroute('**/__bridge/call');
 });
 
 await check('no console errors', async () => {

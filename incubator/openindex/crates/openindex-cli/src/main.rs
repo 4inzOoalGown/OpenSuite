@@ -57,7 +57,7 @@ enum Cmd {
         /// hybrid, keyword or semantic (lexical similarity, not a neural model)
         #[arg(long, default_value = "hybrid")]
         mode: String,
-        /// Only these types: pdf, word, sheet, slides, text, html
+        /// Only these types: pdf, word, sheet, slides, mail, text, html
         #[arg(long = "type")]
         types: Vec<String>,
         #[arg(long = "folder")]

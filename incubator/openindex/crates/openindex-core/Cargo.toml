@@ -18,6 +18,10 @@ blake3.workspace = true
 sha2.workspace = true
 rust-stemmers.workspace = true
 ureq.workspace = true
+mail-parser.workspace = true
+encoding_rs.workspace = true
+cfb.workspace = true
+notify.workspace = true
 rustls.workspace = true
 
 [dev-dependencies]

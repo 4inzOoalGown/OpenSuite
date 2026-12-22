@@ -452,6 +452,9 @@ impl Cite {
             "slide" => format!("slide {}", self.label),
             "sheet" if self.label.is_empty() => String::new(),
             "sheet" => format!("sheet '{}'", self.label),
+            "chapter" => format!("chapter {}", self.label),
+            "notes" => format!("notes for slide {}", self.label),
+            "attachment" => format!("attachment '{}'", self.label),
             _ => String::new(),
         };
         let unit = match (&self.unit, self.line) {
@@ -894,5 +897,13 @@ mod tests {
             line: None,
         };
         assert_eq!(p.text(), "page 3");
+        let a = Cite {
+            seg: 2,
+            kind: "attachment".into(),
+            label: "a.pdf (1/2)".into(),
+            unit: None,
+            line: None,
+        };
+        assert_eq!(a.text(), "attachment 'a.pdf (1/2)'");
     }
 }

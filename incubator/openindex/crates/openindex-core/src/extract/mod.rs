@@ -1,6 +1,9 @@
+mod epub;
 mod html;
+mod mail;
 mod office;
 mod pdf;
+mod rtf;
 mod xml;
 
 use serde::{Deserialize, Serialize};
@@ -20,6 +23,10 @@ pub enum Format {
     Odt,
     Ods,
     Odp,
+    Rtf,
+    Eml,
+    Msg,
+    Epub,
     Legacy,
 }
 
@@ -38,7 +45,11 @@ impl Format {
             "odt" | "ott" => Format::Odt,
             "ods" | "ots" => Format::Ods,
             "odp" | "otp" => Format::Odp,
-            "doc" | "xls" | "ppt" | "rtf" | "wpd" | "pages" | "numbers" | "key" => Format::Legacy,
+            "rtf" => Format::Rtf,
+            "eml" => Format::Eml,
+            "msg" => Format::Msg,
+            "epub" => Format::Epub,
+            "doc" | "xls" | "ppt" | "wpd" | "pages" | "numbers" | "key" => Format::Legacy,
             _ => return None,
         })
     }
@@ -48,8 +59,9 @@ impl Format {
             Format::Csv | Format::Xlsx | Format::Ods => "sheet",
             Format::Html => "html",
             Format::Pdf => "pdf",
-            Format::Docx | Format::Odt => "word",
+            Format::Docx | Format::Odt | Format::Rtf | Format::Epub => "word",
             Format::Pptx | Format::Odp => "slides",
+            Format::Eml | Format::Msg => "mail",
             Format::Legacy => "other",
         }
     }
@@ -66,17 +78,28 @@ impl Format {
             Format::Odt => "odt",
             Format::Ods => "ods",
             Format::Odp => "odp",
+            Format::Rtf => "rtf",
+            Format::Eml => "eml",
+            Format::Msg => "msg",
+            Format::Epub => "epub",
             Format::Legacy => "legacy",
+        }
+    }
+    pub fn version(self) -> i64 {
+        match self {
+            Format::Html | Format::Pptx | Format::Rtf => 2,
+            _ => 1,
         }
     }
 }
 
-pub const GROUPS: &[&str] = &["pdf", "word", "sheet", "slides", "text", "html"];
+pub const GROUPS: &[&str] = &["pdf", "word", "sheet", "slides", "mail", "text", "html"];
 
 pub const SUPPORTED_EXT: &[&str] = &[
     "txt", "text", "log", "rst", "org", "tex", "md", "markdown", "csv", "tsv", "html", "htm",
     "xhtml", "pdf", "docx", "docm", "dotx", "xlsx", "xlsm", "pptx", "pptm", "odt", "ott", "ods",
-    "ots", "odp", "otp", "doc", "xls", "ppt", "rtf", "wpd", "pages", "numbers", "key",
+    "ots", "odp", "otp", "rtf", "eml", "msg", "epub", "doc", "xls", "ppt", "wpd", "pages",
+    "numbers", "key",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,6 +109,9 @@ pub enum SegKind {
     Sheet,
     Slide,
     Section,
+    Chapter,
+    Notes,
+    Attachment,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,6 +138,7 @@ pub struct Extracted {
     pub segments: Vec<Segment>,
     pub pages: u32,
     pub empty_pages: u32,
+    pub note: Option<String>,
 }
 
 impl Extracted {
@@ -179,6 +206,7 @@ pub fn extract(format: Format, name: &str, bytes: &[u8]) -> Outcome {
                 }],
                 pages: 1,
                 empty_pages: 0,
+                note: None,
             })
         }
         Format::Html => {
@@ -192,6 +220,10 @@ pub fn extract(format: Format, name: &str, bytes: &[u8]) -> Outcome {
         Format::Xlsx => office::xlsx(bytes),
         Format::Pptx => office::pptx(bytes),
         Format::Odt | Format::Ods | Format::Odp => office::odf(format, bytes),
+        Format::Rtf => rtf::extract(bytes),
+        Format::Eml => mail::eml(bytes),
+        Format::Msg => mail::msg(bytes),
+        Format::Epub => epub::extract(bytes),
         Format::Legacy => Err(Problem::new(
             "unsupported",
             "legacy binary or proprietary format is not supported",
@@ -242,6 +274,7 @@ fn split_lines(text: &str, unit: Unit) -> Extracted {
         segments,
         pages,
         empty_pages: 0,
+        note: None,
     }
 }
 

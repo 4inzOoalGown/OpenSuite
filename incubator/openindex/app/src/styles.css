@@ -34,6 +34,7 @@ body { background: var(--ou-bg); }
 .oi-g-word { background: var(--ou-info-soft); color: var(--ou-info); }
 .oi-g-sheet { background: var(--ou-ok-soft); color: var(--ou-ok); }
 .oi-g-slides { background: var(--ou-warn-soft); color: var(--ou-warn); }
+.oi-g-mail { background: var(--ou-info-soft); color: var(--ou-info); }
 .oi-g-html { background: var(--ou-accent-soft); color: var(--ou-accent); }
 .oi-passage { display: grid; grid-template-columns: minmax(96px, max-content) minmax(0, 1fr); gap: 10px; text-align: left; border: 0; background: none; padding: 3px 6px; margin: 0 -6px; border-radius: var(--ou-radius-sm); font: inherit; color: var(--ou-text); cursor: default; min-width: 0; }
 .oi-passage:hover { background: var(--ou-surface-3); }
@@ -82,7 +83,7 @@ mark { background: color-mix(in srgb, #f2c94c 55%, transparent); color: inherit;
 .oi-folders th:nth-child(3) { width: 96px; }
 .oi-folders th:nth-child(4) { width: 80px; }
 .oi-folders th:nth-child(5) { width: 136px; }
-.oi-folders th:nth-child(6) { width: 96px; }
+.oi-folders th:nth-child(6) { width: 128px; }
 .oi-folders tbody tr[aria-selected="true"] td { background: var(--ou-selection); color: var(--ou-selection-text); }
 .oi-c-status { width: 150px; }
 .oi-c-size { width: 90px; }
@@ -152,3 +153,5 @@ mark { background: color-mix(in srgb, #f2c94c 55%, transparent); color: inherit;
   .oi-search .ou-input { padding-right: 8px; }
 }
 .oi-prev svg { transform: rotate(180deg); }
+
+.oi-watch-msg { margin: 0; }

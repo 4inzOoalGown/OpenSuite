@@ -10,6 +10,7 @@ pub mod service;
 pub mod settings;
 pub mod store;
 pub mod text;
+pub mod watch;
 
 use serde_json::{json, Map, Value};
 use std::fmt;

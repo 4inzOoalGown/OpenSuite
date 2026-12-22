@@ -23,6 +23,10 @@ quick-xml = "0.42"
 globset = { version = "0.4", default-features = false }
 walkdir = "2"
 blake3 = "1"
+mail-parser = { version = "0.11", features = ["full_encoding"] }
+encoding_rs = "0.8"
+cfb = "0.14"
+notify = "9"
 sha2 = "0.10"
 rust-stemmers = "1"
 ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "platform-verifier"] }

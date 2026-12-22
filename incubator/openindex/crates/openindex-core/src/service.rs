@@ -1,17 +1,19 @@
 use crate::answer::{self, Sentence};
 use crate::index::{self, Control, Indexer, Progress};
 use crate::llm::{self, Endpoint, Http, Outgoing, Transport};
+use crate::scan::Rules;
 use crate::search::{self, DocInfo, Filters, Mode, Passage, Searcher, VecCache};
 use crate::settings::{self, Settings};
 use crate::store::{self, Counts, Folder};
 use crate::text::Lex;
+use crate::watch::{Want, Watches};
 use crate::{embed, extract, now_ms, Error, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -38,6 +40,8 @@ pub struct Host {
     job: Arc<Mutex<Job>>,
     cache: Arc<Mutex<Option<VecCache>>>,
     lock: Arc<Mutex<()>>,
+    watches: Arc<Watches>,
+    watching: Arc<AtomicBool>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -64,6 +68,8 @@ fn to_json<T: Serialize>(v: T) -> Result<Value> {
 pub const MAX_PATTERNS: usize = 50;
 pub const MAX_MB: u64 = 2048;
 pub const DEFAULT_MB: u64 = 100;
+const CHECK: Duration = Duration::from_secs(30);
+const BUSY: Duration = Duration::from_secs(1);
 
 fn patterns(args: &Value, key: &str) -> Result<Vec<String>> {
     let v: Vec<String> = arg(args, key)?.unwrap_or_default();
@@ -96,6 +102,8 @@ pub struct FolderView {
     pub folder: Folder,
     pub counts: Counts,
     pub available: bool,
+    pub watch_state: Option<&'static str>,
+    pub watch_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -128,6 +136,8 @@ pub struct Answer {
 impl Host {
     pub fn new(data: PathBuf, wait: Wait, transport: Arc<dyn Transport>) -> Host {
         Host {
+            watches: Arc::new(Watches::new(data.clone())),
+            watching: Arc::new(AtomicBool::new(false)),
             data,
             wait,
             transport,
@@ -179,10 +189,12 @@ impl Host {
                 let s: Settings = need(args, "settings")?;
                 let _g = lock(&self.lock);
                 settings::save(&self.data, &s)?;
+                self.watches.poke();
                 to_json(s)
             }
             "check_endpoint" => self.check_endpoint(),
             "compact" => {
+                let _g = lock(&self.lock);
                 self.ensure_idle()?;
                 index::compact(&self.data)?;
                 Ok(json!({ "bytes": store::index_bytes(&self.data) }))
@@ -221,7 +233,15 @@ impl Host {
         store::folders(&c)?
             .into_iter()
             .map(|f| {
+                let (watch_state, watch_error) = match self.watches.state(f.id) {
+                    Some(_) if !f.watch => (None, None),
+                    None => (None, None),
+                    Some(Ok(())) => (Some("active"), None),
+                    Some(Err(e)) => (Some(e.code), Some(e.message)),
+                };
                 Ok(FolderView {
+                    watch_state,
+                    watch_error,
                     counts: store::counts(&c, Some(f.id))?,
                     available: Path::new(&f.path).is_dir(),
                     folder: f,
@@ -258,6 +278,7 @@ impl Host {
         let max_mb = arg::<u64>(args, "max_mb")?.unwrap_or(DEFAULT_MB);
         check_mb(max_mb)?;
         let hidden = arg::<bool>(args, "hidden")?.unwrap_or(false);
+        let watch = arg::<bool>(args, "watch")?.unwrap_or(false);
         let _g = lock(&self.lock);
         let c = self.db()?;
         for f in store::folders(&c)? {
@@ -276,17 +297,19 @@ impl Host {
             }
         }
         let id: i64 = c.query_row(
-            "INSERT INTO folders(path, include, exclude, max_mb, hidden, added_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6) RETURNING id",
+            "INSERT INTO folders(path, include, exclude, max_mb, hidden, added_at, watch) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) RETURNING id",
             params![
                 p.to_string_lossy(),
                 serde_json::to_string(&include).unwrap_or_default(),
                 serde_json::to_string(&exclude).unwrap_or_default(),
                 max_mb as i64,
                 hidden,
-                now_ms()
+                now_ms(),
+                watch
             ],
             |r| r.get(0),
         )?;
+        self.watches.poke();
         to_json(store::folder(&c, id)?)
     }
 
@@ -297,26 +320,30 @@ impl Host {
         let max_mb = arg::<u64>(args, "max_mb")?.unwrap_or(DEFAULT_MB);
         check_mb(max_mb)?;
         let hidden = arg::<bool>(args, "hidden")?.unwrap_or(false);
+        let watch: Option<bool> = arg(args, "watch")?;
         let _g = lock(&self.lock);
         let c = self.db()?;
-        store::folder(&c, id)?;
+        let old = store::folder(&c, id)?;
         c.execute(
-            "UPDATE folders SET include=?2, exclude=?3, max_mb=?4, hidden=?5 WHERE id=?1",
+            "UPDATE folders SET include=?2, exclude=?3, max_mb=?4, hidden=?5, watch=?6 WHERE id=?1",
             params![
                 id,
                 serde_json::to_string(&include).unwrap_or_default(),
                 serde_json::to_string(&exclude).unwrap_or_default(),
                 max_mb as i64,
-                hidden
+                hidden,
+                watch.unwrap_or(old.watch)
             ],
         )?;
+        self.watches.poke();
         to_json(store::folder(&c, id)?)
     }
 
     fn remove_folder(&self, id: i64) -> Result<Value> {
-        self.cancel(true)?;
         let _g = lock(&self.lock);
+        self.cancel(true)?;
         let n = index::remove_folder(&self.data, id)?;
+        self.watches.poke();
         *lock(&self.cache) = None;
         Ok(json!({ "id": id, "documents": n }))
     }
@@ -335,7 +362,85 @@ impl Host {
         Ok(())
     }
 
+    pub fn start_watching(&self) {
+        if !self.watching.swap(true, Ordering::SeqCst) {
+            let h = self.clone();
+            std::thread::spawn(move || h.watch_loop());
+        }
+    }
+
+    pub fn stop_watching(&self) {
+        self.watching.store(false, Ordering::SeqCst);
+        self.watches.poke();
+    }
+
+    fn wanted(&self) -> Result<Vec<Want>> {
+        let global = settings::load(&self.data)?.exclude;
+        let mut out = Vec::new();
+        for f in store::folders(&self.db()?)? {
+            let root = PathBuf::from(&f.path);
+            if !f.watch || !root.is_dir() {
+                continue;
+            }
+            let mut exclude = f.exclude.clone();
+            exclude.extend(global.iter().cloned());
+            out.push(Want {
+                id: f.id,
+                root,
+                rules: Rules::new(&f.include, &exclude, f.max_mb, f.hidden)?,
+                key: format!("{:?}", (&f.include, &exclude, f.max_mb, f.hidden)),
+            });
+        }
+        Ok(out)
+    }
+
+    fn watch_loop(&self) {
+        while self.watching.load(Ordering::SeqCst) {
+            if let Ok(want) = self.wanted() {
+                self.watches.reconcile(want);
+            }
+            while let Some(id) = self.watches.take_due() {
+                if !self.watching.load(Ordering::SeqCst) {
+                    break;
+                }
+                self.follow(id);
+            }
+            self.watches.wait(CHECK);
+        }
+        self.watches.reconcile(vec![]);
+    }
+
+    fn follow(&self, id: i64) {
+        let t0 = Instant::now();
+        let started = {
+            let _g = lock(&self.lock);
+            let on = self
+                .db()
+                .and_then(|c| store::folder(&c, id))
+                .is_ok_and(|f| f.watch);
+            if !on {
+                return;
+            }
+            !self.running()
+                && index::lock(&self.data).is_ok()
+                && self.start_run(Some(id), true).is_ok()
+        };
+        if !started {
+            self.watches.rest(id, BUSY);
+            self.watches.touch(id);
+            return;
+        }
+        while self.running() {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        self.watches.rest(id, t0.elapsed());
+    }
+
     fn index_start(&self, folder: Option<i64>) -> Result<Value> {
+        self.start_run(folder, false)
+    }
+
+    fn start_run(&self, folder: Option<i64>, auto: bool) -> Result<Value> {
         let mut job = lock(&self.job);
         if job.handle.as_ref().is_some_and(|h| !h.is_finished()) {
             return Err(Error::new("index_busy", "indexing is already running"));
@@ -346,6 +451,7 @@ impl Host {
         let control = Arc::new(Control::default());
         let progress = Arc::new(Mutex::new(Progress {
             running: true,
+            auto,
             state: "starting".into(),
             started: Some(now_ms()),
             ..Progress::default()
@@ -356,7 +462,9 @@ impl Host {
         let work = move || {
             let pr = progress.clone();
             let report = move |p: &Progress| *lock(&pr) = p.clone();
-            let res = Indexer::new(&data, &control, &report).run(folder);
+            let res = Indexer::new(&data, &control, &report)
+                .automatic(auto)
+                .run(folder);
             if let Err(e) = res {
                 let mut p = lock(&progress);
                 p.running = false;

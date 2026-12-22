@@ -26,6 +26,7 @@ impl Control {
 #[derive(Debug, Clone, Serialize, Default, PartialEq)]
 pub struct Progress {
     pub running: bool,
+    pub auto: bool,
     pub state: String,
     pub run: Option<i64>,
     pub folder: Option<String>,
@@ -82,6 +83,8 @@ struct Old {
     mtime: i64,
     hash: Option<String>,
     status: String,
+    format: String,
+    extractor: i64,
 }
 
 enum Done {
@@ -97,6 +100,7 @@ pub struct Indexer<'a> {
     control: &'a Control,
     report: &'a dyn Fn(&Progress),
     p: Progress,
+    auto: bool,
 }
 
 fn file_name_words(rel: &str) -> String {
@@ -145,12 +149,12 @@ fn upsert(
         None => (None, None, 0, 0, 0),
     };
     Ok(tx.query_row(
-        "INSERT INTO docs(folder_id, path, rel, format, grp, size, mtime, hash, status, detail, title, lang, pages, empty_pages, chars, indexed_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+        "INSERT INTO docs(folder_id, path, rel, format, grp, size, mtime, hash, status, detail, title, lang, pages, empty_pages, chars, indexed_at, extractor)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
          ON CONFLICT(path) DO UPDATE SET folder_id=excluded.folder_id, rel=excluded.rel, format=excluded.format, grp=excluded.grp,
            size=excluded.size, mtime=excluded.mtime, hash=excluded.hash, status=excluded.status, detail=excluded.detail,
            title=excluded.title, lang=excluded.lang, pages=excluded.pages, empty_pages=excluded.empty_pages,
-           chars=excluded.chars, indexed_at=excluded.indexed_at
+           chars=excluded.chars, indexed_at=excluded.indexed_at, extractor=excluded.extractor
          RETURNING id",
         params![
             folder,
@@ -168,7 +172,8 @@ fn upsert(
             pages,
             empty,
             chars,
-            now_ms()
+            now_ms(),
+            format.map_or(1, Format::version)
         ],
         |r| r.get(0),
     )?)
@@ -238,7 +243,13 @@ impl<'a> Indexer<'a> {
             control,
             report,
             p: Progress::default(),
+            auto: false,
         }
+    }
+
+    pub fn automatic(mut self, auto: bool) -> Indexer<'a> {
+        self.auto = auto;
+        self
     }
 
     fn emit(&self) {
@@ -290,8 +301,10 @@ impl<'a> Indexer<'a> {
             [started],
             |r| r.get(0),
         )?;
+        c.execute("DELETE FROM runs WHERE id <= ?1 - 1000", [run])?;
         self.p = Progress {
             running: true,
+            auto: self.auto,
             state: "scanning".into(),
             run: Some(run),
             started: Some(started),
@@ -345,7 +358,16 @@ impl<'a> Indexer<'a> {
         self.p.state = "scanning".into();
         self.emit();
         match std::fs::read_dir(&root) {
-            Ok(_) => {}
+            Ok(mut d) => {
+                if self.auto && d.next().is_none() && store::counts(c, Some(f.id))?.docs > 0 {
+                    self.p.folder_errors.push(FolderError {
+                        path: f.path.clone(),
+                        detail: "the folder is empty; the index was kept".into(),
+                    });
+                    self.emit();
+                    return Ok(());
+                }
+            }
             Err(e) => {
                 self.p.folder_errors.push(FolderError {
                     path: f.path.clone(),
@@ -367,7 +389,7 @@ impl<'a> Indexer<'a> {
         let mut old: HashMap<String, Old> = HashMap::new();
         {
             let mut st = c.prepare(
-                "SELECT id, path, size, mtime, hash, status FROM docs WHERE folder_id=?1",
+                "SELECT id, path, size, mtime, hash, status, format, extractor FROM docs WHERE folder_id=?1",
             )?;
             let rows = st.query_map([f.id], |r| {
                 Ok((
@@ -378,6 +400,8 @@ impl<'a> Indexer<'a> {
                         mtime: r.get(3)?,
                         hash: r.get(4)?,
                         status: r.get(5)?,
+                        format: r.get(6)?,
+                        extractor: r.get(7)?,
                     },
                 ))
             })?;
@@ -411,7 +435,8 @@ impl<'a> Indexer<'a> {
             let key = x.path.to_string_lossy().into_owned();
             match old.get(&key) {
                 Some(o)
-                    if o.size == x.size as i64
+                    if o.extractor >= x.format.version()
+                        && o.size == x.size as i64
                         && o.mtime == x.mtime
                         && o.status != "unreadable"
                         && o.status != "too_large" =>
@@ -440,7 +465,11 @@ impl<'a> Indexer<'a> {
                 if let Ok(bytes) = std::fs::read(&x.path) {
                     let h = hash(&bytes);
                     if let Some(&i) = cands.iter().find(|&&i| {
-                        !renamed.contains(&i) && missing[i].1.hash.as_deref() == Some(&h)
+                        let o = &missing[i].1;
+                        !renamed.contains(&i)
+                            && o.hash.as_deref() == Some(&h)
+                            && o.format == x.format.name()
+                            && o.extractor >= x.format.version()
                     }) {
                         let id = missing[i].1.id;
                         tx.execute(
@@ -565,13 +594,15 @@ impl<'a> Indexer<'a> {
         };
         let h = hash(&bytes);
         if let Some(id) = prev {
-            let same: Option<(Option<String>, String)> = tx
-                .query_row("SELECT hash, status FROM docs WHERE id=?1", [id], |r| {
-                    Ok((r.get(0)?, r.get(1)?))
-                })
+            let same: Option<(Option<String>, String, i64)> = tx
+                .query_row(
+                    "SELECT hash, status, extractor FROM docs WHERE id=?1",
+                    [id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
                 .optional()?;
-            if let Some((Some(oh), st)) = same {
-                if oh == h && st == "ok" {
+            if let Some((Some(oh), st, ver)) = same {
+                if oh == h && st == "ok" && ver >= x.format.version() {
                     tx.execute(
                         "UPDATE docs SET size=?2, mtime=?3 WHERE id=?1",
                         params![id, x.size as i64, x.mtime],
@@ -595,6 +626,9 @@ impl<'a> Indexer<'a> {
                     .take(20000)
                     .collect();
                 let lang = self.lex.detect(&sample);
+                let empty = (ex.empty_pages > 0)
+                    .then(|| format!("{} of {} pages without text", ex.empty_pages, ex.pages));
+                let detail: Vec<String> = empty.into_iter().chain(ex.note.clone()).collect();
                 let id = upsert(
                     tx,
                     folder,
@@ -605,9 +639,7 @@ impl<'a> Indexer<'a> {
                     x.mtime,
                     Some(&h),
                     "ok",
-                    (ex.empty_pages > 0)
-                        .then(|| format!("{} of {} pages without text", ex.empty_pages, ex.pages))
-                        .as_deref(),
+                    (!detail.is_empty()).then(|| detail.join("; ")).as_deref(),
                     Some((&ex, lang)),
                 )?;
                 {

@@ -278,3 +278,253 @@ fn html_markdown_csv() {
         "name\tcity\nMuster, Max\tBern"
     );
 }
+
+fn read(name: &str, bytes: &[u8]) -> openindex_core::extract::Outcome {
+    extract(Format::of(Path::new(name)).unwrap(), name, bytes)
+}
+
+#[test]
+fn pptx_speaker_notes_name_their_slide() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path().join("deck.pptx");
+    pptx_notes(
+        &p,
+        &[&["Kickoff"], &["Risks"], &["Budget"]],
+        &[(2, "Mention the quasarfluff supplier")],
+    );
+    let e = run(&p).unwrap();
+    assert_eq!(e.pages, 3);
+    assert_eq!(e.segments.len(), 4);
+    assert_eq!(e.segments[1].text, "Risks");
+    assert_eq!(e.segments[3].kind, SegKind::Notes);
+    assert_eq!(e.segments[3].label, "2");
+    assert_eq!(e.segments[3].text, "Mention the quasarfluff supplier");
+}
+
+#[test]
+fn epub_chapters_in_reading_order_without_scripts() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path().join("book.epub");
+    epub(
+        &p,
+        "Garten & Haus",
+        &["<h1>Eins</h1><p>Tomaten&#160;giessen</p>", "<p>Zwei</p>"],
+        Some("OEBPS/fonts/a.otf"),
+    );
+    let e = run(&p).unwrap();
+    assert_eq!(e.title.as_deref(), Some("Garten & Haus"));
+    assert_eq!(e.segments.len(), 2);
+    assert_eq!(e.segments[0].kind, SegKind::Chapter);
+    assert_eq!(
+        e.segments[0].text.replace('\u{a0}', " "),
+        "Eins\nTomaten giessen"
+    );
+    assert_eq!(e.segments[1].label, "2");
+    epub(&p, "", &["<p>x</p>"], Some("OEBPS/text/ch%201.xhtml"));
+    assert_eq!(run(&p).unwrap_err().status, "encrypted");
+    zip_file(&p, &[("mimetype", "application/epub+zip".into())]);
+    assert_eq!(run(&p).unwrap_err().status, "error");
+}
+
+#[test]
+fn an_epub_that_unpacks_to_too_much_is_refused() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path().join("bomb.epub");
+    let big = format!("<!--{}--><p>x</p>", "a".repeat(60 * 1024 * 1024));
+    let ch: Vec<&str> = (0..5).map(|_| big.as_str()).collect();
+    epub(&p, "", &ch, None);
+    assert!(std::fs::metadata(&p).unwrap().len() < 1024 * 1024);
+    assert_eq!(run(&p).unwrap_err().status, "too_large");
+}
+
+#[test]
+fn eml_headers_body_and_attachments() {
+    let d = tempfile::tempdir().unwrap();
+    let sheet = d.path().join("b.xlsx");
+    xlsx(&sheet, &[("Budget", vec![(1, vec!["Solar panels"])])]);
+    let inner = eml(
+        "Inner",
+        "Inner body text",
+        &[("deep.txt", b"deepest words")],
+    );
+    let m = eml(
+        "=?utf-8?Q?Offerte_W=C3=A4rmepumpe?=",
+        "Guten Tag\r\nAnbei die Offerte.",
+        &[
+            ("../../list.txt", b"first line\nsecond line"),
+            ("budget.xlsx", &std::fs::read(&sheet).unwrap()),
+            ("photo.jpg", b"\xff\xd8 not text"),
+            ("broken.docx", b"PK nothing"),
+            ("fwd.eml", &inner),
+        ],
+    );
+    let e = read("mail.eml", &m).unwrap();
+    assert_eq!(e.title.as_deref(), Some("Offerte Wärmepumpe"));
+    let head = &e.segments[0].text;
+    for s in [
+        "Subject: Offerte Wärmepumpe",
+        "From: Anna Muster <anna@example.org>",
+        "To: Ben <ben@example.org>, info@example.org",
+        "Cc: Cleo <cleo@example.org>",
+        "Date: 2026-03-12 10:15",
+        "Attachments: list.txt, budget.xlsx, photo.jpg, broken.docx, fwd.eml",
+        "Anbei die Offerte.",
+    ] {
+        assert!(head.contains(s), "{s} in {head}");
+    }
+    let labels: Vec<&str> = e.segments[1..].iter().map(|s| s.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            "list.txt",
+            "budget.xlsx › Budget",
+            "fwd.eml",
+            "fwd.eml › deep.txt"
+        ]
+    );
+    assert!(e.segments[1..]
+        .iter()
+        .all(|s| s.kind == SegKind::Attachment));
+    assert_eq!(e.segments[1].text, "first line\nsecond line");
+    let note = e.note.unwrap();
+    assert!(
+        note.contains("broken.docx") && !note.contains("photo.jpg"),
+        "{note}"
+    );
+}
+
+#[test]
+fn eml_html_body_is_reduced_to_text() {
+    let m = b"From: a@example.org\nSubject: Hi\nContent-Type: text/html; charset=iso-8859-1\n\n<html><head><style>p{}</style></head><body><p>Gr\xfcezi</p><img src=\"https://tracker.example/x.png\"><script>alert(1)</script></body></html>";
+    let t = &read("a.eml", m).unwrap().segments[0].text;
+    assert!(t.ends_with("Grüezi"), "{t}");
+    assert!(!t.contains("tracker") && !t.contains("alert"), "{t}");
+    assert_eq!(read("a.eml", b"").unwrap_err().status, "error");
+    assert_eq!(read("a.eml", b"just words").unwrap_err().status, "error");
+}
+
+#[test]
+fn hostile_mail_nesting_is_bounded() {
+    let mut m = eml("Level 0", "text", &[]);
+    for i in 1..8 {
+        m = eml(&format!("Level {i}"), "text", &[("next.eml", &m)]);
+    }
+    let e = read("a.eml", &m).unwrap();
+    assert_eq!(e.segments.len(), 4);
+    assert!(e.note.unwrap().contains("nested too deeply"));
+
+    let deep: String = "Subject: x\nContent-Type: message/rfc822\n\n".repeat(400);
+    assert!(read("a.eml", deep.as_bytes()).is_ok());
+    let deep: String = "Subject: x\nContent-Type: message/rfc822\n\n".repeat(200_000);
+    assert_eq!(read("a.eml", deep.as_bytes()).unwrap_err().status, "error");
+
+    let mut multi = String::from("Subject: x\n");
+    for i in 0..50_000 {
+        multi.push_str(&format!(
+            "Content-Type: multipart/mixed; boundary=\"b{i}\"\n\n--b{i}\n"
+        ));
+    }
+    let t = std::time::Instant::now();
+    let _ = read("a.eml", multi.as_bytes());
+    let many: Vec<(String, &[u8])> = (0..150)
+        .map(|i| (format!("{i}.txt"), &b"word"[..]))
+        .collect();
+    let many: Vec<(&str, &[u8])> = many.iter().map(|(n, b)| (n.as_str(), *b)).collect();
+    let e = read("a.eml", &eml("x", "y", &many)).unwrap();
+    assert_eq!(e.segments.len(), 101);
+    assert!(e.note.unwrap().contains("limit"));
+    assert!(t.elapsed().as_secs() < 20, "{:?}", t.elapsed());
+}
+
+fn utf16(s: &str) -> Vec<u8> {
+    s.encode_utf16().flat_map(u16::to_le_bytes).collect()
+}
+
+fn props(header: usize, list: &[(u32, u64)]) -> Vec<u8> {
+    let mut b = vec![0u8; header];
+    for (k, v) in list {
+        b.extend(k.to_le_bytes());
+        b.extend([0; 4]);
+        b.extend(v.to_le_bytes());
+    }
+    b
+}
+
+fn msg_file(put: &[(&str, Vec<u8>)]) -> Vec<u8> {
+    use std::io::Write;
+    let mut f = cfb::CompoundFile::create(std::io::Cursor::new(Vec::new())).unwrap();
+    for (path, data) in put {
+        if let Some((dir, _)) = path.rsplit_once('/').filter(|(d, _)| !d.is_empty()) {
+            f.create_storage_all(dir).unwrap();
+        }
+        f.create_stream(path).unwrap().write_all(data).unwrap();
+    }
+    f.flush().unwrap();
+    f.into_inner().into_inner()
+}
+
+#[test]
+fn msg_headers_body_and_attachments() {
+    let sent = (1_773_310_500_000u64 + 11_644_473_600_000) * 10_000;
+    let a = "/__attach_version1.0_#00000000";
+    let i = "/__attach_version1.0_#00000001/__substg1.0_3701000D";
+    let r = "/__recip_version1.0_#00000000";
+    let c = "/__recip_version1.0_#00000001";
+    let at = |d: &str, n: &str| format!("{d}/{n}");
+    let list = [
+        (
+            "/__properties_version1.0".into(),
+            props(32, &[(0x0039_0040, sent)]),
+        ),
+        (
+            "/__substg1.0_0037001F".into(),
+            utf16("Kündigung Mietvertrag"),
+        ),
+        ("/__substg1.0_0C1A001F".into(), utf16("Anna")),
+        ("/__substg1.0_5D01001F".into(), utf16("anna@example.org")),
+        ("/__substg1.0_1000001F".into(), utf16("Der Vertrag endet.")),
+        (at(r, "__substg1.0_3001001F"), utf16("Ben")),
+        (at(r, "__substg1.0_39FE001F"), utf16("ben@example.org")),
+        (
+            at(c, "__properties_version1.0"),
+            props(8, &[(0x0C15_0003, 2)]),
+        ),
+        (at(c, "__substg1.0_3001001E"), b"Cl\xe9o".to_vec()),
+        (at(a, "__substg1.0_3707001F"), utf16("notes.txt")),
+        (at(a, "__substg1.0_37010102"), b"plain attachment".to_vec()),
+        (at(i, "__properties_version1.0"), props(24, &[])),
+        (at(i, "__substg1.0_0037001F"), utf16("Inner")),
+        (
+            at(i, "__substg1.0_10130102"),
+            b"<p>inner <b>html</b></p>".to_vec(),
+        ),
+    ];
+    let list: Vec<(&str, Vec<u8>)> = list.iter().map(|(p, b)| (p.as_str(), b.clone())).collect();
+    let bytes = msg_file(&list);
+    let e = read("a.msg", &bytes).unwrap();
+    assert_eq!(e.title.as_deref(), Some("Kündigung Mietvertrag"));
+    let t = &e.segments[0].text;
+    for s in [
+        "From: Anna <anna@example.org>",
+        "To: Ben <ben@example.org>",
+        "Cc: Cléo",
+        "Date: 2026-03-12 10:15:00 UTC",
+        "Attachments: notes.txt, message.msg",
+        "Der Vertrag endet.",
+    ] {
+        assert!(t.contains(s), "{s} in {t}");
+    }
+    assert_eq!(e.segments[1].text, "plain attachment");
+    assert_eq!(e.segments[2].label, "message.msg");
+    assert!(e.segments[2].text.ends_with("inner html"));
+    for cut in [0, 100, 600, 2000, bytes.len() / 2] {
+        let _ = read("a.msg", &bytes[..cut]);
+    }
+    assert_eq!(read("a.msg", b"no").unwrap_err().status, "error");
+    assert_eq!(
+        read("a.msg", &msg_file(&[("/x", vec![1])]))
+            .unwrap_err()
+            .status,
+        "error"
+    );
+}

@@ -1,6 +1,6 @@
 export type Mode = 'hybrid' | 'keyword' | 'semantic';
-export type Group = 'pdf' | 'word' | 'sheet' | 'slides' | 'text' | 'html';
-export const GROUPS: Group[] = ['pdf', 'word', 'sheet', 'slides', 'text', 'html'];
+export type Group = 'pdf' | 'word' | 'sheet' | 'slides' | 'mail' | 'text' | 'html';
+export const GROUPS: Group[] = ['pdf', 'word', 'sheet', 'slides', 'mail', 'text', 'html'];
 
 export interface Counts { docs: number; indexed: number; problems: number; chunks: number; chars: number; bytes: number }
 export interface Info {
@@ -11,10 +11,11 @@ export interface Info {
 export interface Folder {
   id: number; path: string; include: string[]; exclude: string[]; max_mb: number; hidden: boolean;
   added_at: number; indexed_at: number | null; counts: Counts; available: boolean;
+  watch: boolean; watch_state: 'active' | 'limit' | 'failed' | null; watch_error: string | null;
 }
 export interface FolderError { path: string; detail: string }
 export interface Progress {
-  running: boolean; state: string; run: number | null; folder: string | null; total: number; done: number;
+  running: boolean; auto: boolean; state: string; run: number | null; folder: string | null; total: number; done: number;
   added: number; updated: number; renamed: number; removed: number; unchanged: number; failed: number; excluded: number;
   current: string | null; started: number | null; finished: number | null; error: string | null; folder_errors: FolderError[];
 }
@@ -44,7 +45,7 @@ export interface Answer {
 export interface Generation { enabled: boolean; endpoint: string; model: string; max_passages: number; timeout_secs: number }
 export interface Settings { exclude: string[]; generation: Generation }
 export interface Filters { folders: number[]; groups: Group[]; from: number | null; to: number | null }
-export interface FolderInput { path?: string; id?: number; include: string[]; exclude: string[]; max_mb: number; hidden: boolean }
+export interface FolderInput { path?: string; id?: number; include: string[]; exclude: string[]; max_mb: number; hidden: boolean; watch: boolean }
 
 export class ApiError extends Error {
   code: string;

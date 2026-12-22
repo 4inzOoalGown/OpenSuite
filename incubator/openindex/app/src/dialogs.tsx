@@ -36,7 +36,7 @@ export function Field({ label, error, children, wide, hint }: { label: string; e
 
 const fieldError = (err: ApiError | null, fields: string[], tErr: TErr) => (err && fields.includes(String(err.params.field ?? '')) ? tErr(err) : undefined);
 
-export interface FolderForm { include: string; exclude: string; max_mb: string; hidden: boolean }
+export interface FolderForm { include: string; exclude: string; max_mb: string; hidden: boolean; watch: boolean }
 
 export function FolderFields({ f, set, err, tErr, t }: { f: FolderForm; set: (f: FolderForm) => void; err: ApiError | null; tErr: TErr; t: Tr }) {
   return (
@@ -53,17 +53,23 @@ export function FolderFields({ f, set, err, tErr, t }: { f: FolderForm; set: (f:
       <label className="oi-check oi-align-end">
         <input type="checkbox" checked={f.hidden} onChange={(e) => set({ ...f, hidden: e.target.checked })} />{t('hidden')}
       </label>
+      <div className="oi-wide">
+        <label className="oi-check">
+          <input type="checkbox" data-testid="folder-watch" checked={f.watch} onChange={(e) => set({ ...f, watch: e.target.checked })} />{t('watch')}
+        </label>
+        <span className="ou-hint">{t('watchHint')}</span>
+      </div>
     </>
   );
 }
 
 export function folderInput(f: FolderForm) {
-  return { include: lines(f.include), exclude: lines(f.exclude), max_mb: Number(f.max_mb) || 0, hidden: f.hidden };
+  return { include: lines(f.include), exclude: lines(f.exclude), max_mb: Number(f.max_mb) || 0, hidden: f.hidden, watch: f.watch };
 }
 
 export function AddFolderDialog({ t, tErr, onClose, onAdded }: { t: Tr; tErr: TErr; onClose: () => void; onAdded: (id: number) => void }) {
   const [path, setPath] = useState('');
-  const [f, setF] = useState<FolderForm>({ include: '', exclude: '', max_mb: '100', hidden: false });
+  const [f, setF] = useState<FolderForm>({ include: '', exclude: '', max_mb: '100', hidden: false, watch: false });
   const [err, setErr] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
   const save = async () => {

@@ -138,7 +138,7 @@ pub fn to_text(src: &str) -> (Option<String>, String) {
             .collect::<String>()
             .to_ascii_lowercase();
         if name == "title" {
-            in_title = !closing;
+            in_title = !closing && !tag.ends_with('/');
             continue;
         }
         if let Some(s) = &skip {
@@ -174,5 +174,12 @@ mod tests {
         let (t, s) = to_text("<html><head><title>Ma &amp; Pa</title><style>p{x}</style></head><body><h1>Hallo</h1><p>Gr&uuml;&szlig;e &#8364; &#x41;<script>alert(1)</script> &unknown; ok</p><!-- c --><td>a</td><td>b</td></body>");
         assert_eq!(t.as_deref(), Some("Ma & Pa"));
         assert_eq!(s.trim(), "Hallo\n\nGrüße € A &unknown; ok\na b");
+    }
+
+    #[test]
+    fn an_empty_title_element_does_not_swallow_the_body() {
+        let (t, s) = to_text("<html><head><title/></head><body><p>Kept</p></body></html>");
+        assert_eq!(t, None);
+        assert_eq!(s.trim(), "Kept");
     }
 }

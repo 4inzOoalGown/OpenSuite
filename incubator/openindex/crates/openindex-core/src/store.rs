@@ -1,23 +1,24 @@
 use crate::{Error, Result};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub const FILE: &str = "index.sqlite";
-pub const SCHEMA: i64 = 1;
+pub const SCHEMA: i64 = 2;
 
 const DDL: &str = "
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS folders(
   id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, include TEXT NOT NULL, exclude TEXT NOT NULL,
-  max_mb INTEGER NOT NULL, hidden INTEGER NOT NULL, added_at INTEGER NOT NULL, indexed_at INTEGER);
+  max_mb INTEGER NOT NULL, hidden INTEGER NOT NULL, added_at INTEGER NOT NULL, indexed_at INTEGER,
+  watch INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS docs(
   id INTEGER PRIMARY KEY, folder_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
   path TEXT NOT NULL UNIQUE, rel TEXT NOT NULL, format TEXT NOT NULL, grp TEXT NOT NULL,
   size INTEGER NOT NULL, mtime INTEGER NOT NULL, hash TEXT, status TEXT NOT NULL, detail TEXT,
   title TEXT, lang TEXT, pages INTEGER NOT NULL DEFAULT 0, empty_pages INTEGER NOT NULL DEFAULT 0,
-  chars INTEGER NOT NULL DEFAULT 0, indexed_at INTEGER NOT NULL);
+  chars INTEGER NOT NULL DEFAULT 0, indexed_at INTEGER NOT NULL, extractor INTEGER NOT NULL DEFAULT 1);
 CREATE INDEX IF NOT EXISTS docs_folder ON docs(folder_id);
 CREATE INDEX IF NOT EXISTS docs_hash ON docs(hash);
 CREATE TABLE IF NOT EXISTS segments(
@@ -75,10 +76,35 @@ impl From<rusqlite::Error> for OpenError {
     }
 }
 
+const ADDED: &[(&str, &str)] = &[
+    ("folders", "watch INTEGER NOT NULL DEFAULT 0"),
+    ("docs", "extractor INTEGER NOT NULL DEFAULT 1"),
+];
+
+fn migrate(c: &mut Connection) -> rusqlite::Result<()> {
+    let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    for (table, column) in ADDED {
+        let name = column.split(' ').next().unwrap_or_default();
+        let n: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info(?1) WHERE name=?2",
+            [table, name],
+            |r| r.get(0),
+        )?;
+        if n == 0 {
+            tx.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column}"))?;
+        }
+    }
+    tx.execute(
+        "INSERT INTO meta(key, value) VALUES ('schema', ?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        [SCHEMA.to_string()],
+    )?;
+    tx.commit()
+}
+
 fn open_once(data: &Path) -> std::result::Result<Connection, OpenError> {
     std::fs::create_dir_all(data).map_err(|e| OpenError::Other(Error::io(data, &e)))?;
     let p = path(data);
-    let c = Connection::open(&p).map_err(|e| {
+    let mut c = Connection::open(&p).map_err(|e| {
         OpenError::Other(
             Error::new("db", format!("{}: {e}", p.display())).with("path", p.display().to_string()),
         )
@@ -96,7 +122,7 @@ fn open_once(data: &Path) -> std::result::Result<Connection, OpenError> {
             }
             e => Err(e),
         })?;
-    if let Some(v) = v {
+    if let Some(v) = &v {
         if v.parse::<i64>().unwrap_or(i64::MAX) > SCHEMA {
             return Err(OpenError::Other(
                 Error::new("index_newer", "the index was written by a newer OpenIndex")
@@ -105,9 +131,12 @@ fn open_once(data: &Path) -> std::result::Result<Connection, OpenError> {
         }
     }
     c.execute_batch(DDL)?;
+    if v.as_deref() != Some(SCHEMA.to_string().as_str()) {
+        migrate(&mut c)?;
+    }
     c.execute(
-        "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema', ?1), ('generation', '0'), ('embedding', ?2)",
-        params![SCHEMA.to_string(), crate::embed::METHOD],
+        "INSERT OR IGNORE INTO meta(key, value) VALUES ('generation', '0'), ('embedding', ?1)",
+        [crate::embed::METHOD],
     )?;
     Ok(c)
 }
@@ -143,11 +172,12 @@ pub struct Folder {
     pub hidden: bool,
     pub added_at: i64,
     pub indexed_at: Option<i64>,
+    pub watch: bool,
 }
 
 pub fn folders(c: &Connection) -> Result<Vec<Folder>> {
     let mut st = c.prepare(
-        "SELECT id, path, include, exclude, max_mb, hidden, added_at, indexed_at FROM folders ORDER BY path",
+        "SELECT id, path, include, exclude, max_mb, hidden, added_at, indexed_at, watch FROM folders ORDER BY path",
     )?;
     let rows = st.query_map([], |r| {
         Ok(Folder {
@@ -159,6 +189,7 @@ pub fn folders(c: &Connection) -> Result<Vec<Folder>> {
             hidden: r.get(5)?,
             added_at: r.get(6)?,
             indexed_at: r.get(7)?,
+            watch: r.get(8)?,
         })
     })?;
     Ok(rows.collect::<std::result::Result<_, _>>()?)
